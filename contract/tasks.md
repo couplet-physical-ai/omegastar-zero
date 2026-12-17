@@ -21,7 +21,7 @@ All times are RFC 3339 UTC. Dates are `YYYY-MM-DD`. Lists are pages, `{"items": 
 Workspace { id, name }
 Project   { id, key, name, icon, description, archived, created_at }
 Status    { id, name, position, is_final }          # a board column; id is the slug tasks carry
-Label     { id, name, color }                       # color is #rrggbb
+Label     { id, name, color, task_count? }          # color is #rrggbb; task_count only from tasks.labels and label writes
 Link      { id, url, title }
 Task      { id, ref, number, project_id, title, description, status, priority,
             assignee_id, creator_id, start_date, due_date, labels: [Label], links: [Link],
@@ -62,6 +62,9 @@ All under `/api/v1/tasks`, signed in. Errors use the [error envelope](errors.md)
 | `tasks.comment_delete` | `DELETE /comments/{id}` | | `204`; only the author. *Server:* anyone else, admins too, gets `404`: the engine lets only the author delete, and deleting as someone else would record the wrong person. The app shows Delete on your own comments only. |
 | `tasks.labels` | `GET /workspaces/{id}/labels` | | page of Label |
 | `tasks.label_create` | `POST /workspaces/{id}/labels` | `{name, color}` | `201` Label; `409 label_exists` when the name is taken |
+| `tasks.label_update` | `PATCH /workspaces/{id}/labels/{label id}` | any of `name, color` | Label. The tasks that carry it change with it. `409 label_exists` when another label has the name |
+| `tasks.label_delete` | `DELETE /workspaces/{id}/labels/{label id}` | | `204`. Takes the label off every task too. `409 tasks_label_deleting` when the engine has not finished taking it off a very long list of tasks: send it again |
+| `tasks.link_remove` | `DELETE /items/{ref}/links/{link id}` | | `204` |
 
 *Server:* `tasks.projects` lists archived and open projects when `archived` is left out (`?archived=true` or `false` picks one). `tasks.project_create` also takes `icon` and answers `409 project_key_taken`; `workspace_id` may be left out. An unknown workspace id answers `404`.
 
@@ -92,7 +95,7 @@ Saving a description or comment notifies the people it newly mentions, as [Menti
 Change { kind, project_id, task_id, ref, actor_id }   # project_id, task_id and ref may be null
 ```
 
-Kinds: `task.created`, `task.updated`, `task.deleted`, `comment.created`, `comment.updated`, `comment.deleted`, `project.created`, `project.updated`, `project.deleted`, `label.created`. A `lagged` event (data: how many were missed) means the stream fell behind: reload what is on screen. The event says what changed, not the new value; the screen loads it again. Changes made in the engine directly, outside OMZ, send nothing.
+Kinds: `task.created`, `task.updated`, `task.deleted`, `comment.created`, `comment.updated`, `comment.deleted`, `project.created`, `project.updated`, `project.deleted`, `label.created`, `label.updated`, `label.deleted`. A `lagged` event (data: how many were missed) means the stream fell behind: reload what is on screen. The event says what changed, not the new value; the screen loads it again. Changes made in the engine directly, outside OMZ, send nothing.
 
 ## App routes
 

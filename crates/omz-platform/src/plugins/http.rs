@@ -551,6 +551,61 @@ pub(crate) async fn add_version(
     Ok((StatusCode::CREATED, Json(ingest)))
 }
 
+fn version_current(version: &str) -> Error {
+    Error::Domain {
+        status: StatusCode::CONFLICT,
+        code: "version_current",
+        message: format!("version {version} is the plugin's current version"),
+        hint: "Make another version current (platform.plugins.update with current_version), then delete this one.",
+    }
+}
+
+#[utoipa::path(delete, path = "/api/v1/platform/plugins/{id}/versions/{version}", tag = "platform", operation_id = "platform.plugins.version_delete",
+    summary = "Delete one version of a plugin; the current version cannot be deleted (admin)",
+    description = "Deletes the version and its stored files. `409 version_current` for the version the plugin runs now: make another one current first, or delete the whole plugin.",
+    params(("id" = String, Path), ("version" = String, Path)),
+    responses((status = 204, description = "Deleted")))]
+pub(crate) async fn delete_version(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path((id, version)): Path<(String, String)>,
+) -> Result<StatusCode> {
+    actor.require(ADMIN)?;
+    let mut tx = state.db()?.pool().begin().await?;
+    let current: Option<Option<String>> = sqlx::query_scalar(
+        "SELECT current_version FROM omz.platform_plugins WHERE id = $1 FOR UPDATE",
+    )
+    .bind(&id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let current = current.ok_or(Error::NotFound { what: "plugin" })?;
+    if current.as_deref() == Some(version.as_str()) {
+        return Err(version_current(&version));
+    }
+    let gone = sqlx::query(
+        "DELETE FROM omz.platform_plugin_versions WHERE plugin_id = $1 AND version = $2",
+    )
+    .bind(&id)
+    .bind(&version)
+    .execute(&mut *tx)
+    .await?;
+    if gone.rows_affected() == 0 {
+        return Err(Error::NotFound {
+            what: "plugin version",
+        });
+    }
+    audit::record(
+        &mut *tx,
+        &actor,
+        "platform.plugin.version_delete",
+        &format!("platform/plugins/{id}"),
+        &json!({ "version": version }),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// `GET /plugins/<id>/<path>`: a file of the plugin's current uploaded version.
 pub(crate) async fn file(
     State(state): State<AppState>,

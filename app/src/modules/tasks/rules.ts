@@ -30,6 +30,13 @@ export const commentBody: FieldRule = { label: "Comment", required: true };
 
 export const labelName: FieldRule = { label: "Name", required: true, maxLength: MAX_LABEL_NAME };
 
+/** A label's colour, `#rrggbb` as the server checks it. */
+export const labelColor: FieldRule = {
+  label: "Colour",
+  required: true,
+  check: (value) => (typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value) ? null : "Pick a colour"),
+};
+
 /**
  * Where the server's codes land on the project form, for the answer that names no field: a taken key is a 409.
  * The rest (`invalid_name`, `invalid_key`) name their field in `error.fields`.

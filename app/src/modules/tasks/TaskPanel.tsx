@@ -1,4 +1,5 @@
 import { type KeyboardEvent, type ReactNode, useEffect, useId, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 
 import { ApiError } from "../../api/client";
 import { useRouter } from "../../shell/router";
@@ -10,6 +11,7 @@ import {
   Dialog,
   EmptyState,
   FieldError,
+  FormDialog,
   formKey,
   FormStatus,
   IconButton,
@@ -28,13 +30,14 @@ import {
 import { personCreator } from "../people/creators";
 import { useSaveTask } from "./actions";
 import { isNotSetUp, tasksApi } from "./api";
-import { labelCreator } from "./creators";
+import { labelCreator, useMayWrite } from "./creators";
 import { usePeople, useTaskChanges, useTasks } from "./data";
+import { LabelManager } from "./LabelManager";
 import { bound } from "./parts";
 import { projectPath } from "./Projects";
 import { commentBody, taskTitle } from "./rules";
 import { orderStatuses, PRIORITIES, timeAgo } from "./state";
-import type { Comment, Label, Priority, Status, Task, TaskPatch } from "./types";
+import type { Comment, Label, Link, Priority, Status, Task, TaskPatch } from "./types";
 
 const isSubmitKey = (event: KeyboardEvent) => event.key === "Enter" && (event.metaKey || event.ctrlKey);
 
@@ -199,6 +202,8 @@ function Labels({ task, onSave }: { task: Task; onSave: (ids: string[]) => void 
   const entry = useCreateEntry(labelCreator, (label: Label) => {
     if (!chosen.has(label.id)) onSave([...chosen, label.id]);
   });
+  const mayEdit = useMayWrite();
+  const [managing, setManaging] = useState(false);
   return (
     <div className="tasks-label-picker" role="group" aria-label="Labels">
       {all.map((label) => (
@@ -213,7 +218,61 @@ function Labels({ task, onSave }: { task: Task; onSave: (ids: string[]) => void 
         </Button>
       ) : null}
       {entry.dialog}
+      {mayEdit && labels.length ? (
+        <Button size="sm" variant="ghost" onClick={() => setManaging(true)}>
+          Edit labels
+        </Button>
+      ) : null}
+      {managing ? <LabelManager onClose={() => setManaging(false)} /> : null}
     </div>
+  );
+}
+
+function RemoveLink({ task, link, onClose, onRemoved }: { task: Task; link: Link; onClose: () => void; onRemoved: (link: Link) => void }) {
+  const form = useForm({
+    formKey: null,
+    initial: {},
+    onSubmit: () => tasksApi.removeLink(task.ref, link.id),
+    onSuccess: () => {
+      onRemoved(link);
+      onClose();
+    },
+  });
+  return createPortal(
+    <FormDialog
+      danger
+      form={form}
+      title="Remove this link?"
+      description={`${link.title || link.url} stays where it is; only the link from ${task.ref} goes.`}
+      submit="Remove link"
+      onClose={onClose}
+    />,
+    document.body,
+  );
+}
+
+/** The web pages a task links to; people who may edit the task can remove one. */
+function Links({ task, onRemoved }: { task: Task; onRemoved: (link: Link) => void }) {
+  const mayEdit = useMayWrite();
+  const [removing, setRemoving] = useState<Link | null>(null);
+  if (!task.links.length) return null;
+  return (
+    <section className="tasks-panel__section" aria-labelledby="tasks-links-title">
+      <h3 className="tasks-section-title" id="tasks-links-title">
+        Links <span className="tasks-group__count">{task.links.length}</span>
+      </h3>
+      <ul className="tasks-links">
+        {task.links.map((link) => (
+          <li key={link.id} className="tasks-link">
+            <a href={link.url} target="_blank" rel="noreferrer noopener" className="tasks-link__anchor">
+              {link.title || link.url}
+            </a>
+            {mayEdit ? <IconButton icon="trash" size="sm" label={`Remove link ${link.title || link.url}`} onClick={() => setRemoving(link)} /> : null}
+          </li>
+        ))}
+      </ul>
+      {removing ? <RemoveLink task={task} link={removing} onClose={() => setRemoving(null)} onRemoved={onRemoved} /> : null}
+    </section>
   );
 }
 
@@ -454,6 +513,15 @@ function Details({ task: initial, onClose, swallowEscape }: { task: Task; onClos
           </h3>
           <Description task={task} onEscape={swallowEscape} />
         </section>
+        <Links
+          task={task}
+          onRemoved={(link) => {
+            const next = { ...task, links: task.links.filter((other) => other.id !== link.id) };
+            setTask(next);
+            publish({ kind: "saved", task: next });
+            announce(`Removed a link from ${task.ref}`);
+          }}
+        />
         <Comments task={task} />
       </div>
       <Dialog
@@ -502,6 +570,8 @@ export function TaskPanel({ taskRef, onClose }: { taskRef: string; onClose: () =
       aria-label={title}
       tabIndex={-1}
       onCancel={(event) => {
+        // A dialog opened from the panel (a confirm, Edit labels) sends its Escape through React's tree too.
+        if (event.target !== event.currentTarget) return;
         event.preventDefault();
         if (escapeTaken.current) {
           escapeTaken.current = false;

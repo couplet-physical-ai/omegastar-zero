@@ -94,6 +94,7 @@ fn module_openapi_lists_supported_connections_operations() {
         "connections.request_access",
         "connections.request_approve",
         "connections.request_deny",
+        "connections.request_withdraw",
         "connections.requests_list",
         "connections.secret_set",
         "connections.update",
@@ -321,6 +322,7 @@ async fn create_pending_request(state: &AppState, requester: Actor, slug: &str) 
     assert_eq!(created["status"], "pending");
     assert_eq!(created["reason"].as_str().unwrap().len(), 2000);
     assert_eq!(created["can_decide"], false);
+    assert_eq!(created["can_withdraw"], true);
     created["id"].as_str().unwrap().to_owned()
 }
 
@@ -334,9 +336,11 @@ async fn assert_pending_request_views(
     let requester_view = request_list(state, requester.clone(), "pending").await;
     assert_eq!(requester_view.as_array().unwrap().len(), 1);
     assert_eq!(requester_view[0]["can_decide"], false);
+    assert_eq!(requester_view[0]["can_withdraw"], true);
 
     let direct_view = request_list(state, direct_approver, "pending").await;
     assert_eq!(direct_view[0]["can_decide"], true);
+    assert_eq!(direct_view[0]["can_withdraw"], false);
     let group_view = request_list(state, group_approver, "pending").await;
     assert_eq!(group_view.as_array().unwrap().len(), 1);
     let outsider_view = request_list(state, outsider, "pending").await;
@@ -454,6 +458,7 @@ async fn postgres_request_lifecycle_approves_and_denies_access() {
     let requester_view = request_list(&state, requester, "approved").await;
     assert_eq!(requester_view.as_array().unwrap().len(), 1);
     assert_eq!(requester_view[0]["can_decide"], false);
+    assert_eq!(requester_view[0]["can_withdraw"], false);
     assert_eq!(
         requester_view[0]["decided_by"],
         group_approver_id.to_string()
@@ -464,6 +469,70 @@ async fn postgres_request_lifecycle_approves_and_denies_access() {
     );
     deny_access_request(&state, admin, &connection).await;
 
+    drop(state);
+    temp.drop().await;
+}
+
+#[tokio::test]
+async fn postgres_requesters_withdraw_only_their_own_pending_requests() {
+    let Some(temp) = TempDb::create().await else {
+        return;
+    };
+    let state = attached(&temp.url).await;
+    let admin = user(Uuid::now_v7(), &["admin"]);
+    let requester_id = Uuid::now_v7();
+    cache_groups_for_test(requester_id, Vec::new()).await;
+    let connection = create_connection(&state, "https://files.example.test", "none").await;
+    let requester = user(requester_id, &["connections:read"]);
+    let response = request_access(&state, requester.clone(), &connection, "read", "Reports").await;
+    let id = json_response(response).await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let path = format!("/api/v1/connections/requests/{id}");
+    let by_admin = send_empty(&state, admin.clone(), Method::DELETE, path.as_str()).await;
+    assert_eq!(by_admin.status(), StatusCode::NOT_FOUND);
+    let withdrawn = send_empty(&state, requester.clone(), Method::DELETE, path.as_str()).await;
+    assert_eq!(withdrawn.status(), StatusCode::NO_CONTENT);
+    assert_eq!(
+        request_list(&state, admin.clone(), "pending").await,
+        json!([])
+    );
+    let again = send_empty(&state, requester.clone(), Method::DELETE, path.as_str()).await;
+    assert_eq!(again.status(), StatusCode::NOT_FOUND);
+    let response = request_access(&state, requester.clone(), &connection, "write", "Upload").await;
+    let decided = json_response(response).await["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let response = send_json(
+        &state,
+        admin.clone(),
+        Method::POST,
+        &format!("/api/v1/connections/requests/{decided}/deny"),
+        json!({}),
+    )
+    .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let late = send_empty(
+        &state,
+        requester,
+        Method::DELETE,
+        format!("/api/v1/connections/requests/{decided}"),
+    )
+    .await;
+    assert_eq!(late.status(), StatusCode::CONFLICT);
+    assert_eq!(
+        json_response(late).await["error"]["code"],
+        "request_already_decided"
+    );
+    let audits: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM omz.audit_log WHERE action = 'connections.request.withdraw'",
+    )
+    .fetch_one(state.db().unwrap().pool())
+    .await
+    .unwrap();
+    assert_eq!(audits, 1);
     drop(state);
     temp.drop().await;
 }

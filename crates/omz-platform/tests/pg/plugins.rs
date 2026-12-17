@@ -184,6 +184,60 @@ async fn bundles_are_versioned() {
     temp.drop().await;
 }
 
+#[tokio::test]
+async fn only_a_version_that_is_not_current_is_deleted() {
+    let Some(temp) = TempDb::create().await else {
+        return;
+    };
+    let app = app(&temp.url).await;
+    let admin = user(&["admin"]);
+    registered(&app, &admin).await;
+    let (status, _) = upload(&app, &admin, ("application/gzip", first_bundle())).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let (status, _) = upload(&app, &admin, form("bundle", &zip(&[("main.js", b"1")]))).await;
+    assert_eq!(status, StatusCode::CREATED);
+    let patch = json!({"current_version": "1.0.0"});
+    app.ok(&admin, "PATCH", BOARD, Some(patch)).await;
+    let current = app
+        .refusal(&admin, "DELETE", &format!("{VERSIONS}/1.0.0"), Value::Null)
+        .await;
+    assert_eq!(current, pair(StatusCode::CONFLICT, "version_current"));
+    let member = user(&["member"]);
+    let (status, _, _) = app
+        .raw(&member, "DELETE", &format!("{VERSIONS}/r2"), None)
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _, _) = app
+        .raw(&admin, "DELETE", &format!("{VERSIONS}/r2"), None)
+        .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+    let (status, _, _) = app
+        .raw(&admin, "DELETE", &format!("{VERSIONS}/r2"), None)
+        .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let left = app.get(&admin, BOARD).await;
+    assert_eq!(
+        (
+            &left["versions"][0]["version"],
+            left["versions"].as_array().map(Vec::len)
+        ),
+        (&json!("1.0.0"), Some(1))
+    );
+    let files: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM omz.platform_plugin_files WHERE plugin_id = 'acme.board' AND version = 'r2'",
+    )
+    .fetch_one(app.state.db().unwrap().pool())
+    .await
+    .unwrap();
+    assert_eq!(files, 0);
+    let actions = app.actions("platform/plugins/%").await;
+    assert_eq!(
+        actions.last().map(String::as_str),
+        Some("platform.plugin.version_delete")
+    );
+    temp.drop().await;
+}
+
 /// `acme.board` at version 1.0.0, enabled for the `builder` role; its ingest answer.
 async fn published(app: &App, admin: &Actor) -> Value {
     registered(app, admin).await;

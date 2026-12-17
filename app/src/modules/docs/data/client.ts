@@ -221,12 +221,16 @@ export function docsApi(t: DocsTransport, hooks: { unsure?(path: string): void }
     /** `scope: "page"`: this page only, where the request's grant_scope would land on an ancestor or the space. */
     grantRequest: (rid: string, level?: T.Level, scope?: "page") => post<T.AccessRequest>(`/access-requests/${enc(rid)}/grant`, { ...(level ? { level } : {}), ...(scope ? { scope } : {}) }),
     denyRequest: (rid: string) => post<T.AccessRequest>(`/access-requests/${enc(rid)}/deny`),
+    /** Takes back the caller's own pending request on the page; 204 whether or not there was one. */
+    withdrawRequest: (id: string) => del<unknown>(`${paths.page(id)}/access-requests`),
     // stars, watching
     star: (id: string, on: boolean) => (on ? put<{ starred: boolean }>(`${paths.page(id)}/star`, {}) : del<{ starred: boolean }>(`${paths.page(id)}/star`)),
     watch: (id: string, on: boolean) => (on ? put<{ watching: boolean }>(`${paths.page(id)}/watch`, {}) : del<{ watching: boolean }>(`${paths.page(id)}/watch`)),
     // versions
     versions: (id: string) => get<T.ListOut<T.Version>>(paths.versions(id)),
     nameVersion: (id: string, label: string) => post<T.Version>(paths.versions(id), { label }),
+    /** Takes the name off version `n`; the version stays. */
+    unnameVersion: (id: string, n: number) => del<T.Version>(`${paths.version(id, n)}/label`),
     version: (id: string, n: number) => get<T.VersionFull>(paths.version(id, n)),
     diff: (id: string, n: number, against: number | "head" = "head") => get<T.VersionDiff>(paths.diff(id, n, against)),
     /** Stored state (API.md §9): answers once what was applied is stored, 503 room_store_slow when not within 10 s. */

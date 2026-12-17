@@ -48,6 +48,10 @@ export function nameVersion(pageId: string, label: string): Promise<Version> {
   return mutate(cache, { run: () => docs().nameVersion(pageId, label.trim()), invalidate: [paths.versions(pageId)] });
 }
 
+export function unnameVersion(pageId: string, n: number): Promise<Version> {
+  return mutate(cache, { run: () => docs().unnameVersion(pageId, n), invalidate: [paths.versions(pageId)] });
+}
+
 /** The page goes back to version `n` (the server snapshots the head first); open editors get it through the room. */
 export function restoreVersion(pageId: string, n: number): Promise<{ content_rev: number | null; version: number } & WriteStored> {
   return mutate(cache, { run: () => docs().restoreVersion(pageId, n), invalidate: [paths.versions(pageId), paths.page(pageId)] });

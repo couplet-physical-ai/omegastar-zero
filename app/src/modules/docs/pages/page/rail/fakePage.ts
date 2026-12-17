@@ -128,6 +128,12 @@ function versionRoutes(s: FakeDocsServer, fx: PageFixtures, editable: Editable) 
   });
   s.on("POST", re(`/pages/${ID}/versions`), (m, b) => (notCut(editable(m[1]!)), meta(fx.addVersion(m[1]!, { kind: "named", label: String(b.label ?? "") }))));
   s.on("GET", re(`/pages/${ID}/versions/(\\d+)`), (m) => find(m[1]!, m[2]!));
+  s.on("DELETE", re(`/pages/${ID}/versions/(\\d+)/label`), (m) => {
+    editable(m[1]!);
+    const v = find(m[1]!, m[2]!);
+    v.label = null;
+    return meta(v);
+  });
   s.on("GET", re(`/pages/${ID}/versions/(\\d+)/diff`), (m) => {
     const v = find(m[1]!, m[2]!);
     const p = s.stored(m[1]!);

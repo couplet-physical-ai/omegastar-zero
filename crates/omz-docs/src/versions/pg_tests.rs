@@ -357,3 +357,62 @@ async fn editors_name_versions_that_keep_the_yjs_state() {
     assert_eq!(status, StatusCode::FORBIDDEN);
     db.close().await;
 }
+
+fn unname_request(page: Uuid, n: i32) -> Request<Body> {
+    Request::delete(format!("/api/v1/docs/pages/{page}/versions/{n}/label"))
+        .body(Body::empty())
+        .unwrap()
+}
+
+#[tokio::test]
+async fn editors_take_a_name_off_and_the_version_stays() {
+    let Some(db) = TestDb::create().await else {
+        return;
+    };
+    let (_, page) = setup(&db).await;
+    let (status, body) = db
+        .call(user(ANA, &RW), named_request(page, "Before review"))
+        .await;
+    assert_eq!(status, StatusCode::CREATED, "{body}");
+    let (status, _) = db.call(user(BO, &RW), unname_request(page, 4)).await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = db.call(user(CHEN, &RW), unname_request(page, 4)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _) = db
+        .call(user(ANA, &["docs:read"]), unname_request(page, 4))
+        .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    let (status, _) = db.call(user(ANA, &RW), unname_request(page, 9)).await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, body) = db.call(user(ANA, &RW), unname_request(page, 4)).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(
+        (
+            body["number"].clone(),
+            body["kind"].clone(),
+            body["label"].clone()
+        ),
+        (json!(4), json!("named"), Value::Null)
+    );
+    let (status, body) = db.call(user(ANA, &RW), unname_request(page, 4)).await;
+    assert_eq!(
+        (status, body["label"].clone()),
+        (StatusCode::OK, Value::Null)
+    );
+    let kept: (i64, String) = sqlx::query_as(
+        "SELECT count(*), max(title) FROM omz.docs_page_versions WHERE page_id = $1",
+    )
+    .bind(page)
+    .fetch_one(&db.pool())
+    .await
+    .unwrap();
+    assert_eq!(kept, (4, "Plan 3".to_owned()), "history stays");
+    let audits: Vec<Value> =
+        sqlx::query_scalar("SELECT data FROM omz.audit_log WHERE action = 'docs.version_unnamed'")
+            .fetch_all(&db.pool())
+            .await
+            .unwrap();
+    assert_eq!(audits.len(), 1);
+    assert_eq!(audits[0]["label"], json!("Before review"));
+    db.close().await;
+}

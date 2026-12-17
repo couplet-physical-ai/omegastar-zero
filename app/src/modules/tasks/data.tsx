@@ -23,6 +23,8 @@ export function readEvent(data: unknown): { change: TaskChange | "fetch" | null;
   const [object, verb] = data.kind.split(".");
   if (object === "task" && data.task_id) return { change: verb === "deleted" ? { kind: "deleted", task: { id: data.task_id } } : "fetch", lists: false };
   if (object === "comment" && data.task_id) return { change: { kind: "comments", taskId: data.task_id }, lists: false };
+  // A renamed or deleted label changes the tasks that carry it.
+  if (object === "label" && verb !== "created") return { change: { kind: "reload" }, lists: true };
   return { change: null, lists: object === "project" || object === "label" };
 }
 
@@ -38,6 +40,7 @@ export interface TasksData {
   addProject: (project: Project) => void;
   removeProject: (id: string) => void;
   addLabel: (label: Label) => void;
+  removeLabel: (id: string) => void;
   publish: (change: TaskChange) => void;
   subscribe: (listener: (change: TaskChange) => void) => () => void;
   /** Opens a task's panel; the panel gives focus back to the element that had it. */
@@ -112,6 +115,7 @@ export function TasksProvider({
       addProject: (project) => setProjects((all) => [...all.filter((other) => other.id !== project.id), project]),
       removeProject: (id) => setProjects((all) => all.filter((other) => other.id !== id)),
       addLabel: (label) => setLabels((all) => [...all.filter((other) => other.id !== label.id), label]),
+      removeLabel: (id) => setLabels((all) => all.filter((other) => other.id !== id)),
       publish: (change) => {
         for (const listener of listeners.current) listener(change);
       },

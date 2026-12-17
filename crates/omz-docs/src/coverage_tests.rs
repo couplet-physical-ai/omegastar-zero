@@ -58,6 +58,11 @@ const TABLE: &[(&str, &str, &str)] = &[
         "/pages/{id}/access-requests",
         "docs.access_request_create",
     ),
+    (
+        "DELETE",
+        "/pages/{id}/access-requests",
+        "docs.access_request_withdraw",
+    ),
     ("GET", "/access-requests", "docs.access_requests_list"),
     (
         "POST",
@@ -79,6 +84,11 @@ const TABLE: &[(&str, &str, &str)] = &[
     ("DELETE", "/reactions", "docs.reaction_remove"),
     ("GET", "/pages/{id}/versions", "docs.revisions_list"),
     ("POST", "/pages/{id}/versions", "docs.revision_create"),
+    (
+        "DELETE",
+        "/pages/{id}/versions/{n}/label",
+        "docs.revision_unname",
+    ),
     ("GET", "/pages/{id}/versions/{n}", "docs.revision_get"),
     ("GET", "/pages/{id}/versions/{n}/diff", "docs.revision_diff"),
     (
@@ -257,7 +267,7 @@ fn the_operations_are_exactly_the_table() {
         missing.is_empty() && extra.is_empty(),
         "missing {missing:?}, not in the table {extra:?}"
     );
-    assert_eq!(TABLE.len(), 82);
+    assert_eq!(TABLE.len(), 84);
 }
 
 #[test]

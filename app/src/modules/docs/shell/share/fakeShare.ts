@@ -209,6 +209,11 @@ export function installShareRoutes(s: FakeDocsServer): ShareFake {
     if (s.pages.has(m[1]!)) f.addRequest(m[1]!, s.me, (b.level as Level) ?? "view", typeof b.message === "string" ? b.message : undefined);
     return { requested: true };
   });
+  s.on("DELETE", new RegExp(`^/pages/${id}/access-requests$`), (m) => {
+    record(`DELETE /pages/${m[1]}/access-requests`, {});
+    f.requests = f.requests.filter((r) => !(r.page?.id === m[1] && r.person.id === s.me.id && r.status === "pending"));
+    return null;
+  });
   const scopeOf = (r: AccessRequest): AccessRequest["grant_scope"] => {
     if (!r.page) return { kind: "space", page: null, space: r.space };
     const from = source(r.page.id);

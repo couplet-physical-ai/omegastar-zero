@@ -112,6 +112,7 @@ Besides these, every server answers `GET /healthz`, `GET /api/modules`, `PATCH /
 | `connections.request_access` | POST | `/api/v1/connections/requests` | Request access to a service |
 | `connections.request_approve` | POST | `/api/v1/connections/requests/{id}/approve` | Approve an access request and create its grant |
 | `connections.request_deny` | POST | `/api/v1/connections/requests/{id}/deny` | Deny an access request |
+| `connections.request_withdraw` | DELETE | `/api/v1/connections/requests/{id}` | Withdraw your own pending access request |
 | `connections.requests_list` | GET | `/api/v1/connections/requests` | List requests visible to the caller |
 | `connections.secret_set` | PUT | `/api/v1/connections/{slug}/secret` | Replace the encrypted upstream secret |
 | `connections.update` | PUT | `/api/v1/connections/{slug}` | Update service metadata |
@@ -141,6 +142,7 @@ Besides these, every server answers `GET /healthz`, `GET /api/modules`, `PATCH /
 
 | Operation | Method | Path | Summary |
 |-----------|--------|------|---------|
+| `docs.access_request_withdraw` | DELETE | `/api/v1/docs/pages/{id}/access-requests` | Withdraw your pending access request on a page |
 | `docs.attachment_get` | GET | `/api/v1/docs/attachments/{id}` | Download an attachment with its content type |
 | `docs.attachment_upload` | POST | `/api/v1/docs/pages/{id}/attachments` | Upload a page attachment up to 20 MiB |
 | `docs.comment_create` | POST | `/api/v1/docs/pages/{id}/comments` | Add a page comment |
@@ -156,6 +158,7 @@ Besides these, every server answers `GET /healthz`, `GET /api/modules`, `PATCH /
 | `docs.page_trash` | DELETE | `/api/v1/docs/pages/{id}` | Move a page and its descendants to trash |
 | `docs.page_update` | PUT | `/api/v1/docs/pages/{id}` | Save a page with optimistic version checking |
 | `docs.recent_list` | GET | `/api/v1/docs/me/recent` | List recently viewed pages |
+| `docs.revision_unname` | DELETE | `/api/v1/docs/pages/{id}/versions/{n}/label` | Take the name off a saved version |
 | `docs.revision_restore` | POST | `/api/v1/docs/pages/{id}/revisions/{version}/restore` | Restore a saved page revision |
 | `docs.revisions_list` | GET | `/api/v1/docs/pages/{id}/revisions` | List a page's versions, the current one first and marked current |
 | `docs.search` | GET | `/api/v1/docs/search` | Search visible pages by title and plain text, best match first |
@@ -245,6 +248,7 @@ Each installed service module adds its own operations, with ids `<module>.<name>
 | `platform.plugins.put` | PUT | `/api/v1/platform/plugins/{id}` | Register a plugin, or rename it (admin) |
 | `platform.plugins.update` | PATCH | `/api/v1/platform/plugins/{id}` | Enable or disable a plugin, set its audience or its current version (admin) |
 | `platform.plugins.version_add` | POST | `/api/v1/platform/plugins/{id}/versions` | Add a version: a remote entry URL (JSON) or a built .zip / .tar.gz bundle (multipart field bundle, or the raw body); it becomes current (admin) |
+| `platform.plugins.version_delete` | DELETE | `/api/v1/platform/plugins/{id}/versions/{version}` | Delete one version of a plugin; the current version cannot be deleted (admin) |
 | `platform.settings.get` | GET | `/api/v1/platform/settings/{key}` | Get one platform setting |
 | `platform.settings.list` | GET | `/api/v1/platform/settings` | List the platform settings with their values and schemas |
 | `platform.settings.reset` | DELETE | `/api/v1/platform/settings/{key}` | Reset a platform setting to its default (admin) |

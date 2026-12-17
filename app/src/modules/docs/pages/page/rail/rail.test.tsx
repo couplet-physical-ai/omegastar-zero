@@ -48,6 +48,14 @@ function Rail({ id, tab, ...extra }: { id: string; tab: RailTab } & Extra) {
   );
 }
 
+// The shared confirm is a native <dialog>, which jsdom opens only by attribute.
+function openDialog(this: HTMLDialogElement) {
+  this.setAttribute("open", "");
+}
+function closeDialog(this: HTMLDialogElement) {
+  this.removeAttribute("open");
+}
+
 const para = (id: string, text: string) => ({ type: "paragraph", attrs: { blockId: id }, content: [{ type: "text", text }] });
 
 beforeEach(() => {
@@ -347,15 +355,41 @@ describe("History", () => {
     expect((restore as HTMLButtonElement).disabled).toBe(true);
   });
 
+  it("takes the name off a named version after asking, and the version stays", async () => {
+    HTMLDialogElement.prototype.showModal ??= openDialog;
+    HTMLDialogElement.prototype.close ??= closeDialog;
+    const p = s.addPage("ENG", "Runbook");
+    fx.addVersion(p.id);
+    fx.addVersion(p.id, { kind: "named", label: "Signed off" });
+    render(<Rail id={p.id} tab="history" />);
+    fireEvent.click(await screen.findByRole("button", { name: /^Version 1/ }));
+    const plain = await screen.findByRole("region", { name: "Version 1" });
+    expect(within(plain).queryByRole("button", { name: "Remove name" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Signed off/ }));
+    const named = await screen.findByRole("region", { name: "Signed off" });
+    fireEvent.click(within(named).getByRole("button", { name: "Remove name" }));
+    const confirm = await screen.findByRole("alertdialog", { name: "Remove the name “Signed off”?" });
+    fireEvent.click(within(confirm).getByRole("button", { name: "Remove name" }));
+    await waitFor(() => expect(s.calls).toContain(`DELETE /pages/${p.id}/versions/2/label`));
+    const kept = await screen.findByRole("region", { name: "Version 2" });
+    expect(within(kept).queryByRole("button", { name: "Remove name" })).toBeNull();
+    await screen.findByRole("button", { name: /^Version 2/ });
+    expect(fx.versions.get(p.id)?.map((v) => v.number)).toEqual([2, 1]);
+  });
+
   it("view access can't restore or name versions", async () => {
     s.addSpace("OPS", "Operations", "view");
     const p = s.addPage("OPS", "Runbook");
     fx.addVersion(p.id);
+    fx.addVersion(p.id, { kind: "named", label: "Signed off" });
     render(<Rail id={p.id} tab="history" />);
     fireEvent.click(await screen.findByRole("button", { name: /Version 1/ }));
     await screen.findByRole("region", { name: "Version 1" });
     expect(screen.queryByRole("button", { name: "Restore this version" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Name this version" })).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /^Signed off/ }));
+    const named = await screen.findByRole("region", { name: "Signed off" });
+    expect(within(named).queryByRole("button", { name: "Remove name" })).toBeNull();
   });
 });
 

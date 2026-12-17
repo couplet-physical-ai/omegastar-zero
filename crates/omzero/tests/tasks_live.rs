@@ -489,6 +489,140 @@ mod tests {
         data_dir: PathBuf,
     }
 
+    /// Workspace labels are renamed, recoloured and deleted, and a link comes off a task, over the CLI and MCP.
+    /// The task that carries the label changes with it, and deleting the label takes it off the task.
+    async fn labels_and_links(live: &Live, workspace: &str, reference: &str) {
+        let made = mcp(
+            live,
+            MEMBER_KEY,
+            &[
+                (
+                    "tasks_label_create",
+                    json!({"workspace": workspace, "body": {"name": "bug", "color": "#b83a32"}}),
+                ),
+                (
+                    "tasks_label_create",
+                    json!({"workspace": workspace, "body": {"name": "ui", "color": "#2f807d"}}),
+                ),
+                (
+                    "tasks_link_add",
+                    json!({"task": reference, "body": {"url": "https://example.org/pour", "title": "Pour plan"}}),
+                ),
+            ],
+        )
+        .await;
+        let bug = structured(&made[0])["id"].as_str().unwrap().to_owned();
+        let link = structured(&made[2])["id"].as_str().unwrap().to_owned();
+        cli(
+            live,
+            MEMBER_KEY,
+            &["tasks", "label-attach", reference, &bug],
+        )
+        .await
+        .unwrap();
+        let labels = cli(live, MEMBER_KEY, &["tasks", "labels", workspace])
+            .await
+            .unwrap();
+        let counts: Vec<(&Value, &Value)> = labels["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|label| (&label["name"], &label["task_count"]))
+            .collect();
+        assert_eq!(
+            counts,
+            [(&json!("bug"), &json!(1)), (&json!("ui"), &json!(0))],
+            "{labels}"
+        );
+        let update = |data: Value| {
+            let bug = bug.clone();
+            async move {
+                cli(
+                    live,
+                    MEMBER_KEY,
+                    &[
+                        "tasks",
+                        "label-update",
+                        workspace,
+                        &bug,
+                        "--data",
+                        &data.to_string(),
+                    ],
+                )
+                .await
+            }
+        };
+        let taken = update(json!({"name": "ui"})).await.unwrap_err();
+        assert!(taken.contains("label_exists"), "{taken}");
+        let renamed = update(json!({"name": "defect", "color": "#3f6fb5"}))
+            .await
+            .unwrap();
+        assert_eq!(
+            (&renamed["id"], &renamed["name"], &renamed["color"]),
+            (&json!(bug), &json!("defect"), &json!("#3f6fb5")),
+            "{renamed}"
+        );
+        removals(live, workspace, reference, &bug, &link).await;
+    }
+
+    /// The renamed label and the link are on the task; then the link comes off over the CLI and the label is
+    /// deleted over MCP, which takes it off the task too.
+    async fn removals(live: &Live, workspace: &str, reference: &str, bug: &str, link: &str) {
+        let carried = cli(live, MEMBER_KEY, &["tasks", "get", reference])
+            .await
+            .unwrap();
+        assert_eq!(
+            carried["labels"],
+            json!([{"id": bug, "name": "defect", "color": "#3f6fb5"}]),
+            "{carried}"
+        );
+        assert_eq!(carried["links"][0]["id"], json!(link), "{carried}");
+        cli(live, MEMBER_KEY, &["tasks", "link-remove", reference, link])
+            .await
+            .unwrap();
+        let gone = mcp(
+            live,
+            MEMBER_KEY,
+            &[
+                (
+                    "tasks_label_delete",
+                    json!({"workspace": workspace, "label": bug}),
+                ),
+                ("tasks_get", json!({"task": reference})),
+                ("tasks_labels", json!({"workspace": workspace})),
+            ],
+        )
+        .await;
+        assert_eq!(gone[0]["isError"], json!(false), "{gone:?}");
+        let task = structured(&gone[1]);
+        assert_eq!(
+            (&task["labels"], &task["links"]),
+            (&json!([]), &json!([])),
+            "{task}"
+        );
+        let left: Vec<&Value> = structured(&gone[2])["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|label| &label["name"])
+            .collect();
+        assert_eq!(left, [&json!("ui")]);
+        let actions: Vec<String> = sqlx::query_scalar(
+            "SELECT action FROM omz.audit_log WHERE action LIKE 'tasks.l%' ORDER BY id",
+        )
+        .fetch_all(&live.pool)
+        .await
+        .unwrap();
+        assert_eq!(
+            actions,
+            [
+                "tasks.label.update",
+                "tasks.link.remove",
+                "tasks.label.delete"
+            ]
+        );
+    }
+
     /// Everything between starting the engine and removing it.
     #[expect(
         clippy::too_many_lines,
@@ -636,6 +770,7 @@ mod tests {
         assert!(actors.contains(&&json!(ADMIN)), "{activity}");
         let mine = cli(&live, MEMBER_KEY, &["tasks", "mine"]).await.unwrap();
         assert_eq!(mine["items"][0]["ref"], json!(reference), "{mine}");
+        labels_and_links(&live, &workspace, &reference).await;
 
         // A member may not run the admin operations, over either path; the admin may.
         let refused = cli(&live, MEMBER_KEY, &["tasks", "admin-status"])

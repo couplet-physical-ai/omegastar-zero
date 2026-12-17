@@ -395,7 +395,7 @@ echo '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"whoami","a
 
 ## Docs
 
-Docs has 82 operations, and each one is a tool. The tools turn on with the Docs module and act as the caller, so a page the caller cannot open is a `404` for the agent too. Writes made through MCP are marked as agent calls in the audit log.
+Docs has 84 operations, and each one is a tool. The tools turn on with the Docs module and act as the caller, so a page the caller cannot open is a `404` for the agent too. Writes made through MCP are marked as agent calls in the audit log.
 
 ### Editing by block id
 
@@ -492,6 +492,7 @@ Routes are under `/api/v1/docs`. The CLI column is the same operation as a comma
 |  | `docs.page_access_update` | `docs_page_access_update` | `omzero docs page access update <id>` | PUT `/pages/{id}/access` | Restrict a page or make it inherit again. |
 |  | `docs.principals_list` | `docs_principals_list` | `omzero docs principals list` | GET `/principals` | List the principals a grant can name. |
 |  | `docs.access_request_create` | `docs_access_request_create` | `omzero docs access request create <id>` | POST `/pages/{id}/access-requests` | Ask for access to a page. |
+|  | `docs.access_request_withdraw` | `docs_access_request_withdraw` | `omzero docs access request withdraw <id>` | DELETE `/pages/{id}/access-requests` | Withdraw your pending access request on a page. |
 |  | `docs.access_requests_list` | `docs_access_requests_list` | `omzero docs access requests list` | GET `/access-requests` | List access requests you can decide. |
 |  | `docs.access_request_grant` | `docs_access_request_grant` | `omzero docs access request grant <id>` | POST `/access-requests/{id}/grant` | Grant an access request. |
 |  | `docs.access_request_deny` | `docs_access_request_deny` | `omzero docs access request deny <id>` | POST `/access-requests/{id}/deny` | Deny an access request. |
@@ -505,6 +506,7 @@ Routes are under `/api/v1/docs`. The CLI column is the same operation as a comma
 |  | `docs.reaction_remove` | `docs_reaction_remove` | `omzero docs reaction remove` | DELETE `/reactions` | Take back your emoji reaction. |
 | Versions | `docs.revisions_list` | `docs_revisions_list` | `omzero docs revisions list <id>` | GET `/pages/{id}/versions` | List a page's saved versions, newest first. |
 |  | `docs.revision_create` | `docs_revision_create` | `omzero docs revision create <id>` | POST `/pages/{id}/versions` | Save the page's current content as a named version. |
+|  | `docs.revision_unname` | `docs_revision_unname` | `omzero docs revision unname <id> <n>` | DELETE `/pages/{id}/versions/{n}/label` | Take the name off a saved version. |
 |  | `docs.revision_get` | `docs_revision_get` | `omzero docs revision get <id> <n>` | GET `/pages/{id}/versions/{n}` | Read one saved version of a page as JSON, Markdown, HTML or text. |
 |  | `docs.revision_diff` | `docs_revision_diff` | `omzero docs revision diff <id> <n>` | GET `/pages/{id}/versions/{n}/diff` | Compare a saved version with another version or the current page. |
 |  | `docs.revision_restore` | `docs_revision_restore` | `omzero docs revision restore <id> <n>` | POST `/pages/{id}/versions/{n}/restore` | Restore a saved version's content onto the page. |

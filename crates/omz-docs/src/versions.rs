@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use axum::extract::{Path, Query, State};
 use axum::http::StatusCode;
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use axum::{Json, Router};
 use chrono::{DateTime, Utc};
 use omz_core::page::{ListQuery, Page};
@@ -29,7 +29,7 @@ mod snapshot;
 
 pub use query::{DiffQuery, ReadFormat, VersionQuery, VersionsQuery};
 pub use restore::{RESTORED, Restored, restore};
-pub use snapshot::{Snap, before_write, named};
+pub use snapshot::{Snap, before_write, named, unname};
 
 /// Longest version label, in characters.
 pub const MAX_LABEL: usize = 200;
@@ -99,6 +99,7 @@ pub struct Diff {
     paths(
         versions_get,
         version_create,
+        version_unname,
         version_get,
         version_diff,
         restore::version_restore
@@ -124,6 +125,10 @@ pub(crate) fn routes(state: AppState) -> Router {
             get(versions_get).post(version_create),
         )
         .route("/api/v1/docs/pages/{id}/versions/{n}", get(version_get))
+        .route(
+            "/api/v1/docs/pages/{id}/versions/{n}/label",
+            delete(version_unname),
+        )
         .route(
             "/api/v1/docs/pages/{id}/versions/{n}/diff",
             get(version_diff),
@@ -172,6 +177,23 @@ async fn version_create(
     named(&state, &caller, id, &label)
         .await
         .map(|version| (StatusCode::CREATED, Json(version)))
+}
+
+#[utoipa::path(delete, path = "/api/v1/docs/pages/{id}/versions/{n}/label", operation_id = "docs.revision_unname",
+    tag = "docs", summary = "Take the name off a saved version",
+    description = "Clears version n's label. The version itself, its content and its place in the history stay as they \
+were; only the name goes. A version without a name answers as it is. Needs edit on the page; writes an audit row. \
+Returns the version. Errors: 403 without docs:write or edit, 404 for a page you cannot view or a version it does not \
+have, 409 for a page in an archived space.",
+    params(("id" = Uuid, Path, description = "Page id"), ("n" = i32, Path, description = "Version number")),
+    responses((status = 200, body = Version)))]
+async fn version_unname(
+    State(state): State<AppState>,
+    caller: Caller,
+    Path((id, n)): Path<(Uuid, i32)>,
+) -> Result<Json<Version>> {
+    caller.write()?;
+    unname(&state, &caller, id, n).await.map(Json)
 }
 
 #[utoipa::path(get, path = "/api/v1/docs/pages/{id}/versions/{n}", operation_id = "docs.revision_get", tag = "docs",

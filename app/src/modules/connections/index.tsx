@@ -81,6 +81,8 @@ interface RequestRow {
   status: "pending" | "approved" | "denied";
   created_at: string;
   can_decide: boolean;
+  /** The caller asked and it is still pending. */
+  can_withdraw: boolean;
 }
 
 interface GrantRow {
@@ -146,6 +148,7 @@ export default function ConnectionsPage() {
     return () => window.removeEventListener("popstate", follow);
   }, []);
   const [requestSlug, setRequestSlug] = useState<string | null>(null);
+  const [withdrawing, setWithdrawing] = useState<RequestRow | null>(null);
   const [editing, setEditing] = useState<{ slug: string | null; initial: ConnectionValues } | null>(null);
   const [deleting, setDeleting] = useState<Connection | null>(null);
   const [loading, setLoading] = useState(true);
@@ -299,7 +302,7 @@ export default function ConnectionsPage() {
             onRemove={setDeleting}
           />
         ) : section === "approvals" ? (
-          <RequestsView requests={requests} onDecide={(row, decision) => void decide(row, decision)} />
+          <RequestsView requests={requests} onDecide={(row, decision) => void decide(row, decision)} onWithdraw={setWithdrawing} />
         ) : section === "grants" ? (
           <GrantsView grants={grants} groups={groups} onRevoke={(grant) => void revoke(grant)} />
         ) : (
@@ -330,6 +333,18 @@ export default function ConnectionsPage() {
           onSent={() => {
             setRequestSlug(null);
             toast({ message: "Access request sent", tone: "ok" });
+            void refresh();
+          }}
+        />
+      ) : null}
+
+      {withdrawing ? (
+        <WithdrawDialog
+          request={withdrawing}
+          onClose={() => setWithdrawing(null)}
+          onWithdrawn={() => {
+            setWithdrawing(null);
+            toast({ message: "Request withdrawn", tone: "ok" });
             void refresh();
           }}
         />
@@ -366,6 +381,25 @@ export default function ConnectionsPage() {
         </Dialog>
       ) : null}
     </section>
+  );
+}
+
+function WithdrawDialog({ request, onClose, onWithdrawn }: { request: RequestRow; onClose: () => void; onWithdrawn: () => void }) {
+  const form = useForm({
+    formKey: null,
+    initial: {},
+    onSubmit: () => api.del(`${root}/requests/${request.id}`),
+    onSuccess: onWithdrawn,
+  });
+  return (
+    <FormDialog
+      danger
+      form={form}
+      title={`Withdraw your request for ${request.connection_slug}?`}
+      description="The approvers won't see it any more. You can ask again later."
+      submit="Withdraw request"
+      onClose={onClose}
+    />
   );
 }
 
@@ -546,7 +580,7 @@ function CatalogueView({
   );
 }
 
-function RequestsView({ requests, onDecide }: { requests: RequestRow[]; onDecide: (request: RequestRow, decision: "approve" | "deny") => void }) {
+function RequestsView({ requests, onDecide, onWithdraw }: { requests: RequestRow[]; onDecide: (request: RequestRow, decision: "approve" | "deny") => void; onWithdraw: (request: RequestRow) => void }) {
   const columns: Column<RequestRow>[] = [
     { key: "service", header: "Service", render: (row) => row.connection_slug },
     { key: "level", header: "Level", render: (row) => row.level },
@@ -556,10 +590,15 @@ function RequestsView({ requests, onDecide }: { requests: RequestRow[]; onDecide
     {
       key: "actions",
       header: "",
-      render: (row) => row.can_decide && row.status === "pending" ? (
+      render: (row) => (row.can_decide && row.status === "pending") || row.can_withdraw ? (
         <span className="connections-row-actions">
-          <Button size="sm" variant="ghost" onClick={() => onDecide(row, "approve")}>Approve</Button>
-          <Button size="sm" variant="ghost" onClick={() => onDecide(row, "deny")}>Deny</Button>
+          {row.can_decide && row.status === "pending" ? (
+            <>
+              <Button size="sm" variant="ghost" onClick={() => onDecide(row, "approve")}>Approve</Button>
+              <Button size="sm" variant="ghost" onClick={() => onDecide(row, "deny")}>Deny</Button>
+            </>
+          ) : null}
+          {row.can_withdraw ? <Button size="sm" variant="ghost" onClick={() => onWithdraw(row)}>Withdraw</Button> : null}
         </span>
       ) : null,
     },

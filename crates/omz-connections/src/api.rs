@@ -54,6 +54,10 @@ pub(crate) fn routes(state: AppState) -> Router {
         )
         .route("/api/v1/connections/requests/{id}/deny", post(deny_request))
         .route(
+            "/api/v1/connections/requests/{id}",
+            delete(withdraw_request),
+        )
+        .route(
             "/api/v1/connections/grants",
             get(list_grants).post(create_grant),
         )
@@ -440,7 +444,11 @@ pub(crate) async fn create_request(
     notices::requested(&state, &row).await;
     Ok((
         StatusCode::CREATED,
-        Json(request_data(row, RequestVisibility::Requester)?),
+        Json(request_data(
+            row,
+            RequestVisibility::Requester,
+            Some(requester),
+        )?),
     ))
 }
 
@@ -485,7 +493,7 @@ pub(crate) async fn list_requests(
             } else {
                 RequestVisibility::Requester
             };
-            visible.push(request_data(row, visibility)?);
+            visible.push(request_data(row, visibility, requester)?);
         }
     }
     Ok(Json(RequestPage {
@@ -562,6 +570,7 @@ pub(crate) async fn approve_request(
     Ok(Json(request_data(
         updated_request,
         RequestVisibility::Approver,
+        Some(decider),
     )?))
 }
 
@@ -615,7 +624,57 @@ pub(crate) async fn deny_request(
     Ok(Json(request_data(
         updated_request,
         RequestVisibility::Approver,
+        Some(decider),
     )?))
+}
+
+#[utoipa::path(
+    delete,
+    path = "/api/v1/connections/requests/{id}",
+    operation_id = "connections.request_withdraw",
+    tag = "connections",
+    summary = "Withdraw your own pending access request",
+    description = "Only the person who asked, and only while the request is pending: a decided request answers 409 request_already_decided. Anyone else gets 404.",
+    params(("id" = Uuid, Path, description = "Request id")),
+    responses((status = 204, description = "Withdrawn"))
+)]
+pub(crate) async fn withdraw_request(
+    State(state): State<AppState>,
+    actor: Actor,
+    Path(id): Path<Uuid>,
+) -> Result<StatusCode> {
+    actor.require("connections:read")?;
+    let requester = require_person(&actor)?;
+    let request = find_request(&state, id).await?;
+    if request.requester != requester {
+        return Err(Error::NotFound {
+            what: "access request",
+        });
+    }
+    if request.status != "pending" {
+        return Err(request_decided());
+    }
+    let mut transaction = state.db()?.pool().begin().await?;
+    let gone = sqlx::query(
+        "DELETE FROM omz.connections_requests WHERE id = $1 AND requester = $2 AND status = 'pending'",
+    )
+    .bind(id)
+    .bind(requester)
+    .execute(&mut *transaction)
+    .await?;
+    if gone.rows_affected() == 0 {
+        return Err(request_decided());
+    }
+    audit::record(
+        &mut *transaction,
+        &actor,
+        "connections.request.withdraw",
+        &format!("request:{id}"),
+        &json!({"connection": request.connection_slug, "level": request.level}),
+    )
+    .await?;
+    transaction.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Debug, Deserialize)]
@@ -926,8 +985,14 @@ enum RequestVisibility {
     Approver,
 }
 
-fn request_data(row: RequestRow, visibility: RequestVisibility) -> Result<AccessRequest> {
+fn request_data(
+    row: RequestRow,
+    visibility: RequestVisibility,
+    caller: Option<Uuid>,
+) -> Result<AccessRequest> {
+    let can_withdraw = caller == Some(row.requester) && row.status == "pending";
     Ok(AccessRequest {
+        can_withdraw,
         id: row.id,
         requester: row.requester,
         connection_id: row.connection_id,

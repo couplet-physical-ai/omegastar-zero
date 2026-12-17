@@ -12,7 +12,7 @@ mod settings;
 
 use axum::Router;
 use axum::extract::DefaultBodyLimit;
-use axum::routing::{get, post};
+use axum::routing::{delete, get, post};
 use omz_core::{AppState, ModuleSpec, Result};
 use sqlx::migrate::Migrator;
 use utoipa::OpenApi as _;
@@ -74,6 +74,7 @@ static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
         plugins::http::patch,
         plugins::http::delete,
         plugins::http::add_version,
+        plugins::http::delete_version,
         settings::list,
         settings::get,
         settings::set,
@@ -167,6 +168,10 @@ fn routes(state: AppState) -> Router {
             "/api/v1/platform/plugins/{id}/versions",
             post(plugins::http::add_version).layer(DefaultBodyLimit::max(MAX_UPLOAD)),
         )
+        .route(
+            "/api/v1/platform/plugins/{id}/versions/{version}",
+            delete(plugins::http::delete_version),
+        )
         .route("/plugins/{id}/{*path}", get(plugins::http::file))
         .route("/api/v1/platform/settings", get(settings::list))
         .route(
@@ -223,6 +228,7 @@ mod tests {
             "platform.plugins.put",
             "platform.plugins.update",
             "platform.plugins.version_add",
+            "platform.plugins.version_delete",
             "platform.settings.get",
             "platform.settings.list",
             "platform.settings.reset",

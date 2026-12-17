@@ -38,6 +38,7 @@ use crate::watch;
         watch::space_watch,
         watch::space_unwatch,
         access_requests::access_request_create,
+        access_requests::access_request_withdraw,
         access_requests::access_requests_list,
         access_requests::access_request_grant,
         access_requests::access_request_deny
@@ -98,7 +99,8 @@ pub fn routes(state: AppState) -> Router {
         )
         .route(
             "/api/v1/docs/pages/{id}/access-requests",
-            post(access_requests::access_request_create),
+            post(access_requests::access_request_create)
+                .delete(access_requests::access_request_withdraw),
         )
         .route(
             "/api/v1/docs/access-requests",
@@ -139,7 +141,7 @@ mod tests {
 
     use super::{Operations, ReplacesV1, replaces_v1, routes};
 
-    const OPS: [&str; 16] = [
+    const OPS: [&str; 17] = [
         "docs.comments_list",
         "docs.comment_create",
         "docs.comment_update",
@@ -153,6 +155,7 @@ mod tests {
         "docs.space_watch",
         "docs.space_unwatch",
         "docs.access_request_create",
+        "docs.access_request_withdraw",
         "docs.access_requests_list",
         "docs.access_request_grant",
         "docs.access_request_deny",
@@ -197,6 +200,7 @@ mod tests {
             ("PUT", format!("/api/v1/docs/pages/{id}/watch")),
             ("DELETE", "/api/v1/docs/spaces/ENG/watch".to_owned()),
             ("POST", format!("/api/v1/docs/pages/{id}/access-requests")),
+            ("DELETE", format!("/api/v1/docs/pages/{id}/access-requests")),
             ("GET", "/api/v1/docs/access-requests".to_owned()),
             ("POST", format!("/api/v1/docs/access-requests/{id}/grant")),
             ("POST", format!("/api/v1/docs/access-requests/{id}/deny")),
