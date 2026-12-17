@@ -1,6 +1,6 @@
 [package]
 name = "omz-sign"
-version = "0.2.4"
+version = "0.2.5"
 description = "Omegastar Zero Sign module: runs Documenso Community Edition as a separate service and serves the Sign API"
 license = "Apache-2.0"
 publish = false
