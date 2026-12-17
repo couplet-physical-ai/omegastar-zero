@@ -86,7 +86,7 @@ function ShareRow({ share, now, onRevoke }: { share: Share; now: number; onRevok
       <code className="sign-links__url">{share.url}</code>
       {dead ? null : (
         <span className="sign-links__actions">
-          <CopyLink text={share.url} label={`Copy share link expiring ${formatDateTime(share.expires_at)}`} />
+          <CopyLink text={share.url} label={`Copy link to the share expiring ${formatDateTime(share.expires_at)}`} />
           <Button size="sm" variant="ghost" onClick={onRevoke}>
             Revoke
           </Button>
