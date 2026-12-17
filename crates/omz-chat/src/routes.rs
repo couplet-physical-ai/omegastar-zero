@@ -4,15 +4,15 @@ use std::fmt::Debug;
 use crate::api::{
     ProxyRequest, authenticated_request, ensure_up, proxy_request, retry_after, upstream,
 };
-use crate::storage;
 use crate::zulip::{json_response, send_form, send_json, server_realm_name};
+use crate::{channels, storage};
 use axum::body::{Body, Bytes, to_bytes};
 use axum::extract::State;
 use axum::http::header::{CONTENT_LENGTH, CONTENT_TYPE, LOCATION};
 use axum::http::{HeaderMap, HeaderValue, Method, Request, StatusCode};
 use axum::middleware::map_response;
 use axum::response::Response;
-use axum::routing::{any, get, post};
+use axum::routing::{any, delete, get, post};
 use axum::{Json, Router};
 use omz_core::{Actor, AppState, Error, Result};
 use serde::{Deserialize, Serialize};
@@ -27,6 +27,11 @@ pub(super) fn router(state: AppState) -> Router {
         .route("/api/v1/chat-send", post(chat_send))
         .route("/api/v1/chat-messages", post(chat_messages))
         .route("/api/v1/chat-channels", get(chat_channels))
+        .route("/api/v1/chat-channels/{id}", delete(channels::archive))
+        .route(
+            "/api/v1/chat-channels/{id}/unarchive",
+            post(channels::unarchive),
+        )
         .route("/api/v1/chat/{*path}", any(proxy_api))
         .route("/chat/user_uploads/{*path}", get(proxy_media))
         .route("/chat/user_avatars/{*path}", get(proxy_media))
@@ -80,7 +85,15 @@ pub(crate) struct ChatMessages {
 
 #[derive(OpenApiDerive)]
 #[openapi(
-    paths(chat_info, chat_request, chat_send, chat_messages, chat_channels),
+    paths(
+        chat_info,
+        chat_request,
+        chat_send,
+        chat_messages,
+        chat_channels,
+        channels::archive,
+        channels::unarchive
+    ),
     components(schemas(
         ChatInfo,
         ChatRequest,
@@ -637,6 +650,8 @@ mod tests {
             "chat.send",
             "chat.messages",
             "chat.channels",
+            "chat.channel_archive",
+            "chat.channel_unarchive",
         ] {
             assert!(document.contains(operation));
         }

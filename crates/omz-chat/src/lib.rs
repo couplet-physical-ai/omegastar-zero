@@ -2,6 +2,7 @@
 
 mod accounts;
 mod api;
+mod channels;
 mod crypto;
 mod meetings;
 mod push;

@@ -18,6 +18,8 @@ The chat module adds a few plain operations for agents, next to the full proxy:
 | `omzero chat channels` | Channels you can see. |
 | `omzero chat messages --data '{"narrow": "[]", "anchor": "newest", "num": 20}'` | Messages that match a Zulip narrow. |
 | `omzero chat send --data '{"to": {"type": "channel", "name": "general"}, "topic": "deploys", "content": "Done."}'` | Send a channel or direct message. |
+| `omzero chat channel-archive 7` | Archive a channel for everyone (`chat:admin`). Its messages are kept. |
+| `omzero chat channel-unarchive 7` | Bring an archived channel back (`chat:admin`). |
 | `omzero chat request --data '{"method": "GET", "path": "users/me", "body": {}}'` | Any call to Zulip's API as you. |
 
 The request bodies are described in `/api/openapi.json`; anything in [Zulip's REST API](https://zulip.com/api/) is reachable through `chat request` or `/api/v1/chat/<path>`.
@@ -28,8 +30,9 @@ The request bodies are described in `/api/openapi.json`; anything in [Zulip's RE
 |------------|--------|
 | `chat:read` | Read channels, messages and your account. Read requests through the proxy. |
 | `chat:write` | Send messages and make any other change through the proxy. |
+| `chat:admin` | Archive and unarchive channels. Admins have it. |
 
-Members and guests get both.
+Members and guests get `chat:read` and `chat:write`.
 
 ## Search on an external database
 
