@@ -130,6 +130,37 @@ describe("Add a connection", () => {
   });
 });
 
+describe("Withdraw a request", () => {
+  const mine = { id: "r1", requester: "p1", connection_id: "c1", connection_slug: "files", level: "read", reason: "Reports", status: "pending", decided_by: null, created_at: "2026-12-01T10:00:00Z", decided_at: null };
+
+  it("offers Withdraw only on your own pending request, asks, then deletes it", async () => {
+    let withdrawn = false;
+    const calls = fakeApi(({ method, path }) => {
+      if (method === "DELETE" && path === "/api/v1/connections/requests/r1") {
+        withdrawn = true;
+        return { status: 204, body: null };
+      }
+      if (path === "/api/v1/connections/requests") {
+        const others = { ...mine, id: "r2", requester: "p2", connection_slug: "billing", can_decide: true, can_withdraw: false };
+        return { status: 200, body: { items: withdrawn ? [others] : [{ ...mine, can_decide: false, can_withdraw: true }, others], next_cursor: null } };
+      }
+      return lists(path);
+    });
+    const host = await render(<ConnectionsPage />);
+    await settle();
+    await click(button(host, "Requests · 2"));
+    const withdraws = [...host.querySelectorAll("button")].filter((one) => one.textContent === "Withdraw");
+    expect(withdraws).toHaveLength(1);
+    await click(withdraws[0] ?? null);
+    const confirm = document.querySelector('dialog[role="alertdialog"]');
+    expect(confirm?.textContent).toContain("Withdraw your request for files?");
+    await submit(confirm?.querySelector("form") ?? null);
+    await settle();
+    expect(calls.filter((call) => call.method === "DELETE").map((call) => call.path)).toEqual(["/api/v1/connections/requests/r1"]);
+    expect([...host.querySelectorAll("button")].some((one) => one.textContent === "Withdraw")).toBe(false);
+  });
+});
+
 describe("Request access", () => {
   it("keeps the reason when the server turns it down and shows why on the field", async () => {
     const calls = fakeApi(({ method, path }) => {
