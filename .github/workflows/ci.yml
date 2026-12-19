@@ -13,12 +13,13 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # The Rust left in the tree: the desktop shell (app/src-tauri, its native plugin) and crates/omz-profile.
+  # None of it uses PostgreSQL. The server and CLI are TypeScript: see the server job.
   rust:
     runs-on: ubuntu-24.04
     timeout-minutes: 150
     env:
       CARGO_TERM_COLOR: always
-      OMZ_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/omz_ci
       BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'HEAD~1' }}
     steps:
       - uses: actions/checkout@v4
@@ -29,12 +30,7 @@ jobs:
       - name: System packages
         run: |
           sudo apt-get update
-          sudo apt-get -y install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev postgresql-16
-      - name: PostgreSQL
-        run: |
-          sudo systemctl start postgresql
-          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "ALTER USER postgres PASSWORD 'postgres'"
-          sudo -u postgres createdb omz_ci
+          sudo apt-get -y install libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev
       - name: Rust toolchain
         run: rustup show active-toolchain
       - uses: actions/cache@v4
@@ -56,10 +52,12 @@ jobs:
       - name: check.sh
         run: scripts/check.sh "$BASE"
 
+  # The omzero daemon, CLI and MCP server: TypeScript on Bun, one package at server/.
   server:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
+      # A superuser: the tests create and drop a database (TempDb) and roles (TempRole) of their own.
       OMZ_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/omz_ci
     defaults:
       run:
@@ -74,14 +72,16 @@ jobs:
           sudo systemctl start postgresql
           sudo -u postgres psql -v ON_ERROR_STOP=1 -c "ALTER USER postgres PASSWORD 'postgres'"
           sudo -u postgres createdb omz_ci
+          pg_isready -h 127.0.0.1 -p 5432 -t 30
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.3
       - run: bun install --frozen-lockfile
       - run: bun run typecheck
       - run: bun run lint
-      # One bun test process per module plus the repository's tests/parity suite (build/test.ts).
+      # build/test.ts: one bun test process per module, plus `bun test tests/parity` from the repository root.
       - run: bun run test
+      # Every release target (linux x86_64 and aarch64, macOS aarch64) into dist/bin-<triple>/omzero.
       - run: bun run build
 
   app:

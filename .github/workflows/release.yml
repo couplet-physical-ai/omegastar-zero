@@ -10,7 +10,7 @@ on:
         required: true
         default: 0.0.0-dev
       macos:
-        description: Also build the macOS binaries and desktop app (needs macOS runners)
+        description: Also build the macOS desktop app and run the macOS omzero on a Mac (needs macOS runners; the omzero binary is cross-compiled on every run)
         type: boolean
         default: false
       updater:
@@ -31,45 +31,101 @@ env:
   REF_VERSION: ${{ inputs.version || github.ref_name }}
 
 jobs:
+  # omzero is TypeScript on Bun (server/). One Linux runner compiles every release target (build/compile.ts).
   linux:
-    name: omzero ${{ matrix.target }}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
-    strategy:
-      fail-fast: true
-      matrix:
-        include:
-          - target: x86_64-unknown-linux-gnu
-            runner: ubuntu-24.04
-          - target: aarch64-unknown-linux-gnu
-            runner: ubuntu-24.04-arm
+    name: omzero binaries
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
-      - name: Tag matches the crate version
-        if: github.event_name == 'push'
+      - name: Tag matches the server version
+        id: version
         run: |
-          crate=$(sed -n 's/^version = "\(.*\)"$/\1/p' crates/omzero/Cargo.toml | head -n1)
-          [ "v$crate" = "$GITHUB_REF_NAME" ] || { echo "tag $GITHUB_REF_NAME does not match omzero $crate"; exit 1; }
-      - run: rustup show active-toolchain
-      - uses: actions/cache@v4
+          version=$(jq -r .version server/package.json)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ "v$version" != "$GITHUB_REF_NAME" ]; then
+            echo "tag $GITHUB_REF_NAME does not match server/package.json $version"
+            exit 1
+          fi
+      - uses: oven-sh/setup-bun@v2
         with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            target
-          key: release-${{ matrix.target }}-${{ hashFiles('Cargo.lock') }}
-          restore-keys: release-${{ matrix.target }}-
-      - run: cargo build --release --locked -p omzero
-      - run: target/release/omzero --version
+          bun-version: 1.4.3
+      - run: bun install --frozen-lockfile
+        working-directory: server
+      # Into dist/bin-<triple>/omzero. Each binary must embed the migrations; the x86_64 one also prints its version.
+      - name: Compile omzero (the tag must match server/package.json)
+        working-directory: server
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = push ]; then
+            bun build/compile.ts --release "$GITHUB_REF_NAME"
+          else
+            bun build/compile.ts
+          fi
       - uses: actions/upload-artifact@v4
         with:
-          name: bin-${{ matrix.target }}
-          path: target/release/omzero
+          name: bin-x86_64-unknown-linux-gnu
+          path: dist/bin-x86_64-unknown-linux-gnu/omzero
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-aarch64-unknown-linux-gnu
+          path: dist/bin-aarch64-unknown-linux-gnu/omzero
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bin-aarch64-apple-darwin
+          path: dist/bin-aarch64-apple-darwin/omzero
           if-no-files-found: error
 
+  # The cross-compiled binaries start on their own platform and print the release's version. A server that
+  # updates itself runs `omzero version` on the new binary and keeps the old one unless it prints this.
+  run-linux:
+    name: omzero runs on aarch64-unknown-linux-gnu
+    needs: linux
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: bin-aarch64-unknown-linux-gnu
+      - name: omzero --version and omzero version
+        env:
+          VERSION: ${{ needs.linux.outputs.version }}
+        run: |
+          chmod 0755 omzero
+          for arg in --version version; do
+            got=$(./omzero "$arg")
+            echo "$got"
+            [ "$got" = "omzero $VERSION" ]
+          done
+
+  run-macos:
+    name: omzero runs on aarch64-apple-darwin
+    needs: linux
+    if: github.event_name == 'push' || inputs.macos
+    runs-on: macos-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: bin-aarch64-apple-darwin
+      # Bun signs the darwin binary ad hoc when it compiles it. Apple silicon kills an unsigned binary, so this
+      # run also proves the signature.
+      - name: omzero --version and omzero version
+        env:
+          VERSION: ${{ needs.linux.outputs.version }}
+        run: |
+          chmod 0755 omzero
+          for arg in --version version; do
+            got=$(./omzero "$arg")
+            echo "$got"
+            [ "$got" = "omzero $VERSION" ]
+          done
+
   macos:
-    name: omzero ${{ matrix.target }}
+    name: desktop app ${{ matrix.target }}
     if: github.event_name == 'push' || inputs.macos
     runs-on: macos-latest
     timeout-minutes: 60
@@ -89,18 +145,10 @@ jobs:
             target
           key: release-${{ matrix.target }}-${{ hashFiles('Cargo.lock') }}
           restore-keys: release-${{ matrix.target }}-
-      - run: cargo build --release --locked -p omzero --target ${{ matrix.target }}
-      - uses: actions/upload-artifact@v4
-        with:
-          name: bin-${{ matrix.target }}
-          path: target/${{ matrix.target }}/release/omzero
-          if-no-files-found: error
       - uses: oven-sh/setup-bun@v2
-        if: matrix.target == 'aarch64-apple-darwin'
         with:
           bun-version: 1.4.3
       - name: Desktop app
-        if: matrix.target == 'aarch64-apple-darwin'
         working-directory: app
         env:
           # With the updater key the build also signs Omegastar-Zero.app.tar.gz for in-app updates; without it, only the dmg.
@@ -128,7 +176,6 @@ jobs:
           fi
           ls -l ../out
       - uses: actions/upload-artifact@v4
-        if: matrix.target == 'aarch64-apple-darwin'
         with:
           name: dmg
           path: out/
@@ -211,10 +258,11 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [linux, macos, web, tui, installer]
+    needs: [linux, run-linux, run-macos, macos, web, tui, installer]
     if: >-
-      always() && needs.linux.result == 'success' && needs.web.result == 'success' &&
-      needs.tui.result == 'success' && needs.installer.result == 'success'
+      always() && needs.linux.result == 'success' && needs.run-linux.result == 'success' &&
+      (needs.run-macos.result == 'success' || needs.run-macos.result == 'skipped') &&
+      needs.web.result == 'success' && needs.tui.result == 'success' && needs.installer.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
@@ -224,34 +272,16 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           path: artifacts
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.3
       - name: Assemble assets
         run: |
-          mkdir -p release web-stage
-          tar -xzf artifacts/web/omegastar-zero-web.tar.gz -C web-stage
-          for target in x86_64-unknown-linux-gnu aarch64-unknown-linux-gnu aarch64-apple-darwin; do
-            if [ ! -d "artifacts/bin-$target" ]; then
-              case "$target" in *linux*) echo "missing $target build"; exit 1 ;; esac
-              echo "skipping $target: not built in this run"
-              continue
-            fi
-            stage="stage/$target"
-            mkdir -p "$stage"
-            install -m 0755 "artifacts/bin-$target/omzero" "$stage/omzero"
-            entries=(omzero)
-            case "$target" in
-              *linux*)
-                cp -R web-stage/web "$stage/web"
-                entries+=(web)
-                if [ -f packages/install-tui/build.sh ]; then
-                  tui=$(ls "artifacts/tui/omzero-tui-$target" "artifacts/tui/omzero-tui-${target%%-*}" 2>/dev/null | head -n1)
-                  [ -n "$tui" ] || { echo "no omzero-tui build for $target"; exit 1; }
-                  install -m 0755 "$tui" "$stage/omzero-tui"
-                  entries+=(omzero-tui)
-                fi
-                ;;
-            esac
-            tar -czf "release/omzero-$target.tar.gz" -C "$stage" "${entries[@]}"
-          done
+          # omzero-<triple>.tar.gz: omzero (0755), then on Linux web/ and omzero-tui (0755). Needs no bun install.
+          mkdir -p release
+          tui=()
+          if [ -f packages/install-tui/build.sh ]; then tui=(--tui artifacts/tui); fi
+          bun server/build/package.ts --bin-dir artifacts --web artifacts/web/omegastar-zero-web.tar.gz "${tui[@]}" --out release
           if [ -d artifacts/dmg ]; then cp artifacts/dmg/*.dmg release/; else echo "no macOS build in this run: no dmg"; fi
           if [ -f artifacts/dmg/Omegastar-Zero_aarch64.app.tar.gz.sig ]; then
             version="${REF_VERSION#v}"
@@ -293,9 +323,14 @@ jobs:
           OMZ_RELEASE_BASE: file://${{ github.workspace }}/release
           XDG_CACHE_HOME: ${{ runner.temp }}/cache
         run: |
+          want="omzero $(jq -r .version server/package.json)"
           got=$(npx -y ./release/omegastar-zero.tgz --version)
           echo "$got"
-          [ "$got" = "omzero $(sed -n 's/^version = "\(.*\)"$/\1/p' crates/omzero/Cargo.toml | head -n1)" ]
+          [ "$got" = "$want" ]
+          # What a server that updates itself runs on the new binary (the installer caches it under its own version).
+          got=$("$XDG_CACHE_HOME/omegastar-zero/bin/${REF_VERSION#v}/omzero" version)
+          echo "$got"
+          [ "$got" = "$want" ]
           ls "$XDG_CACHE_HOME"/omegastar-zero/bin/*/web/index.html
           [ ! -f packages/install-tui/build.sh ] || test -x "$XDG_CACHE_HOME"/omegastar-zero/bin/*/omzero-tui
       - uses: actions/upload-artifact@v4

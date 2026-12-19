@@ -37,7 +37,11 @@ if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
   exit 1
 fi
 
+# The Rust packages: the desktop shell and what is left in crates/ (crates/omz-profile once the server is TypeScript).
+shopt -s nullglob
 cargo_files=(crates/*/Cargo.toml app/src-tauri/Cargo.toml)
+shopt -u nullglob
+# server/package.json is the version omzero prints; the release workflow fails a tag that does not match it.
 json_files=(app/package.json packages/installer/package.json app/src-tauri/tauri.conf.json server/package.json)
 for file in "${cargo_files[@]}"; do
   perl -0pi -e 's/^version = "[^"]*"/version = "'"$version"'"/m' "$file"
