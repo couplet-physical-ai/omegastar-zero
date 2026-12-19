@@ -2,6 +2,59 @@
 
 All notable changes to Omegastar Zero. Versions follow [semantic versioning](https://semver.org).
 
+## v0.3.0
+
+Update from Settings > Server > Updates or with `omzero server update apply`, as for v0.2.4 and v0.2.5. The database and the server's files upgrade in place on the first start; there is no manual step.
+
+### Backend in TypeScript
+
+- Server: the server, the `omzero` CLI and the MCP server are rewritten in TypeScript and run on Bun. The API, the database, the files under `/etc/omegastar-zero` and `/var/lib/omegastar-zero`, the release assets and the update path stay the same.
+- Agents: routes, status codes, error codes, the OpenAPI document and the MCP tools are the same as in v0.2.5. v0.2.5 desktop apps, CLIs and MCP clients work with a v0.3.0 server, and the v0.3.0 CLI works with a v0.2.5 server.
+- CLI: commands, options, exit codes and JSON output are the same. Help and error texts changed, as listed under Messages.
+
+### For module authors
+
+- Modules: server modules are written in TypeScript, in `server/src/modules/<id>/`. [Server modules](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/docs/build/server.md) replaces the Rust guide, and `create-module --kind server` scaffolds one. The `rust` kind and the Rust module template are gone. Service modules, plugins and config APIs work as before.
+- Modules: when two modules register the same route pattern, the module registered first serves it. v0.2.5 refused to start.
+
+### Messages
+
+- CLI: help screens have a new layout: `Usage:` comes first, then `[options]` and `[command]` instead of `[OPTIONS]` and `<COMMAND>`, and `(default: …)` and `(env: …)` instead of `[default: …]` and `[env: …]`. On a terminal, long lines wrap at its width.
+- CLI: an argument error is one `error: …` line, without the usage line and "For more information, try '--help'." A near miss gets `(Did you mean …?)` instead of the `tip:` lines. Exit codes and output streams are unchanged.
+- CLI: help and errors are no longer coloured, so `NO_COLOR`, `CLICOLOR` and `CLICOLOR_FORCE` no longer change the output.
+- Errors: system errors read as the runtime words them, for example `ENOENT: no such file or directory, open '…'` instead of `No such file or directory (os error 2)`, and `connect ECONNREFUSED 127.0.0.1:1` instead of the old "error sending request" chain. Some error details, for malformed JSON bodies, TOML files, database URLs, base64 values, certificates, archives and multipart uploads, now read as the parsing library words them. Status codes and error codes are unchanged.
+- Server: log lines are formatted a little differently, and their error details use the new texts. Scripts that match log text may need a change.
+
+### Other differences
+
+- API: a request path with `.` or `..` segments (also written `%2E%2E`) is resolved before routing, as browsers do. So `/modules/hello/../people/x` now reaches People instead of the hello service, and paths where v0.2.5 answered 400 (`invalid_chat_path`, `invalid_path`) usually answer 404.
+- API: request headers reach modules and services sorted by name, and a header sent more than once arrives as one comma-joined value. Where v0.2.5 used the first copy, the joined value counts now: a request with two `Authorization` headers is not signed in (401), and a webhook that sends its `x-kaneo-signature` header twice fails the check.
+- API: a lowercase or unknown request method (such as `get`) is refused before it reaches a module, and the body of a GET request is dropped. The chat and sign-in proxies of v0.2.5 forwarded both.
+- Server: the plain-HTTP listeners (the internal port and service hosts) speak HTTP/1.1 only. v0.2.5 also answered HTTP/2 with prior knowledge (h2c). HTTPS still offers HTTP/2.
+- CLI and server: outbound HTTPS checks certificates against the system's root certificates (or `SSL_CERT_FILE`) plus `NODE_EXTRA_CA_CERTS`, instead of the operating system's own verifier. A private CA that only that verifier trusted, for example through the macOS keychain, may need `NODE_EXTRA_CA_CERTS`. Pinned connections (profiles with a certificate fingerprint) are unaffected.
+- CLI and server: outbound requests take a proxy only from `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`. macOS and Windows system proxy settings are not read, and SOCKS proxies are refused.
+- Text: where names, titles, emails, labels, search terms and CLI input are trimmed, U+FEFF (byte order mark) is now trimmed and U+0085 (next line) is not. For example, a connection named only U+FEFF is refused with `invalid_name`, and an email that holds U+FEFF is refused. Setup also lowercases non-ASCII letters in domains and emails now.
+- Server: the database's TLS files (`sslrootcert`, `sslcert`, `sslkey`) are read when the server starts, so a changed file takes effect at the next restart. With a client certificate and `sslmode=prefer` (or no `sslmode`) over TCP, the connection requires TLS; v0.2.5 went on without TLS against a server that offers none.
+- Server: `.pgpass` is read a little differently: lines shorter than 11 characters and lines with an empty database field are skipped, ports match as numbers (`05432` matches 5432), and a backslash before an ordinary character is kept.
+- Uploads: a multipart part whose headers are not valid UTF-8 (such as a Latin-1 file name) is refused with 400. v0.2.5 took the file without its name.
+- CLI: writing into a closed pipe (`omzero … | head`) ends quietly with the command's own exit code. v0.2.5 crashed with exit 101.
+- CLI: at a hidden password prompt, Ctrl+D after typing no longer submits (press Enter), and Ctrl+C restores the terminal's echo before it exits with 130.
+- CLI: the profile file is written in a different TOML layout. The values are the same, and v0.2.5 reads it.
+- Setup: when the server rewrites `server.toml`, a value that holds quotes or a backslash (such as a password) is written as an escaped double-quoted string instead of a literal string, and arrays get spaces inside their brackets. Values read back the same, and v0.2.5 reads the new form.
+- Sign: uploads up to 20 MiB work, as documented. v0.2.5 refused files over 2 MB, the default request limit. A larger file answers 413 `sign_invalid`.
+- Sign: after the mail server is removed, Sign goes back to sharing signing links. v0.2.5 kept failing afterward.
+- Sign: the signing page host also refuses links that reach an account, settings or admin page once `..` is resolved (such as `/sign/../admin`), with the usual "Nothing here" page.
+- Sign: a signing certificate (PKCS#12) whose passphrase holds emoji now opens, and so does a file with extra bytes after it. Files protected with scrypt are refused; no common tool writes them. With an empty passphrase, a file whose integrity check used a zero-length password is refused (v0.2.5 retried that way); files OpenSSL writes with an empty passphrase still open. New certificate files use a 64-byte MAC salt instead of 8 bytes.
+- Proxmox: enrollment reads certificate files a little differently: a byte order mark or an indented BEGIN line before the certificate is accepted now, and a certificate with extra bytes after it inside its PEM block is refused. The pin of every well-formed certificate is unchanged.
+- Services: only WebSocket upgrades pass through the service proxy and service hosts. Other upgrade requests (h2c, custom protocols) reach the service as plain requests, and a service that answers 101 to them gives 502 `service_unreachable`.
+- Services: when a WebSocket client sends faster than its service reads, up to 64 MiB wait, then the client is closed with 1013. v0.2.5 slowed the client down instead.
+- Services: the proxy no longer negotiates WebSocket compression (permessage-deflate) with the service. An answer whose body is still arriving when the proxy first reads it goes to the client chunked instead of with its Content-Length.
+- Builder: plugin bundles are read more strictly. A zip with bytes before or after it (a self-extracting stub, an appended signature), a tar.gz with garbage after the archive or a damaged gzip trailer, and a folder entry that carries data are refused with 400 `invalid_spec`. A zip with inconsistent end-record counts, which v0.2.5 refused, now opens.
+- Docs: turning a very large Markdown document (about 1 MB) into a page can briefly use up to about 400 MB of memory, about twice what v0.2.5 used.
+- Docs: when an agent or API edit replaces text while someone types right next to it, the typed characters can land on the other side of the new text or take its formatting. No characters are lost.
+- Docs: in History, compare may group the words of an edit differently (the same change), and a block that needs more than 500 word edits shows as one removal and one addition.
+- Docs: pasted HTML no longer ignores inline styles after a CSS comment, so `/* note */ font-weight: bold` now reads as bold.
+
 ## v0.2.5
 
 Update from **Settings → Server → Updates** (v0.2.4 servers), or run the installer as for v0.2.4.
