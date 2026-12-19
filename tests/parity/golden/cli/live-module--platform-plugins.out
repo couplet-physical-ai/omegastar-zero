@@ -1,0 +1,7 @@
+  platform plugins delete          Delete a plugin and every version of it (admin)
+  platform plugins get             Get one plugin with its versions
+  platform plugins list            List plugins: all of them for admins, the enabled ones that reach the caller for others
+  platform plugins put             Register a plugin, or rename it (admin)
+  platform plugins update          Enable or disable a plugin, set its audience or its current version (admin)
+  platform plugins version add     Add a version: a remote entry URL (JSON) or a built .zip / .tar.gz bundle (multipart field bundle, or the raw body); it becomes current (admin)
+  platform plugins version delete  Delete one version of a plugin; the current version cannot be deleted (admin)

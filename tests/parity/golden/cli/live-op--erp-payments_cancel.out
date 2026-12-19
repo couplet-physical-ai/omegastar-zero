@@ -1,0 +1,3 @@
+erp payments cancel <id>
+  Cancel a submitted payment; the documents it settled are owed again
+  POST /api/v1/erp/payments/{id}/cancel

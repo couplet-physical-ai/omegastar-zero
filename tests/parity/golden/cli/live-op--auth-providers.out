@@ -1,0 +1,3 @@
+auth providers
+  Which sign-in methods are available
+  GET /api/auth/providers

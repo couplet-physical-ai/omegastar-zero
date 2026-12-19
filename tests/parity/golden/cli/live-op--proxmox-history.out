@@ -1,0 +1,6 @@
+proxmox history
+  History of a node, guest or storage from the host's own RRD
+  GET /api/v1/proxmox/history
+  --target <string> (required)  `node:<id>`, `guest:<id>` or `storage:<id>`.
+  --timeframe <string>  Default `hour`.
+  --cf <string>  Default `AVERAGE`.

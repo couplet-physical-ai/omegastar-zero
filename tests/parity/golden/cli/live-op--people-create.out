@@ -1,0 +1,4 @@
+people create
+  Create an identity account and directory profile
+  POST /api/v1/people
+  --data <json or @file> (required)  the request body

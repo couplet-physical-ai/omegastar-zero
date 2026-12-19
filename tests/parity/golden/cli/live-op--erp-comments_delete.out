@@ -1,0 +1,3 @@
+erp comments delete <doctype> <id> <comment>
+  Delete a comment on a document: your own, or anyone's as an ERP admin
+  DELETE /api/v1/erp/{doctype}/{id}/comments/{comment}

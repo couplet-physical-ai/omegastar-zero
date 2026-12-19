@@ -1,0 +1,53 @@
+{
+  "items": [
+    {
+      "active": true,
+      "bio": null,
+      "created_at": "<timestamp>",
+      "department_id": null,
+      "email": "member@example.com",
+      "id": "<uuid>",
+      "invite": null,
+      "joined_at": "<timestamp>",
+      "location": null,
+      "manager_id": null,
+      "name": "Sam Member",
+      "phone": null,
+      "pronouns": null,
+      "provisioning_status": "ready",
+      "secondary_emails": [],
+      "start_date": null,
+      "status_emoji": null,
+      "status_text": null,
+      "team_ids": [],
+      "timezone": null,
+      "title": null,
+      "updated_at": "<timestamp>"
+    },
+    {
+      "active": true,
+      "bio": null,
+      "created_at": "<timestamp>",
+      "department_id": null,
+      "email": "admin@example.com",
+      "id": "<uuid>",
+      "invite": null,
+      "joined_at": "<timestamp>",
+      "location": null,
+      "manager_id": null,
+      "name": "Ada Example",
+      "phone": null,
+      "pronouns": null,
+      "provisioning_status": "ready",
+      "secondary_emails": [],
+      "start_date": null,
+      "status_emoji": null,
+      "status_text": null,
+      "team_ids": [],
+      "timezone": null,
+      "title": null,
+      "updated_at": "<timestamp>"
+    }
+  ],
+  "next_cursor": null
+}

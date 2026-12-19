@@ -1,0 +1,3 @@
+people delete <id>
+  Delete a person, their account and their bundled service accounts
+  DELETE /api/v1/people/{id}

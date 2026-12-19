@@ -1,0 +1,1130 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "omz-services",
+    "description": "Omegastar Zero service modules: run, proxy and register modules written in any language",
+    "license": {
+      "name": "Apache-2.0",
+      "identifier": "Apache-2.0"
+    },
+    "version": "<version>"
+  },
+  "paths": {
+    "/api/v1/services": {
+      "get": {
+        "tags": [
+          "services"
+        ],
+        "summary": "List installed service modules with their status",
+        "operationId": "services.list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceList"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "services"
+        ],
+        "summary": "Install a service module from its manifest, a manifest URL or an image (admin)",
+        "operationId": "services.install",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/services/backups": {
+      "get": {
+        "tags": [
+          "services"
+        ],
+        "summary": "List the backups kept on the server, newest first, for every module or one (admin)",
+        "operationId": "services.backups_list",
+        "parameters": [
+          {
+            "name": "module",
+            "in": "query",
+            "description": "Only this module's backups.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BackupList"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/services/catalog": {
+      "get": {
+        "tags": [
+          "services"
+        ],
+        "summary": "List the add-on modules this server offers and whether each is installed",
+        "description": "Install one with services.install and its id as source, e.g. {\"source\": \"procure\"}.",
+        "operationId": "services.catalog",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Catalog"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/services/{id}": {
+      "get": {
+        "tags": [
+          "services"
+        ],
+        "summary": "Get one service module",
+        "operationId": "services.get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Module id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceView"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "services"
+        ],
+        "summary": "Update a service module: a new manifest, or its source read again, then a redeploy (admin)",
+        "operationId": "services.update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Module id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceView"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "services"
+        ],
+        "summary": "Remove a service module; with purge=true also drop its schema, database role and secrets (admin)",
+        "operationId": "services.remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Module id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "purge",
+            "in": "query",
+            "description": "Also delete the module's data",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "services"
+        ],
+        "summary": "Turn a service module on or off, as Settings, Modules does (admin)",
+        "operationId": "services.set_enabled",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Module id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetState"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/services/{id}/backups": {
+      "post": {
+        "tags": [
+          "services"
+        ],
+        "summary": "Back up a module's data: an installed service module's schema or a built-in engine's database (admin)",
+        "description": "Writes a pg_dump archive under the server's data directory and answers its file name, which services.restore takes. An engine that keeps its data outside PostgreSQL (the ERP) writes its own archive there instead. The module keeps running.",
+        "operationId": "services.backup",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Module id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Backup"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/services/{id}/backups/{file}": {
+      "delete": {
+        "tags": [
+          "services"
+        ],
+        "summary": "Delete a backup services.backup made (admin)",
+        "operationId": "services.backup_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Module id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "file",
+            "in": "path",
+            "description": "The file name services.backup answered",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "400": {
+            "description": "invalid_backup: not the name of a backup of the module"
+          },
+          "404": {
+            "description": "No such backup"
+          }
+        }
+      }
+    },
+    "/api/v1/services/{id}/logs": {
+      "get": {
+        "tags": [
+          "services"
+        ],
+        "summary": "Read the last lines a service module or a built-in engine wrote (admin)",
+        "operationId": "services.logs",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Module id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lines",
+            "in": "query",
+            "description": "How many lines, 200 by default and 2000 at most",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Logs"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/services/{id}/restore": {
+      "post": {
+        "tags": [
+          "services"
+        ],
+        "summary": "Replace a module's data with a backup services.backup made (admin)",
+        "description": "Stops the module, restores the archive over its schema or database, and starts it again; an engine that wrote its own archive restores it itself. Data written after the backup is lost.",
+        "operationId": "services.restore",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Module id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RestoreBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Restored"
+                }
+              }
+            }
+          }
+        },
+        "x-omz-destructive": true
+      }
+    },
+    "/api/v1/services/{id}/secrets/{name}": {
+      "put": {
+        "tags": [
+          "services"
+        ],
+        "summary": "Set one of a service module's declared secrets and restart it with the value (admin)",
+        "operationId": "services.secret_set",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Module id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Secret name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecretValue"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceView"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "services"
+        ],
+        "summary": "Forget the value set for one of a service module's declared secrets; it restarts with a newly generated one (admin)",
+        "operationId": "services.secret_unset",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Module id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Secret name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "unknown_secret: the manifest declares no such secret"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Api": {
+        "type": "object",
+        "properties": {
+          "openapi": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Path of the service's `OpenAPI` document."
+          },
+          "prefix": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Always `/api/v1/<id>`; may be left out."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Backup": {
+        "type": "object",
+        "description": "A backup file of a module.",
+        "required": [
+          "id",
+          "file",
+          "bytes",
+          "created_at"
+        ],
+        "properties": {
+          "bytes": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "file": {
+            "type": "string",
+            "description": "The file name under `<data_dir>/backups/<id>/`, which `services.restore` takes."
+          },
+          "id": {
+            "type": "string",
+            "description": "Module id."
+          }
+        }
+      },
+      "BackupList": {
+        "type": "object",
+        "description": "Every kept backup, newest first; there is only ever one page.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Backup"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Catalog": {
+        "type": "object",
+        "description": "The add-on catalog; there is only ever one page.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CatalogEntry"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "CatalogEntry": {
+        "type": "object",
+        "description": "An add-on as `services.catalog` lists it.",
+        "required": [
+          "id",
+          "name",
+          "summary",
+          "image",
+          "license",
+          "source",
+          "revision",
+          "installed"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The module id; install it with this as `source`."
+          },
+          "image": {
+            "type": "string"
+          },
+          "installed": {
+            "type": "boolean"
+          },
+          "license": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "string",
+            "description": "The commit of `source` the image is built from."
+          },
+          "source": {
+            "type": "string",
+            "description": "The project the image is built from."
+          },
+          "summary": {
+            "type": "string"
+          }
+        }
+      },
+      "DatabaseDriver": {
+        "type": "string",
+        "description": "How a service's PostgreSQL driver reads `sslmode`, which decides how its `DATABASE_URL` asks for TLS.",
+        "enum": [
+          "node-postgres",
+          "libpq"
+        ]
+      },
+      "Events": {
+        "type": "object",
+        "required": [
+          "webhook"
+        ],
+        "properties": {
+          "types": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Event types to receive; all of them when empty."
+          },
+          "webhook": {
+            "type": "string",
+            "description": "Path the server posts events to."
+          }
+        },
+        "additionalProperties": false
+      },
+      "InstallBody": {
+        "type": "object",
+        "description": "`services.install` and `services.update`: a manifest, or where to read one.",
+        "properties": {
+          "manifest": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Manifest",
+                "description": "The manifest itself."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An `http(s)` URL of a manifest, or an image reference with `/omz-module.json` inside."
+          }
+        }
+      },
+      "Logs": {
+        "type": "object",
+        "description": "The output of a service.",
+        "required": [
+          "text"
+        ],
+        "properties": {
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "Manifest": {
+        "type": "object",
+        "description": "A service module's manifest.",
+        "required": [
+          "id",
+          "name",
+          "version",
+          "runtime"
+        ],
+        "properties": {
+          "$schema": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "JSON Schema reference for editors; ignored."
+          },
+          "api": {
+            "$ref": "#/components/schemas/Api"
+          },
+          "connections": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Connections the service uses through the Connections module."
+          },
+          "database": {
+            "type": "boolean",
+            "description": "Whether the service gets a schema of its own in the server's database."
+          },
+          "database_driver": {
+            "$ref": "#/components/schemas/DatabaseDriver",
+            "description": "The driver family the service reads `DATABASE_URL` with, which decides how the URL asks for TLS."
+          },
+          "description": {
+            "type": "string"
+          },
+          "events": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Events"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "id": {
+            "type": "string",
+            "description": "Module id: the permission prefix, the API prefix `/api/v1/<id>` and the database schema name."
+          },
+          "name": {
+            "type": "string"
+          },
+          "permissions": {
+            "type": "object",
+            "description": "Permissions beyond `<id>:read`, `<id>:write` and `<id>:admin`, with what each allows.",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "public_paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Paths anyone may call without signing in: exact, or a prefix ending in `/*`."
+          },
+          "roles": {
+            "type": "object",
+            "description": "Permissions added to the built-in `member` and `guest` roles.",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "runtime": {
+            "$ref": "#/components/schemas/Runtime"
+          },
+          "secrets": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Environment variables the server generates once and keeps, such as encryption keys."
+          },
+          "ui": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Ui"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RestoreBody": {
+        "type": "object",
+        "description": "Which backup to restore.",
+        "required": [
+          "file"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "description": "A file name `services.backup` answered."
+          }
+        }
+      },
+      "Restored": {
+        "type": "object",
+        "description": "What a restore put back.",
+        "required": [
+          "id",
+          "file",
+          "finished_at"
+        ],
+        "properties": {
+          "file": {
+            "type": "string"
+          },
+          "finished_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string"
+          }
+        }
+      },
+      "Runtime": {
+        "type": "object",
+        "description": "How the service runs: an OCI image on K3s, or a single binary under systemd.",
+        "properties": {
+          "binary": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An `https://` URL, or an absolute path (or `file://` URL) on the server."
+          },
+          "health": {
+            "type": "string",
+            "description": "Path that answers 2xx once the service is up."
+          },
+          "image": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "The port the server gives the service when it is free; any free port otherwise. Passed as `PORT`.",
+            "minimum": 0
+          },
+          "sha256": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "SHA-256 (hex) the downloaded binary must have."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SecretValue": {
+        "type": "object",
+        "description": "A new value for a declared secret.",
+        "required": [
+          "value"
+        ],
+        "properties": {
+          "value": {
+            "type": "string"
+          }
+        }
+      },
+      "ServiceList": {
+        "type": "object",
+        "description": "A page of service modules; there is only ever one.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServiceView"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ServiceView": {
+        "type": "object",
+        "description": "A service module as admins see it.",
+        "required": [
+          "id",
+          "name",
+          "version",
+          "description",
+          "enabled",
+          "status",
+          "detail",
+          "runtime",
+          "port",
+          "api_prefix",
+          "permissions",
+          "operations",
+          "source",
+          "manifest",
+          "installed_at",
+          "updated_at"
+        ],
+        "properties": {
+          "api_prefix": {
+            "type": "string"
+          },
+          "db_role": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The module's own database role; `null` when it shares the server's."
+          },
+          "description": {
+            "type": "string"
+          },
+          "detail": {
+            "type": "string",
+            "description": "What the last install, update or health check noticed."
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "installed_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "manifest": {
+            "type": "object"
+          },
+          "name": {
+            "type": "string"
+          },
+          "operations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Ids of the operations merged into the server's API description."
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "plugin": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The plugin id of the module's UI, when it has one."
+          },
+          "port": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "runtime": {
+            "type": "string",
+            "description": "`k3s` or `systemd`."
+          },
+          "schema": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The module's schema in the server's database, when it has one."
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source"
+          },
+          "status": {
+            "$ref": "#/components/schemas/Status"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
+      "SetState": {
+        "type": "object",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        }
+      },
+      "Source": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "Sent in the request body.",
+            "required": [
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "inline"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Fetched from an `http(s)` URL.",
+            "required": [
+              "value",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "url"
+                ]
+              },
+              "value": {
+                "type": "string",
+                "description": "Fetched from an `http(s)` URL."
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Read from `/omz-module.json` inside an image.",
+            "required": [
+              "value",
+              "kind"
+            ],
+            "properties": {
+              "kind": {
+                "type": "string",
+                "enum": [
+                  "image"
+                ]
+              },
+              "value": {
+                "type": "string",
+                "description": "Read from `/omz-module.json` inside an image."
+              }
+            }
+          }
+        ],
+        "description": "Where a manifest came from, so `update` can read it again."
+      },
+      "Status": {
+        "type": "string",
+        "description": "What the service is doing.",
+        "enum": [
+          "installing",
+          "running",
+          "unhealthy",
+          "stopped",
+          "failed"
+        ]
+      },
+      "Ui": {
+        "type": "object",
+        "required": [
+          "plugin"
+        ],
+        "properties": {
+          "plugin": {
+            "type": "string",
+            "description": "The Module Federation remote entry, under `/ui/`, with `omegastar-plugin.json` next to it."
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "services",
+      "description": "Service modules: install, update, switch and remove modules that run next to the server"
+    }
+  ]
+}

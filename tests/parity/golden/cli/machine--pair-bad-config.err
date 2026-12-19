@@ -1,0 +1,6 @@
+error: loading <home>/server.toml: invalid config file <home>/server.toml: TOML parse error at line 1, column 11
+  |
+1 | listen = [
+  |           ^
+unclosed array, expected `]`
+

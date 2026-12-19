@@ -1,0 +1,4 @@
+keys create
+  Create a personal API key
+  POST /api/keys
+  --data <json or @file> (required)  the request body

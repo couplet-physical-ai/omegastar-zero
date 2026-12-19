@@ -1,0 +1,4 @@
+erp items update <id>
+  Change an item; the code stays, fields left out stay as they are
+  PATCH /api/v1/erp/items/{id}
+  --data <json or @file> (required)  the request body

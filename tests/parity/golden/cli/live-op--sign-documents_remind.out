@@ -1,0 +1,4 @@
+sign documents remind <id>
+  Email a reminder to recipients who have not signed
+  POST /api/v1/sign/documents/{id}/remind
+  --data <json or @file> (required)  the request body

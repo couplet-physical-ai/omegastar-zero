@@ -1,0 +1,4 @@
+erp admin install
+  Install the ERP for a company; it runs in the background and erp.admin_status follows it
+  POST /api/v1/erp/admin/install
+  --data <json or @file> (required)  the request body

@@ -1,0 +1,5 @@
+docs revisions list <id>
+  List a page's saved versions, newest first
+  GET /api/v1/docs/pages/{id}/versions
+  --limit <integer>  1 to 200, default 50
+  --cursor <string>  `next_cursor` of the previous page

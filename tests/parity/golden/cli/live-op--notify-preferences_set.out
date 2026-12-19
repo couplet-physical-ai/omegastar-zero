@@ -1,0 +1,4 @@
+notify preferences set
+  Choose which notification kinds push to your phones, and set quiet hours
+  PUT /api/v1/notify/preferences
+  --data <json or @file> (required)  the request body

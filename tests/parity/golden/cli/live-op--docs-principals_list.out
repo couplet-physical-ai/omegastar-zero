@@ -1,0 +1,8 @@
+docs principals list
+  List the principals a grant can name
+  GET /api/v1/docs/principals
+  --q <string>  Contains, in a name, an email or a role (prefix matches first); blank lists the first ones.
+  --kinds <string>  Comma-separated: person, department, team, group, role (default all but role); everyone matches whenever
+`q` does.
+  --limit <integer>  1 to 200, default 50.
+  --cursor <string>  The `next_cursor` of the previous page.

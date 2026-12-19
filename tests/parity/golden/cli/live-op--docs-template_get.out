@@ -1,0 +1,3 @@
+docs template get <id>
+  Get a template with its content
+  GET /api/v1/docs/templates/{id}

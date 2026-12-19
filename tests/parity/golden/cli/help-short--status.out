@@ -1,0 +1,10 @@
+Show the service and setup state of the server on this machine
+
+Usage: omzero status [OPTIONS]
+
+Options:
+      --json   Print raw JSON answers instead of tables
+      --watch  Follow the setup progress until it is done
+      --local  Local root access to the server on this machine; automatic for root there
+      --plain  With --watch, print plain lines instead of the full-screen view
+  -h, --help   Print help

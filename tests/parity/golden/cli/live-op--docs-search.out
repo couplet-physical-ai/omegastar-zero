@@ -1,0 +1,12 @@
+docs search
+  Search the pages you can view by words, with typo matching on titles
+  GET /api/v1/docs/search
+  --q <string>  Websearch syntax: `"exact phrase"`, `-not`, `or` (1 to 500 characters)
+  --space <array>  Space key; repeat for several spaces
+  --label <array>  Label; repeat to match pages with any of them
+  --author <string>  Who created the page: a person id, or an email (any case); unknown and inactive people match nothing
+  --updated_after <string>  Only pages whose content changed after this time
+  --in <string>  all (default), title or body
+  --semantic <boolean>  Also rank matches by similar meaning (default true; needs pgvector and an embeddings endpoint)
+  --limit <integer>  1 to 200, default 50
+  --cursor <string>  `next_cursor` of the previous page

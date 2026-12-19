@@ -1,0 +1,4 @@
+docs page labels add <id>
+  Add one label to a page
+  POST /api/v1/docs/pages/{id}/labels
+  --data <json or @file> (required)  the request body

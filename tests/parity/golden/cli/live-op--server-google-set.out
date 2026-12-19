@@ -1,0 +1,10 @@
+Turn on Google sign-in; the redirect URI to allow is in `omzero server domain show`
+
+Usage: omzero server google set [OPTIONS] --client-id <CLIENT_ID>
+
+Options:
+      --client-id <CLIENT_ID>          OAuth client ID, ….apps.googleusercontent.com
+      --json                           Print raw JSON answers instead of tables
+      --client-secret <CLIENT_SECRET>  OAuth client secret; read from standard input when absent [env: OMZ_GOOGLE_CLIENT_SECRET]
+      --local                          Local root access to the server on this machine; automatic for root there
+  -h, --help                           Print help

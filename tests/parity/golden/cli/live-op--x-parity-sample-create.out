@@ -1,0 +1,4 @@
+x parity-sample create
+  Create a Parity sample record
+  POST /api/v1/x/parity-sample
+  --data <json or @file> (required)  the request body

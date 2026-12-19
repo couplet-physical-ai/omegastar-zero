@@ -1,0 +1,4 @@
+people departments update <id>
+  Update department description and lead
+  PATCH /api/v1/people/departments/{id}
+  --data <json or @file> (required)  the request body

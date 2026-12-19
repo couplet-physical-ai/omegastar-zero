@@ -1,0 +1,3 @@
+people photo get <id>
+  Get a stored photo or generated initials
+  GET /api/v1/people/{id}/photo

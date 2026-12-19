@@ -1,0 +1,164 @@
+[
+  {
+    "id": "setup",
+    "name": "Setup",
+    "default_enabled": true,
+    "has_migrations": true,
+    "paths": 22,
+    "operations": 28,
+    "schemas": 45
+  },
+  {
+    "id": "access",
+    "name": "Access",
+    "default_enabled": true,
+    "has_migrations": true,
+    "paths": 30,
+    "operations": 39,
+    "schemas": 38
+  },
+  {
+    "id": "platform",
+    "name": "Platform",
+    "default_enabled": true,
+    "has_migrations": true,
+    "paths": 18,
+    "operations": 30,
+    "schemas": 57
+  },
+  {
+    "id": "people",
+    "name": "People",
+    "default_enabled": true,
+    "has_migrations": true,
+    "paths": 18,
+    "operations": 30,
+    "schemas": 27
+  },
+  {
+    "id": "connections",
+    "name": "Connections",
+    "default_enabled": true,
+    "has_migrations": true,
+    "paths": 15,
+    "operations": 21,
+    "schemas": 24
+  },
+  {
+    "id": "passwords",
+    "name": "Passwords",
+    "default_enabled": true,
+    "has_migrations": true,
+    "paths": 7,
+    "operations": 7,
+    "schemas": 4
+  },
+  {
+    "id": "chat",
+    "name": "Chat",
+    "default_enabled": true,
+    "has_migrations": true,
+    "paths": 8,
+    "operations": 8,
+    "schemas": 7
+  },
+  {
+    "id": "docs",
+    "name": "Docs",
+    "default_enabled": false,
+    "has_migrations": true,
+    "paths": 63,
+    "operations": 84,
+    "schemas": 111
+  },
+  {
+    "id": "erp",
+    "name": "ERP",
+    "default_enabled": true,
+    "has_migrations": true,
+    "paths": 45,
+    "operations": 67,
+    "schemas": 58
+  },
+  {
+    "id": "sign",
+    "name": "Sign",
+    "default_enabled": true,
+    "has_migrations": true,
+    "paths": 28,
+    "operations": 39,
+    "schemas": 55
+  },
+  {
+    "id": "meet",
+    "name": "Meetings",
+    "default_enabled": true,
+    "has_migrations": true,
+    "paths": 7,
+    "operations": 10,
+    "schemas": 13
+  },
+  {
+    "id": "tasks",
+    "name": "Tasks",
+    "default_enabled": false,
+    "has_migrations": true,
+    "paths": 18,
+    "operations": 29,
+    "schemas": 31
+  },
+  {
+    "id": "notify",
+    "name": "Notifications",
+    "default_enabled": true,
+    "has_migrations": true,
+    "paths": 9,
+    "operations": 13,
+    "schemas": 23
+  },
+  {
+    "id": "mentions",
+    "name": "Mentions",
+    "default_enabled": true,
+    "has_migrations": false,
+    "paths": 2,
+    "operations": 2,
+    "schemas": 4
+  },
+  {
+    "id": "mcp",
+    "name": "MCP",
+    "default_enabled": true,
+    "has_migrations": false,
+    "paths": 0,
+    "operations": 0,
+    "schemas": 0
+  },
+  {
+    "id": "services",
+    "name": "Service modules",
+    "default_enabled": true,
+    "has_migrations": true,
+    "paths": 9,
+    "operations": 14,
+    "schemas": 20
+  },
+  {
+    "id": "proxmox",
+    "name": "Proxmox",
+    "default_enabled": false,
+    "has_migrations": true,
+    "paths": 17,
+    "operations": 19,
+    "schemas": 32
+  },
+  {
+    "id": "ui",
+    "name": "Sidebar",
+    "default_enabled": true,
+    "has_migrations": true,
+    "paths": 3,
+    "operations": 6,
+    "schemas": 4
+  }
+]

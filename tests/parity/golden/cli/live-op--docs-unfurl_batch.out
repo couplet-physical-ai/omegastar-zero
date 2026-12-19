@@ -1,0 +1,4 @@
+docs unfurl batch
+  Preview many links at once
+  POST /api/v1/docs/unfurl/batch
+  --data <json or @file> (required)  the request body

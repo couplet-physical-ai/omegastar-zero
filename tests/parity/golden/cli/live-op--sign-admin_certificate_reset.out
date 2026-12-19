@@ -1,0 +1,3 @@
+sign admin certificate reset
+  Go back to a new self-signed certificate
+  DELETE /api/v1/sign/admin/certificate

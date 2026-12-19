@@ -1,0 +1,3 @@
+platform settings reset <key>
+  Reset a platform setting to its default (admin)
+  DELETE /api/v1/platform/settings/{key}

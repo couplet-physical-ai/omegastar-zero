@@ -1,0 +1,4 @@
+erp bills update <id>
+  Change a draft bill: bill_no, bill_date, due_date or lines
+  PATCH /api/v1/erp/bills/{id}
+  --data <json or @file> (required)  the request body

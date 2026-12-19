@@ -1,0 +1,3 @@
+meet rooms get <id>
+  Get a room
+  GET /api/v1/meet/rooms/{id}

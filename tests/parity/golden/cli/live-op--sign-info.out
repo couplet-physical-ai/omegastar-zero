@@ -1,0 +1,3 @@
+sign info
+  Whether Sign runs, where signing links open and what you may do
+  GET /api/v1/sign/info

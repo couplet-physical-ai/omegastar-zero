@@ -1,0 +1,4 @@
+docs page ops <id>
+  Edit a page block by block (insert, replace, delete, move)
+  POST /api/v1/docs/pages/{id}/ops
+  --data <json or @file> (required)  the request body

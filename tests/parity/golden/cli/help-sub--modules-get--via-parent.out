@@ -1,0 +1,11 @@
+Show one service module
+
+Usage: omzero modules get [OPTIONS] <ID>
+
+Arguments:
+  <ID>  
+
+Options:
+      --json   Print raw JSON answers instead of tables
+      --local  Local root access to the server on this machine; automatic for root there
+  -h, --help   Print help

@@ -1,0 +1,6 @@
+error: the following required arguments were not provided:
+  <EMAIL>
+
+Usage: omzero admin clear-passkeys <EMAIL>
+
+For more information, try '--help'.

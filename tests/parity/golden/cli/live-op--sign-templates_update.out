@@ -1,0 +1,4 @@
+sign templates update <id>
+  Rename a template or change its signing order
+  PATCH /api/v1/sign/templates/{id}
+  --data <json or @file> (required)  the request body

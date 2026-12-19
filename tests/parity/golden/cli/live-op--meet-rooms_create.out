@@ -1,0 +1,4 @@
+meet rooms create
+  Create a room
+  POST /api/v1/meet/rooms
+  --data <json or @file> (required)  the request body

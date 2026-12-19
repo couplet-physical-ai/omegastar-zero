@@ -1,0 +1,4 @@
+people teams create
+  Create a team identity group and metadata row
+  POST /api/v1/people/teams
+  --data <json or @file> (required)  the request body

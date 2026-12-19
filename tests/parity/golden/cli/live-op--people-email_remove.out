@@ -1,0 +1,3 @@
+people email remove <id> <email>
+  Remove a secondary email
+  DELETE /api/v1/people/{id}/emails/{email}

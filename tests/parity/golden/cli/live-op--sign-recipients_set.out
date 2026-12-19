@@ -1,0 +1,4 @@
+sign recipients set <id>
+  Set a draft's recipients
+  PUT /api/v1/sign/documents/{id}/recipients
+  --data <json or @file> (required)  the request body

@@ -1,0 +1,157 @@
+[
+  {
+    "scope": "listener main",
+    "layer": "HTTPS on [server] listen (default 0.0.0.0:7443, env OMZ_LISTEN) with rustls; ALPN h2, http/1.1, acme-tls/1; certificate chosen per SNI by the setup CertResolver (custom certificate, ACME certificate, else the server's own self-signed one); peer address recorded as ConnectInfo; graceful drain of 10 s on SIGTERM/SIGINT",
+    "source": "crates/omz-server/src/lib.rs:162"
+  },
+  {
+    "scope": "listener main",
+    "layer": "ACME: TLS-ALPN-01 only. A ClientHello offering acme-tls/1 is answered with the challenge certificate inside the TLS handshake; there is no HTTP-01 route (/.well-known/acme-challenge/* is not mounted)",
+    "source": "crates/omz-setup/src/tls.rs:412"
+  },
+  {
+    "scope": "listener domain",
+    "layer": "HTTPS on 0.0.0.0:443 while a domain is set (started and stopped as the domain changes); same TLS config and same app as listener main",
+    "source": "crates/omz-server/src/lib.rs:176"
+  },
+  {
+    "scope": "listener hostname",
+    "layer": "HTTPS on 0.0.0.0:<port> (7446-7499) for each registered service host; app is hostnames::port_app (fallback-only proxy to the host's upstream); same TLS config",
+    "source": "crates/omz-server/src/lib.rs:250"
+  },
+  {
+    "scope": "listener internal",
+    "layer": "plain HTTP on 127.0.0.1:[services] internal_port (default 7480), and on runtime.daemon_address:7480 when set and not loopback; app is router(state) without hostnames::front (no TLS, no service-host routing, no x-omz-public-url)",
+    "source": "crates/omz-server/src/lib.rs:286"
+  },
+  {
+    "scope": "listener bouncer",
+    "layer": "plain HTTP on [bouncer] listen, else runtime.daemon_address:7445, else 0.0.0.0:7445; bind retried until it succeeds; app is omz_notify::bouncer::router; no ConnectInfo",
+    "source": "crates/omz-notify/src/bouncer.rs:112"
+  },
+  {
+    "scope": "listener sign-host",
+    "layer": "plain HTTP on 127.0.0.1:<ephemeral>, opened once when Sign starts; the sign.<domain> service host and Sign's dedicated port point here",
+    "source": "crates/omz-sign/src/gate.rs:160"
+  },
+  {
+    "scope": "main app (listeners main and domain: router(state) + hostnames::front)",
+    "layer": "hostnames::front: while a domain is set, a request whose Host is <prefix>.<domain> of a registered service host is proxied to that host's upstream (HTTP/1.1, hop-by-hop headers dropped, x-forwarded-proto/host/for set, WebSocket upgrades bridged, connect 5 s, response 300 s; 400 bad_service_request, 502 service_unreachable) and never reaches the router; every other response gets x-omz-public-url: https://<domain> once the domain's certificate is active",
+    "source": "crates/omz-server/src/lib.rs:154"
+  },
+  {
+    "scope": "router(state) (listeners main, domain and internal)",
+    "layer": "TraceLayer::new_for_http (tracing spans only, no visible change)",
+    "source": "crates/omz-server/src/lib.rs:106"
+  },
+  {
+    "scope": "router(state) (listeners main, domain and internal)",
+    "layer": "stamp: x-omz-version: <CARGO_PKG_VERSION> on every response; Cache-Control: no-cache on text/html responses that have none",
+    "source": "crates/omz-server/src/lib.rs:105"
+  },
+  {
+    "scope": "router(state) (listeners main, domain and internal)",
+    "layer": "json_rejections: for paths starting with /api/, adds Retry-After: 5 to every 503, and rewrites a small (<= 4096 bytes, exact size) text/plain 4xx whose body starts with an axum extractor rejection prefix into the JSON error shape (422 invalid_body, 415 unsupported_media_type, 413 body_too_large, other 4xx bad_request; hint 'Check the request against the API reference.')",
+    "source": "crates/omz-server/src/lib.rs:104"
+  },
+  {
+    "scope": "router(state) (listeners main, domain and internal)",
+    "layer": "authenticate: Authorization 'Local <token>' from a loopback peer matching the local admin token file gives Actor::LocalRoot (non-loopback or mismatch: 401); otherwise the identity authenticator: no credential = Anonymous; setup token = Actor::Setup; API key; session from bearer header or omz_session cookie (an unknown cookie session is Anonymous, an unknown bearer session is 401). Errors answer before routing. Permission checks (actor.require): admin role and LocalRoot hold every permission, API keys only their scopes; anonymous 401, others 403 forbidden",
+    "source": "crates/omz-server/src/lib.rs:103"
+  },
+  {
+    "scope": "router(state) (listeners main, domain and internal)",
+    "layer": "routing (axum 0.8, matchit): exact paths before {param} before {*wildcard}; HEAD served by GET handlers; a known path with an unrouted method answers 405 with an Allow header (empty body); /api/{*rest} catches every unmatched /api/... path (services proxy) so the fallback never sees /api/ paths",
+    "source": "crates/omz-server/src/lib.rs:88"
+  },
+  {
+    "scope": "router(state) (listeners main, domain and internal)",
+    "layer": "default request body limit 2 MiB (2097152 bytes) for buffering extractors (Json, Bytes, String, Form, Multipart); handlers that stream Request/Body are not limited by it",
+    "source": "axum-core-0.5.6/src/ext_traits/request.rs:319"
+  },
+  {
+    "scope": "router(state) (listeners main, domain and internal)",
+    "layer": "fallback (no route matched): with [server] web_dir set, ServeDir(web_dir) falling back to ServeFile(web_dir/index.html) for the single-page app; else api::no_route (404 not_found JSON)",
+    "source": "crates/omz-server/src/lib.rs:99"
+  },
+  {
+    "scope": "each built-in module's routes (every module with routes, merged in modules::all order)",
+    "layer": "enabled_gate (route_layer, after auth): 404 module_disabled 'the <id> module is disabled' when the module is off; docs, tasks and proxmox start disabled",
+    "source": "crates/omz-server/src/lib.rs:84"
+  },
+  {
+    "scope": "/api/{*rest} (services proxy)",
+    "layer": "no enabled gate; the handler answers 404 route itself while the services module is disabled",
+    "source": "crates/omz-server/src/lib.rs:88"
+  },
+  {
+    "scope": "/mcp",
+    "layer": "enabled_gate for module mcp (route_layer, outer)",
+    "source": "crates/omz-server/src/lib.rs:96"
+  },
+  {
+    "scope": "/mcp",
+    "layer": "require_caller (route_layer): 401 for Anonymous",
+    "source": "crates/omz-mcp/src/lib.rs:79"
+  },
+  {
+    "scope": "/mcp",
+    "layer": "rmcp StreamableHttpService, stateless (legacy session mode off), JSON responses, allowed-hosts check disabled: POST only, other methods 405 'Method Not Allowed' with Allow: POST",
+    "source": "crates/omz-mcp/src/lib.rs:69"
+  },
+  {
+    "scope": "/mcp tool dispatch (inner router)",
+    "layer": "tool calls run in-process through router(state) as built before /mcp and the fallback were added, wrapped only in authenticate (no stamp, no json_rejections, no trace, no front)",
+    "source": "crates/omz-server/src/lib.rs:93"
+  },
+  {
+    "scope": "chat routes (all 11)",
+    "layer": "map_response(retry_after): Retry-After: 5 on a 503",
+    "source": "crates/omz-chat/src/routes.rs:39"
+  },
+  {
+    "scope": "/api/v1/people/{id}/photo (GET, POST, DELETE)",
+    "layer": "DefaultBodyLimit 5 MiB (5242880)",
+    "source": "crates/omz-people/src/handlers.rs:85"
+  },
+  {
+    "scope": "POST /api/v1/platform/plugins/{id}/versions",
+    "layer": "DefaultBodyLimit 200 MiB (209715200)",
+    "source": "crates/omz-platform/src/lib.rs:169"
+  },
+  {
+    "scope": "docs pages routes: /api/v1/docs/pages, /api/v1/docs/pages/{id}",
+    "layer": "DefaultBodyLimit 8 MiB (8388608)",
+    "source": "crates/omz-docs/src/pages.rs:709"
+  },
+  {
+    "scope": "docs content routes: /api/v1/docs/pages/{id}/content, /ops, /state",
+    "layer": "DefaultBodyLimit 8 MiB (8388608)",
+    "source": "crates/omz-docs/src/content_routes.rs:50"
+  },
+  {
+    "scope": "/api/v1/docs/pages/{id}/attachments (GET, POST)",
+    "layer": "DefaultBodyLimit 64 MiB + 64 KiB (67174400)",
+    "source": "crates/omz-docs/src/m3/attachments/mod.rs:104"
+  },
+  {
+    "scope": "connections proxy (/api/v1/connections/{slug}/proxy, /proxy/{*path})",
+    "layer": "request body buffered up to 32 MiB (over: body_too_large); upstream send timeout 30 s",
+    "source": "crates/omz-connections/src/proxy.rs:273"
+  },
+  {
+    "scope": "bouncer app",
+    "layer": "authorize (layer over routes and fallback): HTTP Basic <zulip org id>:<org key> must match the stored bouncer credentials, else 401 {result: error, code: INVALID_ZULIP_SERVER, msg: 'Invalid server credentials'}",
+    "source": "crates/omz-notify/src/bouncer.rs:150"
+  },
+  {
+    "scope": "sign-host app",
+    "layer": "fallback-only: request body buffered up to 64 MiB (413 'too large'); reqwest client without redirects, timeout 300 s",
+    "source": "crates/omz-sign/src/gate.rs:174"
+  },
+  {
+    "scope": "hostname app",
+    "layer": "fallback-only port_app: no auth, no stamp, no json_rejections; 404 not_found (service host) once the host is unregistered",
+    "source": "crates/omz-setup/src/hostnames.rs:399"
+  }
+]

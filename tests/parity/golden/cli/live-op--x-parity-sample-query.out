@@ -1,0 +1,4 @@
+x parity-sample query
+  Query Parity sample records
+  POST /api/v1/x/parity-sample/_query
+  --data <json or @file> (required)  the request body

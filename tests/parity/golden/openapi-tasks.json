@@ -1,0 +1,2132 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "omz-tasks",
+    "description": "Omegastar Zero Tasks module: projects, tasks, comments and labels on a bundled task engine",
+    "license": {
+      "name": "Apache-2.0",
+      "identifier": "Apache-2.0"
+    },
+    "version": "<version>"
+  },
+  "paths": {
+    "/api/v1/tasks/admin/status": {
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Show how the task engine is doing (admin)",
+        "operationId": "tasks.admin_status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EngineStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/admin/sync": {
+      "post": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Bring the engine's people and project webhooks in line now (admin)",
+        "description": "The server does this every minute on its own.",
+        "operationId": "tasks.admin_sync",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Synced"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/comments/{comment}": {
+      "delete": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Delete your comment",
+        "description": "Only its author may; anyone else gets 404.",
+        "operationId": "tasks.comment_delete",
+        "parameters": [
+          {
+            "name": "comment",
+            "in": "path",
+            "description": "Comment id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {}
+        }
+      },
+      "patch": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Edit your comment",
+        "description": "Only its author may; anyone else gets 404.",
+        "operationId": "tasks.comment_update",
+        "parameters": [
+          {
+            "name": "comment",
+            "in": "path",
+            "description": "Comment id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewComment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Comment"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/items/{task}": {
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Get a task by id or ref",
+        "operationId": "tasks.get",
+        "parameters": [
+          {
+            "name": "task",
+            "in": "path",
+            "description": "Task id or ref, such as LAU-2",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Delete a task with its comments",
+        "operationId": "tasks.delete",
+        "parameters": [
+          {
+            "name": "task",
+            "in": "path",
+            "description": "Task id or ref, such as LAU-2",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {}
+        }
+      },
+      "patch": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Change a task's title, description, status, priority, assignee, dates or labels",
+        "description": "Fields left out stay as they are; `null` clears `assignee_id`, `due_date` and `start_date`, and `label_ids` replaces the set. A new assignee and newly mentioned people are notified.",
+        "operationId": "tasks.update",
+        "parameters": [
+          {
+            "name": "task",
+            "in": "path",
+            "description": "Task id or ref, such as LAU-2",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TaskPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/items/{task}/activity": {
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "List what happened to a task, newest first",
+        "operationId": "tasks.activity",
+        "parameters": [
+          {
+            "name": "task",
+            "in": "path",
+            "description": "Task id or ref, such as LAU-2",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most 200; 50 when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` of the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ActivityPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/items/{task}/comments": {
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "List a task's comments, oldest first",
+        "operationId": "tasks.comments",
+        "parameters": [
+          {
+            "name": "task",
+            "in": "path",
+            "description": "Task id or ref, such as LAU-2",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most 200; 50 when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` of the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CommentPage"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Comment on a task",
+        "description": "The assignee and the people mentioned are notified.",
+        "operationId": "tasks.comment",
+        "parameters": [
+          {
+            "name": "task",
+            "in": "path",
+            "description": "Task id or ref, such as LAU-2",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewComment"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Comment"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/items/{task}/labels/{label}": {
+      "put": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Put a label on a task",
+        "operationId": "tasks.label_attach",
+        "parameters": [
+          {
+            "name": "task",
+            "in": "path",
+            "description": "Task id or ref, such as LAU-2",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "label",
+            "in": "path",
+            "description": "Label id from tasks.labels",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Take a label off a task",
+        "operationId": "tasks.label_detach",
+        "parameters": [
+          {
+            "name": "task",
+            "in": "path",
+            "description": "Task id or ref, such as LAU-2",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "label",
+            "in": "path",
+            "description": "Label id from tasks.labels",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/items/{task}/links": {
+      "post": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Link a task to a web page",
+        "operationId": "tasks.link_add",
+        "parameters": [
+          {
+            "name": "task",
+            "in": "path",
+            "description": "Task id or ref, such as LAU-2",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewLink"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Link"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/items/{task}/links/{link}": {
+      "delete": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Remove a link from a task",
+        "operationId": "tasks.link_remove",
+        "parameters": [
+          {
+            "name": "task",
+            "in": "path",
+            "description": "Task id or ref, such as LAU-2",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "link",
+            "in": "path",
+            "description": "Link id from the task's links",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {}
+        }
+      }
+    },
+    "/api/v1/tasks/mine": {
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "List the tasks assigned to you in every project, done ones included",
+        "description": "Projects that are archived are left out.",
+        "operationId": "tasks.mine",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most 200; 50 when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` of the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/projects": {
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "List projects, archived ones included",
+        "operationId": "tasks.projects",
+        "parameters": [
+          {
+            "name": "workspace",
+            "in": "query",
+            "description": "From `tasks.workspaces`; the one workspace when left out.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "archived",
+            "in": "query",
+            "description": "`true` lists only archived projects, `false` only the others; both when left out.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` of the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectPage"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Create a project",
+        "description": "Its statuses start as To Do, In Progress, In Review and Done. `409 project_key_taken` when another project has the key.",
+        "operationId": "tasks.project_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewProject"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/projects/{project}": {
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Get a project by id or key",
+        "operationId": "tasks.project",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "description": "Project id or key, such as LAU",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Delete a project and all its tasks (admin)",
+        "operationId": "tasks.project_delete",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "description": "Project id or key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {}
+        }
+      },
+      "patch": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Rename, re-key, describe, archive or restore a project",
+        "operationId": "tasks.project_update",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "description": "Project id or key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProjectPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Project"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/projects/{project}/columns": {
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "List the statuses of a project, its board columns, in order; all on one page",
+        "operationId": "tasks.columns",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "description": "Project id or key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/StatusPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/projects/{project}/tasks": {
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "List a project's tasks, grouped by status in board order",
+        "description": "Archived tasks are left out. Within a status, tasks follow `sort` and `order`.",
+        "operationId": "tasks.list",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "description": "Project id or key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "A status id, such as `in-progress`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "priority",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Priority"
+            }
+          },
+          {
+            "name": "assignee_id",
+            "in": "query",
+            "description": "Only tasks assigned to this person.",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "due_before",
+            "in": "query",
+            "description": "Only tasks due before this day, `YYYY-MM-DD`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "due_after",
+            "in": "query",
+            "description": "Only tasks due after this day, `YYYY-MM-DD`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "description": "What `tasks.list` sorts by.",
+              "enum": [
+                "created_at",
+                "priority",
+                "due_date",
+                "position",
+                "title",
+                "number"
+              ]
+            }
+          },
+          {
+            "name": "order",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "asc",
+                "desc"
+              ]
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most 100.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` of the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskPage"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Create a task",
+        "description": "People mentioned in the description and the assignee are notified.",
+        "operationId": "tasks.create",
+        "parameters": [
+          {
+            "name": "project",
+            "in": "path",
+            "description": "Project id or key",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewTask"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Task"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/search": {
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Find tasks by words in their title or description",
+        "operationId": "tasks.search",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Words in the title or description.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "project",
+            "in": "query",
+            "description": "Only this project, by id or key.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most 50; 20 when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HitPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/workspaces": {
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "List the workspaces projects live in; there is one",
+        "operationId": "tasks.workspaces",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspacePage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/workspaces/{workspace}/labels": {
+      "get": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "List the labels people put on tasks, by name",
+        "description": "Without `limit`, a page holds up to 200.",
+        "operationId": "tasks.labels",
+        "parameters": [
+          {
+            "name": "workspace",
+            "in": "path",
+            "description": "Workspace id from tasks.workspaces",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most 200; 50 when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` of the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LabelPage"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Create a label",
+        "description": "`409 label_exists` when there is one with the name.",
+        "operationId": "tasks.label_create",
+        "parameters": [
+          {
+            "name": "workspace",
+            "in": "path",
+            "description": "Workspace id from tasks.workspaces",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewLabel"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Label"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tasks/workspaces/{workspace}/labels/{label}": {
+      "delete": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Delete a label and take it off every task",
+        "description": "`409 tasks_label_deleting` when the label is on so many tasks that the engine is still taking it off them: delete it again.",
+        "operationId": "tasks.label_delete",
+        "parameters": [
+          {
+            "name": "workspace",
+            "in": "path",
+            "description": "Workspace id from tasks.workspaces",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "label",
+            "in": "path",
+            "description": "Label id from tasks.labels",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {}
+        }
+      },
+      "patch": {
+        "tags": [
+          "tasks"
+        ],
+        "summary": "Rename or recolour a label",
+        "description": "The tasks that carry it change with it. Fields left out stay as they are. `409 label_exists` when another label has the name.",
+        "operationId": "tasks.label_update",
+        "parameters": [
+          {
+            "name": "workspace",
+            "in": "path",
+            "description": "Workspace id from tasks.workspaces",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "label",
+            "in": "path",
+            "description": "Label id from tasks.labels",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LabelPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Label"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Activity": {
+        "type": "object",
+        "description": "Something that happened to a task, newest first.",
+        "required": [
+          "id",
+          "task_id",
+          "kind",
+          "data",
+          "created_at"
+        ],
+        "properties": {
+          "actor_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "body": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A comment's text, for `comment`."
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "data": {
+            "type": "object",
+            "description": "What changed, such as `{\"oldStatus\": \"to-do\", \"newStatus\": \"done\"}`."
+          },
+          "id": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`created`, `comment`, `status_changed`, `title_changed`, `assignee_changed`, ..."
+          },
+          "task_id": {
+            "type": "string"
+          }
+        }
+      },
+      "ActivityPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Activity"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Comment": {
+        "type": "object",
+        "description": "A comment on a task.",
+        "required": [
+          "id",
+          "task_id",
+          "body",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "author_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "body": {
+            "type": "string",
+            "description": "Text with mentions written `@[Name](person:<uuid>)`."
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "task_id": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          }
+        }
+      },
+      "CommentPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Comment"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "EngineProblem": {
+        "type": "object",
+        "description": "What kept an engine from running on its last pass, such as a database user without `CREATEROLE`.",
+        "required": [
+          "code",
+          "message",
+          "hint"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "The error code, such as `engine_database_unavailable`."
+          },
+          "hint": {
+            "type": "string",
+            "description": "What an admin does about it."
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "EngineStatus": {
+        "type": "object",
+        "description": "How the task engine is doing.",
+        "required": [
+          "enabled",
+          "image",
+          "healthy",
+          "people",
+          "keys",
+          "hooked_projects"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean",
+            "description": "Tasks is turned on."
+          },
+          "engine_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where the server reaches the engine."
+          },
+          "healthy": {
+            "type": "boolean",
+            "description": "The engine answered its health check just now."
+          },
+          "hook_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where the engine sends events."
+          },
+          "hooked_projects": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Projects whose events reach the server."
+          },
+          "image": {
+            "type": "string",
+            "description": "The engine image a managed engine runs."
+          },
+          "keys": {
+            "type": "integer",
+            "format": "int64",
+            "description": "People whose engine key the server holds."
+          },
+          "managed": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "The server runs the engine; `false` for an adopted engine, `null` before it first started."
+          },
+          "people": {
+            "type": "integer",
+            "format": "int64",
+            "description": "People with an engine account."
+          },
+          "problem": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/EngineProblem",
+                "description": "Why the engine is not in step: what failed on the server's last pass, such as a database user\nwithout `CREATEROLE` or `CREATEDB`; `null` once a pass works."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "workspace_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The engine workspace every project lives in."
+          }
+        }
+      },
+      "Hit": {
+        "type": "object",
+        "description": "A task found by `tasks.search`.",
+        "required": [
+          "id",
+          "ref",
+          "title",
+          "project_id",
+          "status",
+          "priority"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "priority": {
+            "$ref": "#/components/schemas/Priority"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "HitPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Hit"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Label": {
+        "type": "object",
+        "description": "A label on a task, or one of the labels people pick from.",
+        "required": [
+          "id",
+          "name",
+          "color"
+        ],
+        "properties": {
+          "color": {
+            "type": "string",
+            "description": "A `#rrggbb` colour."
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "task_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "How many tasks carry it; only in `tasks.labels` and on label writes.",
+            "minimum": 0
+          }
+        }
+      },
+      "LabelPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Label"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "LabelPatch": {
+        "type": "object",
+        "properties": {
+          "color": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A `#rrggbb` colour."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "Link": {
+        "type": "object",
+        "description": "A link from a task to something outside it.",
+        "required": [
+          "id",
+          "url",
+          "title"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      },
+      "NewComment": {
+        "type": "object",
+        "required": [
+          "body"
+        ],
+        "properties": {
+          "body": {
+            "type": "string",
+            "description": "Text with mentions written `@[Name](person:<uuid>)`; mentioned people are notified."
+          }
+        },
+        "additionalProperties": false
+      },
+      "NewLabel": {
+        "type": "object",
+        "required": [
+          "name",
+          "color"
+        ],
+        "properties": {
+          "color": {
+            "type": "string",
+            "description": "A `#rrggbb` colour."
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "NewLink": {
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "type": "string",
+            "description": "An `http` or `https` URL."
+          }
+        },
+        "additionalProperties": false
+      },
+      "NewProject": {
+        "type": "object",
+        "required": [
+          "name",
+          "key"
+        ],
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "An icon name, `Layout` when left out."
+          },
+          "key": {
+            "type": "string",
+            "description": "2 to 10 letters and digits, starting with a letter, that prefix task refs. Unique."
+          },
+          "name": {
+            "type": "string"
+          },
+          "workspace_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "From `tasks.workspaces`; the one workspace when left out."
+          }
+        },
+        "additionalProperties": false
+      },
+      "NewTask": {
+        "type": "object",
+        "required": [
+          "title"
+        ],
+        "properties": {
+          "assignee_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Text with mentions written `@[Name](person:<uuid>)`."
+          },
+          "due_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`YYYY-MM-DD`."
+          },
+          "label_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Label ids from `tasks.labels`."
+          },
+          "priority": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Priority"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "start_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`YYYY-MM-DD`."
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A status id of the project; its first status when left out."
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Priority": {
+        "type": "string",
+        "description": "How urgent a task is.",
+        "enum": [
+          "no-priority",
+          "low",
+          "medium",
+          "high",
+          "urgent"
+        ]
+      },
+      "Project": {
+        "type": "object",
+        "description": "A project: a board of tasks with its own key and statuses.",
+        "required": [
+          "id",
+          "key",
+          "name",
+          "icon",
+          "description",
+          "archived",
+          "created_at"
+        ],
+        "properties": {
+          "archived": {
+            "type": "boolean"
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "icon": {
+            "type": "string",
+            "description": "An icon name, such as `Layout`."
+          },
+          "id": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string",
+            "description": "Short upper-case key that prefixes its task refs, such as `LAU` in `LAU-2`."
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "ProjectPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Project"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ProjectPatch": {
+        "type": "object",
+        "properties": {
+          "archived": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Archive or restore the project."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "key": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A new key renames the refs of every task in the project."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "SortOrder": {
+        "type": "string",
+        "enum": [
+          "asc",
+          "desc"
+        ]
+      },
+      "Status": {
+        "type": "object",
+        "description": "A status a task can be in: a column of its project's board.",
+        "required": [
+          "id",
+          "name",
+          "position",
+          "is_final"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "What `status` fields hold, such as `in-progress`."
+          },
+          "is_final": {
+            "type": "boolean",
+            "description": "Tasks here are done."
+          },
+          "name": {
+            "type": "string"
+          },
+          "position": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "StatusPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Status"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Synced": {
+        "type": "object",
+        "description": "What one people sync changed in the engine.",
+        "required": [
+          "created",
+          "updated",
+          "deactivated",
+          "reactivated",
+          "failed"
+        ],
+        "properties": {
+          "created": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "deactivated": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "failed": {
+            "type": "integer",
+            "format": "int32",
+            "description": "People the engine refused; the next sync tries them again.",
+            "minimum": 0
+          },
+          "reactivated": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "updated": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "Task": {
+        "type": "object",
+        "description": "A task.",
+        "required": [
+          "id",
+          "ref",
+          "number",
+          "project_id",
+          "title",
+          "description",
+          "status",
+          "priority",
+          "labels",
+          "links",
+          "position",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "assignee_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The person the task is assigned to."
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "creator_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The person who created it."
+          },
+          "description": {
+            "type": "string",
+            "description": "Text with mentions written `@[Name](person:<uuid>)`."
+          },
+          "due_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`YYYY-MM-DD`."
+          },
+          "id": {
+            "type": "string"
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Label"
+            }
+          },
+          "links": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Link"
+            }
+          },
+          "number": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "position": {
+            "type": "number",
+            "format": "double",
+            "description": "Order within its status."
+          },
+          "priority": {
+            "$ref": "#/components/schemas/Priority"
+          },
+          "project_id": {
+            "type": "string"
+          },
+          "ref": {
+            "type": "string",
+            "description": "The project key and number, such as `LAU-2`; every `{task}` path parameter takes it in place of the id."
+          },
+          "start_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`YYYY-MM-DD`."
+          },
+          "status": {
+            "type": "string",
+            "description": "A status id of the project, such as `to-do`."
+          },
+          "title": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string",
+            "description": "When it last changed, as far as the engine tells: `created_at` when it does not."
+          }
+        }
+      },
+      "TaskPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Task"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "TaskPatch": {
+        "type": "object",
+        "properties": {
+          "assignee_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "`null` unassigns the task."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Text with mentions written `@[Name](person:<uuid>)`."
+          },
+          "due_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`YYYY-MM-DD`; `null` clears it."
+          },
+          "label_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Label ids from `tasks.labels`: the task's whole set of labels."
+          },
+          "priority": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Priority"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "start_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`YYYY-MM-DD`; `null` clears it."
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A status id of the project."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "TaskSort": {
+        "type": "string",
+        "description": "What `tasks.list` sorts by.",
+        "enum": [
+          "created_at",
+          "priority",
+          "due_date",
+          "position",
+          "title",
+          "number"
+        ]
+      },
+      "Workspace": {
+        "type": "object",
+        "description": "The space every project lives in. There is one.",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "WorkspacePage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Workspace"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "tasks",
+      "description": "Projects, tasks, comments and labels"
+    }
+  ]
+}

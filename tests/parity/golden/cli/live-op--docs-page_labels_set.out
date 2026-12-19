@@ -1,0 +1,4 @@
+docs page labels set <id>
+  Replace a page's labels
+  PUT /api/v1/docs/pages/{id}/labels
+  --data <json or @file> (required)  the request body

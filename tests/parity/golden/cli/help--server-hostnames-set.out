@@ -1,0 +1,14 @@
+Give a service its own host, e.g. `set erp --prefix erp --upstream 10.0.0.5:8080`
+
+Usage: omzero server hostnames set [OPTIONS] --prefix <PREFIX> --upstream <UPSTREAM> <SERVICE>
+
+Arguments:
+  <SERVICE>  The service's id
+
+Options:
+      --json                 Print raw JSON answers instead of tables
+      --prefix <PREFIX>      One DNS label: served at <prefix>.<domain>
+      --local                Local root access to the server on this machine; automatic for root there
+      --upstream <UPSTREAM>  Where the service listens for plain HTTP: host:port
+      --port <PORT>          Dedicated port without a domain; the lowest free one from 7446 when absent
+  -h, --help                 Print help

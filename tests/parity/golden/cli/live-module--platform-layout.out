@@ -1,0 +1,10 @@
+  platform layout base             The stored base layout every overlay applies to
+  platform layout base set         Replace the base layout (admin)
+  platform layout inputs           The caller's layout inputs: base version, overlays in order and plugins
+  platform layout mine             The caller's own layout overlay
+  platform layout mine set         Replace the caller's own layout overlay
+  platform layout overlay          Get an org or audience overlay
+  platform layout overlay delete   Delete an org or audience overlay (admin)
+  platform layout overlay put      Create or replace an org or audience overlay (admin)
+  platform layout overlays         List the org and audience overlays
+  platform layout resolved         The caller's layout with every overlay and plugin applied

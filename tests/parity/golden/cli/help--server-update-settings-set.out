@@ -1,0 +1,19 @@
+Change the settings; what you leave out stays as it is
+
+Usage: omzero server update settings set [OPTIONS]
+
+Options:
+      --check <CHECK>
+          Look for new releases on a schedule: on or off [possible values: true, false]
+      --json
+          Print raw JSON answers instead of tables
+      --check-every-hours <CHECK_EVERY_HOURS>
+          Hours between checks, 1 to 24
+      --local
+          Local root access to the server on this machine; automatic for root there
+      --auto-install <AUTO_INSTALL>
+          Install new releases without asking, in the maintenance window: on or off [possible values: true, false]
+      --window <WINDOW>
+          The maintenance window's start, HH:MM in the server's local time
+  -h, --help
+          Print help

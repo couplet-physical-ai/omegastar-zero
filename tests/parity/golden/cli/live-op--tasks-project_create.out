@@ -1,0 +1,4 @@
+tasks project create
+  Create a project
+  POST /api/v1/tasks/projects
+  --data <json or @file> (required)  the request body

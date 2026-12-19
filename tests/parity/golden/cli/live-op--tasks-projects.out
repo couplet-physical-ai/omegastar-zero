@@ -1,0 +1,7 @@
+tasks projects
+  List projects, archived ones included
+  GET /api/v1/tasks/projects
+  --workspace <string>  From `tasks.workspaces`; the one workspace when left out.
+  --archived <boolean>  `true` lists only archived projects, `false` only the others; both when left out.
+  --limit <integer>
+  --cursor <string>  `next_cursor` of the previous page.

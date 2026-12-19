@@ -1,0 +1,3 @@
+docs health
+  Read the Docs health counters (docs admins)
+  GET /api/v1/docs/admin/health

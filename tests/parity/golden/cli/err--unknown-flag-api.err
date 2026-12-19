@@ -1,0 +1,7 @@
+error: unexpected argument '--frob' found
+
+  tip: to pass '--frob' as a value, use '-- --frob'
+
+Usage: omzero api <METHOD> <PATH>
+
+For more information, try '--help'.

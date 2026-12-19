@@ -1,0 +1,6 @@
+linked              []
+passkeys            []
+passkeys_available  false
+password            true
+password_temporary  false
+unavailable_reason  no_domain

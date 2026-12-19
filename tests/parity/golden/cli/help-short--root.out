@@ -1,0 +1,27 @@
+Omegastar Zero: daemon, installer and client
+
+Usage: omzero [OPTIONS] <COMMAND>
+
+Commands:
+  serve        Run the server daemon
+  version      Print the version
+  install      Install the server on this machine
+  pair         Print the pairing code of the server on this machine
+  status       Show the service and setup state of the server on this machine
+  mcp          Serve MCP on stdio, forwarded to the server's /mcp; `mcp config` prints client snippets
+  login        Sign in with a password or a passkey and save a profile with a new personal API key, e.g. `omzero login https://work.example.com --email you@example.com` or `--passkey`
+  account      Your password and passkeys
+  admin        Recovery for someone locked out: reset a password, clear passkeys
+  profile      Manage saved servers
+  setup        Set up a new server step by step
+  server       The domain, certificates, Google sign-in and service hosts of a set-up server
+  modules      Install, list, update, switch and remove service modules
+  api          Send one request to the API, e.g. `omzero api GET /api/modules`
+  self-update  Replace this omzero with the latest release's, checked against the release's SHA256SUMS
+  help         Print this message or the help of the given subcommand(s)
+
+Options:
+      --json     Print raw JSON answers instead of tables
+      --local    Local root access to the server on this machine; automatic for root there
+  -h, --help     Print help
+  -V, --version  Print version

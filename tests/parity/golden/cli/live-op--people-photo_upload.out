@@ -1,0 +1,4 @@
+people photo upload <id>
+  Upload a PNG, JPEG, or WebP photo
+  POST /api/v1/people/{id}/photo
+  --file file=@<path>  upload a file

@@ -1,0 +1,4 @@
+erp approvals act <doctype> <id>
+  Approve or reject a draft, or take another action of its approval workflow
+  POST /api/v1/erp/approvals/{doctype}/{id}
+  --data <json or @file> (required)  the request body

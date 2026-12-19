@@ -1,0 +1,3 @@
+erp admin users sync
+  Turn off the ERP users of people who left or were deactivated, and revoke their keys
+  POST /api/v1/erp/admin/users/sync

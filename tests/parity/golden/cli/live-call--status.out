@@ -1,0 +1,4 @@
+service:  inactive
+server:   <url> (version <version>, fingerprint <fingerprint>)
+mode:     ready
+services: keycloak up, vaultwarden up, zulip up

@@ -1,0 +1,3 @@
+meet rooms delete <id>
+  Delete a room
+  DELETE /api/v1/meet/rooms/{id}

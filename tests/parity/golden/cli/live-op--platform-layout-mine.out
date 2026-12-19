@@ -1,0 +1,3 @@
+platform layout mine
+  The caller's own layout overlay
+  GET /api/v1/platform/layout/me

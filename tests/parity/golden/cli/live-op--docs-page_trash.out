@@ -1,0 +1,3 @@
+docs page trash <id>
+  Move a page and its subtree to the trash
+  DELETE /api/v1/docs/pages/{id}

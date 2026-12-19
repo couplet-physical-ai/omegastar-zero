@@ -1,0 +1,4 @@
+erp pos create
+  Draft a purchase order; submit it to place the order
+  POST /api/v1/erp/purchase-orders
+  --data <json or @file> (required)  the request body

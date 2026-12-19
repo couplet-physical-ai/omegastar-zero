@@ -1,0 +1,4 @@
+platform settings set <key>
+  Set a platform setting (admin)
+  PUT /api/v1/platform/settings/{key}
+  --data <json or @file> (required)  the request body

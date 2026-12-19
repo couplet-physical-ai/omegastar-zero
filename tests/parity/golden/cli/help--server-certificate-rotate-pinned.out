@@ -1,0 +1,8 @@
+Replace the pinned self-signed certificate; every paired client must pin the new fingerprint
+
+Usage: omzero server certificate rotate-pinned [OPTIONS]
+
+Options:
+      --json   Print raw JSON answers instead of tables
+      --local  Local root access to the server on this machine; automatic for root there
+  -h, --help   Print help

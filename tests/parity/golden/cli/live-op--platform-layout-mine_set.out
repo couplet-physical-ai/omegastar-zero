@@ -1,0 +1,4 @@
+platform layout mine set
+  Replace the caller's own layout overlay
+  PUT /api/v1/platform/layout/me
+  --data <json or @file> (required)  the request body

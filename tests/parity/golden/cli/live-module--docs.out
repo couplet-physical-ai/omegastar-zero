@@ -1,0 +1,84 @@
+  docs access request create       Ask for access to a page
+  docs access request deny         Deny an access request
+  docs access request grant        Grant an access request
+  docs access request withdraw     Withdraw your pending access request on a page
+  docs access requests list        List access requests you can decide
+  docs attachment delete           Delete an attachment from its page
+  docs attachment get              Download an attachment's bytes
+  docs attachment upload           Upload a file to a page (up to 64 MiB)
+  docs attachments list            List a page's attachments, newest first
+  docs comment create              Comment on a page, start an inline thread or reply
+  docs comment delete              Delete a comment, keeping its replies threaded
+  docs comment reopen              Reopen a resolved comment thread
+  docs comment resolve             Resolve a comment thread
+  docs comment update              Edit your own comment
+  docs comments list               List a page's comment threads with their replies
+  docs events                      Stream Docs changes you can see as server-sent events
+  docs favorite add                Star a page
+  docs favorite remove             Unstar a page
+  docs favorites list              List your starred pages and spaces
+  docs file get                    Download a file attached to a page by its file id
+  docs health                      Read the Docs health counters (docs admins)
+  docs label pages                 List the pages you can view that carry a label, newest first
+  docs labels list                 List labels on pages you can view, with how many such pages carry each
+  docs me get                      Who you are to Docs, your personal space and the server's limits
+  docs page access get             Read who can open a page
+  docs page access update          Restrict a page or make it inherit again
+  docs page ancestors              List a page's ancestors, root first
+  docs page backlinks              List the pages you can view that link to or include a page
+  docs page children               List a page's children in sibling order
+  docs page content put            Replace a page's whole content (JSON, Markdown or HTML)
+  docs page copy                   Copy a page, optionally with its subtree
+  docs page create                 Create a page from Markdown, HTML, JSON or a template
+  docs page descendants            The visible page tree below a page
+  docs page export                 Export a page, or its subtree as a zip
+  docs page get                    Get a page with its content as JSON, Markdown, HTML or text
+  docs page label remove           Remove one label from a page
+  docs page labels add             Add one label to a page
+  docs page labels set             Replace a page's labels
+  docs page list                   The page tree of a space
+  docs page move                   Move or reorder a page with its subtree
+  docs page ops                    Edit a page block by block (insert, replace, delete, move)
+  docs page state                  Read what a Yjs client lacks of a page's live document
+  docs page trash                  Move a page and its subtree to the trash
+  docs page unwatch                Stop watching a page
+  docs page update                 Change a page's title, icon, width, status, verification or owner
+  docs page watch                  Watch a page
+  docs principals list             List the principals a grant can name
+  docs quick find                  Find pages you can view by part of their title
+  docs reaction add                React to a page or comment with an emoji
+  docs reaction remove             Take back your emoji reaction
+  docs recent list                 List the pages you visited or edited lately
+  docs resolve                     Find the page a link points to
+  docs revision create             Save the page's current content as a named version
+  docs revision diff               Compare a saved version with another version or the current page
+  docs revision get                Read one saved version of a page as JSON, Markdown, HTML or text
+  docs revision restore            Restore a saved version's content onto the page
+  docs revision unname             Take the name off a saved version
+  docs revisions list              List a page's saved versions, newest first
+  docs search                      Search the pages you can view by words, with typo matching on titles
+  docs space access get            Read who can open a space
+  docs space access update         Replace who can open a space
+  docs space create                Create a team space
+  docs space delete                Delete a space (server admins can restore it)
+  docs space get                   Get one space with its home page
+  docs space restore               Restore a deleted space (server admins)
+  docs space star                  Star a space
+  docs space unstar                Unstar a space
+  docs space unwatch               Stop watching a space
+  docs space update                Change a space's name, description, icon, home page or archive state
+  docs space watch                 Watch a space
+  docs spaces list                 List the spaces you can see
+  docs template create             Create a template from JSON, Markdown or a page
+  docs template delete             Delete a template
+  docs template get                Get a template with its content
+  docs template update             Change a template
+  docs template use                Make a page from a template
+  docs templates list              List templates
+  docs trash list                  List a space's trash
+  docs trash purge                 Delete a trashed page and its subtree forever
+  docs trash restore               Restore a trashed page with the pages trashed with it
+  docs unfurl                      Preview a link as a card
+  docs unfurl batch                Preview many links at once
+  docs unfurl image                Load a signed preview image
+  docs unfurl sign                 Sign image links for the proxy

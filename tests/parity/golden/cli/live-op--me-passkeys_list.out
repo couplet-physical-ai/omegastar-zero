@@ -1,0 +1,5 @@
+me passkeys list
+  List your passkeys
+  GET /api/me/passkeys
+  --limit <integer>  Items per page, 50 by default, 200 at most.
+  --cursor <string>  `next_cursor` of the previous page.

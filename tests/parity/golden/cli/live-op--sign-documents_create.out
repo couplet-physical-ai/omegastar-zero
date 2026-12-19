@@ -1,0 +1,4 @@
+sign documents create
+  Upload a PDF as a new draft
+  POST /api/v1/sign/documents
+  --file file=@<path>  upload a file

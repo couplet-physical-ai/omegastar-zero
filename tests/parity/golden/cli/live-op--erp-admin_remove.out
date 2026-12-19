@@ -1,0 +1,3 @@
+erp admin remove
+  Remove the ERP's processes, address, sign-in and keys; the books stay for a later install
+  DELETE /api/v1/erp/admin

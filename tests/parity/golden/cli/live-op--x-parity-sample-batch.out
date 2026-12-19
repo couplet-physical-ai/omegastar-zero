@@ -1,0 +1,4 @@
+x parity-sample batch
+  Write many Parity sample records at once
+  POST /api/v1/x/parity-sample/_batch
+  --data <json or @file> (required)  the request body

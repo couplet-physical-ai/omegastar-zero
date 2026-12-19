@@ -1,0 +1,4 @@
+docs page create
+  Create a page from Markdown, HTML, JSON or a template
+  POST /api/v1/docs/pages
+  --data <json or @file> (required)  the request body

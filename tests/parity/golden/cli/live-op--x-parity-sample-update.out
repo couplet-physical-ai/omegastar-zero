@@ -1,0 +1,4 @@
+x parity-sample update <id>
+  Update a Parity sample record
+  PATCH /api/v1/x/parity-sample/{id}
+  --data <json or @file> (required)  the request body

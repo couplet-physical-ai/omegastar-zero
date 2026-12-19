@@ -1,0 +1,4 @@
+sign template recipients set <id>
+  Set a template's recipient slots
+  PUT /api/v1/sign/templates/{id}/recipients
+  --data <json or @file> (required)  the request body

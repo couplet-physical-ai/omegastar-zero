@@ -1,0 +1,6 @@
+tasks search
+  Find tasks by words in their title or description
+  GET /api/v1/tasks/search
+  --q <string> (required)  Words in the title or description.
+  --project <string>  Only this project, by id or key.
+  --limit <integer>  At most 50; 20 when left out.

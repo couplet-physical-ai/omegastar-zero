@@ -1,0 +1,5 @@
+tasks activity <task>
+  List what happened to a task, newest first
+  GET /api/v1/tasks/items/{task}/activity
+  --limit <integer>  At most 200; 50 when left out.
+  --cursor <string>  `next_cursor` of the previous page.

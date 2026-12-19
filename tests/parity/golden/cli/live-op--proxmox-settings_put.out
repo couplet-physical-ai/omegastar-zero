@@ -1,0 +1,4 @@
+proxmox settings put
+  Change the poll interval, alert thresholds or notifications
+  PUT /api/v1/proxmox/settings
+  --data <json or @file> (required)  the request body

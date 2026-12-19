@@ -1,0 +1,12 @@
+Show how the server looks for and installs updates; `settings set` changes it
+
+Usage: omzero server update settings [OPTIONS] [COMMAND]
+
+Commands:
+  set   Change the settings; what you leave out stays as it is
+  help  Print this message or the help of the given subcommand(s)
+
+Options:
+      --json   Print raw JSON answers instead of tables
+      --local  Local root access to the server on this machine; automatic for root there
+  -h, --help   Print help

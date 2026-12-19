@@ -1,0 +1,4 @@
+docs unfurl
+  Preview a link as a card
+  GET /api/v1/docs/unfurl
+  --url <string>  The link (at most 8192 characters)

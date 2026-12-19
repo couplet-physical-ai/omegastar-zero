@@ -1,0 +1,3 @@
+auth me
+  The signed-in user with roles and permissions
+  GET /api/me

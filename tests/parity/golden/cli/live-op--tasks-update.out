@@ -1,0 +1,4 @@
+tasks update <task>
+  Change a task's title, description, status, priority, assignee, dates or labels
+  PATCH /api/v1/tasks/items/{task}
+  --data <json or @file> (required)  the request body

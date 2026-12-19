@@ -1,0 +1,33 @@
+Command server (any MCP client; the pinned certificate is handled by omzero):
+
+{
+  "mcpServers": {
+    "omegastar-zero-home-example-com": {
+      "args": [
+        "mcp"
+      ],
+      "command": "omzero",
+      "env": {
+        "OMZ_PROFILE": "home"
+      }
+    }
+  }
+}
+
+HTTP server (clients that speak streamable HTTP; set OMZ_API_KEY to your key):
+
+{
+  "mcpServers": {
+    "omegastar-zero-home-example-com": {
+      "headers": {
+        "Authorization": "Bearer ${OMZ_API_KEY}"
+      },
+      "type": "http",
+      "url": "https://home.example.com/mcp"
+    }
+  }
+}
+
+Claude Code:
+
+  claude mcp add omegastar-zero-home-example-com --env OMZ_PROFILE=home -- omzero mcp

@@ -1,0 +1,5 @@
+error: the argument '--passkey' cannot be used with '--google'
+
+Usage: omzero login --passkey <TARGET|--url <URL>>
+
+For more information, try '--help'.

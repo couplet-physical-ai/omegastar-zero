@@ -1,0 +1,3 @@
+sign documents audit <id>
+  A document's audit trail
+  GET /api/v1/sign/documents/{id}/audit

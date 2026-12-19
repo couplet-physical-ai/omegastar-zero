@@ -1,0 +1,4 @@
+auth google start
+  Start signing in with Google (browser redirect)
+  GET /api/auth/google/start
+  --return <string>  App path to land on afterwards, `/` by default

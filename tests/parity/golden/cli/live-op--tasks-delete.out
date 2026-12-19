@@ -1,0 +1,3 @@
+tasks delete <task>
+  Delete a task with its comments
+  DELETE /api/v1/tasks/items/{task}

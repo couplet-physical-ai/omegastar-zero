@@ -1,0 +1,6 @@
+access users
+  List users for pickers
+  GET /api/v1/access/users
+  --search <string>  Matches email, name or username
+  --first <integer>  Offset of the first user
+  --max <integer>  Page size, 50 by default and 200 at most

@@ -1,0 +1,4 @@
+sign shares create <id>
+  Make a link to a completed document's signed PDF
+  POST /api/v1/sign/documents/{id}/shares
+  --data <json or @file> (required)  the request body

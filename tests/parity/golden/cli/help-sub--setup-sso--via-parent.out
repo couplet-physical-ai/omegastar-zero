@@ -1,0 +1,17 @@
+Configure Google sign-in, or leave it for later with --skip
+
+Usage: omzero setup sso [OPTIONS]
+
+Options:
+      --google-client-id <GOOGLE_CLIENT_ID>
+          
+      --json
+          Print raw JSON answers instead of tables
+      --google-client-secret <GOOGLE_CLIENT_SECRET>
+          [env: OMZ_GOOGLE_CLIENT_SECRET]
+      --local
+          Local root access to the server on this machine; automatic for root there
+      --skip
+          
+  -h, --help
+          Print help

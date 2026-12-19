@@ -1,0 +1,4 @@
+connections update <slug>
+  Update service metadata
+  PUT /api/v1/connections/{slug}
+  --data <json or @file> (required)  the request body

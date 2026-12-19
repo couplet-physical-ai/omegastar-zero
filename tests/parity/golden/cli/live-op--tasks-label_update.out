@@ -1,0 +1,4 @@
+tasks label update <workspace> <label>
+  Rename or recolour a label
+  PATCH /api/v1/tasks/workspaces/{workspace}/labels/{label}
+  --data <json or @file> (required)  the request body

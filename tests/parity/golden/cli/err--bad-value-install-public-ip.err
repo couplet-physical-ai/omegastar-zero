@@ -1,0 +1,3 @@
+error: invalid value 'nope' for '--public-ip <PUBLIC_IP>': invalid IP address syntax
+
+For more information, try '--help'.

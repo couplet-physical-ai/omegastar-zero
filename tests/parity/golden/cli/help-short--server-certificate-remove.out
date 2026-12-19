@@ -1,0 +1,8 @@
+Stop using the uploaded certificate
+
+Usage: omzero server certificate remove [OPTIONS]
+
+Options:
+      --json   Print raw JSON answers instead of tables
+      --local  Local root access to the server on this machine; automatic for root there
+  -h, --help   Print help

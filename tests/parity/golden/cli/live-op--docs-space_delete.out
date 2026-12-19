@@ -1,0 +1,4 @@
+docs space delete <key>
+  Delete a space (server admins can restore it)
+  DELETE /api/v1/docs/spaces/{key}
+  --confirm <string>  Must equal the space key.

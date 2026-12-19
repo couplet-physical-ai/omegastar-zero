@@ -1,0 +1,39 @@
+  sign admin certificate get       Show the certificate completed documents are signed with
+  sign admin certificate reset     Go back to a new self-signed certificate
+  sign admin certificate set       Sign with a certificate from a certificate authority
+  sign admin disable               Stop Sign; its data stays
+  sign admin enable                Start Sign again after sign.admin_disable
+  sign admin install               Install Sign; it runs in the background
+  sign admin reconfigure           Apply Sign's address, certificate, SMTP server and webhook address again
+  sign admin remove                Remove the signing engine and its host; the data stays
+  sign admin status                Show whether Sign is installed and running
+  sign admin sync                  Make a signing account for everyone now
+  sign documents audit             A document's audit trail
+  sign documents create            Upload a PDF as a new draft
+  sign documents delete            Delete a document that is not out for signature
+  sign documents file              Download a document's PDF
+  sign documents get               Show a document with its recipients and fields
+  sign documents links             Each recipient's signing link
+  sign documents list              List your documents out for signature
+  sign documents remind            Email a reminder to recipients who have not signed
+  sign documents send              Send a draft out for signature
+  sign documents update            Change a draft's title and settings
+  sign documents void              Void a document out for signature
+  sign fields set                  Place a draft's fields
+  sign info                        Whether Sign runs, where signing links open and what you may do
+  sign public link create          Make a public 'anyone with the link can sign' link
+  sign public link delete          Delete a template's public link
+  sign public link update          Turn a template's public link on or off
+  sign recipients set              Set a draft's recipients
+  sign shares create               Make a link to a completed document's signed PDF
+  sign shares list                 List a document's share links
+  sign shares revoke               Revoke a share link
+  sign template fields set         Place a template's fields
+  sign template recipients set     Set a template's recipient slots
+  sign templates create            Upload a PDF as a new template
+  sign templates delete            Delete a template
+  sign templates file              Download a template's PDF
+  sign templates get               Show a template
+  sign templates list              List your templates
+  sign templates update            Rename a template or change its signing order
+  sign templates use               Make a document from a template

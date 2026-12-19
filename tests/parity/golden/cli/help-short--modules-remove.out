@@ -1,0 +1,12 @@
+Remove a service module; --purge also drops its database schema, role and secrets
+
+Usage: omzero modules remove [OPTIONS] <ID>
+
+Arguments:
+  <ID>  
+
+Options:
+      --json   Print raw JSON answers instead of tables
+      --purge  
+      --local  Local root access to the server on this machine; automatic for root there
+  -h, --help   Print help

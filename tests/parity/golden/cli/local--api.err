@@ -1,0 +1,1 @@
+error: cannot read the local admin token: run this as root on the server, while the server runs: cannot read or write /var/lib/omegastar-zero/local-admin.token: No such file or directory (os error 2)

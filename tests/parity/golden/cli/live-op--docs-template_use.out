@@ -1,0 +1,4 @@
+docs template use <id>
+  Make a page from a template
+  POST /api/v1/docs/templates/{id}/use
+  --data <json or @file> (required)  the request body

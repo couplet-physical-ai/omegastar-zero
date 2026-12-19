@@ -1,0 +1,3 @@
+access user security <id>
+  How a person signs in: password, passkeys and Google
+  GET /api/v1/access/users/{id}/security

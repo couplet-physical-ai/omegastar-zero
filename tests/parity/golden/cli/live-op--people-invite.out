@@ -1,0 +1,5 @@
+people invite <id>
+  Make a new invite link for a person who has not joined
+  POST /api/v1/people/{id}/invite
+  --expires_in_days <integer>  Days the link works, 1 to 30; 7 when left out.
+  --email_editable <boolean>  Whether the person may change the email on the invite page; false when left out.

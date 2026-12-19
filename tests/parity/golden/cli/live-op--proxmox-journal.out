@@ -1,0 +1,5 @@
+proxmox journal
+  A node's system journal, or the cluster log
+  GET /api/v1/proxmox/journal
+  --node <string>  A node id; without it, the cluster log of every cluster.
+  --lines <integer>  1 to 5000, default 200.

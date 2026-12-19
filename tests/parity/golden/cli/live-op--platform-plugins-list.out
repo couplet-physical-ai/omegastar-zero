@@ -1,0 +1,3 @@
+platform plugins list
+  List plugins: all of them for admins, the enabled ones that reach the caller for others
+  GET /api/v1/platform/plugins

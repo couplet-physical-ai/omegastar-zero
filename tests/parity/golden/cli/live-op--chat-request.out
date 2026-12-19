@@ -1,0 +1,4 @@
+chat request
+  Send a request to the caller's Zulip API
+  POST /api/v1/chat-request
+  --data <json or @file> (required)  the request body

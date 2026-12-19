@@ -1,0 +1,4 @@
+docs page update <id>
+  Change a page's title, icon, width, status, verification or owner
+  PATCH /api/v1/docs/pages/{id}
+  --data <json or @file> (required)  the request body

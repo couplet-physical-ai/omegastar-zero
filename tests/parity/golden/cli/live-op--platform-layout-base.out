@@ -1,0 +1,3 @@
+platform layout base
+  The stored base layout every overlay applies to
+  GET /api/v1/platform/layout/base

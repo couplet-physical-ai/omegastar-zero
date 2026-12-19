@@ -1,0 +1,4 @@
+notify apns set
+  Set up Apple push delivery with your team id, key id, bundle id and .p8 key
+  PUT /api/v1/notify/apns
+  --data <json or @file> (required)  the request body

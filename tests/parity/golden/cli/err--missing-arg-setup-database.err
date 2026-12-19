@@ -1,0 +1,6 @@
+error: the following required arguments were not provided:
+  <DSN>
+
+Usage: omzero setup database <DSN>
+
+For more information, try '--help'.

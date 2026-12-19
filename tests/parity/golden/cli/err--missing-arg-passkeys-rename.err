@@ -1,0 +1,6 @@
+error: the following required arguments were not provided:
+  <LABEL>
+
+Usage: omzero account passkeys rename <ID> <LABEL>
+
+For more information, try '--help'.

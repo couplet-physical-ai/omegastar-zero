@@ -1,0 +1,4 @@
+  platform settings get            Get one platform setting
+  platform settings list           List the platform settings with their values and schemas
+  platform settings reset          Reset a platform setting to its default (admin)
+  platform settings set            Set a platform setting (admin)

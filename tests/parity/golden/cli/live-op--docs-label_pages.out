@@ -1,0 +1,5 @@
+docs label pages <name>
+  List the pages you can view that carry a label, newest first
+  GET /api/v1/docs/labels/{name}/pages
+  --limit <integer>  1 to 200, default 50
+  --cursor <string>  `next_cursor` of the previous page

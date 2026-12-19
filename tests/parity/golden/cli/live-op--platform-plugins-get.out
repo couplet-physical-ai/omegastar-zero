@@ -1,0 +1,3 @@
+platform plugins get <id>
+  Get one plugin with its versions
+  GET /api/v1/platform/plugins/{id}

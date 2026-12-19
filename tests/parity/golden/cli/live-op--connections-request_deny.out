@@ -1,0 +1,3 @@
+connections request deny <id>
+  Deny an access request
+  POST /api/v1/connections/requests/{id}/deny

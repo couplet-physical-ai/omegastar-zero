@@ -1,0 +1,4 @@
+connections create
+  Create a service catalogue entry
+  POST /api/v1/connections
+  --data <json or @file> (required)  the request body

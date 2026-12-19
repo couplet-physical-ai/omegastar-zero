@@ -1,0 +1,4 @@
+erp customers update <id>
+  Change a customer, or disable one; fields left out stay as they are
+  PATCH /api/v1/erp/customers/{id}
+  --data <json or @file> (required)  the request body

@@ -1,0 +1,1911 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "omz-setup",
+    "description": "Omegastar Zero Setup module",
+    "license": {
+      "name": "Apache-2.0",
+      "identifier": "Apache-2.0"
+    },
+    "version": "<version>"
+  },
+  "paths": {
+    "/api/setup/admin": {
+      "post": {
+        "tags": [
+          "setup"
+        ],
+        "summary": "Create the first admin, finish setup and get an API key and a session",
+        "operationId": "setup.admin",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AdminInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The admin's API key and session",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminCreated"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/setup/database": {
+      "post": {
+        "tags": [
+          "setup"
+        ],
+        "summary": "Give the PostgreSQL connection string; the server checks it, creates its schemas and migrates",
+        "operationId": "setup.database",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DatabaseInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Setup progress",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/setup/domain": {
+      "post": {
+        "tags": [
+          "setup"
+        ],
+        "summary": "Set the server's domain, which turns on Let's Encrypt certificates, or skip with null",
+        "operationId": "setup.domain",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DomainInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Setup progress",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/setup/events": {
+      "get": {
+        "tags": [
+          "setup"
+        ],
+        "summary": "Stream the setup progress as server-sent events, one per change",
+        "operationId": "setup.events",
+        "responses": {
+          "200": {
+            "description": "Event stream of setup progress objects",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/setup/retry": {
+      "post": {
+        "tags": [
+          "setup"
+        ],
+        "summary": "Run a failed step again; input steps wait for their input again",
+        "operationId": "setup.retry",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RetryInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Setup progress",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/setup/sso": {
+      "post": {
+        "tags": [
+          "setup"
+        ],
+        "summary": "Turn on Google sign-in with an OAuth client, or skip with null; Google needs a domain",
+        "operationId": "setup.sso",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SsoInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Setup progress",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/setup/state": {
+      "get": {
+        "tags": [
+          "setup"
+        ],
+        "summary": "Read the setup progress; with the setup token it includes the pairing code",
+        "operationId": "setup.state",
+        "responses": {
+          "200": {
+            "description": "Setup progress",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupState"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/server/certificate": {
+      "put": {
+        "tags": [
+          "server"
+        ],
+        "summary": "Use your own certificate for the DNS names it covers, e.g. on a private network",
+        "description": "Checks that the chain parses, the key matches, it has not expired and names a DNS name (wildcards cover one label). It answers at once, without a restart, for the names it covers, instead of Let's Encrypt. Connections by address keep the pinned certificate, so pinned clients are unaffected.",
+        "operationId": "server.certificate.set",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CertificateInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Domain and certificates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DomainView"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "server"
+        ],
+        "summary": "Stop using the uploaded certificate; its names go back to Let's Encrypt or the pinned certificate",
+        "description": "Idempotent; nothing happens when there is none.",
+        "operationId": "server.certificate.remove",
+        "responses": {
+          "200": {
+            "description": "Domain and certificates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DomainView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/server/certificate/pinned/rotate": {
+      "post": {
+        "tags": [
+          "server"
+        ],
+        "summary": "Replace the pinned self-signed certificate with a new one; every paired client must pin the new fingerprint",
+        "description": "The pinned certificate, which connections by address get, keeps its fingerprint across restarts and address changes; only this replaces it. The new one names the server's current addresses and is served from the next connection on, without a restart. `fingerprint` in the answer is the new pin. Desktop apps, phones and CLI profiles that pinned the old one stop connecting until they pair or log in again. 409 `pinned_certificate_configured` when `tls_cert` and `tls_key` in server.toml set the pinned certificate.",
+        "operationId": "server.certificate.rotate_pinned",
+        "responses": {
+          "200": {
+            "description": "Domain and certificates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DomainView"
+                }
+              }
+            }
+          }
+        },
+        "x-omz-destructive": true
+      }
+    },
+    "/api/v1/server/domain": {
+      "get": {
+        "tags": [
+          "server"
+        ],
+        "summary": "Show the server's domain, certificate status, Google sign-in and service hosts",
+        "description": "Read-only. `status` is `none` without a domain, else the domain certificate's state (`issuing`, `active`, `error`). `certificate` is what browsers get: source, names, issuer, expiry. `apply` follows the background job that moves the bundled services after a change.",
+        "operationId": "server.domain.show",
+        "responses": {
+          "200": {
+            "description": "Domain and certificates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DomainView"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "server"
+        ],
+        "summary": "Set or change the server's domain; certificates come from Let's Encrypt without a restart",
+        "description": "Runs the preflight first (409 `domain_not_ready` with the advice) unless `skip_checks`. Then serves the domain on 443 and asks for its certificates at once; sign-in, passwords and chat move to `https://<domain>` in the background (`apply`). Answers 202 when something changed, 200 when the domain was already set. Connections by address keep the pinned certificate.",
+        "operationId": "server.domain.set",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DomainInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Already set",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DomainView"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Change started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DomainView"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "server"
+        ],
+        "summary": "Remove the domain: back to the address and the pinned self-signed certificate",
+        "description": "Idempotent. Stops serving 443, moves the services back to the address in the background and turns off services that need the domain (Meetings). Without a domain it answers 200, or 202 when it runs a failed move of the services again. Refused with 409 `google_needs_domain` while Google sign-in is on: remove it first with server.google.remove.",
+        "operationId": "server.domain.remove",
+        "responses": {
+          "200": {
+            "description": "There was no domain",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DomainView"
+                }
+              }
+            }
+          },
+          "202": {
+            "description": "Removal started",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DomainView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/server/domain/check": {
+      "post": {
+        "tags": [
+          "server"
+        ],
+        "summary": "Check that a domain points to this server and that port 443 is reachable, with plain-language advice",
+        "description": "Read-only preflight: resolves the domain's A/AAAA records and compares them with this server's addresses, tries port 443, and checks each service host. `ready` says whether `server.domain.set` will accept it; `advice` lists what to fix, including an sslip.io name for trials without DNS.",
+        "operationId": "server.domain.check",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CheckInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Preflight result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Check"
+                }
+              }
+            }
+          }
+        },
+        "x-omz-read-only": true
+      }
+    },
+    "/api/v1/server/hostnames": {
+      "get": {
+        "tags": [
+          "server"
+        ],
+        "summary": "List services with a host of their own: <prefix>.<domain>, or their dedicated port without a domain",
+        "operationId": "server.hostnames.list",
+        "responses": {
+          "200": {
+            "description": "Service hosts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/HostnameView"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/server/hostnames/{service}": {
+      "put": {
+        "tags": [
+          "server"
+        ],
+        "summary": "Give a service its own host: <prefix>.<domain> with its own certificate, or a dedicated port",
+        "description": "Idempotent. The server reverse-proxies the host (websockets included) to `upstream` with the original Host and X-Forwarded-Proto/Host/For; the service does its own sign-in. With a domain, the name needs a DNS record (one `*.<domain>` record covers every service). 409 `hostname_taken` when another service has the prefix or port.",
+        "operationId": "server.hostnames.set",
+        "parameters": [
+          {
+            "name": "service",
+            "in": "path",
+            "description": "The service's id, e.g. `erp`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HostnameInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The service host",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HostnameView"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "server"
+        ],
+        "summary": "Stop serving a service at its own host and port",
+        "description": "Idempotent; answers 204 whether or not the service had a host.",
+        "operationId": "server.hostnames.remove",
+        "parameters": [
+          {
+            "name": "service",
+            "in": "path",
+            "description": "The service's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          }
+        }
+      }
+    },
+    "/api/v1/server/runtime": {
+      "get": {
+        "tags": [
+          "server"
+        ],
+        "summary": "Show where the bundled services run on K3s, their health, images and the last rollout",
+        "operationId": "server.runtime.show",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuntimeView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/server/runtime/reconcile": {
+      "post": {
+        "tags": [
+          "server"
+        ],
+        "summary": "Apply the current settings and pinned images to every bundled service (admin)",
+        "description": "Replaces only the services whose settings or images differ, pulling images first, and waits until each is healthy; data is kept. Runs in the background: follow `rollout` in server.runtime.show. While another rollout runs, this one waits for it and then runs; `rollout.queued` lists the waiting ones.",
+        "operationId": "server.runtime.reconcile",
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuntimeView"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "setup_incomplete while the services are still being set up"
+          }
+        }
+      }
+    },
+    "/api/v1/server/runtime/services/{service}/logs": {
+      "get": {
+        "tags": [
+          "server"
+        ],
+        "summary": "Read the last lines a bundled service wrote (admin)",
+        "operationId": "server.runtime.logs",
+        "parameters": [
+          {
+            "name": "service",
+            "in": "path",
+            "description": "keycloak, vaultwarden or zulip",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lines",
+            "in": "query",
+            "description": "How many lines, 200 by default and 2000 at most",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "container",
+            "in": "query",
+            "description": "Which container; the main one by default. The chat pod has zulip, zulip-redis, zulip-memcached and zulip-rabbitmq",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Logs"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/server/runtime/services/{service}/restart": {
+      "post": {
+        "tags": [
+          "server"
+        ],
+        "summary": "Replace one bundled service with a fresh container or pod, keeping its data (admin)",
+        "description": "Runs in the background: follow `rollout` in server.runtime.show. While another rollout runs, this one waits for it and then runs, so restarts asked for one after another run in that order; `rollout.queued` lists the waiting ones.",
+        "operationId": "server.runtime.restart",
+        "parameters": [
+          {
+            "name": "service",
+            "in": "path",
+            "description": "keycloak, vaultwarden or zulip",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RuntimeView"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "setup_incomplete while the services are still being set up"
+          }
+        }
+      }
+    },
+    "/api/v1/server/sso/google": {
+      "put": {
+        "tags": [
+          "server"
+        ],
+        "summary": "Turn on Google sign-in, or change its OAuth client; needs a domain",
+        "description": "Create a web OAuth client in Google Cloud with the authorized redirect URI shown in `google.redirect_uri` of server.domain.show, then pass its ID and secret. 400 `domain_required` without a domain. The secret is never shown again or written to the audit log.",
+        "operationId": "server.google.set",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GoogleInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Domain and certificates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DomainView"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "server"
+        ],
+        "summary": "Turn off Google sign-in; people sign in with passwords or passkeys",
+        "description": "Idempotent. Accounts created through Google stay; they sign in another way.",
+        "operationId": "server.google.remove",
+        "responses": {
+          "200": {
+            "description": "Domain and certificates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DomainView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/server/update": {
+      "get": {
+        "tags": [
+          "server"
+        ],
+        "summary": "Show the version this server runs, the latest release, the update running or last run and the update settings (admin)",
+        "description": "`latest` is what the last check found; `checked_at` says when. `installable` is true when Update now can install it; `blocked` says why not. `run.phase` follows an update: downloading, verifying, unpacking, restarting, health_check, rolling_back, then finished with `run.outcome` done, rolled_back or failed.",
+        "operationId": "server.update.status",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/server/update/apply": {
+      "post": {
+        "tags": [
+          "server"
+        ],
+        "summary": "Install the latest release now: download, check, switch, restart; roll back when it does not come up (admin)",
+        "description": "Checks again first. Installs only a newer release of the same major version that does not ask for the installer. Runs in the background: follow `run` in server.update.status. The server restarts, so requests fail for a few seconds; the new server answers with its version in `/healthz`. When it does not answer within the time allowed (two minutes by default), the previous release runs again and `run.detail` says why.",
+        "operationId": "server.update.apply",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/ApplyRequest"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateView"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "update_running, update_unavailable, update_manual, update_unsupported, update_version_changed or setup_incomplete"
+          }
+        }
+      }
+    },
+    "/api/v1/server/update/check": {
+      "post": {
+        "tags": [
+          "server"
+        ],
+        "summary": "Look for a new release now (admin)",
+        "description": "Asks GitHub Releases, or the release directory in `OMZ_RELEASE_BASE`, for the latest release and answers the status. A failed check keeps what the last one found and says why in `check_error`.",
+        "operationId": "server.update.check",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/server/update/settings": {
+      "get": {
+        "tags": [
+          "server"
+        ],
+        "summary": "Show how the server looks for and installs updates (admin)",
+        "operationId": "server.update.settings",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateSettings"
+                }
+              }
+            }
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "server"
+        ],
+        "summary": "Change how the server looks for and installs updates (admin)",
+        "description": "Fields left out stay as they are. `check` turns the scheduled checks on or off; `check_every_hours` is 1 to 24 (6 by default). `auto_install` installs a new release without asking, in the hour after `window` (`HH:MM`, the server's local time, 03:00 by default); it is off by default.",
+        "operationId": "server.update.settings_set",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingsChange"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UpdateSettings"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_hours or invalid_window, naming the field"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AdminCreated": {
+        "type": "object",
+        "description": "The first admin's credentials, shown once.",
+        "required": [
+          "api_key",
+          "session"
+        ],
+        "properties": {
+          "api_key": {
+            "type": "string",
+            "description": "Personal API key for the CLI and agents."
+          },
+          "session": {
+            "type": "string",
+            "description": "Session token, also usable as the `omz_session` cookie."
+          }
+        }
+      },
+      "AdminInput": {
+        "type": "object",
+        "required": [
+          "name",
+          "email",
+          "password"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ApplyRequest": {
+        "type": "object",
+        "description": "What Update now installs: the latest release, which must be `version` when given.",
+        "properties": {
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The version the admin saw; the update stops when the latest release is another one.",
+            "default": null
+          }
+        },
+        "additionalProperties": false
+      },
+      "ApplyState": {
+        "type": "object",
+        "required": [
+          "status",
+          "detail"
+        ],
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ApplyStatus"
+          }
+        }
+      },
+      "ApplyStatus": {
+        "type": "string",
+        "description": "Where moving the services to a new address stands.",
+        "enum": [
+          "idle",
+          "running",
+          "done",
+          "failed"
+        ]
+      },
+      "CertInfo": {
+        "type": "object",
+        "description": "What a certificate says about itself.",
+        "required": [
+          "source",
+          "names",
+          "issuer",
+          "not_after"
+        ],
+        "properties": {
+          "issuer": {
+            "type": "string",
+            "description": "The issuer's common name, or its whole name when it has none."
+          },
+          "names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "DNS names and addresses it covers."
+          },
+          "not_after": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "source": {
+            "$ref": "#/components/schemas/Source"
+          }
+        }
+      },
+      "CertStatus": {
+        "type": "string",
+        "description": "How far the certificate for one name has come.",
+        "enum": [
+          "issuing",
+          "active",
+          "error"
+        ]
+      },
+      "CertificateInput": {
+        "type": "object",
+        "required": [
+          "cert_pem",
+          "key_pem"
+        ],
+        "properties": {
+          "cert_pem": {
+            "type": "string",
+            "description": "The certificate chain in PEM, leaf first."
+          },
+          "key_pem": {
+            "type": "string",
+            "description": "Its private key in PEM (PKCS#8, PKCS#1 or SEC1)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Check": {
+        "type": "object",
+        "description": "The preflight answer: whether certificates can be issued for the domain, and what to fix otherwise.",
+        "required": [
+          "domain",
+          "expected_ips",
+          "resolves_to",
+          "matches",
+          "port_443",
+          "ready",
+          "advice",
+          "hostnames"
+        ],
+        "properties": {
+          "advice": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Plain-language next steps, empty when there is nothing to do."
+          },
+          "domain": {
+            "type": "string"
+          },
+          "expected_ips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "This server's addresses; the domain's A/AAAA records must name only these."
+          },
+          "hostnames": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NameCheck"
+            },
+            "description": "The `<prefix>.<domain>` of each service host; these do not block `ready`."
+          },
+          "matches": {
+            "type": "boolean",
+            "description": "The domain resolves, to this server only."
+          },
+          "port_443": {
+            "$ref": "#/components/schemas/Port"
+          },
+          "ready": {
+            "type": "boolean",
+            "description": "`matches` and port 443 not closed; `PUT /api/v1/server/domain` refuses otherwise unless `skip_checks`."
+          },
+          "resolves_to": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "CheckInput": {
+        "type": "object",
+        "required": [
+          "domain"
+        ],
+        "properties": {
+          "domain": {
+            "type": "string",
+            "description": "The domain to check, e.g. `work.example.com`."
+          },
+          "meetings": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Also give the advice Meetings needs (UDP 10000); default true."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ContainerView": {
+        "type": "object",
+        "description": "A container of a service and its pinned image.",
+        "required": [
+          "name",
+          "image"
+        ],
+        "properties": {
+          "image": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "DatabaseInput": {
+        "type": "object",
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "url": {
+            "type": "string",
+            "description": "`postgres://user:password@host:5432/database`"
+          }
+        },
+        "additionalProperties": false
+      },
+      "DomainInput": {
+        "type": "object",
+        "properties": {
+          "domain": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A DNS name pointing at this server, or null to keep the address and pinned certificate."
+          },
+          "meetings": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Turn on Meetings at `meet.<domain>` when setup completes; default true. Ignored without a domain."
+          }
+        },
+        "additionalProperties": false
+      },
+      "DomainStatus": {
+        "type": "string",
+        "description": "How far the domain's certificate has come.",
+        "enum": [
+          "none",
+          "issuing",
+          "active",
+          "error"
+        ]
+      },
+      "DomainView": {
+        "type": "object",
+        "description": "The server's domain, certificates and Google sign-in.",
+        "required": [
+          "status",
+          "fingerprint",
+          "public_ip",
+          "public_url",
+          "google",
+          "apply",
+          "hostnames",
+          "services"
+        ],
+        "properties": {
+          "apply": {
+            "$ref": "#/components/schemas/ApplyState",
+            "description": "Keycloak, Vaultwarden and Zulip moving to a changed address in the background."
+          },
+          "certificate": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CertInfo",
+                "description": "What browsers get: the domain's certificate, or the pinned one without a domain."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "custom_certificate": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/CertInfo",
+                "description": "The uploaded certificate, if any; it answers for the names it covers."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "domain": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Problem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "fingerprint": {
+            "type": "string",
+            "description": "SHA-256 of the pinned certificate, which connections by address get."
+          },
+          "google": {
+            "$ref": "#/components/schemas/Google"
+          },
+          "hostnames": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/HostnameView"
+            }
+          },
+          "public_ip": {
+            "type": "string"
+          },
+          "public_url": {
+            "type": "string"
+          },
+          "services": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServiceView"
+            },
+            "description": "Core services that need the domain, such as Meetings."
+          },
+          "status": {
+            "$ref": "#/components/schemas/DomainStatus"
+          }
+        }
+      },
+      "Google": {
+        "type": "object",
+        "description": "Google sign-in, and what the Google OAuth client must allow.",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "redirect_uri": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The authorized redirect URI to add to the OAuth client in Google Cloud; null without a domain."
+          }
+        }
+      },
+      "GoogleInput": {
+        "type": "object",
+        "required": [
+          "client_id",
+          "client_secret"
+        ],
+        "properties": {
+          "client_id": {
+            "type": "string"
+          },
+          "client_secret": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "HealthView": {
+        "type": "string",
+        "description": "What the runtime says about a service.",
+        "enum": [
+          "missing",
+          "stopped",
+          "starting",
+          "ready",
+          "unknown"
+        ]
+      },
+      "HostCert": {
+        "type": "object",
+        "description": "The certificate state of a service host.",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "not_after": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/CertStatus"
+          }
+        }
+      },
+      "HostnameInput": {
+        "type": "object",
+        "required": [
+          "prefix",
+          "upstream"
+        ],
+        "properties": {
+          "port": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Dedicated port without a domain; default the lowest free one from 7446 to 7499, kept afterwards.",
+            "minimum": 0
+          },
+          "prefix": {
+            "type": "string",
+            "description": "One DNS label other than `www` and `api`; the service is served at `<prefix>.<domain>`."
+          },
+          "upstream": {
+            "type": "string",
+            "description": "Plain-HTTP `host:port` of the service: an address, a DNS name or a K3s Service name."
+          }
+        },
+        "additionalProperties": false
+      },
+      "HostnameView": {
+        "type": "object",
+        "description": "A service host as the API shows it.",
+        "required": [
+          "service",
+          "prefix",
+          "upstream",
+          "port",
+          "url"
+        ],
+        "properties": {
+          "certificate": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/HostCert",
+                "description": "Null without a domain: the dedicated port serves the pinned certificate."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "host": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`<prefix>.<domain>`, or null without a domain."
+          },
+          "port": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "prefix": {
+            "type": "string"
+          },
+          "service": {
+            "type": "string"
+          },
+          "upstream": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string",
+            "description": "Where people open the service."
+          }
+        }
+      },
+      "LatestView": {
+        "type": "object",
+        "description": "The latest release the last check found.",
+        "required": [
+          "version",
+          "notes"
+        ],
+        "properties": {
+          "notes": {
+            "type": "string",
+            "description": "The start of its release notes (Markdown)."
+          },
+          "notes_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where the full notes are."
+          },
+          "published_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "When it was published (RFC 3339)."
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
+      "Logs": {
+        "type": "object",
+        "description": "The last lines a container wrote.",
+        "required": [
+          "service",
+          "container",
+          "text"
+        ],
+        "properties": {
+          "container": {
+            "type": "string"
+          },
+          "service": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "NameCheck": {
+        "type": "object",
+        "description": "The DNS answer for one service host.",
+        "required": [
+          "name",
+          "resolves_to",
+          "matches"
+        ],
+        "properties": {
+          "matches": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "resolves_to": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "Need": {
+        "type": "string",
+        "description": "An input the server waits for.",
+        "enum": [
+          "database",
+          "domain",
+          "sso",
+          "admin"
+        ]
+      },
+      "Outcome": {
+        "type": "string",
+        "description": "How an update ended.",
+        "enum": [
+          "done",
+          "rolled_back",
+          "failed"
+        ]
+      },
+      "Phase": {
+        "type": "string",
+        "enum": [
+          "images",
+          "database",
+          "services",
+          "bootstrap",
+          "domain",
+          "sso",
+          "admin",
+          "done"
+        ]
+      },
+      "Port": {
+        "type": "string",
+        "description": "Whether port 443 answers on the server's public address.",
+        "enum": [
+          "open",
+          "closed",
+          "unknown"
+        ]
+      },
+      "Problem": {
+        "type": "object",
+        "required": [
+          "code",
+          "message"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "RetryInput": {
+        "type": "object",
+        "required": [
+          "step"
+        ],
+        "properties": {
+          "step": {
+            "$ref": "#/components/schemas/StepId"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Rollout": {
+        "type": "object",
+        "description": "A rollout: `server.runtime.reconcile`, `server.runtime.restart`, or the server start applying new settings\nand images.",
+        "required": [
+          "status",
+          "detail",
+          "queued"
+        ],
+        "properties": {
+          "action": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`start`, `reconcile` or `restart <service>`."
+          },
+          "detail": {
+            "type": "string",
+            "description": "What it did or why it failed."
+          },
+          "queued": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Rollouts asked for while this one runs, in the order they will run."
+          },
+          "status": {
+            "$ref": "#/components/schemas/RolloutStatus"
+          }
+        }
+      },
+      "RolloutStatus": {
+        "type": "string",
+        "enum": [
+          "idle",
+          "running",
+          "done",
+          "failed"
+        ]
+      },
+      "RunView": {
+        "type": "object",
+        "description": "An update as the API shows it.",
+        "required": [
+          "id",
+          "phase",
+          "from",
+          "to",
+          "detail",
+          "started_at"
+        ],
+        "properties": {
+          "detail": {
+            "type": "string",
+            "description": "What the phase does, or why the update ended as it did."
+          },
+          "finished_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "from": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "outcome": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Outcome",
+                "description": "Set once it ended."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "phase": {
+            "$ref": "#/components/schemas/Phase"
+          },
+          "progress": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Whole percent of the download, while downloading and the size is known.",
+            "minimum": 0
+          },
+          "started_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "to": {
+            "type": "string"
+          }
+        }
+      },
+      "RuntimeView": {
+        "type": "object",
+        "description": "Where the bundled services run and how they are.",
+        "required": [
+          "kind",
+          "namespace",
+          "k3s_config",
+          "services",
+          "rollout"
+        ],
+        "properties": {
+          "k3s_config": {
+            "type": "string",
+            "description": "The cluster's credentials file."
+          },
+          "kind": {
+            "type": "string",
+            "description": "Always `k3s`."
+          },
+          "namespace": {
+            "type": "string",
+            "description": "The namespace the services run in."
+          },
+          "rollout": {
+            "$ref": "#/components/schemas/Rollout"
+          },
+          "services": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServiceView"
+            }
+          }
+        }
+      },
+      "SelfUpdate": {
+        "type": "object",
+        "description": "Whether this server can install releases itself.",
+        "required": [
+          "supported"
+        ],
+        "properties": {
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why not, when it cannot: then the installer updates it."
+          },
+          "supported": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ServiceView": {
+        "type": "object",
+        "description": "A domain service in the view.",
+        "required": [
+          "id",
+          "label",
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          }
+        }
+      },
+      "SettingsChange": {
+        "type": "object",
+        "description": "A change to the settings; what is left out stays as it is.",
+        "properties": {
+          "auto_install": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "default": null
+          },
+          "check": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "default": null
+          },
+          "check_every_hours": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "1 to 24.",
+            "default": null,
+            "minimum": 0
+          },
+          "window": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`HH:MM`, 24-hour, the server's local time.",
+            "default": null
+          }
+        },
+        "additionalProperties": false
+      },
+      "SetupState": {
+        "type": "object",
+        "required": [
+          "phase",
+          "steps",
+          "done"
+        ],
+        "properties": {
+          "done": {
+            "type": "boolean"
+          },
+          "needs": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Need"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "pairing_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Only in answers to requests that carry the setup token."
+          },
+          "phase": {
+            "$ref": "#/components/schemas/Phase"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Step"
+            }
+          }
+        }
+      },
+      "Source": {
+        "type": "string",
+        "description": "Where a certificate comes from.",
+        "enum": [
+          "self_signed",
+          "acme",
+          "custom"
+        ]
+      },
+      "SsoInput": {
+        "type": "object",
+        "properties": {
+          "google": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/GoogleInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "Status": {
+        "type": "string",
+        "enum": [
+          "pending",
+          "running",
+          "done",
+          "failed"
+        ]
+      },
+      "Step": {
+        "type": "object",
+        "required": [
+          "id",
+          "label",
+          "status",
+          "progress",
+          "detail"
+        ],
+        "properties": {
+          "detail": {
+            "type": "string"
+          },
+          "id": {
+            "$ref": "#/components/schemas/StepId"
+          },
+          "label": {
+            "type": "string"
+          },
+          "progress": {
+            "type": "integer",
+            "format": "int32",
+            "description": "0 to 100.",
+            "minimum": 0
+          },
+          "status": {
+            "$ref": "#/components/schemas/Status"
+          }
+        }
+      },
+      "StepId": {
+        "type": "string",
+        "description": "One unit of setup work, in the order the steps run.",
+        "enum": [
+          "images",
+          "database",
+          "keycloak",
+          "vaultwarden",
+          "zulip",
+          "identity",
+          "passwords",
+          "chat",
+          "domain",
+          "sso",
+          "admin"
+        ]
+      },
+      "UpdateSettings": {
+        "type": "object",
+        "description": "How the server looks for and installs updates.",
+        "properties": {
+          "auto_install": {
+            "type": "boolean",
+            "description": "Install a new release without asking, in the maintenance window. Off by default.",
+            "default": false
+          },
+          "check": {
+            "type": "boolean",
+            "description": "Look for a new release on a schedule.",
+            "default": true
+          },
+          "check_every_hours": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Hours between checks, 1 to 24.",
+            "default": 6,
+            "minimum": 0
+          },
+          "window": {
+            "type": "string",
+            "description": "The maintenance window's start, `HH:MM` in the server's local time: automatic installs start within the hour\nafter it.",
+            "default": "03:00"
+          }
+        }
+      },
+      "UpdateView": {
+        "type": "object",
+        "description": "The server's version, the latest release, the update running or last run, and the settings.",
+        "required": [
+          "current",
+          "available",
+          "installable",
+          "source",
+          "self_update",
+          "settings"
+        ],
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "Whether `latest` is newer than `current`."
+          },
+          "blocked": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why `latest` needs the installer, or why this server cannot update itself."
+          },
+          "check_error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why the last check failed; `latest` is then what an earlier check found."
+          },
+          "checked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "current": {
+            "type": "string",
+            "description": "The version this server runs."
+          },
+          "installable": {
+            "type": "boolean",
+            "description": "Whether Update now can install `latest`."
+          },
+          "latest": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/LatestView",
+                "description": "The latest release the last check found; null before the first check."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "next_check": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the next scheduled check runs; null with automatic checks off."
+          },
+          "run": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/RunView",
+                "description": "The update running or last run."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "self_update": {
+            "$ref": "#/components/schemas/SelfUpdate"
+          },
+          "settings": {
+            "$ref": "#/components/schemas/UpdateSettings"
+          },
+          "source": {
+            "type": "string",
+            "description": "Where releases come from: GitHub Releases, or the `OMZ_RELEASE_BASE` or `OMZ_RELEASE_API` given."
+          }
+        }
+      }
+    }
+  }
+}

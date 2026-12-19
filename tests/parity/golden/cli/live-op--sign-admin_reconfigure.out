@@ -1,0 +1,4 @@
+sign admin reconfigure
+  Apply Sign's address, certificate, SMTP server and webhook address again
+  POST /api/v1/sign/admin/reconfigure
+  --data <json or @file> (required)  the request body

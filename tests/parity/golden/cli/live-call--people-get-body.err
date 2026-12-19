@@ -1,0 +1,1 @@
+error: `people.get` takes no request body; give its parameters as arguments of their own

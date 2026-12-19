@@ -1,0 +1,3 @@
+tasks comment delete <comment>
+  Delete your comment
+  DELETE /api/v1/tasks/comments/{comment}

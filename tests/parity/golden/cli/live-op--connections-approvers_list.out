@@ -1,0 +1,3 @@
+connections approvers list <slug>
+  List people and groups allowed to approve requests
+  GET /api/v1/connections/{slug}/approvers

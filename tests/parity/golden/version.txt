@@ -1,0 +1,13 @@
+$ omzero --version
+--- stdout
+omzero 0.2.5
+--- stderr
+--- exit code: 0
+
+$ omzero version
+--- stdout
+omzero 0.2.5
+--- stderr
+--- exit code: 0
+
+exit codes: omzero --version=0, omzero version=0

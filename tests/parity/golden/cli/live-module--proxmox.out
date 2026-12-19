@@ -1,0 +1,19 @@
+  proxmox alert list               List open alerts
+  proxmox enroll                   Enroll a Proxmox node with a one-time code
+  proxmox enroll code              Make a one-time code and the command that enrolls a Proxmox host
+  proxmox enroll script            The enroll script that Proxmox nodes run
+  proxmox events                   Stream live Proxmox changes as server-sent events
+  proxmox guest list               List virtual machines and containers
+  proxmox history                  History of a node, guest or storage from the host's own RRD
+  proxmox host add                 Add a Proxmox host by hand with an API token
+  proxmox host list                List enrolled Proxmox clusters and standalone hosts
+  proxmox host remove              Stop monitoring a cluster or host
+  proxmox host test                Check that the daemon reaches a host with its token and pin
+  proxmox journal                  A node's system journal, or the cluster log
+  proxmox node get                 One node with its guests, storage, disks, ZFS pools and HA state
+  proxmox overview                 Every cluster, node and open alert at a glance
+  proxmox settings get             The poll interval, alert thresholds and whether alerts notify
+  proxmox settings put             Change the poll interval, alert thresholds or notifications
+  proxmox storage list             List storage on every node
+  proxmox task list                Recent Proxmox tasks: backups, migrations, starts and the rest
+  proxmox task log                 The output of one Proxmox task

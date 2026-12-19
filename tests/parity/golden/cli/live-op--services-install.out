@@ -1,0 +1,4 @@
+services install
+  Install a service module from its manifest, a manifest URL or an image (admin)
+  POST /api/v1/services
+  --data <json or @file> (required)  the request body

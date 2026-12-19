@@ -1,0 +1,3 @@
+platform layout inputs
+  The caller's layout inputs: base version, overlays in order and plugins
+  GET /api/v1/platform/layout

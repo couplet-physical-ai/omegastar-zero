@@ -1,0 +1,3 @@
+sign templates get <id>
+  Show a template
+  GET /api/v1/sign/templates/{id}

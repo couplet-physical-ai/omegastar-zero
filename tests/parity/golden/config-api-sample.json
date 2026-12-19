@@ -1,0 +1,116 @@
+{
+  "note": "Parity sample: one field of every kind, with rules.",
+  "slug": "parity-sample",
+  "spec": {
+    "description": "Every field kind a config API has, for the parity checks.",
+    "fields": {
+      "active": {
+        "default": true,
+        "type": "boolean"
+      },
+      "code": {
+        "sequence": {
+          "format": "PS-{n}",
+          "pad": 4
+        },
+        "title": "Code",
+        "type": "string"
+      },
+      "due": {
+        "default": "$today",
+        "type": "date"
+      },
+      "extra": {
+        "description": "Free-form JSON.",
+        "type": "json"
+      },
+      "name": {
+        "description": "Shown as the record's title.",
+        "max": 120,
+        "required": true,
+        "title": "Name",
+        "type": "string"
+      },
+      "notes": {
+        "max": 2000,
+        "type": "text"
+      },
+      "owner": {
+        "default": "$actor",
+        "type": "person"
+      },
+      "parent": {
+        "title": "Parent",
+        "to": "parity-sample",
+        "type": "ref"
+      },
+      "price": {
+        "min": 0,
+        "type": "number"
+      },
+      "quantity": {
+        "default": 1,
+        "max": 1000,
+        "min": 0,
+        "required": true,
+        "type": "integer"
+      },
+      "seen_at": {
+        "default": "$now",
+        "type": "datetime"
+      },
+      "status": {
+        "default": "draft",
+        "type": "enum",
+        "values": [
+          "draft",
+          "active",
+          "retired"
+        ]
+      },
+      "tags": {
+        "items": {
+          "max": 40,
+          "type": "string"
+        },
+        "type": "array"
+      }
+    },
+    "rules": {
+      "immutable": [
+        "code"
+      ],
+      "transitions": {
+        "status": {
+          "allowed": {
+            "active": [
+              "retired"
+            ],
+            "draft": [
+              "active",
+              "retired"
+            ]
+          },
+          "initial": [
+            "draft"
+          ]
+        }
+      },
+      "unique": [
+        {
+          "fields": [
+            "name"
+          ],
+          "name": "name_unique"
+        }
+      ]
+    },
+    "search": [
+      "name",
+      "notes",
+      "status"
+    ],
+    "title": "Parity sample",
+    "title_field": "name"
+  }
+}

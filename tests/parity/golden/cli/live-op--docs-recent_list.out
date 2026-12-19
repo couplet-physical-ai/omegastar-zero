@@ -1,0 +1,7 @@
+docs recent list
+  List the pages you visited or edited lately
+  GET /api/v1/docs/recent
+  --limit <integer>  Page size, 1 to 200 (default 50).
+  --cursor <string>  The `next_cursor` of the previous answer.
+  --space <string>  Only pages of this space (its key).
+  --edited <boolean>  true = only pages you edited, by edit time.

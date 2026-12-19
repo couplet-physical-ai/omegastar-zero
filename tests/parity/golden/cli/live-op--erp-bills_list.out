@@ -1,0 +1,10 @@
+erp bills list
+  List bills from suppliers, newest first, without their lines
+  GET /api/v1/erp/bills
+  --status <string>  One of the list's statuses, such as `draft` or `unpaid`.
+  --supplier <string>  Only this supplier's documents (purchase orders and bills).
+  --customer <string>  Only this customer's documents (invoices).
+  --due_before <string>  Keeps documents due on or before this date (bills and invoices).
+  --q <string>  Matches the id and the party's name.
+  --limit <integer>  At most 200; 50 when absent.
+  --cursor <string>  `next_cursor` of the previous page.

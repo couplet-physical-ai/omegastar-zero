@@ -1,0 +1,4 @@
+ui sidebar default put
+  Set the server's default sidebar layout; admins only
+  PUT /api/v1/ui/sidebar/default
+  --data <json or @file> (required)  the request body

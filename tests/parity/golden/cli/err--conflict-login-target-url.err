@@ -1,0 +1,5 @@
+error: the argument '[TARGET]' cannot be used with '--url <URL>'
+
+Usage: omzero login --email <EMAIL> <TARGET|--url <URL>>
+
+For more information, try '--help'.

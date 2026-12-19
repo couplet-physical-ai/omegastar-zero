@@ -1,0 +1,31 @@
+error: unknown command `people frobnicate`. Commands:
+  people create                    Create an identity account and directory profile
+  people deactivate                Deactivate a person and bundled service accounts
+  people delete                    Delete a person, their account and their bundled service accounts
+  people departments create        Create a department identity group and metadata row
+  people departments delete        Delete a department group and metadata row
+  people departments list          List departments from identity groups
+  people departments update        Update department description and lead
+  people direct reports            List a person's direct reports
+  people email add                 Add a secondary email that also signs in
+  people email primary             Make a secondary email the primary one
+  people email remove              Remove a secondary email
+  people emails                    List a person's emails, the primary one first
+  people get                       Get a person by identity id
+  people invite                    Make a new invite link for a person who has not joined
+  people invite accept             Sign in with an invite link and choose a password (no sign-in needed)
+  people invite open               Read an invite link (no sign-in needed)
+  people invite revoke             Withdraw a person's waiting invite link
+  people list                      List people with search, filters, and keyset paging
+  people org chart                 Get the active people tree from manager links
+  people photo delete              Remove a person's photo so initials show again
+  people photo get                 Get a stored photo or generated initials
+  people photo upload              Upload a PNG, JPEG, or WebP photo
+  people team member add           Add a person to a team
+  people team member remove        Remove a person from a team
+  people team members              List active members of a team
+  people teams create              Create a team identity group and metadata row
+  people teams delete              Delete a team group and metadata row
+  people teams list                List teams from identity groups
+  people teams update              Update team description and lead
+  people update                    Update a person or the caller's own profile

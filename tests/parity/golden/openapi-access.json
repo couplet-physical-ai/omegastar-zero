@@ -1,0 +1,2234 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "omz-identity",
+    "description": "Omegastar Zero Access module",
+    "license": {
+      "name": "Apache-2.0",
+      "identifier": "Apache-2.0"
+    },
+    "version": "<version>"
+  },
+  "paths": {
+    "/api/auth/callback": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Finish a browser sign-in or passkey registration (Keycloak redirects here)",
+        "operationId": "auth.callback",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "description": "Authorization code",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "description": "The state the server sent to Keycloak",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "description": "OAuth error code when sign-in failed",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kc_action_status",
+            "in": "query",
+            "description": "How a passkey registration ended",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "Signed in, redirect to the app"
+          }
+        }
+      }
+    },
+    "/api/auth/google/start": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Start signing in with Google (browser redirect)",
+        "operationId": "auth.google_start",
+        "parameters": [
+          {
+            "name": "return",
+            "in": "query",
+            "description": "App path to land on afterwards, `/` by default",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "Redirect to Google through Keycloak"
+          }
+        }
+      }
+    },
+    "/api/auth/handoff": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Start a sign-in that the system browser finishes for this app",
+        "description": "For desktop, mobile and command-line apps. Open `url` in the system browser, then call auth.handoff_claim with `poll_token` every two seconds until it answers with a session. It expires after ten minutes.",
+        "operationId": "auth.handoff_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateHandoff"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Handoff"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "passkeys_unavailable or google_unavailable"
+          }
+        }
+      }
+    },
+    "/api/auth/handoff/{id}/claim": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Collect the session of a handoff sign-in",
+        "description": "202 while the browser has not finished, 200 with the session once (as auth.login answers), 410 once the handoff expired.",
+        "operationId": "auth.handoff_claim",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Handoff id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ClaimHandoff"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginAnswer"
+                }
+              }
+            }
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Pending"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No handoff with this id and poll token"
+          },
+          "410": {
+            "description": "handoff_expired"
+          }
+        }
+      }
+    },
+    "/api/auth/handoff/{id}/open": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Open a handoff sign-in in the browser (browser redirect)",
+        "operationId": "auth.handoff_open",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Handoff id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "Redirect to Keycloak"
+          },
+          "410": {
+            "description": "The handoff expired or was used; a page says to start again"
+          }
+        }
+      }
+    },
+    "/api/auth/login": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Sign in with email and password",
+        "description": "With a temporary password, as after an admin reset, the answer is 403 `password_change_required`: send the same request again with `new_password` to choose a new one and sign in.",
+        "operationId": "auth.login",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Login"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginAnswer"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Wrong email or password"
+          },
+          "403": {
+            "description": "password_change_required or account_not_ready"
+          }
+        }
+      }
+    },
+    "/api/auth/logout": {
+      "post": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "End the current session",
+        "operationId": "auth.logout",
+        "responses": {
+          "204": {
+            "description": "Signed out"
+          }
+        }
+      }
+    },
+    "/api/auth/passkey/start": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Start signing in with a passkey (browser redirect)",
+        "description": "Redirects into Keycloak's sign-in page, where the browser offers the passkeys saved for this server. It finishes through auth.callback and lands on `return`. Without a domain the browser lands on `/?login_error=passkeys_unavailable`.",
+        "operationId": "auth.passkey_start",
+        "parameters": [
+          {
+            "name": "return",
+            "in": "query",
+            "description": "App path to land on afterwards, `/` by default",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "303": {
+            "description": "Redirect to Keycloak"
+          },
+          "400": {
+            "description": "return is not an app path"
+          }
+        }
+      }
+    },
+    "/api/auth/providers": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "Which sign-in methods are available",
+        "operationId": "auth.providers",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Providers"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/keys": {
+      "get": {
+        "tags": [
+          "keys"
+        ],
+        "summary": "List your API keys",
+        "operationId": "keys.list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Items_KeyView"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "keys"
+        ],
+        "summary": "Create a personal API key",
+        "operationId": "keys.create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateKey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedKey"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/keys/{id}": {
+      "delete": {
+        "tags": [
+          "keys"
+        ],
+        "summary": "Revoke an API key",
+        "operationId": "keys.delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Key id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Revoked"
+          },
+          "404": {
+            "description": "No such key"
+          }
+        }
+      }
+    },
+    "/api/me": {
+      "get": {
+        "tags": [
+          "auth"
+        ],
+        "summary": "The signed-in user with roles and permissions",
+        "operationId": "auth.me",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in"
+          }
+        }
+      }
+    },
+    "/api/me/passkeys": {
+      "get": {
+        "tags": [
+          "me"
+        ],
+        "summary": "List your passkeys",
+        "operationId": "me.passkeys_list",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Items per page, 50 by default, 200 at most.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` of the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Items_Passkey"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in"
+          }
+        }
+      }
+    },
+    "/api/me/passkeys/register": {
+      "post": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Get the browser URL that adds a passkey to your account",
+        "description": "Open the URL in a browser: Keycloak asks you to sign in if needed, then your device creates the passkey. Desktop and mobile apps open it in the system browser.",
+        "operationId": "me.passkey_register",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterPasskey"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegisterUrl"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "passkeys_unavailable: the server has no domain"
+          }
+        }
+      }
+    },
+    "/api/me/passkeys/{id}": {
+      "delete": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Delete one of your passkeys",
+        "description": "Refused with 409 `last_credential` when it is your only way to sign in: add another passkey or set a password first.",
+        "operationId": "me.passkey_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Passkey id from me.passkeys_list",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "404": {
+            "description": "No such passkey"
+          },
+          "409": {
+            "description": "last_credential"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Rename one of your passkeys",
+        "operationId": "me.passkey_rename",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Passkey id from me.passkeys_list",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Rename"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Passkey"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such passkey"
+          }
+        }
+      }
+    },
+    "/api/me/password": {
+      "post": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Change your password, or set one on a passkey-only account",
+        "description": "With a password already set, `current` must be right (403 `wrong_password` otherwise). Setting a first password needs a signed-in session, not an API key (403 `session_required`). Keycloak's password policy may refuse the new one (400 `rejected`).",
+        "operationId": "me.password_set",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewPassword"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Saved"
+          },
+          "403": {
+            "description": "wrong_password or session_required"
+          }
+        },
+        "x-omz-destructive": true
+      },
+      "delete": {
+        "tags": [
+          "me"
+        ],
+        "summary": "Stop using a password: sign in with passkeys only from now on",
+        "description": "Needs at least one passkey (409 `passkey_required`). Password sign-in then fails for this account.",
+        "operationId": "me.password_remove",
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "404": {
+            "description": "The account has no password"
+          },
+          "409": {
+            "description": "passkey_required"
+          }
+        }
+      }
+    },
+    "/api/me/security": {
+      "get": {
+        "tags": [
+          "me"
+        ],
+        "summary": "How you sign in: password, passkeys, Google, and whether this server offers passkeys",
+        "operationId": "me.security",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Security"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Not signed in"
+          }
+        }
+      }
+    },
+    "/api/v1/access/groups": {
+      "get": {
+        "tags": [
+          "access"
+        ],
+        "summary": "List groups (teams and departments) by path; anyone who can read People may, to pick them",
+        "operationId": "access.groups_list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Items_KcGroup"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "access"
+        ],
+        "summary": "Create a group, at the top or under a parent",
+        "operationId": "access.groups_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewGroup"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/KcGroup"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/access/groups/{id}": {
+      "delete": {
+        "tags": [
+          "access"
+        ],
+        "summary": "Delete a group and its subgroups",
+        "operationId": "access.groups_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Group id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          }
+        }
+      }
+    },
+    "/api/v1/access/groups/{id}/members": {
+      "get": {
+        "tags": [
+          "access"
+        ],
+        "summary": "List the direct members of a group",
+        "operationId": "access.group_members",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Group id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Items_UserView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/access/groups/{id}/members/{user_id}": {
+      "put": {
+        "tags": [
+          "access"
+        ],
+        "summary": "Add a user to a group",
+        "operationId": "access.group_member_add",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Group id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Added"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "access"
+        ],
+        "summary": "Remove a user from a group",
+        "operationId": "access.group_member_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Group id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "user_id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          }
+        }
+      }
+    },
+    "/api/v1/access/groups/{id}/roles": {
+      "get": {
+        "tags": [
+          "access"
+        ],
+        "summary": "Roles a group grants its members, with their permissions",
+        "operationId": "access.group_roles_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Group id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupRoles"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "access"
+        ],
+        "summary": "Replace the roles a group grants its members",
+        "operationId": "access.group_roles_set",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Group id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetRoles"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupRoles"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/access/permissions": {
+      "get": {
+        "tags": [
+          "access"
+        ],
+        "summary": "List every module permission",
+        "operationId": "access.permissions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Items_PermissionView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/access/roles": {
+      "get": {
+        "tags": [
+          "access"
+        ],
+        "summary": "List roles with the permissions they grant",
+        "operationId": "access.roles_list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Items_RoleView"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "access"
+        ],
+        "summary": "Create a custom role from permissions",
+        "operationId": "access.roles_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewRole"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleView"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The role exists"
+          }
+        }
+      }
+    },
+    "/api/v1/access/roles/{name}": {
+      "put": {
+        "tags": [
+          "access"
+        ],
+        "summary": "Change the permissions and description of a custom role",
+        "operationId": "access.role_update",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Role name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RolePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleView"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Not a custom role"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "access"
+        ],
+        "summary": "Delete a custom role",
+        "operationId": "access.roles_delete",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "Role name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          }
+        }
+      }
+    },
+    "/api/v1/access/users": {
+      "get": {
+        "tags": [
+          "access"
+        ],
+        "summary": "List users for pickers",
+        "operationId": "access.users",
+        "parameters": [
+          {
+            "name": "search",
+            "in": "query",
+            "description": "Matches email, name or username",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "first",
+            "in": "query",
+            "description": "Offset of the first user",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "max",
+            "in": "query",
+            "description": "Page size, 50 by default and 200 at most",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Items_UserView"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/access/users/{id}/passkeys": {
+      "delete": {
+        "tags": [
+          "access"
+        ],
+        "summary": "Remove all of a person's passkeys, as when a device was lost",
+        "description": "Refused with 409 `last_credential` when the person would have no way to sign in: reset their password first.",
+        "operationId": "access.user_passkeys_clear",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Person id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Cleared"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such person"
+          },
+          "409": {
+            "description": "last_credential"
+          }
+        }
+      }
+    },
+    "/api/v1/access/users/{id}/password": {
+      "post": {
+        "tags": [
+          "access"
+        ],
+        "summary": "Reset a person's password, for someone locked out",
+        "description": "Replaces the password, by default with a temporary one the server makes up and shows once. With a temporary password, the person signs in with it and chooses a new one. Their passkeys stay.",
+        "operationId": "access.user_password_reset",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Person id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResetPassword"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ResetAnswer"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such person"
+          }
+        },
+        "x-omz-destructive": true
+      }
+    },
+    "/api/v1/access/users/{id}/roles": {
+      "get": {
+        "tags": [
+          "access"
+        ],
+        "summary": "A user's roles and effective permissions",
+        "operationId": "access.user_roles",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserRoles"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "access"
+        ],
+        "summary": "Replace a user's roles",
+        "operationId": "access.user_roles_set",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "User id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetRoles"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserRoles"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/access/users/{id}/security": {
+      "get": {
+        "tags": [
+          "access"
+        ],
+        "summary": "How a person signs in: password, passkeys and Google",
+        "operationId": "access.user_security",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Person id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Security"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such person"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ClaimHandoff": {
+        "type": "object",
+        "required": [
+          "poll_token"
+        ],
+        "properties": {
+          "poll_token": {
+            "type": "string"
+          }
+        }
+      },
+      "Cleared": {
+        "type": "object",
+        "description": "How many passkeys were removed.",
+        "required": [
+          "removed"
+        ],
+        "properties": {
+          "removed": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "CreateHandoff": {
+        "type": "object",
+        "required": [
+          "method"
+        ],
+        "properties": {
+          "method": {
+            "$ref": "#/components/schemas/Method"
+          }
+        }
+      },
+      "CreateKey": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "scopes": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Roles or permissions the key may use; the caller's own when absent."
+          }
+        }
+      },
+      "CreatedKey": {
+        "type": "object",
+        "description": "A new API key. The token is shown only here.",
+        "required": [
+          "id",
+          "token",
+          "name",
+          "scopes"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "token": {
+            "type": "string"
+          }
+        }
+      },
+      "GroupRoles": {
+        "type": "object",
+        "required": [
+          "roles",
+          "permissions"
+        ],
+        "properties": {
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Every permission those roles grant."
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Roles the group grants its members."
+          }
+        }
+      },
+      "Handoff": {
+        "type": "object",
+        "description": "A sign-in for another app to finish in the system browser. The poll token is shown only here.",
+        "required": [
+          "id",
+          "url",
+          "poll_token",
+          "expires_at"
+        ],
+        "properties": {
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "poll_token": {
+            "type": "string",
+            "description": "Send it to `auth.handoff_claim`; keep it secret."
+          },
+          "url": {
+            "type": "string",
+            "description": "Open this in the system browser."
+          }
+        }
+      },
+      "Items_KcGroup": {
+        "type": "object",
+        "description": "One page of a list, `{\"items\":[…],\"next_cursor\":null}`.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "name",
+                "path"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "parent_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "path": {
+                  "type": "string",
+                  "description": "Full path such as `/teams/platform`."
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Items_KeyView": {
+        "type": "object",
+        "description": "One page of a list, `{\"items\":[…],\"next_cursor\":null}`.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "An API key as listed to its owner, without the token.",
+              "required": [
+                "id",
+                "name",
+                "scopes",
+                "created_at"
+              ],
+              "properties": {
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "last_used_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "scopes": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Items_Passkey": {
+        "type": "object",
+        "description": "One page of a list, `{\"items\":[…],\"next_cursor\":null}`.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A passkey as its owner sees it.",
+              "required": [
+                "id",
+                "label"
+              ],
+              "properties": {
+                "created_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "label": {
+                  "type": "string"
+                },
+                "last_used_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "date-time",
+                  "description": "Always null: Keycloak does not record when a passkey was last used."
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Items_PermissionView": {
+        "type": "object",
+        "description": "One page of a list, `{\"items\":[…],\"next_cursor\":null}`.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "module",
+                "level"
+              ],
+              "properties": {
+                "description": {
+                  "type": "string",
+                  "description": "What a module's own permission allows; empty for the levels."
+                },
+                "id": {
+                  "type": "string",
+                  "description": "`<module>:<level>`, such as `people:write`."
+                },
+                "level": {
+                  "type": "string"
+                },
+                "module": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Items_RoleView": {
+        "type": "object",
+        "description": "One page of a list, `{\"items\":[…],\"next_cursor\":null}`.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "description",
+                "kind",
+                "permissions"
+              ],
+              "properties": {
+                "description": {
+                  "type": "string"
+                },
+                "kind": {
+                  "$ref": "#/components/schemas/RoleKind"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "permissions": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "Every permission the role grants, implied levels included."
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Items_UserView": {
+        "type": "object",
+        "description": "One page of a list, `{\"items\":[…],\"next_cursor\":null}`.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "email",
+                "name",
+                "enabled"
+              ],
+              "properties": {
+                "email": {
+                  "type": "string"
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "name": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "KcGroup": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "path"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "parent_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "path": {
+            "type": "string",
+            "description": "Full path such as `/teams/platform`."
+          }
+        }
+      },
+      "KeyView": {
+        "type": "object",
+        "description": "An API key as listed to its owner, without the token.",
+        "required": [
+          "id",
+          "name",
+          "scopes",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "last_used_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "name": {
+            "type": "string"
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "Login": {
+        "type": "object",
+        "required": [
+          "email",
+          "password"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "new_password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A new password, when the password is temporary (403 `password_change_required`)."
+          },
+          "password": {
+            "type": "string"
+          }
+        }
+      },
+      "LoginAnswer": {
+        "type": "object",
+        "description": "A new session: the token is also set as the `omz_session` cookie.",
+        "required": [
+          "session",
+          "user"
+        ],
+        "properties": {
+          "session": {
+            "type": "string"
+          },
+          "user": {
+            "$ref": "#/components/schemas/Me"
+          }
+        }
+      },
+      "Me": {
+        "type": "object",
+        "description": "The signed-in person, as `GET /api/me` returns it.",
+        "required": [
+          "id",
+          "email",
+          "name",
+          "roles",
+          "permissions"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "photo_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "Method": {
+        "type": "string",
+        "description": "How the system browser signs in for a handoff.",
+        "enum": [
+          "passkey",
+          "google"
+        ]
+      },
+      "NewGroup": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "parent_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "NewPassword": {
+        "type": "object",
+        "required": [
+          "new"
+        ],
+        "properties": {
+          "current": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Your current password; required when the account has one."
+          },
+          "new": {
+            "type": "string"
+          }
+        }
+      },
+      "NewRole": {
+        "type": "object",
+        "required": [
+          "name",
+          "permissions"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "Passkey": {
+        "type": "object",
+        "description": "A passkey as its owner sees it.",
+        "required": [
+          "id",
+          "label"
+        ],
+        "properties": {
+          "created_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "last_used_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Always null: Keycloak does not record when a passkey was last used."
+          }
+        }
+      },
+      "Pending": {
+        "type": "object",
+        "description": "The browser has not finished signing in yet.",
+        "required": [
+          "status"
+        ],
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "Always `pending`."
+          }
+        }
+      },
+      "PermissionView": {
+        "type": "object",
+        "required": [
+          "id",
+          "module",
+          "level"
+        ],
+        "properties": {
+          "description": {
+            "type": "string",
+            "description": "What a module's own permission allows; empty for the levels."
+          },
+          "id": {
+            "type": "string",
+            "description": "`<module>:<level>`, such as `people:write`."
+          },
+          "level": {
+            "type": "string"
+          },
+          "module": {
+            "type": "string"
+          }
+        }
+      },
+      "Providers": {
+        "type": "object",
+        "required": [
+          "password",
+          "google",
+          "passkey"
+        ],
+        "properties": {
+          "google": {
+            "type": "boolean"
+          },
+          "passkey": {
+            "type": "boolean",
+            "description": "Whether passkeys work here: only on a server with a domain."
+          },
+          "password": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RegisterPasskey": {
+        "type": "object",
+        "properties": {
+          "return": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "App path the browser lands on afterwards, with `?passkey=added|cancelled|error|wrong_account`.\nWithout it the browser shows a page saying to return to the app."
+          }
+        }
+      },
+      "RegisterUrl": {
+        "type": "object",
+        "description": "Where to send the browser to add a passkey.",
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "url": {
+            "type": "string"
+          }
+        }
+      },
+      "Rename": {
+        "type": "object",
+        "required": [
+          "label"
+        ],
+        "properties": {
+          "label": {
+            "type": "string",
+            "description": "1 to 100 characters, such as `Work laptop`."
+          }
+        }
+      },
+      "ResetAnswer": {
+        "type": "object",
+        "description": "The password the server made up, shown only here; null when the caller chose it.",
+        "required": [
+          "temporary"
+        ],
+        "properties": {
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "temporary": {
+            "type": "boolean"
+          }
+        }
+      },
+      "ResetPassword": {
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The new password; the server makes one up when absent."
+          },
+          "temporary": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the person must choose a new password at their next sign-in. True by default."
+          }
+        }
+      },
+      "RoleKind": {
+        "type": "string",
+        "enum": [
+          "builtin",
+          "permission",
+          "custom"
+        ]
+      },
+      "RolePatch": {
+        "type": "object",
+        "required": [
+          "permissions"
+        ],
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "New description; unchanged when absent."
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The permissions the role grants from now on."
+          }
+        }
+      },
+      "RoleView": {
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "kind",
+          "permissions"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/RoleKind"
+          },
+          "name": {
+            "type": "string"
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Every permission the role grants, implied levels included."
+          }
+        }
+      },
+      "Security": {
+        "type": "object",
+        "description": "How a person signs in, as they or an admin see it.",
+        "required": [
+          "password",
+          "password_temporary",
+          "passkeys",
+          "passkeys_available",
+          "linked"
+        ],
+        "properties": {
+          "linked": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Identity providers the account is linked to, such as `google`."
+          },
+          "passkeys": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Passkey"
+            }
+          },
+          "passkeys_available": {
+            "type": "boolean",
+            "description": "Whether this server offers passkeys; browsers allow them only on a domain name."
+          },
+          "password": {
+            "type": "boolean",
+            "description": "Whether the account has a password."
+          },
+          "password_temporary": {
+            "type": "boolean",
+            "description": "Whether the password is temporary and must be changed at the next sign-in."
+          },
+          "unavailable_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why passkeys are not available: `no_domain`, or null."
+          }
+        }
+      },
+      "SetRoles": {
+        "type": "object",
+        "required": [
+          "roles"
+        ],
+        "properties": {
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "UserRoles": {
+        "type": "object",
+        "required": [
+          "roles",
+          "permissions"
+        ],
+        "properties": {
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Every permission those roles grant."
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Roles granted to the user directly."
+          }
+        }
+      },
+      "UserView": {
+        "type": "object",
+        "required": [
+          "id",
+          "email",
+          "name",
+          "enabled"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "auth",
+      "description": "Sign-in and sessions"
+    },
+    {
+      "name": "me",
+      "description": "Your own passkeys and password"
+    },
+    {
+      "name": "keys",
+      "description": "Personal API keys"
+    },
+    {
+      "name": "access",
+      "description": "Roles, permissions and groups"
+    }
+  ]
+}

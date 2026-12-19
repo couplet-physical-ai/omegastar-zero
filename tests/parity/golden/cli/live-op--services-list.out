@@ -1,0 +1,3 @@
+services list
+  List installed service modules with their status
+  GET /api/v1/services

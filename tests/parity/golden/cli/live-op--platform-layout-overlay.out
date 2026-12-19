@@ -1,0 +1,3 @@
+platform layout overlay <slug>
+  Get an org or audience overlay
+  GET /api/v1/platform/layout/overlays/{slug}

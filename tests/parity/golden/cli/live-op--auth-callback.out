@@ -1,0 +1,7 @@
+auth callback
+  Finish a browser sign-in or passkey registration (Keycloak redirects here)
+  GET /api/auth/callback
+  --code <string>  Authorization code
+  --state <string>  The state the server sent to Keycloak
+  --error <string>  OAuth error code when sign-in failed
+  --kc_action_status <string>  How a passkey registration ended

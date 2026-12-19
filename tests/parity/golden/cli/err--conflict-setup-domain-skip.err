@@ -1,0 +1,5 @@
+error: the argument '[DOMAIN]' cannot be used with '--skip'
+
+Usage: omzero setup domain <DOMAIN>
+
+For more information, try '--help'.

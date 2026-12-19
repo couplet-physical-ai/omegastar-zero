@@ -1,0 +1,15 @@
+Send one request to the API, e.g. `omzero api GET /api/modules`
+
+Usage: omzero api [OPTIONS] <METHOD> <PATH>
+
+Arguments:
+  <METHOD>  
+  <PATH>    
+
+Options:
+      --data <DATA>         JSON body, or @file to read it from a file
+      --json                Print raw JSON answers instead of tables
+      --file <FIELD=@PATH>  Send a multipart form with this file: `<field>=@<path>`; repeat for more files
+      --local               Local root access to the server on this machine; automatic for root there
+      --field <NAME=VALUE>  A text field of the multipart form: `<name>=<value>`; repeat for more
+  -h, --help                Print help

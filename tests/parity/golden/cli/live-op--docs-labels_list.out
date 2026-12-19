@@ -1,0 +1,6 @@
+docs labels list
+  List labels on pages you can view, with how many such pages carry each
+  GET /api/v1/docs/labels
+  --limit <integer>  1 to 200, default 50
+  --cursor <string>  `next_cursor` of the previous page
+  --q <string>  Name prefix

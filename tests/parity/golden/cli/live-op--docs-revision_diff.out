@@ -1,0 +1,4 @@
+docs revision diff <id> <n>
+  Compare a saved version with another version or the current page
+  GET /api/v1/docs/pages/{id}/versions/{n}/diff
+  --against <string>  A version number, or `head` (default: the current content)

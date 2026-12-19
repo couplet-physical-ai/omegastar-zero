@@ -1,0 +1,3 @@
+connections delete <slug>
+  Delete a service from the catalogue
+  DELETE /api/v1/connections/{slug}

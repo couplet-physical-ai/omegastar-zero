@@ -1,0 +1,3 @@
+platform layout overlays
+  List the org and audience overlays
+  GET /api/v1/platform/layout/overlays

@@ -1,0 +1,4 @@
+erp invoices update <id>
+  Change a draft invoice; lines sent replace the lines it has
+  PATCH /api/v1/erp/invoices/{id}
+  --data <json or @file> (required)  the request body

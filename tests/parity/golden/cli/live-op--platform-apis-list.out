@@ -1,0 +1,5 @@
+platform apis list
+  List config APIs, archived ones included
+  GET /api/v1/platform/apis
+  --limit <integer>
+  --cursor <string>

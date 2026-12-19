@@ -1,0 +1,4 @@
+docs template update <id>
+  Change a template
+  PATCH /api/v1/docs/templates/{id}
+  --data <json or @file> (required)  the request body

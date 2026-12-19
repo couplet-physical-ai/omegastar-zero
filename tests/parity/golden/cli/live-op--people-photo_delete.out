@@ -1,0 +1,3 @@
+people photo delete <id>
+  Remove a person's photo so initials show again
+  DELETE /api/v1/people/{id}/photo

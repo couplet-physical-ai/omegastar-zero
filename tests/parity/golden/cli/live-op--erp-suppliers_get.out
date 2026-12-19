@@ -1,0 +1,3 @@
+erp suppliers get <id>
+  Get a supplier
+  GET /api/v1/erp/suppliers/{id}

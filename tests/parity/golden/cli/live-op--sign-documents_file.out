@@ -1,0 +1,5 @@
+sign documents file <id>
+  Download a document's PDF
+  GET /api/v1/sign/documents/{id}/file
+  --kind <string>  `original`, `signed` (default) or `certificate`.
+  --encoding <string>  `pdf` (default) answers the bytes; `base64` answers JSON, for agents.

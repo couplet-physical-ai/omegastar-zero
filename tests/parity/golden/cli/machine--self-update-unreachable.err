@@ -1,0 +1,1 @@
+error: asking http://127.0.0.1:1 for the latest release: cannot reach http://127.0.0.1:1/update.json: error sending request for url (http://127.0.0.1:1/update.json): client error (Connect): tcp connect error: Connection refused (os error 111)

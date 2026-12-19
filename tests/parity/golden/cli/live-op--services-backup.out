@@ -1,0 +1,3 @@
+services backup <id>
+  Back up a module's data: an installed service module's schema or a built-in engine's database (admin)
+  POST /api/v1/services/{id}/backups

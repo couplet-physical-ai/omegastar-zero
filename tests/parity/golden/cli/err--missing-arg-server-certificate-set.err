@@ -1,0 +1,7 @@
+error: the following required arguments were not provided:
+  --cert <CERT>
+  --key <KEY>
+
+Usage: omzero server certificate set --cert <CERT> --key <KEY>
+
+For more information, try '--help'.

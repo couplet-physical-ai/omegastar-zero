@@ -1,0 +1,3 @@
+erp pos submit <id>
+  Submit a draft purchase order: the order is placed with the supplier
+  POST /api/v1/erp/purchase-orders/{id}/submit

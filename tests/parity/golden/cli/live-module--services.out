@@ -1,0 +1,14 @@
+  services backup                  Back up a module's data: an installed service module's schema or a built-in engine's database (admin)
+  services backup delete           Delete a backup services.backup made (admin)
+  services backups list            List the backups kept on the server, newest first, for every module or one (admin)
+  services catalog                 List the add-on modules this server offers and whether each is installed
+  services get                     Get one service module
+  services install                 Install a service module from its manifest, a manifest URL or an image (admin)
+  services list                    List installed service modules with their status
+  services logs                    Read the last lines a service module or a built-in engine wrote (admin)
+  services remove                  Remove a service module; with purge=true also drop its schema, database role and secrets (admin)
+  services restore                 Replace a module's data with a backup services.backup made (admin)
+  services secret set              Set one of a service module's declared secrets and restart it with the value (admin)
+  services secret unset            Forget the value set for one of a service module's declared secrets; it restarts with a newly generated one (admin)
+  services set enabled             Turn a service module on or off, as Settings, Modules does (admin)
+  services update                  Update a service module: a new manifest, or its source read again, then a redeploy (admin)

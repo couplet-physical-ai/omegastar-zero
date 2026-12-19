@@ -1,0 +1,4 @@
+docs page content put <id>
+  Replace a page's whole content (JSON, Markdown or HTML)
+  PUT /api/v1/docs/pages/{id}/content
+  --data <json or @file> (required)  the request body

@@ -1,0 +1,4 @@
+auth login
+  Sign in with email and password
+  POST /api/auth/login
+  --data <json or @file> (required)  the request body

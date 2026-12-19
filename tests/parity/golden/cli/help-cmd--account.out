@@ -1,0 +1,14 @@
+Your password and passkeys
+
+Usage: omzero account [OPTIONS] <COMMAND>
+
+Commands:
+  show      Show how you sign in: password, passkeys and linked accounts
+  password  Change your password, set one on a passkey-only account, or stop using one with --remove
+  passkeys  List, add, rename and delete your passkeys
+  help      Print this message or the help of the given subcommand(s)
+
+Options:
+      --json   Print raw JSON answers instead of tables
+      --local  Local root access to the server on this machine; automatic for root there
+  -h, --help   Print help

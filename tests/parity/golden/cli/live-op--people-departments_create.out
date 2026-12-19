@@ -1,0 +1,4 @@
+people departments create
+  Create a department identity group and metadata row
+  POST /api/v1/people/departments
+  --data <json or @file> (required)  the request body

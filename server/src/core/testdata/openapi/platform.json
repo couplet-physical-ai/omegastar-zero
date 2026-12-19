@@ -1,0 +1,3106 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "omz-platform",
+    "description": "Omegastar Zero Platform module",
+    "license": {
+      "name": "Apache-2.0",
+      "identifier": "Apache-2.0"
+    },
+    "version": "<version>"
+  },
+  "paths": {
+    "/api/v1/platform/apis": {
+      "get": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "List config APIs, archived ones included",
+        "operationId": "platform.apis.list",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Paged_ApiDetail"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "Create a config API and its table",
+        "operationId": "platform.apis.create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NewApi"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Saved"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/platform/apis/_validate": {
+      "post": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "Check a spec and show the table changes saving it would make, without saving",
+        "operationId": "platform.apis.validate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ValidateBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Validation"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/platform/apis/{slug}": {
+      "get": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "Get a config API's spec",
+        "operationId": "platform.apis.get",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiDetail"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "Save a new revision of a config API's spec and migrate its table (restores an archived API)",
+        "operationId": "platform.apis.update",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApiUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Saved"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "Archive a config API (keeps its records), or purge it with ?mode=purge (admin; drops its table)",
+        "operationId": "platform.apis.delete",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "mode",
+            "in": "query",
+            "description": "archive (default) or purge",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/DeleteMode"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Archived or purged"
+          }
+        }
+      }
+    },
+    "/api/v1/platform/apis/{slug}/openapi.json": {
+      "get": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "The OpenAPI document of a config API's routes",
+        "operationId": "platform.apis.openapi",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OpenAPI 3.1 document",
+            "content": {
+              "application/json": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/platform/apis/{slug}/revisions": {
+      "get": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "List the saved revisions of a config API, newest first",
+        "operationId": "platform.apis.revisions",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Paged_Revision"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/platform/apis/{slug}/types.ts": {
+      "get": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "TypeScript types of a config API's records and bodies",
+        "operationId": "platform.apis.types",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "TypeScript source",
+            "content": {
+              "text/plain": {}
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/platform/layout": {
+      "get": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "The caller's layout inputs: base version, overlays in order and plugins",
+        "operationId": "platform.layout.inputs",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LayoutInputs"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/platform/layout/base": {
+      "get": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "The stored base layout every overlay applies to",
+        "operationId": "platform.layout.base",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Layout"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "Replace the base layout (admin)",
+        "operationId": "platform.layout.base_set",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Layout"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Layout"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/platform/layout/me": {
+      "get": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "The caller's own layout overlay",
+        "operationId": "platform.layout.mine",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyOverlay"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "Replace the caller's own layout overlay",
+        "operationId": "platform.layout.mine_set",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MyOverlay"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyOverlay"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/platform/layout/overlays": {
+      "get": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "List the org and audience overlays",
+        "operationId": "platform.layout.overlays",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Paged_Overlay"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/platform/layout/overlays/{slug}": {
+      "get": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "Get an org or audience overlay",
+        "operationId": "platform.layout.overlay",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Overlay"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "Create or replace an org or audience overlay (admin)",
+        "operationId": "platform.layout.overlay_put",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OverlayPut"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Overlay"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "Delete an org or audience overlay (admin)",
+        "operationId": "platform.layout.overlay_delete",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          }
+        }
+      }
+    },
+    "/api/v1/platform/layout/resolved": {
+      "get": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "The caller's layout with every overlay and plugin applied",
+        "operationId": "platform.layout.resolved",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Layout"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/platform/plugins": {
+      "get": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "List plugins: all of them for admins, the enabled ones that reach the caller for others",
+        "operationId": "platform.plugins.list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Paged_PluginSummary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/platform/plugins/{id}": {
+      "get": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "Get one plugin with its versions",
+        "operationId": "platform.plugins.get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginSummary"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "Register a plugin, or rename it (admin)",
+        "operationId": "platform.plugins.put",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PluginPut"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginSummary"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "Delete a plugin and every version of it (admin)",
+        "operationId": "platform.plugins.delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "Enable or disable a plugin, set its audience or its current version (admin)",
+        "operationId": "platform.plugins.update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PluginPatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginSummary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/platform/plugins/{id}/versions": {
+      "post": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "Add a version: a remote entry URL (JSON) or a built .zip / .tar.gz bundle (multipart field bundle, or the raw body); it becomes current (admin)",
+        "operationId": "platform.plugins.version_add",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemoteVersion"
+              }
+            },
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/BundleUpload"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PluginIngest"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/platform/plugins/{id}/versions/{version}": {
+      "delete": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "Delete one version of a plugin; the current version cannot be deleted (admin)",
+        "description": "Deletes the version and its stored files. `409 version_current` for the version the plugin runs now: make another one current first, or delete the whole plugin.",
+        "operationId": "platform.plugins.version_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "version",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          }
+        }
+      }
+    },
+    "/api/v1/platform/settings": {
+      "get": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "List the platform settings with their values and schemas",
+        "operationId": "platform.settings.list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Paged_Setting"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/platform/settings/{key}": {
+      "get": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "Get one platform setting",
+        "operationId": "platform.settings.get",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Setting"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "Set a platform setting (admin)",
+        "operationId": "platform.settings.set",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SettingValue"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Setting"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "platform"
+        ],
+        "summary": "Reset a platform setting to its default (admin)",
+        "operationId": "platform.settings.reset",
+        "parameters": [
+          {
+            "name": "key",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Setting"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ApiDetail": {
+        "type": "object",
+        "description": "A config API as stored: its current spec and revision.",
+        "required": [
+          "slug",
+          "status",
+          "revision",
+          "spec",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ApiSpec"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ApiStatus"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "ApiSpec": {
+        "type": "object",
+        "description": "A config API: one record type with typed fields, stored in the table `omz.x_<slug>`.",
+        "required": [
+          "title",
+          "fields"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "object",
+            "description": "Field name (`^[a-z][a-z0-9_]{0,39}$`) to its type.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Field"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "rules": {
+            "$ref": "#/components/schemas/Rules"
+          },
+          "search": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The string, text or enum fields `q` searches; all of them when empty."
+          },
+          "title": {
+            "type": "string"
+          },
+          "title_field": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The field shown as a record's title."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ApiStatus": {
+        "type": "string",
+        "enum": [
+          "live",
+          "archived"
+        ]
+      },
+      "ApiUpdate": {
+        "type": "object",
+        "required": [
+          "spec"
+        ],
+        "properties": {
+          "drop": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Stored fields the spec removes whose columns and data may be deleted."
+          },
+          "note": {
+            "type": "string"
+          },
+          "revision": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "The revision this update was made from; a newer stored one is a `409 stale_revision`."
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ApiSpec"
+          }
+        }
+      },
+      "Audience": {
+        "type": "object",
+        "description": "Who something reaches: everyone signed in, listed people (emails), realm roles or groups.",
+        "properties": {
+          "everyone": {
+            "type": "boolean"
+          },
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Group names or full paths such as `/teams/platform`, compared ignoring case.\nAn API key matches as its owner."
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Emails, compared ignoring case. An API key matches as its owner."
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Realm roles or API key scopes, compared ignoring case."
+          }
+        }
+      },
+      "BundleUpload": {
+        "type": "object",
+        "description": "`POST /api/v1/platform/plugins/{id}/versions` as `multipart/form-data`: a built bundle.",
+        "required": [
+          "bundle"
+        ],
+        "properties": {
+          "bundle": {
+            "type": "string",
+            "format": "binary",
+            "description": "A `.zip` or `.tar.gz` of the built plugin."
+          }
+        }
+      },
+      "Change": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "op"
+            ],
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "create_table"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "field",
+              "column_type",
+              "op"
+            ],
+            "properties": {
+              "column_type": {
+                "type": "string"
+              },
+              "field": {
+                "type": "string"
+              },
+              "op": {
+                "type": "string",
+                "enum": [
+                  "add_column"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "from",
+              "to",
+              "op"
+            ],
+            "properties": {
+              "from": {
+                "type": "string"
+              },
+              "op": {
+                "type": "string",
+                "enum": [
+                  "rename_column"
+                ]
+              },
+              "to": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "field",
+              "op"
+            ],
+            "properties": {
+              "field": {
+                "type": "string"
+              },
+              "op": {
+                "type": "string",
+                "enum": [
+                  "drop_column"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "name",
+              "fields",
+              "op"
+            ],
+            "properties": {
+              "fields": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "name": {
+                "type": "string"
+              },
+              "op": {
+                "type": "string",
+                "enum": [
+                  "create_unique"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "name",
+              "op"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "op": {
+                "type": "string",
+                "enum": [
+                  "drop_unique"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "One step of the schema change a spec save makes to the API's table."
+      },
+      "ContributedNav": {
+        "type": "object",
+        "required": [
+          "space",
+          "page"
+        ],
+        "properties": {
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "index": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "page": {
+            "type": "string",
+            "description": "A page id of the same plugin."
+          },
+          "space": {
+            "type": "string",
+            "description": "The space it goes in."
+          }
+        }
+      },
+      "ContributedPage": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "component"
+        ],
+        "properties": {
+          "component": {
+            "type": "string",
+            "description": "The expose that renders it (`./Board`)."
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string"
+          }
+        }
+      },
+      "ContributedSpace": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "home"
+        ],
+        "properties": {
+          "home": {
+            "type": "string",
+            "description": "A page id of the same plugin."
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "index": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "Contributes": {
+        "type": "object",
+        "description": "The spaces, pages and nav entries a plugin adds to the layout of the people it reaches.",
+        "properties": {
+          "nav": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContributedNav"
+            }
+          },
+          "pages": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContributedPage"
+            }
+          },
+          "spaces": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ContributedSpace"
+            }
+          }
+        }
+      },
+      "Expose": {
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/ExposeKind"
+          }
+        }
+      },
+      "ExposeKind": {
+        "type": "string",
+        "enum": [
+          "page",
+          "section",
+          "widget"
+        ]
+      },
+      "Field": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/FieldKind"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "default": {
+                "description": "A literal, or `$actor` (person), `$now` (datetime), `$today` (date)."
+              },
+              "description": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "from": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Renames the column of the stored field with this name instead of adding a new column."
+              },
+              "required": {
+                "type": "boolean"
+              },
+              "title": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "FieldKind": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "max": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "minimum": 0
+              },
+              "sequence": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Sequence",
+                    "description": "Assigned by the server on create; never sent by clients."
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "string"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "max": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int32",
+                "minimum": 0
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "text"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "max": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64"
+              },
+              "min": {
+                "type": [
+                  "integer",
+                  "null"
+                ],
+                "format": "int64"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "integer"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "max": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "format": "double"
+              },
+              "min": {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "format": "double"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "number"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "boolean"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "`YYYY-MM-DD`",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "date"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "RFC 3339",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "datetime"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "values",
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "enum"
+                ]
+              },
+              "values": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The id of a record of the config API `to`.",
+            "required": [
+              "to",
+              "type"
+            ],
+            "properties": {
+              "to": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "ref"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The id of a person.",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "person"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "properties": {
+              "type": {
+                "type": "string",
+                "enum": [
+                  "json"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "items",
+              "type"
+            ],
+            "properties": {
+              "items": {
+                "$ref": "#/components/schemas/FieldKind"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "array"
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "Issue": {
+        "type": "object",
+        "description": "One problem in a spec: where and why.",
+        "required": [
+          "path",
+          "reason"
+        ],
+        "properties": {
+          "path": {
+            "type": "string"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "Layout": {
+        "type": "object",
+        "description": "A layout: the base, or the base with overlays applied.",
+        "properties": {
+          "base": {
+            "type": "string",
+            "description": "What the layout was resolved on: `stored-<revision>`, or `empty` before a base is stored."
+          },
+          "global": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LayoutNode"
+            }
+          },
+          "pages": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/LayoutNode"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "revision": {
+            "type": "string"
+          },
+          "schema": {
+            "type": "string",
+            "description": "`omegastar-layout/1`."
+          },
+          "spaces": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LayoutNode"
+            }
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LayoutWarning"
+            }
+          }
+        }
+      },
+      "LayoutInputs": {
+        "type": "object",
+        "description": "The layout inputs of one person: the base version, their overlays in order and the plugins that reach them.",
+        "required": [
+          "revision",
+          "base_version",
+          "overlays",
+          "plugins"
+        ],
+        "properties": {
+          "base_version": {
+            "type": "string"
+          },
+          "overlays": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OverlayInput"
+            }
+          },
+          "plugins": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginInput"
+            }
+          },
+          "revision": {
+            "type": "string",
+            "description": "Changes whenever any input changes."
+          }
+        }
+      },
+      "LayoutNode": {
+        "type": "object",
+        "description": "One node of the layout tree. Spaces hold `nav`, pages hold `sections`, sections hold `children`.\nThe schema describes those lists as plain objects, so tools that inline `$ref`s never recurse.\nNo-code pages are pages whose sections name a view (`os.table`, `os.form`, `os.detail`) and an API in `props`.",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "children": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Sections: the sections inside them, each a layout node."
+          },
+          "component": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pages and sections: `os.<name>` or `plugin:<plugin-id>/<expose>`."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "hidden": {
+            "type": "boolean"
+          },
+          "home": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Spaces: the page they land on."
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "description": "`^[a-z0-9][a-z0-9._:/~-]{0,127}$`, unique among its siblings."
+          },
+          "kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A section's kind (`section`, `tab`, `column`, …)."
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "locked": {
+            "type": "boolean",
+            "description": "Resolved layouts only: hidden by a locked overlay, so a person's own overlay cannot show it."
+          },
+          "nav": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Spaces: their nav entries, each a layout node."
+          },
+          "page": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Nav entries: the page they open."
+          },
+          "params": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "plugin": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "props": {
+            "type": "object"
+          },
+          "sections": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            },
+            "description": "Pages: their sections, each a layout node."
+          },
+          "source": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pages: `builtin`, `config` or `plugin`."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "LayoutOp": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "target",
+              "op"
+            ],
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "hide"
+                ]
+              },
+              "target": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "target",
+              "op"
+            ],
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "show"
+                ]
+              },
+              "target": {
+                "type": "string"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "Sets display fields; `props` merge.",
+            "required": [
+              "target",
+              "values",
+              "op"
+            ],
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "set"
+                ]
+              },
+              "target": {
+                "type": "string"
+              },
+              "values": {
+                "$ref": "#/components/schemas/SetValues"
+              }
+            }
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Placement"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "target"
+                ],
+                "properties": {
+                  "parent": {
+                    "type": [
+                      "string",
+                      "null"
+                    ]
+                  },
+                  "target": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "description": "Reorders a node, or moves it to another list of the same kind.",
+                "required": [
+                  "op"
+                ],
+                "properties": {
+                  "op": {
+                    "type": "string",
+                    "enum": [
+                      "move"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Reorders a node, or moves it to another list of the same kind."
+          },
+          {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/Placement"
+              },
+              {
+                "type": "object",
+                "required": [
+                  "parent",
+                  "node"
+                ],
+                "properties": {
+                  "node": {
+                    "$ref": "#/components/schemas/LayoutNode"
+                  },
+                  "parent": {
+                    "type": "string"
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "description": "Inserts a node. An existing sibling with its id is updated instead, and moved when the op places it.",
+                "required": [
+                  "op"
+                ],
+                "properties": {
+                  "op": {
+                    "type": "string",
+                    "enum": [
+                      "add"
+                    ]
+                  }
+                }
+              }
+            ],
+            "description": "Inserts a node. An existing sibling with its id is updated instead, and moved when the op places it."
+          },
+          {
+            "type": "object",
+            "description": "Deletes a node an overlay added; hides any other.",
+            "required": [
+              "target",
+              "op"
+            ],
+            "properties": {
+              "op": {
+                "type": "string",
+                "enum": [
+                  "remove"
+                ]
+              },
+              "target": {
+                "type": "string"
+              }
+            }
+          }
+        ],
+        "description": "One change to a layout. Addresses are `/`-joined `kind:id` segments (`space:ops/nav:tasks`,\n`page:tasks/section:list`); `global`, `space` and `page` name the top-level lists."
+      },
+      "LayoutWarning": {
+        "type": "object",
+        "description": "An op that did not apply: its overlay, its index there, why, and the address it names.",
+        "required": [
+          "overlay",
+          "op",
+          "code",
+          "target"
+        ],
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "`target_missing`, `parent_missing`, `kind_mismatch`, `anchor_missing`, `id_conflict`, `invalid_op` or `locked`."
+          },
+          "op": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "overlay": {
+            "type": "string"
+          },
+          "target": {
+            "type": "string"
+          }
+        }
+      },
+      "Manifest": {
+        "type": "object",
+        "description": "What a plugin says about itself (its manifest); every key is optional.",
+        "properties": {
+          "contributes": {
+            "$ref": "#/components/schemas/Contributes"
+          },
+          "exposes": {
+            "type": "object",
+            "description": "Expose name (`./Board`) to what it is.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Expose"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "remote": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/ManifestRemote"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "requires": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Permissions the plugin needs, such as `x.tasks:read`.\nPeople without every one of them do not get it in their layout, so they never open a page that can only fail."
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ManifestRemote": {
+        "type": "object",
+        "properties": {
+          "entry": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The remote entry's path inside the bundle."
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The Module Federation container name."
+          }
+        }
+      },
+      "MyOverlay": {
+        "type": "object",
+        "description": "A person's own overlay.",
+        "required": [
+          "ops"
+        ],
+        "properties": {
+          "ops": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LayoutOp"
+            }
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "NewApi": {
+        "type": "object",
+        "required": [
+          "slug",
+          "spec"
+        ],
+        "properties": {
+          "note": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string",
+            "description": "`^[a-z][a-z0-9-]{0,29}$`; the records live at `/api/v1/x/<slug>`."
+          },
+          "spec": {
+            "$ref": "#/components/schemas/ApiSpec"
+          }
+        }
+      },
+      "Overlay": {
+        "type": "object",
+        "description": "An org, audience or person overlay as stored.",
+        "required": [
+          "slug",
+          "name",
+          "scope",
+          "audience",
+          "priority",
+          "enabled",
+          "locked",
+          "ops",
+          "revision",
+          "updated_at"
+        ],
+        "properties": {
+          "audience": {
+            "$ref": "#/components/schemas/Audience"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "locked": {
+            "type": "boolean",
+            "description": "Its hides stick against people's own overlays."
+          },
+          "name": {
+            "type": "string"
+          },
+          "ops": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LayoutOp"
+            }
+          },
+          "priority": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/OverlayScope"
+          },
+          "slug": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "OverlayInput": {
+        "type": "object",
+        "description": "One overlay as a resolution input, in resolution order.",
+        "required": [
+          "slug",
+          "scope",
+          "revision",
+          "locked",
+          "ops"
+        ],
+        "properties": {
+          "locked": {
+            "type": "boolean"
+          },
+          "ops": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LayoutOp"
+            }
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/OverlayScope"
+          },
+          "slug": {
+            "type": "string"
+          }
+        }
+      },
+      "OverlayPut": {
+        "type": "object",
+        "description": "`PUT /api/v1/platform/layout/overlays/{slug}`: an org or audience overlay.",
+        "required": [
+          "name",
+          "scope",
+          "ops"
+        ],
+        "properties": {
+          "audience": {
+            "$ref": "#/components/schemas/Audience"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "locked": {
+            "type": "boolean"
+          },
+          "name": {
+            "type": "string"
+          },
+          "ops": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LayoutOp"
+            }
+          },
+          "priority": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "scope": {
+            "$ref": "#/components/schemas/OverlayScope"
+          }
+        }
+      },
+      "OverlayScope": {
+        "type": "string",
+        "enum": [
+          "org",
+          "audience",
+          "person"
+        ]
+      },
+      "Paged_ApiDetail": {
+        "type": "object",
+        "description": "[`Page`] with an `OpenAPI` schema: `{\"items\": [...], \"next_cursor\": \"...\" | null}`.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A config API as stored: its current spec and revision.",
+              "required": [
+                "slug",
+                "status",
+                "revision",
+                "spec",
+                "created_at",
+                "updated_at"
+              ],
+              "properties": {
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "revision": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "slug": {
+                  "type": "string"
+                },
+                "spec": {
+                  "$ref": "#/components/schemas/ApiSpec"
+                },
+                "status": {
+                  "$ref": "#/components/schemas/ApiStatus"
+                },
+                "updated_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Paged_Overlay": {
+        "type": "object",
+        "description": "[`Page`] with an `OpenAPI` schema: `{\"items\": [...], \"next_cursor\": \"...\" | null}`.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "An org, audience or person overlay as stored.",
+              "required": [
+                "slug",
+                "name",
+                "scope",
+                "audience",
+                "priority",
+                "enabled",
+                "locked",
+                "ops",
+                "revision",
+                "updated_at"
+              ],
+              "properties": {
+                "audience": {
+                  "$ref": "#/components/schemas/Audience"
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "locked": {
+                  "type": "boolean",
+                  "description": "Its hides stick against people's own overlays."
+                },
+                "name": {
+                  "type": "string"
+                },
+                "ops": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LayoutOp"
+                  }
+                },
+                "priority": {
+                  "type": "integer",
+                  "format": "int32"
+                },
+                "revision": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "scope": {
+                  "$ref": "#/components/schemas/OverlayScope"
+                },
+                "slug": {
+                  "type": "string"
+                },
+                "updated_at": {
+                  "type": "string",
+                  "format": "date-time"
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Paged_PluginSummary": {
+        "type": "object",
+        "description": "[`Page`] with an `OpenAPI` schema: `{\"items\": [...], \"next_cursor\": \"...\" | null}`.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A registered plugin as admins manage it.",
+              "required": [
+                "id",
+                "name",
+                "description",
+                "enabled",
+                "audience",
+                "contributes",
+                "versions"
+              ],
+              "properties": {
+                "audience": {
+                  "$ref": "#/components/schemas/Audience"
+                },
+                "contributes": {
+                  "$ref": "#/components/schemas/Contributes"
+                },
+                "current_version": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "description": {
+                  "type": "string"
+                },
+                "enabled": {
+                  "type": "boolean"
+                },
+                "icon": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "versions": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/PluginVersion"
+                  }
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Paged_Revision": {
+        "type": "object",
+        "description": "[`Page`] with an `OpenAPI` schema: `{\"items\": [...], \"next_cursor\": \"...\" | null}`.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "revision",
+                "spec",
+                "changes",
+                "note",
+                "created_at"
+              ],
+              "properties": {
+                "actor_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ],
+                  "format": "uuid"
+                },
+                "changes": {},
+                "created_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "note": {
+                  "type": "string"
+                },
+                "revision": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "spec": {}
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Paged_Setting": {
+        "type": "object",
+        "description": "[`Page`] with an `OpenAPI` schema: `{\"items\": [...], \"next_cursor\": \"...\" | null}`.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A platform setting: its value, default and the schema values must fit.",
+              "required": [
+                "key",
+                "description",
+                "schema",
+                "value",
+                "default"
+              ],
+              "properties": {
+                "default": {},
+                "description": {
+                  "type": "string"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "schema": {
+                  "description": "JSON Schema of the value."
+                },
+                "value": {}
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Placement": {
+        "type": "object",
+        "description": "Where an added or moved node goes; the end of its list when none is set.",
+        "properties": {
+          "after": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "before": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "index": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          }
+        }
+      },
+      "PluginIngest": {
+        "type": "object",
+        "description": "A new version: its name, digest, and what the server noticed about it.",
+        "required": [
+          "version",
+          "digest",
+          "warnings"
+        ],
+        "properties": {
+          "digest": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          },
+          "warnings": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "PluginInput": {
+        "type": "object",
+        "description": "One plugin in a person's layout inputs.",
+        "required": [
+          "id",
+          "version",
+          "digest",
+          "remote",
+          "exposes",
+          "contributes",
+          "settings",
+          "status"
+        ],
+        "properties": {
+          "contributes": {
+            "$ref": "#/components/schemas/Contributes"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "exposes": {
+            "type": "object",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Expose"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "id": {
+            "type": "string"
+          },
+          "remote": {
+            "$ref": "#/components/schemas/PluginRemote"
+          },
+          "settings": {
+            "type": "object"
+          },
+          "status": {
+            "$ref": "#/components/schemas/PluginStatus"
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
+      "PluginPatch": {
+        "type": "object",
+        "description": "`PATCH /api/v1/platform/plugins/{id}`: turn it on or off, choose who it reaches and which version runs.",
+        "properties": {
+          "audience": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Audience"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "current_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        }
+      },
+      "PluginPut": {
+        "type": "object",
+        "description": "`PUT /api/v1/platform/plugins/{id}`: registers a plugin or renames it.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "PluginRemote": {
+        "type": "object",
+        "description": "How a client loads a plugin: its container name and remote entry URL.",
+        "required": [
+          "name",
+          "entry"
+        ],
+        "properties": {
+          "entry": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "PluginStatus": {
+        "type": "string",
+        "enum": [
+          "available",
+          "installed",
+          "update",
+          "dismissed"
+        ]
+      },
+      "PluginSummary": {
+        "type": "object",
+        "description": "A registered plugin as admins manage it.",
+        "required": [
+          "id",
+          "name",
+          "description",
+          "enabled",
+          "audience",
+          "contributes",
+          "versions"
+        ],
+        "properties": {
+          "audience": {
+            "$ref": "#/components/schemas/Audience"
+          },
+          "contributes": {
+            "$ref": "#/components/schemas/Contributes"
+          },
+          "current_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "description": {
+            "type": "string"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "versions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PluginVersion"
+            }
+          }
+        }
+      },
+      "PluginVersion": {
+        "type": "object",
+        "required": [
+          "version",
+          "digest",
+          "source",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "digest": {
+            "type": "string"
+          },
+          "source": {
+            "$ref": "#/components/schemas/VersionSource"
+          },
+          "version": {
+            "type": "string"
+          }
+        }
+      },
+      "RemoteVersion": {
+        "type": "object",
+        "description": "`POST /api/v1/platform/plugins/{id}/versions` with JSON: a remote entry served elsewhere.",
+        "required": [
+          "url"
+        ],
+        "properties": {
+          "manifest": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Manifest",
+                "description": "The plugin's manifest; when absent the server reads `omegastar-plugin.json` next to the entry."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "url": {
+            "type": "string",
+            "description": "The `https` URL of the remote entry (`…/remoteEntry.js`)."
+          }
+        }
+      },
+      "Revision": {
+        "type": "object",
+        "required": [
+          "revision",
+          "spec",
+          "changes",
+          "note",
+          "created_at"
+        ],
+        "properties": {
+          "actor_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "changes": {},
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "note": {
+            "type": "string"
+          },
+          "revision": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "spec": {}
+        }
+      },
+      "Rules": {
+        "type": "object",
+        "description": "Integrity rules the server checks on every write.",
+        "properties": {
+          "append_only": {
+            "type": "boolean",
+            "description": "Records are never updated or deleted."
+          },
+          "immutable": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Fields that never change once set."
+          },
+          "no_delete": {
+            "type": "boolean",
+            "description": "Records are never deleted."
+          },
+          "transitions": {
+            "type": "object",
+            "description": "Enum fields whose value moves only along `allowed`.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Transition"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "unique": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Unique"
+            },
+            "description": "Field sets no two records may share while all their values are set."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Saved": {
+        "type": "object",
+        "description": "The saved API and the schema changes the save made.",
+        "required": [
+          "api",
+          "changes"
+        ],
+        "properties": {
+          "api": {
+            "$ref": "#/components/schemas/ApiDetail"
+          },
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Change"
+            }
+          }
+        }
+      },
+      "Sequence": {
+        "type": "object",
+        "description": "A server-assigned number rendered into `format` at `{n}`, zero-padded to `pad` digits.",
+        "required": [
+          "format"
+        ],
+        "properties": {
+          "format": {
+            "type": "string"
+          },
+          "pad": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "start": {
+            "type": "integer",
+            "format": "int64"
+          }
+        },
+        "additionalProperties": false
+      },
+      "SetValues": {
+        "type": "object",
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "icon": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "params": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "additionalProperties": {
+              "type": "string"
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "props": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "Merged into the node's props; a null value deletes that key."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Setting": {
+        "type": "object",
+        "description": "A platform setting: its value, default and the schema values must fit.",
+        "required": [
+          "key",
+          "description",
+          "schema",
+          "value",
+          "default"
+        ],
+        "properties": {
+          "default": {},
+          "description": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string"
+          },
+          "schema": {
+            "description": "JSON Schema of the value."
+          },
+          "value": {}
+        }
+      },
+      "SettingValue": {
+        "type": "object",
+        "required": [
+          "value"
+        ],
+        "properties": {
+          "value": {}
+        }
+      },
+      "SourceKind": {
+        "type": "string",
+        "enum": [
+          "upload",
+          "url"
+        ]
+      },
+      "Transition": {
+        "type": "object",
+        "properties": {
+          "allowed": {
+            "type": "object",
+            "description": "From value to the values it may move to; a value without an entry is final.",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "initial": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Values a new record may start with; any value when empty."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Unique": {
+        "type": "object",
+        "required": [
+          "name",
+          "fields"
+        ],
+        "properties": {
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "name": {
+            "type": "string",
+            "description": "`^[a-z][a-z0-9_]{0,23}$`"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ValidateBody": {
+        "type": "object",
+        "required": [
+          "slug",
+          "spec"
+        ],
+        "properties": {
+          "drop": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "slug": {
+            "type": "string"
+          },
+          "spec": {}
+        }
+      },
+      "Validation": {
+        "type": "object",
+        "description": "What saving the spec would do: its problems, or the schema changes.",
+        "required": [
+          "ok",
+          "issues",
+          "changes"
+        ],
+        "properties": {
+          "changes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Change"
+            }
+          },
+          "issues": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Issue"
+            }
+          },
+          "ok": {
+            "type": "boolean"
+          }
+        }
+      },
+      "VersionSource": {
+        "type": "object",
+        "required": [
+          "kind"
+        ],
+        "properties": {
+          "kind": {
+            "$ref": "#/components/schemas/SourceKind"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "platform",
+      "description": "Config APIs, layout, plugins and settings"
+    }
+  ]
+}

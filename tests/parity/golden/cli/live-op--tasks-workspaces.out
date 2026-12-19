@@ -1,0 +1,3 @@
+tasks workspaces
+  List the workspaces projects live in; there is one
+  GET /api/v1/tasks/workspaces

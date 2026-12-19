@@ -1,0 +1,4 @@
+connections requests list
+  List requests visible to the caller
+  GET /api/v1/connections/requests
+  --status <string>  Optional request status

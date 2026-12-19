@@ -1,0 +1,3 @@
+chat info
+  Get the caller's chat account
+  GET /api/v1/chat-info

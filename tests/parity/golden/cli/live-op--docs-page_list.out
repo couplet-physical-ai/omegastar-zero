@@ -1,0 +1,4 @@
+docs page list <key>
+  The page tree of a space
+  GET /api/v1/docs/spaces/{key}/tree
+  --include <string>  `archived` also lists archived pages.

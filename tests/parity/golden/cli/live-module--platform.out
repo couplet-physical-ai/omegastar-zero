@@ -1,0 +1,30 @@
+  platform apis create             Create a config API and its table
+  platform apis delete             Archive a config API (keeps its records), or purge it with ?mode=purge (admin; drops its table)
+  platform apis get                Get a config API's spec
+  platform apis list               List config APIs, archived ones included
+  platform apis openapi            The OpenAPI document of a config API's routes
+  platform apis revisions          List the saved revisions of a config API, newest first
+  platform apis types              TypeScript types of a config API's records and bodies
+  platform apis update             Save a new revision of a config API's spec and migrate its table (restores an archived API)
+  platform apis validate           Check a spec and show the table changes saving it would make, without saving
+  platform layout base             The stored base layout every overlay applies to
+  platform layout base set         Replace the base layout (admin)
+  platform layout inputs           The caller's layout inputs: base version, overlays in order and plugins
+  platform layout mine             The caller's own layout overlay
+  platform layout mine set         Replace the caller's own layout overlay
+  platform layout overlay          Get an org or audience overlay
+  platform layout overlay delete   Delete an org or audience overlay (admin)
+  platform layout overlay put      Create or replace an org or audience overlay (admin)
+  platform layout overlays         List the org and audience overlays
+  platform layout resolved         The caller's layout with every overlay and plugin applied
+  platform plugins delete          Delete a plugin and every version of it (admin)
+  platform plugins get             Get one plugin with its versions
+  platform plugins list            List plugins: all of them for admins, the enabled ones that reach the caller for others
+  platform plugins put             Register a plugin, or rename it (admin)
+  platform plugins update          Enable or disable a plugin, set its audience or its current version (admin)
+  platform plugins version add     Add a version: a remote entry URL (JSON) or a built .zip / .tar.gz bundle (multipart field bundle, or the raw body); it becomes current (admin)
+  platform plugins version delete  Delete one version of a plugin; the current version cannot be deleted (admin)
+  platform settings get            Get one platform setting
+  platform settings list           List the platform settings with their values and schemas
+  platform settings reset          Reset a platform setting to its default (admin)
+  platform settings set            Set a platform setting (admin)

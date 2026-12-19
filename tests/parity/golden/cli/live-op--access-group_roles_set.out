@@ -1,0 +1,4 @@
+access group roles set <id>
+  Replace the roles a group grants its members
+  PUT /api/v1/access/groups/{id}/roles
+  --data <json or @file> (required)  the request body

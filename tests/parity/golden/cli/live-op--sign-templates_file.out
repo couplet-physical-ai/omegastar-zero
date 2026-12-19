@@ -1,0 +1,4 @@
+sign templates file <id>
+  Download a template's PDF
+  GET /api/v1/sign/templates/{id}/file
+  --encoding <string>  `pdf` (default) answers the bytes; `base64` answers JSON, for agents.

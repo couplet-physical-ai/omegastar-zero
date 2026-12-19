@@ -1,0 +1,3 @@
+ui sidebar default get
+  Show the server's default sidebar layout
+  GET /api/v1/ui/sidebar/default

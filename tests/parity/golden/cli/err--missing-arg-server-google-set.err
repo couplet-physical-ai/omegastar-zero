@@ -1,0 +1,6 @@
+error: the following required arguments were not provided:
+  --client-id <CLIENT_ID>
+
+Usage: omzero server google set --client-id <CLIENT_ID>
+
+For more information, try '--help'.

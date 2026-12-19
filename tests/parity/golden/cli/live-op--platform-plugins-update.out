@@ -1,0 +1,4 @@
+platform plugins update <id>
+  Enable or disable a plugin, set its audience or its current version (admin)
+  PATCH /api/v1/platform/plugins/{id}
+  --data <json or @file> (required)  the request body

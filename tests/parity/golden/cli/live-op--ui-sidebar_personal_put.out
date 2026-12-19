@@ -1,0 +1,4 @@
+ui sidebar personal put
+  Set your own sidebar layout; it always beats the server default
+  PUT /api/v1/ui/sidebar/personal
+  --data <json or @file> (required)  the request body

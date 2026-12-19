@@ -1,0 +1,3 @@
+x parity-sample get <id>
+  Get one Parity sample record
+  GET /api/v1/x/parity-sample/{id}

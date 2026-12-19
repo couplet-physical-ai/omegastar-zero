@@ -1,0 +1,29 @@
+  tasks activity                   List what happened to a task, newest first
+  tasks admin status               Show how the task engine is doing (admin)
+  tasks admin sync                 Bring the engine's people and project webhooks in line now (admin)
+  tasks columns                    List the statuses of a project, its board columns, in order; all on one page
+  tasks comment                    Comment on a task
+  tasks comment delete             Delete your comment
+  tasks comment update             Edit your comment
+  tasks comments                   List a task's comments, oldest first
+  tasks create                     Create a task
+  tasks delete                     Delete a task with its comments
+  tasks get                        Get a task by id or ref
+  tasks label attach               Put a label on a task
+  tasks label create               Create a label
+  tasks label delete               Delete a label and take it off every task
+  tasks label detach               Take a label off a task
+  tasks label update               Rename or recolour a label
+  tasks labels                     List the labels people put on tasks, by name
+  tasks link add                   Link a task to a web page
+  tasks link remove                Remove a link from a task
+  tasks list                       List a project's tasks, grouped by status in board order
+  tasks mine                       List the tasks assigned to you in every project, done ones included
+  tasks project                    Get a project by id or key
+  tasks project create             Create a project
+  tasks project delete             Delete a project and all its tasks (admin)
+  tasks project update             Rename, re-key, describe, archive or restore a project
+  tasks projects                   List projects, archived ones included
+  tasks search                     Find tasks by words in their title or description
+  tasks update                     Change a task's title, description, status, priority, assignee, dates or labels
+  tasks workspaces                 List the workspaces projects live in; there is one

@@ -1,0 +1,11 @@
+Stop serving a service at its own host and port
+
+Usage: omzero server hostnames remove [OPTIONS] <SERVICE>
+
+Arguments:
+  <SERVICE>  
+
+Options:
+      --json   Print raw JSON answers instead of tables
+      --local  Local root access to the server on this machine; automatic for root there
+  -h, --help   Print help

@@ -1,0 +1,15 @@
+The server's domain and its certificate: show, check, set or remove
+
+Usage: omzero server domain [OPTIONS] <COMMAND>
+
+Commands:
+  show    Show the domain, certificate status, Google sign-in and service hosts
+  check   Check that a domain points to this server and port 443 is open, with what to fix
+  set     Set or change the domain; certificates come from Let's Encrypt without a restart
+  remove  Remove the domain: back to the address and the pinned certificate
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+      --json   Print raw JSON answers instead of tables
+      --local  Local root access to the server on this machine; automatic for root there
+  -h, --help   Print help

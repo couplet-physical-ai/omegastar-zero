@@ -1,0 +1,5 @@
+docs unfurl image
+  Load a signed preview image
+  GET /api/v1/docs/unfurl/image
+  --u <string>  The image URL exactly as signed
+  --sig <string>  Its signature

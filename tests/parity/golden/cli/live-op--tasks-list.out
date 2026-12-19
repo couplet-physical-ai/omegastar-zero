@@ -1,0 +1,12 @@
+tasks list <project>
+  List a project's tasks, grouped by status in board order
+  GET /api/v1/tasks/projects/{project}/tasks
+  --status <string>  A status id, such as `in-progress`.
+  --priority <string>
+  --assignee_id <string>  Only tasks assigned to this person.
+  --due_before <string>  Only tasks due before this day, `YYYY-MM-DD`.
+  --due_after <string>  Only tasks due after this day, `YYYY-MM-DD`.
+  --sort <string>
+  --order <string>
+  --limit <integer>  At most 100.
+  --cursor <string>  `next_cursor` of the previous page.

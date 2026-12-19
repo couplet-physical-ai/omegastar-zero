@@ -1,0 +1,3 @@
+  keys create                      Create a personal API key
+  keys delete                      Revoke an API key
+  keys list                        List your API keys

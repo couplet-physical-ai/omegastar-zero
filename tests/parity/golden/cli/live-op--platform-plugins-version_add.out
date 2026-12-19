@@ -1,0 +1,5 @@
+platform plugins version add <id>
+  Add a version: a remote entry URL (JSON) or a built .zip / .tar.gz bundle (multipart field bundle, or the raw body); it becomes current (admin)
+  POST /api/v1/platform/plugins/{id}/versions
+  --data <json or @file>  the request body
+  --file bundle=@<path>  upload a file

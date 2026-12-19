@@ -1,0 +1,3 @@
+people departments delete <id>
+  Delete a department group and metadata row
+  DELETE /api/v1/people/departments/{id}

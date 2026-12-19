@@ -1,0 +1,4 @@
+mentions notify
+  Tell the people a text mentions, as the caller, with a link to where the text is
+  POST /api/v1/mentions/notify
+  --data <json or @file> (required)  the request body

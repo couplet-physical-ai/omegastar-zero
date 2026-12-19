@@ -1,0 +1,3 @@
+access user passkeys clear <id>
+  Remove all of a person's passkeys, as when a device was lost
+  DELETE /api/v1/access/users/{id}/passkeys

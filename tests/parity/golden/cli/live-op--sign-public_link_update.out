@@ -1,0 +1,4 @@
+sign public link update <id>
+  Turn a template's public link on or off
+  PATCH /api/v1/sign/templates/{id}/public-link
+  --data <json or @file> (required)  the request body

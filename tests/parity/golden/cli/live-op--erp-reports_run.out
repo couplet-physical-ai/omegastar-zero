@@ -1,0 +1,4 @@
+erp reports run <name>
+  Run a report for a period; without dates, the fiscal year so far
+  POST /api/v1/erp/reports/{name}/run
+  --data <json or @file> (required)  the request body

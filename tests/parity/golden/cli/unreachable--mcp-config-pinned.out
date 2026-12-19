@@ -1,0 +1,19 @@
+Command server (any MCP client; the pinned certificate is handled by omzero):
+
+{
+  "mcpServers": {
+    "omegastar-zero-203-0-113-7": {
+      "args": [
+        "mcp"
+      ],
+      "command": "omzero",
+      "env": {
+        "OMZ_PROFILE": "default"
+      }
+    }
+  }
+}
+
+Claude Code:
+
+  claude mcp add omegastar-zero-203-0-113-7 --env OMZ_PROFILE=default -- omzero mcp

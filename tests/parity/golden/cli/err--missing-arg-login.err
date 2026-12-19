@@ -1,0 +1,7 @@
+error: the following required arguments were not provided:
+  --email <EMAIL>
+  <TARGET|--url <URL>>
+
+Usage: omzero login --email <EMAIL> <TARGET|--url <URL>>
+
+For more information, try '--help'.

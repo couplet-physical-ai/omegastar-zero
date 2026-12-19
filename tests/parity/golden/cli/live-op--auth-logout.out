@@ -1,0 +1,3 @@
+auth logout
+  End the current session
+  POST /api/auth/logout

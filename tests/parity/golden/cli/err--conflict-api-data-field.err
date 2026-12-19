@@ -1,0 +1,5 @@
+error: the argument '--data <DATA>' cannot be used with '--field <NAME=VALUE>'
+
+Usage: omzero api --data <DATA> <METHOD> <PATH>
+
+For more information, try '--help'.

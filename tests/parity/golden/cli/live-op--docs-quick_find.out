@@ -1,0 +1,6 @@
+docs quick find
+  Find pages you can view by part of their title
+  GET /api/v1/docs/search/quick
+  --q <string>  Part of the title (typos tolerated with `pg_trgm`); blank lists the latest edited pages
+  --space <string>  Only pages of this space (key)
+  --limit <integer>  1 to 20, default 10

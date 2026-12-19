@@ -1,0 +1,9 @@
+Replace this omzero with the latest release's, checked against the release's SHA256SUMS
+
+Usage: omzero self-update [OPTIONS]
+
+Options:
+      --check  Only say whether a newer omzero is out
+      --json   Print raw JSON answers instead of tables
+      --local  Local root access to the server on this machine; automatic for root there
+  -h, --help   Print help

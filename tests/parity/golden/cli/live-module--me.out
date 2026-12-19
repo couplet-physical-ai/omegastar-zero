@@ -1,0 +1,7 @@
+  me passkey delete                Delete one of your passkeys
+  me passkey register              Get the browser URL that adds a passkey to your account
+  me passkey rename                Rename one of your passkeys
+  me passkeys list                 List your passkeys
+  me password remove               Stop using a password: sign in with passkeys only from now on
+  me password set                  Change your password, or set one on a passkey-only account
+  me security                      How you sign in: password, passkeys, Google, and whether this server offers passkeys

@@ -1,0 +1,4 @@
+connections proxy <slug>
+  Call a service with the requested method and path
+  POST /api/v1/connections/{slug}/proxy-call
+  --data <json or @file> (required)  the request body

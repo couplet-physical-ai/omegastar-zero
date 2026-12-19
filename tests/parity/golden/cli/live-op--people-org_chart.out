@@ -1,0 +1,3 @@
+people org chart
+  Get the active people tree from manager links
+  GET /api/v1/people/org-chart

@@ -1,0 +1,4 @@
+chat messages
+  Read messages matching a Zulip narrow
+  POST /api/v1/chat-messages
+  --data <json or @file> (required)  the request body

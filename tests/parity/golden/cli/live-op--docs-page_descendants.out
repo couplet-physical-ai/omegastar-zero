@@ -1,0 +1,4 @@
+docs page descendants <id>
+  The visible page tree below a page
+  GET /api/v1/docs/pages/{id}/descendants
+  --depth <integer>  Levels below the page, 1 to 5 (default 1).

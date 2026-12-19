@@ -1,0 +1,3 @@
+erp pos delete <id>
+  Delete a draft purchase order; a submitted one is cancelled instead
+  DELETE /api/v1/erp/purchase-orders/{id}

@@ -1,0 +1,3 @@
+hello                0.1.0        running    on
+left out of the API description (outside /api/v1/hello or not hello.*): GET /api/v1/hello/ping
+operations: hello.greetings_create, hello.greetings_list

@@ -1,0 +1,3 @@
+platform layout resolved
+  The caller's layout with every overlay and plugin applied
+  GET /api/v1/platform/layout/resolved

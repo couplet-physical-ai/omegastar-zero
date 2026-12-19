@@ -1,0 +1,2983 @@
+{
+  "about": "Runtime surface of omzero v0.2.5 (61a8e5f), read from crates/ and deploy/: server.toml keys, environment, files, cookies, headers, child processes and listeners. Sources are crates/<crate>/src/...:line (paths given relative to crates/). Paths: <data_dir> = server.toml data_dir (default /var/lib/omegastar-zero).",
+  "commit": "61a8e5f",
+  "config": {
+    "constants": [
+      {
+        "name": "BOUNCER_PORT",
+        "source": "omz-core/src/config.rs:47",
+        "value": 7445
+      },
+      {
+        "name": "DAEMON_HOST",
+        "source": "omz-core/src/config.rs:51",
+        "value": "host.containers.internal"
+      },
+      {
+        "name": "INTERNAL_PORT",
+        "source": "omz-core/src/config.rs:49",
+        "value": 7480
+      },
+      {
+        "name": "K3S_CONFIG",
+        "source": "omz-core/src/config.rs:41",
+        "value": "/etc/rancher/k3s/k3s.yaml"
+      },
+      {
+        "name": "K3S_POD_NETWORK",
+        "source": "omz-core/src/config.rs:43",
+        "value": "10.42.0.0/16"
+      },
+      {
+        "name": "KEYCLOAK_HEALTH_URL",
+        "source": "omz-core/src/config.rs:45",
+        "value": "http://127.0.0.1:9180/kc/health/ready"
+      },
+      {
+        "name": "LETS_ENCRYPT",
+        "source": "omz-core/src/acme.rs:8",
+        "value": "https://acme-v02.api.letsencrypt.org/directory"
+      }
+    ],
+    "format": "TOML; serde(default, deny_unknown_fields) on the root and on every section, so an unknown key or section is a parse error (`invalid config file <path>`); a missing file means all defaults; an unreadable path is `cannot read <path>`",
+    "format_source": "omz-core/src/config.rs:15",
+    "keys": [
+      {
+        "default": null,
+        "env": "OMZ_ACME_CA_ROOT",
+        "key": "acme.ca_root",
+        "meaning": "PEM root of the ACME server's own HTTPS endpoint; unset means public roots",
+        "secret": false,
+        "source": "omz-core/src/acme.rs:17,33",
+        "type": "path"
+      },
+      {
+        "default": null,
+        "env": "OMZ_ACME_CONTACT",
+        "key": "acme.contact",
+        "meaning": "contact email for the ACME account",
+        "secret": false,
+        "source": "omz-core/src/acme.rs:19,36",
+        "type": "string (email)"
+      },
+      {
+        "default": null,
+        "env": "OMZ_ACME_DIRECTORY",
+        "key": "acme.directory",
+        "meaning": "ACME directory URL; unset means https://acme-v02.api.letsencrypt.org/directory",
+        "secret": false,
+        "source": "omz-core/src/acme.rs:15,30",
+        "type": "string (URL)"
+      },
+      {
+        "default": null,
+        "env": null,
+        "key": "bouncer.listen",
+        "meaning": "push bouncer listener; unset means <runtime.daemon_address or 0.0.0.0>:7445",
+        "secret": false,
+        "source": "omz-core/src/config.rs:94,280-288",
+        "type": "socket address string"
+      },
+      {
+        "default": null,
+        "env": null,
+        "key": "bouncer.url",
+        "meaning": "bouncer URL as Zulip reaches it; unset means http://host.containers.internal:7445",
+        "secret": false,
+        "source": "omz-core/src/config.rs:96,292-297",
+        "type": "string (URL)"
+      },
+      {
+        "default": "/var/lib/omegastar-zero",
+        "env": "OMZ_DATA_DIR",
+        "key": "data_dir",
+        "meaning": "state directory",
+        "secret": false,
+        "source": "omz-core/src/config.rs:11,25,232",
+        "type": "path"
+      },
+      {
+        "default": null,
+        "env": "OMZ_DATABASE_URL",
+        "key": "database_url",
+        "meaning": "PostgreSQL connection string; written by setup when the database step finishes",
+        "secret": true,
+        "source": "omz-core/src/config.rs:21,229",
+        "type": "string (postgres URL)"
+      },
+      {
+        "default": null,
+        "env": "OMZ_DOMAIN",
+        "key": "domain",
+        "meaning": "public DNS name; an empty value or an IP address (optionally with port or brackets) is treated as unset with a warning",
+        "secret": false,
+        "source": "omz-core/src/config.rs:24,231,313-326",
+        "type": "string"
+      },
+      {
+        "default": null,
+        "env": "OMZ_KEYCLOAK_ADMIN_PASSWORD",
+        "key": "keycloak.admin_password",
+        "meaning": "Keycloak admin password; setup fills 24 random bytes hex when missing (omz-setup/src/serverfile.rs:98)",
+        "secret": true,
+        "source": "omz-core/src/config.rs:122,304",
+        "type": "string"
+      },
+      {
+        "default": null,
+        "env": "OMZ_KEYCLOAK_ADMIN_USER",
+        "key": "keycloak.admin_user",
+        "meaning": "Keycloak admin user; setup fills \"admin\" when missing (omz-setup/src/serverfile.rs:17)",
+        "secret": false,
+        "source": "omz-core/src/config.rs:121,303",
+        "type": "string"
+      },
+      {
+        "default": null,
+        "env": "OMZ_KEYCLOAK_URL",
+        "key": "keycloak.url",
+        "meaning": "Keycloak base URL; setup fills http://127.0.0.1:8180/kc when missing (omz-setup/src/serverfile.rs:14)",
+        "secret": false,
+        "source": "omz-core/src/config.rs:28,120,236,302",
+        "type": "string"
+      },
+      {
+        "default": "0.0.0.0:7443",
+        "env": "OMZ_LISTEN",
+        "key": "listen",
+        "meaning": "HTTPS listener address",
+        "secret": false,
+        "source": "omz-core/src/config.rs:17,171,221",
+        "type": "socket address string"
+      },
+      {
+        "default": "cluster_ip",
+        "env": null,
+        "key": "runtime.access",
+        "meaning": "how the daemon reaches the cluster Services",
+        "secret": false,
+        "source": "omz-core/src/config.rs:56-62,73",
+        "type": "enum \"cluster_ip\" | \"node_port\""
+      },
+      {
+        "default": null,
+        "env": null,
+        "key": "runtime.daemon_address",
+        "meaning": "daemon address as pods see it; unset means the machine's first non-virtual IPv4 address",
+        "secret": false,
+        "source": "omz-core/src/config.rs:78",
+        "type": "IP address"
+      },
+      {
+        "default": null,
+        "env": null,
+        "key": "runtime.k3s",
+        "meaning": "k3s executable; unset means `k3s` on PATH",
+        "secret": false,
+        "source": "omz-core/src/config.rs:84",
+        "type": "path"
+      },
+      {
+        "default": null,
+        "env": "OMZ_K3S_CONFIG",
+        "key": "runtime.k3s_config",
+        "meaning": "K3s kubeconfig; unset means /etc/rancher/k3s/k3s.yaml",
+        "secret": false,
+        "source": "omz-core/src/config.rs:69,247",
+        "type": "path"
+      },
+      {
+        "default": null,
+        "env": null,
+        "key": "runtime.keycloak_health_url",
+        "meaning": "Keycloak readiness URL; unset means http://127.0.0.1:9180/kc/health/ready",
+        "secret": false,
+        "source": "omz-core/src/config.rs:86,45,271",
+        "type": "string (URL)"
+      },
+      {
+        "default": null,
+        "env": "OMZ_NAMESPACE",
+        "key": "runtime.namespace",
+        "meaning": "K3s namespace of the services; unset means \"omz\"",
+        "secret": false,
+        "source": "omz-core/src/config.rs:71,248",
+        "type": "string"
+      },
+      {
+        "default": null,
+        "env": null,
+        "key": "runtime.node_address",
+        "meaning": "with access = node_port: node address the daemon dials; 127.0.0.1 when unset",
+        "secret": false,
+        "source": "omz-core/src/config.rs:75",
+        "type": "IP address"
+      },
+      {
+        "default": null,
+        "env": null,
+        "key": "runtime.pod_network",
+        "meaning": "pod network Zulip trusts as proxies; unset means 10.42.0.0/16",
+        "secret": false,
+        "source": "omz-core/src/config.rs:80,43,257",
+        "type": "string (CIDR)"
+      },
+      {
+        "default": null,
+        "env": null,
+        "key": "runtime.storage_class",
+        "meaning": "storage class of volume claims; unset uses the cluster default",
+        "secret": false,
+        "source": "omz-core/src/config.rs:82",
+        "type": "string"
+      },
+      {
+        "default": 7480,
+        "env": null,
+        "key": "services.internal_port",
+        "meaning": "port of the plain-HTTP internal listener for service modules and engines (loopback and daemon_address)",
+        "secret": false,
+        "source": "omz-core/src/config.rs:105,49,108-114",
+        "type": "u16"
+      },
+      {
+        "default": null,
+        "env": "OMZ_SETUP_TOKEN",
+        "key": "setup_token",
+        "meaning": "setup token (Authorization: Setup <token>); generated by install/first start when missing",
+        "secret": true,
+        "source": "omz-core/src/config.rs:22,230",
+        "type": "string"
+      },
+      {
+        "default": null,
+        "env": "OMZ_TLS_CERT",
+        "key": "tls_cert",
+        "meaning": "PEM certificate chain of a pinned certificate given by an admin; unset (with tls_key) means a self-signed pair in <data_dir>/tls",
+        "secret": false,
+        "source": "omz-core/src/config.rs:19,227",
+        "type": "path"
+      },
+      {
+        "default": null,
+        "env": "OMZ_TLS_KEY",
+        "key": "tls_key",
+        "meaning": "PEM private key matching tls_cert",
+        "secret": false,
+        "source": "omz-core/src/config.rs:20,228",
+        "type": "path"
+      },
+      {
+        "default": null,
+        "env": "OMZ_VAULT_ADMIN_PASSWORD",
+        "key": "vault.admin_password",
+        "meaning": "Vaultwarden ADMIN_TOKEN; setup fills 32 random bytes hex when missing (omz-setup/src/serverfile.rs:100)",
+        "secret": true,
+        "source": "omz-core/src/config.rs:122,304",
+        "type": "string"
+      },
+      {
+        "default": null,
+        "env": "OMZ_VAULT_ADMIN_USER",
+        "key": "vault.admin_user",
+        "meaning": "parsed but setup never fills it",
+        "secret": false,
+        "source": "omz-core/src/config.rs:121,303",
+        "type": "string"
+      },
+      {
+        "default": null,
+        "env": "OMZ_VAULT_URL",
+        "key": "vault.url",
+        "meaning": "Vaultwarden base URL; setup fills http://127.0.0.1:8280/vault when missing (omz-setup/src/serverfile.rs:15)",
+        "secret": false,
+        "source": "omz-core/src/config.rs:120,302",
+        "type": "string"
+      },
+      {
+        "default": null,
+        "env": "OMZ_WEB_DIR",
+        "key": "web_dir",
+        "meaning": "built web app served at /; unset serves the API only",
+        "secret": false,
+        "source": "omz-core/src/config.rs:27,235",
+        "type": "path"
+      },
+      {
+        "default": null,
+        "env": "OMZ_ZULIP_ADMIN_PASSWORD",
+        "key": "zulip.admin_password",
+        "meaning": "parsed; setup never fills it (password_bytes 0)",
+        "secret": true,
+        "source": "omz-core/src/config.rs:122,304",
+        "type": "string"
+      },
+      {
+        "default": null,
+        "env": "OMZ_ZULIP_ADMIN_USER",
+        "key": "zulip.admin_user",
+        "meaning": "parsed; setup never fills it",
+        "secret": false,
+        "source": "omz-core/src/config.rs:121,303",
+        "type": "string"
+      },
+      {
+        "default": null,
+        "env": "OMZ_ZULIP_URL",
+        "key": "zulip.url",
+        "meaning": "Zulip base URL; setup fills http://127.0.0.1:8380 when missing (omz-setup/src/serverfile.rs:16)",
+        "secret": false,
+        "source": "omz-core/src/config.rs:120,302",
+        "type": "string"
+      }
+    ],
+    "load_order": "file first, then OMZ_* env overrides (an env var that is set, even to an empty string, replaces the file value; OMZ_LISTEN must parse as a socket address or it is `invalid OMZ_LISTEN`), then `domain` is cleared when it is empty or an IP address (with or without port/brackets)",
+    "load_order_source": "omz-core/src/config.rs:192-244,313-344",
+    "path": {
+      "default": "/etc/omegastar-zero/server.toml",
+      "overridden_by": [
+        "OMZ_CONFIG for `omzero pair`, local root access and `omzero setup`/`server` local commands: omzero/src/pair.rs:13",
+        "omzero serve --config <path> (clap env OMZ_CONFIG, default /etc/omegastar-zero/server.toml): omzero/src/main.rs:56"
+      ],
+      "source": "omz-core/src/config.rs:10"
+    },
+    "unknown_section_hints": [
+      {
+        "source": "omz-tasks/src/engine.rs:173, omz-sign/src/engine.rs:266, omz-services/src/engines.rs:315",
+        "text": "hints say \"[database] url in server.toml\" but there is no [database] section (database_url is a top-level key); deny_unknown_fields rejects [database]"
+      }
+    ],
+    "write_semantics": "read as a toml::Table (missing file = empty table), change keys, write the whole table back via <path>.partial (mode 0600, created with create_dir_all of the parent) renamed over <path>; key order and formatting follow toml::Table::to_string, so comments are lost",
+    "write_semantics_source": "omz-setup/src/serverfile.rs:21-32, omz-setup/src/files.rs:12-30",
+    "writers": [
+      {
+        "source": "omz-setup/src/endpoints.rs",
+        "what": "service endpoints discovered from the K3s cluster (see endpoints)"
+      },
+      {
+        "source": "omz-setup/src/serverfile.rs:128-132",
+        "what": "setup database step: database_url"
+      },
+      {
+        "source": "omz-setup/src/serverfile.rs:134-145",
+        "what": "domain set / removed by the domain API"
+      },
+      {
+        "source": "omz-setup/src/serverfile.rs:51-81",
+        "what": "omzero install: setup_token when missing (32 random bytes base64url), listen = \"0.0.0.0:<--port>\" when --port given, web_dir = \"/usr/local/share/omegastar-zero/web\" when that directory exists"
+      },
+      {
+        "source": "omz-setup/src/serverfile.rs:85-126",
+        "what": "daemon start (setup): setup_token, [keycloak] url/admin_user/admin_password (24 random bytes hex), [vault] url/admin_password (32 random bytes hex), [zulip] url, each only when missing"
+      }
+    ]
+  },
+  "cookies": [
+    {
+      "attributes": null,
+      "cleared_by": [],
+      "name": "VW_ADMIN",
+      "note": "outbound only (daemon -> bundled Vaultwarden)",
+      "read_by": [
+        {
+          "source": "omz-vault/src/admin.rs:172-180",
+          "where": "sent by the daemon to Vaultwarden's admin API as `Cookie: VW_ADMIN=<value>`"
+        }
+      ],
+      "set_by": [
+        {
+          "source": "omz-vault/src/admin.rs:138-156",
+          "where": "read from Vaultwarden's Set-Cookie after the daemon's admin login; cached per base URL in memory"
+        }
+      ],
+      "source": "omz-vault/src/admin.rs:17,138-180,260-265",
+      "value": "Vaultwarden admin session, never sent to browsers"
+    },
+    {
+      "attributes": {
+        "Domain": null,
+        "Expires": null,
+        "HttpOnly": true,
+        "Max-Age": 2592000,
+        "Path": "/",
+        "SameSite": "Lax",
+        "Secure": true
+      },
+      "cleared_by": [
+        {
+          "set_cookie_exact": "omz_session=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax",
+          "source": "omz-identity/src/http.rs:225-238",
+          "where": "POST /api/auth/logout (auth.logout): 204 with the clear cookie, whether or not a session was presented"
+        },
+        {
+          "source": "omz-identity/src/token.rs:72-87",
+          "where": "session_cookie() falls back to the clear value when the token is not a valid header value"
+        }
+      ],
+      "name": "omz_session",
+      "read_by": [
+        {
+          "source": "omz-docs/src/live.rs:43",
+          "where": "docs live WebSocket keeps Authorization and Cookie to re-authenticate the socket"
+        },
+        {
+          "source": "omz-identity/src/token.rs:26-70",
+          "where": "credential(): every Cookie header, split on ';', first pair named exactly omz_session with a non-empty value; only used when Authorization is not Setup/Bearer omz_s_/omz_k_; a stale cookie is ignored (Anonymous), a stale bearer is 401"
+        },
+        {
+          "source": "omz-mcp/src/server.rs:247-259",
+          "where": "MCP tool calls forward the caller's Authorization and Cookie into the API router"
+        },
+        {
+          "source": "omz-services/src/proxy.rs:39,193-208",
+          "where": "stripped from Cookie before forwarding to service modules"
+        },
+        {
+          "source": "omz-vault/src/proxy.rs:50,270-280,304-317",
+          "where": "stripped from Cookie before forwarding to Vaultwarden"
+        }
+      ],
+      "set_by": [
+        {
+          "source": "omz-identity/src/flows.rs:37-50",
+          "where": "sign_in(): every sign-in that answers JSON LoginAnswer {session, user} with Set-Cookie"
+        },
+        {
+          "source": "omz-identity/src/flows.rs:377-407",
+          "where": "POST /api/auth/handoff/{id}/claim (auth.handoff_claim) when done"
+        },
+        {
+          "source": "omz-identity/src/flows.rs:421-431",
+          "where": "GET /api/auth/callback for a Login flow: Set-Cookie plus 303 See Other to return_to (default /)"
+        },
+        {
+          "source": "omz-identity/src/http.rs:123-146",
+          "where": "POST /api/auth/login (auth.login)"
+        },
+        {
+          "source": "omz-identity/src/http.rs:222",
+          "where": "password-change sign in (sign_in at http.rs:222)"
+        },
+        {
+          "source": "omz-people/src/invites.rs:280",
+          "where": "invite acceptance (people) signs the person in"
+        }
+      ],
+      "set_cookie_exact": "omz_session=<token>; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax",
+      "source": "omz-identity/src/token.rs:11-16,72-82",
+      "value": "the session token `omz_s_<43 chars base64url of 32 random bytes>` (same token the JSON answer carries as `session`)"
+    }
+  ],
+  "deploy": [
+    {
+      "path": "deploy/update.json",
+      "purpose": "release asset `update.json` {version, min_from, manual, notes_url}: whether servers may update to the release in place; fetched by the updater from the release directory",
+      "source": "omz-update/src/release.rs:33"
+    },
+    {
+      "path": "deploy/k3s/omzero.yaml, deploy/k3s/meet/omz-meet.yaml, deploy/k3s/sign/sign.yaml, deploy/k3s/tasks/tasks.yaml",
+      "purpose": "rendered copies of what the daemon applies on K3s (checked by tests, rewritten with OMZ_WRITE_MANIFESTS=1); not read at runtime",
+      "source": "omz-setup/src/services.rs:641-650; omz-meet/src/pod.rs:264-302; omz-sign/src/engine.rs:1010-1020; omz-tasks/src/engine.rs:561-571"
+    },
+    {
+      "path": "(systemd unit)",
+      "purpose": "there is no unit file in deploy/: `omzero install` writes /etc/systemd/system/omegastar-zero.service from omzero/src/install.rs:434-454",
+      "source": "omzero/src/install.rs:434-454"
+    }
+  ],
+  "env": [
+    {
+      "meaning": "each declared secret name with a generated value; names must be UPPER_SNAKE, <=64 chars, not OMZ_* and not PORT/HOST/DATABASE_URL/DATABASE_CA/PATH",
+      "name": "<manifest secrets[]>",
+      "role": "set",
+      "secret": true,
+      "source": "omz-services/src/install.rs:421-423; omz-services/src/manifest.rs:53-54,193-200",
+      "who": "daemon -> service module (systemd EnvironmentFile <data_dir>/services/<id>/env, or K3s Secret env of container `module`)"
+    },
+    {
+      "meaning": "PEM root of the database's TLS when there is one; the module writes it to the sslrootcert path",
+      "name": "DATABASE_CA",
+      "role": "set",
+      "secret": false,
+      "source": "omz-services/src/install.rs:416-418; omz-services/src/database.rs:146-150",
+      "who": "daemon -> service module (systemd EnvironmentFile <data_dir>/services/<id>/env, or K3s Secret env of container `module`)"
+    },
+    {
+      "meaning": "connection string as the module's role (only with database access); sslrootcert=/tmp/omz-<id>-database-ca.pem when the server's DB uses TLS",
+      "name": "DATABASE_URL",
+      "role": "set",
+      "secret": true,
+      "source": "omz-services/src/install.rs:403-415",
+      "who": "daemon -> service module (systemd EnvironmentFile <data_dir>/services/<id>/env, or K3s Secret env of container `module`)"
+    },
+    {
+      "meaning": "noninteractive",
+      "name": "DEBIAN_FRONTEND",
+      "role": "set",
+      "secret": false,
+      "source": "omzero/src/install.rs:186-212",
+      "who": "installer -> every `timeout ...` step"
+    },
+    {
+      "meaning": "Documenso configuration; start script writes DATABASE_CA to /tmp/omz-sign-database-ca.pem",
+      "name": "Documenso env (PORT, NEXT_PUBLIC_WEBAPP_URL, NEXT_PRIVATE_DATABASE_URL, NEXT_PRIVATE_DIRECT_DATABASE_URL, DATABASE_CA, NEXTAUTH_SECRET, NEXT_PRIVATE_ENCRYPTION_KEY, NEXT_PRIVATE_SIGNING_TRANSPORT, NEXT_PRIVATE_SIGNING_PASSPHRASE, NEXT_PRIVATE_SMTP_*, NEXT_PUBLIC_UPLOAD_TRANSPORT, NEXT_PUBLIC_DISABLE_SIGNIN, DOCUMENSO_DISABLE_TELEMETRY)",
+      "role": "set",
+      "secret": "database URLs, NEXTAUTH_SECRET, NEXT_PRIVATE_ENCRYPTION_KEY, NEXT_PRIVATE_SIGNING_PASSPHRASE, NEXT_PRIVATE_SMTP_PASSWORD",
+      "source": "omz-sign/src/engine.rs:57-60,144-240",
+      "who": "daemon -> sign engine container"
+    },
+    {
+      "meaning": "fallback `$HOME/.config/omegastar-zero/profiles.toml` and `$HOME/.cache/omegastar-zero`; neither set = no profile file (error) / no cache",
+      "name": "HOME",
+      "role": "read",
+      "secret": false,
+      "source": "omz-profile/src/file.rs:116-130; omzero/src/dynamic.rs:185-192",
+      "who": "CLI (omz-profile, OpenAPI cache)"
+    },
+    {
+      "meaning": "module home/state directory",
+      "name": "HOME",
+      "role": "set",
+      "secret": false,
+      "source": "omz-services/src/runtime.rs:226-256",
+      "who": "daemon -> systemd-run service module unit (Environment=HOME=/var/lib/omz-svc-<id>)"
+    },
+    {
+      "meaning": "address to listen on: 127.0.0.1 (systemd/binary) or 0.0.0.0 (K3s image)",
+      "name": "HOST",
+      "role": "set",
+      "secret": false,
+      "source": "omz-services/src/install.rs:395,66-75",
+      "who": "daemon -> service module (systemd EnvironmentFile <data_dir>/services/<id>/env, or K3s Secret env of container `module`)"
+    },
+    {
+      "meaning": "Jitsi Meet configuration",
+      "name": "Jitsi env (PUBLIC_URL, XMPP_SERVER, XMPP_BOSH_URL_BASE, ENABLE_AUTH, AUTH_TYPE, JWT_APP_ID, JWT_APP_SECRET, JWT_ACCEPTED_ISSUERS, JWT_ACCEPTED_AUDIENCES, ENABLE_GUESTS, JICOFO_AUTH_PASSWORD, JVB_AUTH_PASSWORD, JVB_PORT, JVB_ADVERTISE_IPS, JVB_DISABLE_STUN, TURN_*, ENABLE_* , DISABLE_HTTPS, NGINX_RESOLVER, COLIBRI_REST_ENABLED, JICOFO_ENABLE_REST)",
+      "role": "set",
+      "secret": "JWT_APP_SECRET, JICOFO_AUTH_PASSWORD, JVB_AUTH_PASSWORD, TURN_SECRET",
+      "source": "omz-meet/src/pod.rs:52-160",
+      "who": "daemon -> meet pod containers"
+    },
+    {
+      "meaning": "Keycloak configuration",
+      "name": "KC_* (KC_DB, KC_DB_URL, KC_DB_USERNAME, KC_DB_PASSWORD, KC_DB_SCHEMA, KC_BOOTSTRAP_ADMIN_USERNAME, KC_BOOTSTRAP_ADMIN_PASSWORD, KC_HTTP_ENABLED, KC_HTTP_HOST, KC_HTTP_PORT, KC_HTTP_MANAGEMENT_PORT, KC_HTTP_RELATIVE_PATH, KC_HEALTH_ENABLED, KC_METRICS_ENABLED, KC_HOSTNAME_STRICT, KC_PROXY_HEADERS, KC_CACHE)",
+      "role": "set",
+      "secret": "KC_DB_PASSWORD, KC_BOOTSTRAP_ADMIN_PASSWORD",
+      "source": "omz-setup/src/services.rs:147-184",
+      "who": "daemon -> Keycloak container"
+    },
+    {
+      "meaning": "Kaneo configuration; a node preload writes DATABASE_CA to /tmp/omz-database-ca.pem (0600) and moves port 1337 to OMZ_TASKS_PORT on OMZ_TASKS_HOST",
+      "name": "Kaneo env (DATABASE_URL, DATABASE_CA, DATABASE_POOL_MAX, AUTH_SECRET, KANEO_API_URL, KANEO_CLIENT_URL, KANEO_ALLOW_PRIVATE_WEBHOOK_DESTINATIONS, DISABLE_PASSWORD_REGISTRATION, OMZ_TASKS_HOST, OMZ_TASKS_PORT)",
+      "role": "set",
+      "secret": "DATABASE_URL, AUTH_SECRET",
+      "source": "omz-tasks/src/engine.rs:36-130",
+      "who": "daemon -> tasks engine container"
+    },
+    {
+      "config_key": "acme.ca_root",
+      "meaning": "overrides server.toml `acme.ca_root`",
+      "name": "OMZ_ACME_CA_ROOT",
+      "role": "read",
+      "secret": false,
+      "source": "omz-core/src/acme.rs:33; omz-core/src/config.rs:239",
+      "who": "daemon"
+    },
+    {
+      "config_key": "acme.contact",
+      "meaning": "overrides server.toml `acme.contact`",
+      "name": "OMZ_ACME_CONTACT",
+      "role": "read",
+      "secret": false,
+      "source": "omz-core/src/acme.rs:36; omz-core/src/config.rs:239",
+      "who": "daemon"
+    },
+    {
+      "config_key": "acme.directory",
+      "meaning": "overrides server.toml `acme.directory`",
+      "name": "OMZ_ACME_DIRECTORY",
+      "role": "read",
+      "secret": false,
+      "source": "omz-core/src/acme.rs:30; omz-core/src/config.rs:239",
+      "who": "daemon"
+    },
+    {
+      "meaning": "API key overriding the profile's (sent as Authorization: Bearer)",
+      "name": "OMZ_API_KEY",
+      "role": "read",
+      "secret": true,
+      "source": "omz-profile/src/file.rs:96-107",
+      "who": "CLI (omz-profile Overrides)"
+    },
+    {
+      "meaning": "server.toml path",
+      "name": "OMZ_CONFIG",
+      "role": "read",
+      "secret": false,
+      "source": "omzero/src/main.rs:56; omzero/src/pair.rs:12-15",
+      "who": "CLI: `omzero serve --config` (clap env, default /etc/omegastar-zero/server.toml); `pair`, `status`, local root access, `setup`"
+    },
+    {
+      "config_key": "database_url",
+      "meaning": "overrides server.toml `database_url` when set (an empty value still overrides)",
+      "name": "OMZ_DATABASE_URL",
+      "role": "read",
+      "secret": true,
+      "source": "omz-core/src/config.rs:229",
+      "who": "daemon, and every CLI path that loads server.toml (pair, status, local root access, install, update-finish)"
+    },
+    {
+      "config_key": "data_dir",
+      "meaning": "overrides server.toml `data_dir` when set (an empty value still overrides)",
+      "name": "OMZ_DATA_DIR",
+      "role": "read",
+      "secret": false,
+      "source": "omz-core/src/config.rs:232",
+      "who": "daemon, and every CLI path that loads server.toml (pair, status, local root access, install, update-finish)"
+    },
+    {
+      "meaning": "the module's schema (= id)",
+      "name": "OMZ_DB_SCHEMA",
+      "role": "set",
+      "secret": false,
+      "source": "omz-services/src/install.rs:419",
+      "who": "daemon -> service module (systemd EnvironmentFile <data_dir>/services/<id>/env, or K3s Secret env of container `module`)"
+    },
+    {
+      "config_key": "domain",
+      "meaning": "overrides server.toml `domain` when set (an empty value still overrides)",
+      "name": "OMZ_DOMAIN",
+      "role": "read",
+      "secret": false,
+      "source": "omz-core/src/config.rs:231",
+      "who": "daemon, and every CLI path that loads server.toml (pair, status, local root access, install, update-finish)"
+    },
+    {
+      "meaning": "ERPNext and MariaDB configuration",
+      "name": "OMZ_ERP_SITE, OMZ_ERP_DB_HOST, OMZ_ERP_DB_PORT, OMZ_ERP_REDIS_CACHE, OMZ_ERP_REDIS_QUEUE, OMZ_ERP_BACKEND_PORT, OMZ_ERP_HTTP_PORT, OMZ_ERP_WORKERS, OMZ_ERP_DB_ROOT_PASSWORD, OMZ_ERP_REDIS_PASSWORD, OMZ_ERP_ADMIN_PASSWORD, MARIADB_ROOT_PASSWORD",
+      "role": "set",
+      "secret": "OMZ_ERP_*_PASSWORD, MARIADB_ROOT_PASSWORD",
+      "source": "omz-erp/src/service.rs:254-300,315-335",
+      "who": "daemon -> ERP pod containers"
+    },
+    {
+      "meaning": "pinned certificate SHA-256 overriding the profile's",
+      "name": "OMZ_FINGERPRINT",
+      "role": "read",
+      "secret": false,
+      "source": "omz-profile/src/file.rs:96-107",
+      "who": "CLI (omz-profile Overrides)"
+    },
+    {
+      "meaning": "Google OAuth client secret",
+      "name": "OMZ_GOOGLE_CLIENT_SECRET",
+      "role": "read",
+      "secret": true,
+      "source": "omzero/src/server_cmd.rs:124; omzero/src/setup_cmd.rs:59",
+      "who": "CLI (clap env of --client-secret on `server google` and `setup google`)"
+    },
+    {
+      "meaning": "<OMZ_URL>/.well-known/jwks.json, verifies x-omz-actor tokens",
+      "name": "OMZ_JWKS_URL",
+      "role": "set",
+      "secret": false,
+      "source": "omz-services/src/install.rs:399,75",
+      "who": "daemon -> service module (systemd EnvironmentFile <data_dir>/services/<id>/env, or K3s Secret env of container `module`)"
+    },
+    {
+      "config_key": "runtime.k3s_config",
+      "meaning": "overrides server.toml `runtime.k3s_config` when set (an empty value still overrides)",
+      "name": "OMZ_K3S_CONFIG",
+      "role": "read",
+      "secret": false,
+      "source": "omz-core/src/config.rs:240,247",
+      "who": "daemon, and every CLI path that loads server.toml (pair, status, local root access, install, update-finish)"
+    },
+    {
+      "config_key": "keycloak.admin_password",
+      "meaning": "overrides server.toml `keycloak.admin_password` when set (an empty value still overrides)",
+      "name": "OMZ_KEYCLOAK_ADMIN_PASSWORD",
+      "role": "read",
+      "secret": true,
+      "source": "omz-core/src/config.rs:236,304-307",
+      "who": "daemon, and every CLI path that loads server.toml (pair, status, local root access, install, update-finish)"
+    },
+    {
+      "config_key": "keycloak.admin_user",
+      "meaning": "overrides server.toml `keycloak.admin_user` when set (an empty value still overrides)",
+      "name": "OMZ_KEYCLOAK_ADMIN_USER",
+      "role": "read",
+      "secret": false,
+      "source": "omz-core/src/config.rs:236,303",
+      "who": "daemon, and every CLI path that loads server.toml (pair, status, local root access, install, update-finish)"
+    },
+    {
+      "config_key": "keycloak.url",
+      "meaning": "overrides server.toml `keycloak.url` when set (an empty value still overrides)",
+      "name": "OMZ_KEYCLOAK_URL",
+      "role": "read",
+      "secret": false,
+      "source": "omz-core/src/config.rs:236,302",
+      "who": "daemon, and every CLI path that loads server.toml (pair, status, local root access, install, update-finish)"
+    },
+    {
+      "config_key": "listen",
+      "meaning": "overrides server.toml `listen` when set (an empty value still overrides)",
+      "name": "OMZ_LISTEN",
+      "role": "read",
+      "secret": false,
+      "source": "omz-core/src/config.rs:221-226",
+      "who": "daemon, and every CLI path that loads server.toml (pair, status, local root access, install, update-finish)"
+    },
+    {
+      "meaning": "`1` forces local root access (Authorization: Local <token> over https://127.0.0.1:<port>), like --local",
+      "name": "OMZ_LOCAL",
+      "role": "read",
+      "secret": false,
+      "source": "omzero/src/local.rs:25-36",
+      "who": "CLI"
+    },
+    {
+      "meaning": "the module id",
+      "name": "OMZ_MODULE_ID",
+      "role": "set",
+      "secret": false,
+      "source": "omz-services/src/install.rs:397",
+      "who": "daemon -> service module (systemd EnvironmentFile <data_dir>/services/<id>/env, or K3s Secret env of container `module`)"
+    },
+    {
+      "meaning": "the module's own token for calling the server",
+      "name": "OMZ_MODULE_TOKEN",
+      "role": "set",
+      "secret": true,
+      "source": "omz-services/src/install.rs:398",
+      "who": "daemon -> service module (systemd EnvironmentFile <data_dir>/services/<id>/env, or K3s Secret env of container `module`)"
+    },
+    {
+      "config_key": "runtime.namespace",
+      "meaning": "overrides server.toml `runtime.namespace` when set (an empty value still overrides)",
+      "name": "OMZ_NAMESPACE",
+      "role": "read",
+      "secret": false,
+      "source": "omz-core/src/config.rs:240,248",
+      "who": "daemon, and every CLI path that loads server.toml (pair, status, local root access, install, update-finish)"
+    },
+    {
+      "meaning": "new password instead of the prompt",
+      "name": "OMZ_NEW_PASSWORD",
+      "role": "read",
+      "secret": true,
+      "source": "omzero/src/account.rs:147,351",
+      "who": "CLI (clap env of --new-password)"
+    },
+    {
+      "meaning": "password instead of the prompt (values hidden in --help)",
+      "name": "OMZ_PASSWORD",
+      "role": "read",
+      "secret": true,
+      "source": "omzero/src/account.rs:143,348; omzero/src/setup_cmd.rs:38",
+      "who": "CLI (clap env of --password on `login`, `account password`, `setup` admin)"
+    },
+    {
+      "meaning": "profile name to use instead of `current` (empty = unset); when set, local root access is not chosen automatically",
+      "name": "OMZ_PROFILE",
+      "role": "read",
+      "secret": false,
+      "source": "omz-profile/src/file.rs:96-107; omzero/src/local.rs:33",
+      "who": "CLI, desktop (omz-profile Overrides)"
+    },
+    {
+      "meaning": "the server's public IP: an IP address is used as given, `none` or empty skips the lookup, unset = look up https://api.ipify.org (5 s)",
+      "name": "OMZ_PUBLIC_IP",
+      "role": "read",
+      "secret": false,
+      "source": "omz-setup/src/host.rs:13-14,28-45; omz-setup/src/lib.rs:116",
+      "who": "daemon (set via /etc/omegastar-zero/env by `omzero install --public-ip`)"
+    },
+    {
+      "meaning": "from --public-ip, --k3s-config, --namespace",
+      "name": "OMZ_PUBLIC_IP / OMZ_K3S_CONFIG / OMZ_NAMESPACE",
+      "role": "set (file)",
+      "secret": false,
+      "source": "omzero/src/install.rs:68-87,292-294",
+      "who": "installer -> /etc/omegastar-zero/env (systemd EnvironmentFile of the daemon)"
+    },
+    {
+      "meaning": "setting public URL, else https://<domain>, else https://<listen>",
+      "name": "OMZ_PUBLIC_URL",
+      "role": "set",
+      "secret": false,
+      "source": "omz-services/src/install.rs:400,370-382",
+      "who": "daemon -> service module (systemd EnvironmentFile <data_dir>/services/<id>/env, or K3s Secret env of container `module`)"
+    },
+    {
+      "meaning": "another latest-release API in GitHub's format (default https://api.github.com/repos/couplet-physical-ai/omegastar-zero/releases/latest); blank = unset",
+      "name": "OMZ_RELEASE_API",
+      "role": "read",
+      "secret": false,
+      "source": "omz-update/src/release.rs:31,56-68",
+      "who": "daemon updater, CLI self-update"
+    },
+    {
+      "meaning": "directory (https:// or file:///) of one release's assets to update from instead of GitHub; blank = unset; also read by the npm installer",
+      "name": "OMZ_RELEASE_BASE",
+      "role": "read",
+      "secret": false,
+      "source": "omz-update/src/release.rs:29,56-68; omz-setup/src/update/schedule.rs:35; omzero/src/update_cmd.rs:383,486",
+      "who": "daemon updater (check/schedule), CLI self-update, CLI update hint"
+    },
+    {
+      "config_key": "setup_token",
+      "meaning": "overrides server.toml `setup_token` when set (an empty value still overrides)",
+      "name": "OMZ_SETUP_TOKEN",
+      "role": "read",
+      "secret": true,
+      "source": "omz-core/src/config.rs:230",
+      "who": "daemon, and every CLI path that loads server.toml (pair, status, local root access, install, update-finish)"
+    },
+    {
+      "config_key": "tls_cert",
+      "meaning": "overrides server.toml `tls_cert` when set (an empty value still overrides)",
+      "name": "OMZ_TLS_CERT",
+      "role": "read",
+      "secret": false,
+      "source": "omz-core/src/config.rs:227",
+      "who": "daemon, and every CLI path that loads server.toml (pair, status, local root access, install, update-finish)"
+    },
+    {
+      "config_key": "tls_key",
+      "meaning": "overrides server.toml `tls_key` when set (an empty value still overrides)",
+      "name": "OMZ_TLS_KEY",
+      "role": "read",
+      "secret": false,
+      "source": "omz-core/src/config.rs:228",
+      "who": "daemon, and every CLI path that loads server.toml (pair, status, local root access, install, update-finish)"
+    },
+    {
+      "meaning": "pinned certificate fingerprint from the pairing code",
+      "name": "OMZ_TUI_FINGERPRINT",
+      "role": "set",
+      "secret": false,
+      "source": "omzero/src/install.rs:382-386",
+      "who": "installer -> omzero-tui"
+    },
+    {
+      "meaning": "setup token from the pairing code",
+      "name": "OMZ_TUI_SETUP_TOKEN",
+      "role": "set",
+      "secret": true,
+      "source": "omzero/src/install.rs:382-386",
+      "who": "installer -> omzero-tui"
+    },
+    {
+      "meaning": "https://127.0.0.1:<port> of the daemon",
+      "name": "OMZ_TUI_URL",
+      "role": "set",
+      "secret": false,
+      "source": "omzero/src/install.rs:382-386",
+      "who": "installer / `status --watch` -> omzero-tui"
+    },
+    {
+      "meaning": "/modules/<id>/ui/",
+      "name": "OMZ_UI_BASE",
+      "role": "set",
+      "secret": false,
+      "source": "omz-services/src/install.rs:401",
+      "who": "daemon -> service module (systemd EnvironmentFile <data_dir>/services/<id>/env, or K3s Secret env of container `module`)"
+    },
+    {
+      "meaning": "seconds the new daemon gets to answer after an update (clamped 10..=1800; default 120 = omz_update::job::HEALTH_SECS); recorded in the job",
+      "name": "OMZ_UPDATE_HEALTH_SECS",
+      "role": "read",
+      "secret": false,
+      "source": "omz-setup/src/update/apply.rs:32,189-195; omz-update/src/job.rs:19",
+      "who": "daemon updater"
+    },
+    {
+      "meaning": "server URL overriding the profile's (empty = unset); disables following the server to its domain; disables automatic local root access",
+      "name": "OMZ_URL",
+      "role": "read",
+      "secret": false,
+      "source": "omz-profile/src/file.rs:96-107; omzero/src/local.rs:32; omzero/src/client.rs:200-207",
+      "who": "CLI (omz-profile Overrides)"
+    },
+    {
+      "meaning": "where the module reaches the server: http://127.0.0.1:<internal_port> (binary) or http://host.containers.internal:<internal_port> (K3s)",
+      "name": "OMZ_URL",
+      "role": "set",
+      "secret": false,
+      "source": "omz-services/src/install.rs:396,34-37,66-75",
+      "who": "daemon -> service module (systemd EnvironmentFile <data_dir>/services/<id>/env, or K3s Secret env of container `module`)"
+    },
+    {
+      "config_key": "vault.admin_password",
+      "meaning": "overrides server.toml `vault.admin_password` when set (an empty value still overrides)",
+      "name": "OMZ_VAULT_ADMIN_PASSWORD",
+      "role": "read",
+      "secret": true,
+      "source": "omz-core/src/config.rs:237,304-307",
+      "who": "daemon, and every CLI path that loads server.toml (pair, status, local root access, install, update-finish)"
+    },
+    {
+      "config_key": "vault.admin_user",
+      "meaning": "overrides server.toml `vault.admin_user` when set (an empty value still overrides)",
+      "name": "OMZ_VAULT_ADMIN_USER",
+      "role": "read",
+      "secret": false,
+      "source": "omz-core/src/config.rs:237,303",
+      "who": "daemon, and every CLI path that loads server.toml (pair, status, local root access, install, update-finish)"
+    },
+    {
+      "config_key": "vault.url",
+      "meaning": "overrides server.toml `vault.url` when set (an empty value still overrides)",
+      "name": "OMZ_VAULT_URL",
+      "role": "read",
+      "secret": false,
+      "source": "omz-core/src/config.rs:237,302",
+      "who": "daemon, and every CLI path that loads server.toml (pair, status, local root access, install, update-finish)"
+    },
+    {
+      "config_key": "web_dir",
+      "meaning": "overrides server.toml `web_dir` when set (an empty value still overrides)",
+      "name": "OMZ_WEB_DIR",
+      "role": "read",
+      "secret": false,
+      "source": "omz-core/src/config.rs:235",
+      "who": "daemon, and every CLI path that loads server.toml (pair, status, local root access, install, update-finish)"
+    },
+    {
+      "config_key": "zulip.admin_password",
+      "meaning": "overrides server.toml `zulip.admin_password` when set (an empty value still overrides)",
+      "name": "OMZ_ZULIP_ADMIN_PASSWORD",
+      "role": "read",
+      "secret": true,
+      "source": "omz-core/src/config.rs:238,304-307",
+      "who": "daemon, and every CLI path that loads server.toml (pair, status, local root access, install, update-finish)"
+    },
+    {
+      "config_key": "zulip.admin_user",
+      "meaning": "overrides server.toml `zulip.admin_user` when set (an empty value still overrides)",
+      "name": "OMZ_ZULIP_ADMIN_USER",
+      "role": "read",
+      "secret": false,
+      "source": "omz-core/src/config.rs:238,303",
+      "who": "daemon, and every CLI path that loads server.toml (pair, status, local root access, install, update-finish)"
+    },
+    {
+      "config_key": "zulip.url",
+      "meaning": "overrides server.toml `zulip.url` when set (an empty value still overrides)",
+      "name": "OMZ_ZULIP_URL",
+      "role": "read",
+      "secret": false,
+      "source": "omz-core/src/config.rs:238,302",
+      "who": "daemon, and every CLI path that loads server.toml (pair, status, local root access, install, update-finish)"
+    },
+    {
+      "meaning": "password taken out of the connection string (which is passed without it)",
+      "name": "PGPASSWORD",
+      "role": "set",
+      "secret": true,
+      "source": "omz-services/src/backup.rs:472-485",
+      "who": "daemon -> pg_dump / pg_restore"
+    },
+    {
+      "meaning": "the module's port",
+      "name": "PORT",
+      "role": "set",
+      "secret": false,
+      "source": "omz-services/src/install.rs:394",
+      "who": "daemon -> service module (systemd EnvironmentFile <data_dir>/services/<id>/env, or K3s Secret env of container `module`)"
+    },
+    {
+      "meaning": "log filter; unset/invalid = `info,rustls_platform_verifier=off`",
+      "name": "RUST_LOG",
+      "role": "read",
+      "secret": false,
+      "source": "omzero/src/main.rs:30-32,140-143",
+      "who": "daemon and CLI (tracing EnvFilter)"
+    },
+    {
+      "meaning": "makes the daemon Zulip's push bouncer at bouncer.url; no_proxy lets only the bouncer authority skip Zulip's egress proxy",
+      "name": "SETTING_ZULIP_SERVICES_URL, no_proxy, NO_PROXY, SETTING_ZULIP_SERVICE_PUSH_NOTIFICATIONS=True, SETTING_ZULIP_SERVICE_SUBMIT_USAGE_STATISTICS=False, SECRETS_zulip_org_id, SECRETS_zulip_org_key",
+      "role": "set",
+      "secret": "SECRETS_zulip_org_key",
+      "source": "omz-notify/src/bouncer.rs:76-101",
+      "who": "daemon -> Zulip container (push bouncer)"
+    },
+    {
+      "meaning": "Vaultwarden configuration",
+      "name": "Vaultwarden env (DATABASE_URL, DATABASE_MAX_CONNS, ADMIN_TOKEN, DOMAIN, ROCKET_ADDRESS, ROCKET_PORT, IP_HEADER=X-Forwarded-For, SIGNUPS_ALLOWED, INVITATIONS_ALLOWED, SHOW_PASSWORD_HINT, WEB_VAULT_ENABLED, ...)",
+      "role": "set",
+      "secret": "DATABASE_URL, ADMIN_TOKEN",
+      "source": "omz-setup/src/services.rs:186-221",
+      "who": "daemon -> Vaultwarden container"
+    },
+    {
+      "meaning": "OpenAPI cache dir `$XDG_CACHE_HOME/omegastar-zero` when absolute",
+      "name": "XDG_CACHE_HOME",
+      "role": "read",
+      "secret": false,
+      "source": "omzero/src/dynamic.rs:185-192",
+      "who": "CLI"
+    },
+    {
+      "meaning": "profile file dir `$XDG_CONFIG_HOME/omegastar-zero/profiles.toml` when absolute (relative values are ignored)",
+      "name": "XDG_CONFIG_HOME",
+      "role": "read",
+      "secret": false,
+      "source": "omz-profile/src/file.rs:116-130",
+      "who": "CLI, desktop (omz-profile)"
+    },
+    {
+      "meaning": "Zulip and its caches",
+      "name": "Zulip env (SETTING_EXTERNAL_HOST, SETTING_ZULIP_ADMINISTRATOR, SETTING_EMAIL_HOST, SETTING_FAKE_EMAIL_DOMAIN, SETTING_MEMCACHED_LOCATION, SETTING_RABBITMQ_HOST, SETTING_REDIS_HOST, DB_HOST, DB_HOST_PORT, DB_NAME, DB_USER, REMOTE_POSTGRES_SSLMODE, PGOPTIONS, ZULIP_AUTH_BACKENDS, ZULIP_CUSTOM_SETTINGS, LOADBALANCER_IPS, TRUST_GATEWAY_IP, DISABLE_HTTPS, SSL_CERTIFICATE_GENERATION, QUEUE_WORKERS_MULTIPROCESS, AUTO_BACKUP_ENABLED, SECRETS_*) and caches (RABBITMQ_DEFAULT_USER/PASS, RABBITMQ_NODENAME, REDIS_PASSWORD, MEMCACHED_PASSWORD, MEMCACHED_SASL_PWDB, SASL_CONF_PATH)",
+      "role": "set",
+      "secret": "SECRETS_*, *_PASSWORD",
+      "source": "omz-setup/src/services.rs:228-300,301-433",
+      "who": "daemon -> chat pod containers"
+    }
+  ],
+  "files": [
+    {
+      "access": [
+        "create",
+        "read",
+        "write"
+      ],
+      "format": "JSON (compact)",
+      "kind": "file",
+      "mode": null,
+      "owner": null,
+      "path": "$XDG_CACHE_HOME/omegastar-zero/openapi-<host>.json",
+      "purpose": "cached /api/openapi.json per server for the generated module commands; <host> = base URL after `://` with trailing `/` trimmed and every char other than [A-Za-z0-9.-] replaced by `_` (e.g. https://203.0.113.7:7443 -> openapi-203.0.113.7_7443.json); fresh for 3600 s by mtime; dir = $XDG_CACHE_HOME (only when absolute) else $HOME/.cache, + /omegastar-zero, created with create_dir_all; fs::write (default mode); no cache when neither is set",
+      "source": "omzero/src/dynamic.rs:15,185-241",
+      "who": "CLI"
+    },
+    {
+      "access": [
+        "create",
+        "read",
+        "write"
+      ],
+      "format": "TOML",
+      "kind": "file",
+      "mode": "0600",
+      "owner": null,
+      "path": "$XDG_CONFIG_HOME/omegastar-zero/profiles.toml",
+      "purpose": "CLI and desktop profile file (see profile_file)",
+      "source": "omz-profile/src/file.rs:116-130,132-178",
+      "who": "CLI (omzero), desktop app"
+    },
+    {
+      "access": [
+        "create",
+        "rename"
+      ],
+      "kind": "file",
+      "mode": "0600",
+      "owner": null,
+      "path": "$XDG_CONFIG_HOME/omegastar-zero/profiles.toml.tmp",
+      "purpose": "temporary file of the atomic profile write (Path::with_extension(\"toml.tmp\"))",
+      "source": "omz-profile/src/file.rs:168-177",
+      "who": "CLI"
+    },
+    {
+      "access": [
+        "chmod",
+        "create"
+      ],
+      "kind": "dir",
+      "mode": "0700",
+      "owner": "root (installer runs as root)",
+      "path": "/etc/omegastar-zero",
+      "purpose": "config directory; created and chmod 0700 by `omzero install`",
+      "source": "omzero/src/install.rs:285-288",
+      "who": "installer"
+    },
+    {
+      "access": [
+        "create",
+        "write"
+      ],
+      "format": "KEY=VALUE lines",
+      "kind": "file",
+      "mode": "0600",
+      "owner": "root",
+      "path": "/etc/omegastar-zero/env",
+      "purpose": "systemd EnvironmentFile of the daemon: lines OMZ_PUBLIC_IP=<ip> (--public-ip), OMZ_K3S_CONFIG=<path> (--k3s-config), OMZ_NAMESPACE=<ns> (--namespace), newline-terminated, in that order; written only when at least one flag is given and the content changed (fs::write then set_permissions 0600)",
+      "source": "omzero/src/install.rs:68-87,292-294,403-410",
+      "who": "installer; read by systemd (EnvironmentFile=-/etc/omegastar-zero/env, optional)"
+    },
+    {
+      "access": [
+        "create",
+        "rename"
+      ],
+      "kind": "file",
+      "mode": "0600",
+      "owner": null,
+      "path": "/etc/omegastar-zero/server.partial",
+      "purpose": "temporary file of the atomic write of server.toml (Path::with_extension(\"partial\") replaces the .toml extension)",
+      "source": "omz-setup/src/files.rs:20-28",
+      "who": "daemon, installer"
+    },
+    {
+      "access": [
+        "create",
+        "read",
+        "write"
+      ],
+      "format": "TOML",
+      "kind": "file",
+      "mode": "0600",
+      "owner": "root",
+      "path": "/etc/omegastar-zero/server.toml",
+      "purpose": "daemon configuration (see config); default path, overridden by `serve --config` / OMZ_CONFIG",
+      "source": "omz-core/src/config.rs:10,192-218; omz-setup/src/serverfile.rs:21-32; omz-setup/src/endpoints.rs:165-187",
+      "who": "daemon (read; setup writes), installer (init), CLI (pair/local/status read via OMZ_CONFIG)",
+      "write": "atomic: written to <path with extension replaced by .partial> with O_CREAT|O_TRUNC mode 0600, then renamed over <path>; parent directories created with create_dir_all (default umask mode); omz-setup/src/files.rs:12-30"
+    },
+    {
+      "access": [
+        "read"
+      ],
+      "kind": "file",
+      "mode": null,
+      "owner": null,
+      "path": "/etc/os-release",
+      "purpose": "platform check: ID=ubuntu, VERSION_ID=24.04 and arch x86_64 required by `omzero install`",
+      "source": "omzero/src/install.rs:104,144-161",
+      "who": "installer"
+    },
+    {
+      "access": [
+        "create",
+        "write"
+      ],
+      "format": "YAML",
+      "kind": "file",
+      "mode": "0644",
+      "owner": "root",
+      "path": "/etc/rancher/k3s/config.yaml.d/50-omegastar-zero.yaml",
+      "purpose": "K3s config drop-in: `# Written by the omegastar-zero installer: the server answers ports 80 and 443 on this node.\\ndisable:\\n  - traefik\\n  - servicelb\\n`; parent dir created; written when changed (fs::write then chmod 0644)",
+      "source": "omzero/src/install.rs:253-257,403-410,427-433",
+      "who": "installer"
+    },
+    {
+      "access": [
+        "read"
+      ],
+      "kind": "file",
+      "mode": null,
+      "owner": null,
+      "path": "/etc/rancher/k3s/k3s.yaml",
+      "purpose": "K3s kubeconfig the daemon uses to reach the cluster (runtime.k3s_config / OMZ_K3S_CONFIG override)",
+      "source": "omz-core/src/config.rs:41,262-266",
+      "who": "daemon"
+    },
+    {
+      "access": [
+        "create",
+        "write"
+      ],
+      "format": "systemd unit",
+      "kind": "file",
+      "mode": null,
+      "owner": null,
+      "path": "/etc/systemd/system/<unit stem>-update.service",
+      "purpose": "one-shot update unit (default omegastar-zero-update.service): `# Written by omzero: switches <unit> to a downloaded release, restarts it and rolls back when it does not\\n# come up. The daemon starts it; nothing else does.\\n[Unit]\\nDescription=Omegastar Zero server update for <unit>\\n\\n[Service]\\nType=oneshot\\nExecStart=<root>/current/omzero update-finish --job <data_dir>/update/job.json\\nTimeoutStartSec=20min\\n`; written with fs::write only when missing or different (no explicit mode)",
+      "source": "omz-update/src/systemd.rs:15,34-37,39-53,55-64; omzero/src/install.rs:296-299; omz-setup/src/update/apply.rs:300-303",
+      "who": "installer, daemon (before an update)"
+    },
+    {
+      "access": [
+        "create",
+        "write"
+      ],
+      "format": "systemd unit",
+      "kind": "file",
+      "mode": "0644",
+      "owner": "root",
+      "path": "/etc/systemd/system/omegastar-zero.service",
+      "purpose": "daemon unit, written when changed (fs::write then chmod 0644). Content: [Unit] Description=Omegastar Zero server / Wants=network-online.target / After=network-online.target k3s.service; [Service] EnvironmentFile=-/etc/omegastar-zero/env / ExecStart=/usr/local/bin/omzero serve --config /etc/omegastar-zero/server.toml / Restart=always / RestartSec=2 / KillMode=process / LimitNOFILE=65536; [Install] WantedBy=multi-user.target",
+      "source": "omzero/src/install.rs:31,295,403-410,434-454",
+      "who": "installer"
+    },
+    {
+      "access": [
+        "chmod",
+        "create",
+        "delete",
+        "write"
+      ],
+      "format": "systemd unit",
+      "kind": "file",
+      "mode": "0600",
+      "owner": null,
+      "path": "/etc/systemd/system/omz-svc-<id>.service",
+      "purpose": "unit of a systemd-run service module: `[Unit]\\nDescription=Omegastar Zero service module <name> (<id>)\\nAfter=network-online.target omegastar-zero.service\\nWants=network-online.target\\n\\n[Service]\\nEnvironmentFile=<data_dir>/services/<id>/env\\nEnvironment=HOME=/var/lib/omz-svc-<id>\\nExecStart=/usr/local/lib/omz-services/<id>/<id>\\nDynamicUser=yes\\nStateDirectory=omz-svc-<id>\\nWorkingDirectory=/var/lib/omz-svc-<id>\\nRestart=always\\nRestartSec=2\\n\\n[Install]\\nWantedBy=multi-user.target\\n`; written with fs::write then chmod 0600; removed (after disable --now) when the module is removed",
+      "source": "omz-services/src/runtime.rs:34,204-207,226-250,292-306,370-379,481-489",
+      "who": "daemon"
+    },
+    {
+      "access": [
+        "stat"
+      ],
+      "kind": "file",
+      "mode": null,
+      "owner": null,
+      "path": "/proc/self",
+      "purpose": "uid of the process (metadata uid == 0 means root)",
+      "source": "omzero/src/install.rs:134-141; omzero/src/local.rs:39-41; omz-setup/src/update/apply.rs:147",
+      "who": "installer, CLI, daemon"
+    },
+    {
+      "access": [
+        "read"
+      ],
+      "kind": "file",
+      "mode": null,
+      "owner": null,
+      "path": "/proc/self/cgroup",
+      "purpose": "the systemd unit the daemon runs under (last path element ending in .service)",
+      "source": "omz-update/src/systemd.rs:19-31",
+      "who": "daemon"
+    },
+    {
+      "access": [
+        "named only"
+      ],
+      "kind": "file",
+      "mode": null,
+      "owner": null,
+      "path": "/tmp/omz-<id>-database-ca.pem",
+      "purpose": "where a service module is told (sslrootcert in its DATABASE_URL) to write the DATABASE_CA it receives; the daemon never writes it",
+      "source": "omz-services/src/database.rs:146-150",
+      "who": "service module"
+    },
+    {
+      "access": [
+        "create",
+        "read",
+        "rename"
+      ],
+      "kind": "symlink",
+      "mode": null,
+      "owner": null,
+      "path": "/usr/local/bin/omzero",
+      "purpose": "the command on PATH, link to /usr/local/lib/omegastar-zero/current/omzero; ExecStart of the daemon unit",
+      "source": "omz-update/src/layout.rs:19,232-253; omzero/src/install.rs:26,337-351",
+      "who": "installer, daemon updater (legacy installs)"
+    },
+    {
+      "access": [
+        "create",
+        "rename"
+      ],
+      "kind": "symlink",
+      "mode": null,
+      "owner": null,
+      "path": "/usr/local/bin/omzero-tui",
+      "purpose": "full-screen progress view, link to current/omzero-tui when the release has one",
+      "source": "omz-update/src/layout.rs:21; omzero/src/install.rs:28,352-354",
+      "who": "installer, daemon updater"
+    },
+    {
+      "access": [
+        "create"
+      ],
+      "kind": "dir",
+      "mode": null,
+      "owner": null,
+      "path": "/usr/local/lib/omegastar-zero",
+      "purpose": "layout root of versioned releases (Layout::standard)",
+      "source": "omz-update/src/layout.rs:17,108-110",
+      "who": "installer, daemon updater, update unit"
+    },
+    {
+      "access": [
+        "create",
+        "rename"
+      ],
+      "kind": "symlink",
+      "mode": null,
+      "owner": null,
+      "path": "/usr/local/lib/omegastar-zero/current",
+      "purpose": "link to the running release, relative (versions/<dir>) when inside the root; switched by symlink to current.new-<pid> then rename",
+      "source": "omz-update/src/layout.rs:30,128-130,160-182,47-59",
+      "who": "installer, daemon updater, update unit"
+    },
+    {
+      "access": [
+        "create",
+        "rename"
+      ],
+      "kind": "symlink",
+      "mode": null,
+      "owner": null,
+      "path": "/usr/local/lib/omegastar-zero/previous",
+      "purpose": "link to the release that ran before (rollback target)",
+      "source": "omz-update/src/layout.rs:31,133-135,165-182",
+      "who": "installer, daemon updater, update unit"
+    },
+    {
+      "access": [
+        "create",
+        "delete"
+      ],
+      "kind": "dir",
+      "mode": null,
+      "owner": null,
+      "path": "/usr/local/lib/omegastar-zero/staging",
+      "purpose": "downloads and copies wait here (same file system as versions): staging/copy-<pid>-<version>/ for copy_in, staging/<job id>/ with the archive omzero-<target>.tar.gz and release/ for updates; removed after use and on prune",
+      "source": "omz-update/src/layout.rs:134-137,202-213,271; omz-setup/src/update/apply.rs:117-123,253-264,342-380",
+      "who": "installer, daemon updater"
+    },
+    {
+      "access": [
+        "create",
+        "list"
+      ],
+      "kind": "dir",
+      "mode": null,
+      "owner": null,
+      "path": "/usr/local/lib/omegastar-zero/versions",
+      "purpose": "one directory per release",
+      "source": "omz-update/src/layout.rs:29,122-124,186-199,255-272",
+      "who": "installer, daemon updater"
+    },
+    {
+      "access": [
+        "create",
+        "delete",
+        "rename"
+      ],
+      "kind": "dir",
+      "mode": "0755 (web dirs), files: omzero 0755, omzero-tui 0755, web files 0644",
+      "owner": null,
+      "path": "/usr/local/lib/omegastar-zero/versions/<version>+<first 8 hex of SHA-256 of omzero>",
+      "purpose": "one release: omzero (0755), omzero-tui (0755) when present, web/ (dirs 0755, files 0644); the same binary laid out twice gets the same name; prune deletes every release but current and previous",
+      "source": "omz-update/src/layout.rs:96-100,186-199,202-229,255-272",
+      "who": "installer, daemon updater"
+    },
+    {
+      "access": [
+        "create",
+        "delete"
+      ],
+      "kind": "dir",
+      "mode": null,
+      "owner": null,
+      "path": "/usr/local/lib/omz-services/<id>",
+      "purpose": "per-module binary directory (create_dir_all, default mode)",
+      "source": "omz-services/src/runtime.rs:416-419,490-496",
+      "who": "daemon"
+    },
+    {
+      "access": [
+        "chmod",
+        "create",
+        "delete",
+        "rename",
+        "write"
+      ],
+      "kind": "file",
+      "mode": "0755",
+      "owner": null,
+      "path": "/usr/local/lib/omz-services/<id>/<id>",
+      "purpose": "binary of a systemd-run service module (manifest runtime.binary: http(s) URL downloaded with a 15 min limit, or a local path / file:// URL), checked against runtime.sha256 when given; written to <id>.partial (Path::with_extension(\"partial\")), chmod 0755, renamed; the <id> directory is deleted with the module",
+      "source": "omz-services/src/runtime.rs:33,213-215,381-432,481-497",
+      "who": "daemon"
+    },
+    {
+      "access": [
+        "create",
+        "rename"
+      ],
+      "kind": "symlink",
+      "mode": null,
+      "owner": null,
+      "path": "/usr/local/share/omegastar-zero/web",
+      "purpose": "web app the daemon serves (server.toml web_dir set to this path by the installer when it is a directory), link to current/web",
+      "source": "omz-update/src/layout.rs:23; omzero/src/install.rs:38,284,355-357",
+      "who": "installer, daemon updater"
+    },
+    {
+      "access": [
+        "chmod",
+        "create"
+      ],
+      "kind": "dir",
+      "mode": "0700",
+      "owner": "root",
+      "path": "/var/lib/omegastar-zero",
+      "purpose": "data_dir (config data_dir / OMZ_DATA_DIR); created and chmod 0700 by the installer",
+      "source": "omz-core/src/config.rs:11; omzero/src/install.rs:285-288",
+      "who": "installer, daemon"
+    },
+    {
+      "access": [
+        "create (by systemd StateDirectory)"
+      ],
+      "kind": "dir",
+      "mode": null,
+      "owner": null,
+      "path": "/var/lib/omz-svc-<id>",
+      "purpose": "HOME and working directory of a systemd-run module (DynamicUser state directory)",
+      "source": "omz-services/src/runtime.rs:236-241",
+      "who": "systemd for the module"
+    },
+    {
+      "access": [
+        "read"
+      ],
+      "format": "PEM",
+      "kind": "file",
+      "mode": null,
+      "owner": null,
+      "path": "<acme.ca_root>",
+      "purpose": "PEM root of a private ACME server's HTTPS endpoint",
+      "source": "omz-setup/src/tls.rs:309-341",
+      "who": "daemon"
+    },
+    {
+      "access": [
+        "read"
+      ],
+      "kind": "file",
+      "mode": null,
+      "owner": null,
+      "path": "<cert/key paths> (server tls/... commands)",
+      "purpose": "PEM files read by `omzero server certificate set --cert <path> --key <path>` and sent as {cert_pem, key_pem}",
+      "source": "omzero/src/server_cmd.rs:153-155,216",
+      "who": "CLI"
+    },
+    {
+      "access": [
+        "chmod",
+        "create"
+      ],
+      "kind": "dir",
+      "mode": "0700",
+      "owner": null,
+      "path": "<data_dir>/acme",
+      "purpose": "ACME cache (rustls-acme 0.15.4 DirCache); created and chmod 0700 each time an issuer starts (failure only warns)",
+      "source": "omz-setup/src/tls.rs:318,553-555,608-617",
+      "who": "daemon"
+    },
+    {
+      "access": [
+        "create",
+        "read",
+        "write"
+      ],
+      "format": "binary (rustls-acme account)",
+      "kind": "file",
+      "mode": null,
+      "owner": null,
+      "path": "<data_dir>/acme/cached_account_<hash>",
+      "purpose": "ACME account key; <hash> = base64url-no-pad(SHA-256(each contact URI + 0x00 ... + directory URL)); written with std::fs::write (default mode)",
+      "source": "omz-setup/src/tls.rs:276-295; rustls-acme-0.15.4/src/caches/dir.rs:27-43,72-80",
+      "who": "daemon"
+    },
+    {
+      "access": [
+        "create",
+        "read",
+        "write"
+      ],
+      "format": "PEM",
+      "kind": "file",
+      "mode": null,
+      "owner": null,
+      "path": "<data_dir>/acme/cached_cert_<hash>",
+      "purpose": "issued certificate per name: private key PEM + chain PEM; <hash> = base64url-no-pad(SHA-256(name + 0x00 + directory URL)); one issuer per wanted name (domain and <prefix>.<domain>); written with std::fs::write (default mode)",
+      "source": "omz-setup/src/tls.rs:248-273; rustls-acme-0.15.4/src/caches/dir.rs:44-53,59-66",
+      "who": "daemon"
+    },
+    {
+      "access": [
+        "list"
+      ],
+      "kind": "dir",
+      "mode": null,
+      "owner": null,
+      "path": "<data_dir>/backups",
+      "purpose": "module backups root, one directory per module id",
+      "source": "omz-services/src/backup.rs:143,191-230",
+      "who": "daemon"
+    },
+    {
+      "access": [
+        "create",
+        "list"
+      ],
+      "kind": "dir",
+      "mode": null,
+      "owner": null,
+      "path": "<data_dir>/backups/<id>",
+      "purpose": "backups of one module (create_dir_all, default mode)",
+      "source": "omz-services/src/backup.rs:323-325,341-347",
+      "who": "daemon"
+    },
+    {
+      "access": [
+        "create",
+        "delete",
+        "read"
+      ],
+      "format": "pg_dump custom archive (or engine-specific)",
+      "kind": "file",
+      "mode": null,
+      "owner": null,
+      "path": "<data_dir>/backups/<id>/<id>-<UTC %Y%m%dT%H%M%S%3fZ>.dump",
+      "purpose": "module backup: `pg_dump --format=custom --file=<path>` (schema modules: --schema=<id> --no-owner; engines: --no-owner) or the engine's own backup; restored with pg_restore; deleted by services.backup_delete; default mode",
+      "source": "omz-services/src/backup.rs:327-339,341-365,367-375,394-406,408-430,164-180",
+      "who": "daemon (pg_dump / engine)"
+    },
+    {
+      "access": [
+        "create",
+        "list"
+      ],
+      "kind": "dir",
+      "mode": null,
+      "owner": null,
+      "path": "<data_dir>/docs-blobs",
+      "purpose": "`fs` blob store of docs uploads (platform setting docs.blob_store = \"fs\"; default \"pg\" stores in the database)",
+      "source": "omz-docs/src/config.rs:56-59; omz-docs/src/m3/attachments/orphan.rs:67,76-104",
+      "who": "daemon"
+    },
+    {
+      "access": [
+        "create",
+        "delete",
+        "read"
+      ],
+      "format": "raw bytes",
+      "kind": "file",
+      "mode": null,
+      "owner": null,
+      "path": "<data_dir>/docs-blobs/<first byte of sha256 as 2 lowercase hex>/<sha256 lowercase hex>",
+      "purpose": "one file per content; write-once (kept when it exists): written to <path>.partial-<uuid v7> (Path::with_extension) then renamed, default mode; the orphan sweep deletes files older than the grace period that no `fs` file row names",
+      "source": "omz-docs/src/blobs.rs:4,74-90,170-192; omz-docs/src/m3/attachments/orphan.rs:76-104",
+      "who": "daemon"
+    },
+    {
+      "access": [
+        "create",
+        "read",
+        "write"
+      ],
+      "format": "text",
+      "kind": "file",
+      "mode": "0600",
+      "owner": null,
+      "path": "<data_dir>/local-admin.token",
+      "purpose": "local root token: 32 random bytes hex (64 chars), no newline; replaced on every daemon start; read (trimmed) by the CLI for `Authorization: Local <token>`",
+      "source": "omz-setup/src/local_admin.rs:16,21-34",
+      "who": "daemon (write), CLI as root (read)",
+      "write": "atomic: written to <path with extension replaced by .partial> with O_CREAT|O_TRUNC mode 0600, then renamed over <path>; parent directories created with create_dir_all (default umask mode); omz-setup/src/files.rs:12-30"
+    },
+    {
+      "access": [
+        "create"
+      ],
+      "kind": "dir",
+      "mode": "0700",
+      "owner": null,
+      "path": "<data_dir>/meet",
+      "purpose": "meeting service files (DirBuilder recursive, mode 0700)",
+      "source": "omz-meet/src/secrets.rs:43-46,62-66",
+      "who": "daemon"
+    },
+    {
+      "access": [
+        "create",
+        "read"
+      ],
+      "format": "JSON (pretty)",
+      "kind": "file",
+      "mode": "0600",
+      "owner": null,
+      "path": "<data_dir>/meet/secrets.json",
+      "purpose": "meeting credentials made once: {jwt (32 bytes hex), jicofo, jvb, turn (24 bytes hex each)}; created with O_CREAT|O_EXCL (create_new) mode 0600, never rewritten",
+      "source": "omz-meet/src/secrets.rs:13,48-80",
+      "who": "daemon"
+    },
+    {
+      "access": [
+        "create",
+        "delete",
+        "read",
+        "write"
+      ],
+      "format": "text line",
+      "kind": "file",
+      "mode": "0600",
+      "owner": null,
+      "path": "<data_dir>/pairing.txt",
+      "purpose": "pairing code while setup runs: `OMZ1-…` plus newline; written when the daemon starts in setup mode, deleted when setup completes and by `omzero install` before restarting a changed daemon; read by `omzero pair` and `omzero install`",
+      "source": "omz-setup/src/lib.rs:59-60,185,192-205; omz-setup/src/pairing.rs:12,40-43,62-80; omz-setup/src/machine.rs:437-441; omzero/src/install.rs:306-311; omzero/src/pair.rs:12-15,19",
+      "who": "daemon (write/delete), installer (delete, read), CLI pair (read)",
+      "write": "atomic: written to <path with extension replaced by .partial> with O_CREAT|O_TRUNC mode 0600, then renamed over <path>; parent directories created with create_dir_all (default umask mode); omz-setup/src/files.rs:12-30"
+    },
+    {
+      "access": [
+        "create",
+        "read",
+        "write"
+      ],
+      "format": "JSON (pretty)",
+      "kind": "file",
+      "mode": "0600",
+      "owner": null,
+      "path": "<data_dir>/secrets.json",
+      "purpose": "credentials only the bundled containers use, generated once: {zulip_key (32 bytes hex), rabbitmq_password, redis_password, memcached_password (24 bytes hex each)}",
+      "source": "omz-setup/src/serverfile.rs:18,163-182",
+      "who": "daemon",
+      "write": "atomic: written to <path with extension replaced by .partial> with O_CREAT|O_TRUNC mode 0600, then renamed over <path>; parent directories created with create_dir_all (default umask mode); omz-setup/src/files.rs:12-30"
+    },
+    {
+      "access": [
+        "create",
+        "delete"
+      ],
+      "kind": "dir",
+      "mode": null,
+      "owner": null,
+      "path": "<data_dir>/services/.manifests/omz-manifest-<uuid v7 simple>",
+      "purpose": "temporary mount point to read /omz-module.json out of a module image (`k3s ctr --namespace k8s.io images mount <image> <dir>`), unmounted with --rm and removed with remove_dir",
+      "source": "omz-services/src/runtime.rs:541-604",
+      "who": "daemon"
+    },
+    {
+      "access": [
+        "chmod",
+        "create",
+        "delete",
+        "write"
+      ],
+      "format": "KEY=VALUE lines",
+      "kind": "file",
+      "mode": "0600",
+      "owner": null,
+      "path": "<data_dir>/services/<id>/env",
+      "purpose": "EnvironmentFile of a systemd-run service module: KEY=VALUE lines of the module environment (see env, role set), written only for binary (systemd) modules (K3s modules get a Secret instead), values containing \\n or \\r are dropped; parent dir created; fs::write then chmod 0600; the <id> directory is deleted with the module",
+      "source": "omz-services/src/runtime.rs:209-224,292-306,308-332,498-507",
+      "who": "daemon"
+    },
+    {
+      "access": [
+        "create",
+        "read",
+        "write"
+      ],
+      "format": "JSON (pretty)",
+      "kind": "file",
+      "mode": "0600",
+      "owner": null,
+      "path": "<data_dir>/setup.json",
+      "purpose": "saved setup state (pretty JSON of Saved); also mirrored to setting `setup.state` once the database exists; the database copy wins when loading",
+      "source": "omz-setup/src/machine.rs:25,414-457,479-482",
+      "who": "daemon",
+      "write": "atomic: written to <path with extension replaced by .partial> with O_CREAT|O_TRUNC mode 0600, then renamed over <path>; parent directories created with create_dir_all (default umask mode); omz-setup/src/files.rs:12-30"
+    },
+    {
+      "access": [
+        "create"
+      ],
+      "kind": "dir",
+      "mode": null,
+      "owner": null,
+      "path": "<data_dir>/tls",
+      "purpose": "pinned and uploaded certificates (created by write_private's create_dir_all; no explicit mode)",
+      "source": "omz-setup/src/files.rs:17-19; omz-setup/src/tls.rs:638,678,799",
+      "who": "daemon"
+    },
+    {
+      "access": [
+        "create",
+        "read",
+        "write"
+      ],
+      "format": "PEM",
+      "kind": "file",
+      "mode": "0600",
+      "owner": null,
+      "path": "<data_dir>/tls/cert.pem",
+      "purpose": "self-signed pinned certificate (rcgen, SANs = every server address + 127.0.0.1 + localhost, sorted, deduped); generated when cert.pem or key.pem is missing, replaced by rotate; its leaf SHA-256 (lowercase hex) is the pinned fingerprint; unused when tls_cert and tls_key are both set",
+      "source": "omz-setup/src/tls.rs:621-668,674-682,702-707",
+      "who": "daemon (write); CLI/installer read it for the fingerprint",
+      "write": "atomic: written to <path with extension replaced by .partial> with O_CREAT|O_TRUNC mode 0600, then renamed over <path>; parent directories created with create_dir_all (default umask mode); omz-setup/src/files.rs:12-30"
+    },
+    {
+      "access": [
+        "create",
+        "delete",
+        "read",
+        "write"
+      ],
+      "format": "PEM",
+      "kind": "file",
+      "mode": "0600",
+      "owner": null,
+      "path": "<data_dir>/tls/custom-cert.pem",
+      "purpose": "uploaded (admin-given) certificate chain, served for the names it covers; written after custom-key.pem; removed (NotFound ignored) when the upload is deleted",
+      "source": "omz-setup/src/tls.rs:39,798-826",
+      "who": "daemon",
+      "write": "atomic: written to <path with extension replaced by .partial> with O_CREAT|O_TRUNC mode 0600, then renamed over <path>; parent directories created with create_dir_all (default umask mode); omz-setup/src/files.rs:12-30"
+    },
+    {
+      "access": [
+        "create",
+        "delete",
+        "read",
+        "write"
+      ],
+      "format": "PEM",
+      "kind": "file",
+      "mode": "0600",
+      "owner": null,
+      "path": "<data_dir>/tls/custom-key.pem",
+      "purpose": "private key of the uploaded certificate",
+      "source": "omz-setup/src/tls.rs:40,798-826",
+      "who": "daemon",
+      "write": "atomic: written to <path with extension replaced by .partial> with O_CREAT|O_TRUNC mode 0600, then renamed over <path>; parent directories created with create_dir_all (default umask mode); omz-setup/src/files.rs:12-30"
+    },
+    {
+      "access": [
+        "create",
+        "read",
+        "write"
+      ],
+      "format": "PEM",
+      "kind": "file",
+      "mode": "0600",
+      "owner": null,
+      "path": "<data_dir>/tls/key.pem",
+      "purpose": "private key of the self-signed pinned certificate (written before cert.pem)",
+      "source": "omz-setup/src/tls.rs:661-668",
+      "who": "daemon",
+      "write": "atomic: written to <path with extension replaced by .partial> with O_CREAT|O_TRUNC mode 0600, then renamed over <path>; parent directories created with create_dir_all (default umask mode); omz-setup/src/files.rs:12-30"
+    },
+    {
+      "access": [
+        "create"
+      ],
+      "kind": "dir",
+      "mode": null,
+      "owner": null,
+      "path": "<data_dir>/update",
+      "purpose": "update job directory (create_dir_all, default mode)",
+      "source": "omz-update/src/job.rs:17,104-106,128-131",
+      "who": "daemon, update unit"
+    },
+    {
+      "access": [
+        "create",
+        "read",
+        "write"
+      ],
+      "format": "JSON (pretty)",
+      "kind": "file",
+      "mode": "0600",
+      "owner": null,
+      "path": "<data_dir>/update/job.json",
+      "purpose": "update job shared by the daemon (download), the update unit (`omzero update-finish --job`), and the daemon that comes up after: pretty JSON {id, from{version,dir}, to{version,dir}, previous, root, unit, base (https://127.0.0.1:<port>), fingerprint, requester{kind,person}, started_at, phase, detail, outcome, finished_at, health_secs, recorded}; written to job.json.<pid>, chmod 0600, renamed over",
+      "source": "omz-update/src/job.rs:17,58-102,104-145",
+      "who": "daemon, update unit"
+    },
+    {
+      "access": [
+        "create",
+        "rename"
+      ],
+      "kind": "file",
+      "mode": "0600",
+      "owner": null,
+      "path": "<data_dir>/update/job.json.<pid>",
+      "purpose": "temporary file of the job write (Path::with_extension(\"json.<pid>\"))",
+      "source": "omz-update/src/job.rs:137-144",
+      "who": "daemon, update unit"
+    },
+    {
+      "access": [
+        "create",
+        "delete",
+        "write"
+      ],
+      "kind": "file",
+      "mode": null,
+      "owner": null,
+      "path": "<exe dir>/.omzero-<target>.tar.gz.<pid>",
+      "purpose": "`omzero self-update` download next to the running executable, removed afterwards (NotFound ignored, other errors warn)",
+      "source": "omzero/src/update_cmd.rs:375-417",
+      "who": "CLI self-update"
+    },
+    {
+      "access": [
+        "chmod",
+        "create",
+        "delete",
+        "exec",
+        "rename",
+        "write"
+      ],
+      "kind": "file",
+      "mode": "0755",
+      "owner": null,
+      "path": "<exe>.new",
+      "purpose": "`omzero self-update` replacement binary: written, chmod 0755, run as `<exe>.new version` (must print `omzero <version>`), renamed over the executable (deleted when it does not run)",
+      "source": "omzero/src/update_cmd.rs:436-474",
+      "who": "CLI self-update"
+    },
+    {
+      "access": [
+        "create",
+        "rename"
+      ],
+      "kind": "symlink",
+      "mode": null,
+      "owner": null,
+      "path": "<link>.new-<pid>",
+      "purpose": "temporary symlink beside a link being replaced (current, previous, /usr/local/bin/omzero, ...)",
+      "source": "omz-update/src/layout.rs:47-59",
+      "who": "installer, daemon updater"
+    },
+    {
+      "access": [
+        "delete",
+        "rename"
+      ],
+      "kind": "dir",
+      "mode": null,
+      "owner": null,
+      "path": "<link>.old-<pid>",
+      "purpose": "a real directory replaced by a link (e.g. an older /usr/local/share/omegastar-zero/web) moved aside then deleted",
+      "source": "omz-update/src/layout.rs:232-253",
+      "who": "installer, daemon updater"
+    },
+    {
+      "access": [
+        "read"
+      ],
+      "kind": "file",
+      "mode": null,
+      "owner": null,
+      "path": "<manifest path> (modules install/update <source>)",
+      "purpose": "a local service module manifest sent as {\"manifest\": ...}",
+      "source": "omzero/src/modules_cmd.rs:55-66",
+      "who": "CLI"
+    },
+    {
+      "access": [
+        "read"
+      ],
+      "kind": "file",
+      "mode": null,
+      "owner": null,
+      "path": "<path> (api --data @<path>, --file <field>=@<path>)",
+      "purpose": "request body / multipart file read by `omzero api` and generated module commands",
+      "source": "omzero/src/dynamic.rs:86-105",
+      "who": "CLI"
+    },
+    {
+      "access": [
+        "create",
+        "delete",
+        "write"
+      ],
+      "kind": "file",
+      "mode": null,
+      "owner": null,
+      "path": "<staging>/<job id>/omzero-<target>.tar.gz",
+      "purpose": "downloaded release archive (target x86_64-unknown-linux-gnu, aarch64-unknown-linux-gnu, aarch64-apple-darwin, x86_64-apple-darwin), File::create (default mode), fsync'd, checked against SHA256SUMS, deleted after unpacking",
+      "source": "omz-setup/src/update/apply.rs:342-380; omz-update/src/release.rs:407-460; omz-update/src/sums.rs:47-65",
+      "who": "daemon updater"
+    },
+    {
+      "access": [
+        "create",
+        "rename"
+      ],
+      "kind": "dir",
+      "mode": "omzero 0755",
+      "owner": null,
+      "path": "<staging>/<job id>/release",
+      "purpose": "unpacked archive (regular files and directories only, no entries outside); omzero chmod 0755; tried with `<release>/omzero version`; then renamed into versions/",
+      "source": "omz-setup/src/update/apply.rs:376-380; omz-update/src/unpack.rs:37-61",
+      "who": "daemon updater"
+    },
+    {
+      "access": [
+        "read"
+      ],
+      "format": "PEM",
+      "kind": "file",
+      "mode": null,
+      "owner": null,
+      "path": "<tls_cert>",
+      "purpose": "admin-configured pinned certificate chain (server.toml tls_cert); its leaf fingerprint is the pin",
+      "source": "omz-setup/src/tls.rs:633-637,702-707",
+      "who": "daemon, CLI (fingerprint)"
+    },
+    {
+      "access": [
+        "read"
+      ],
+      "format": "PEM",
+      "kind": "file",
+      "mode": null,
+      "owner": null,
+      "path": "<tls_cert> or <data_dir>/tls/cert.pem",
+      "purpose": "pinned certificate whose SPKI is given to Proxmox enrollment as `sha256//<base64>` (curl --pinnedpubkey)",
+      "source": "omz-proxmox/src/enroll.rs:146-162",
+      "who": "daemon (proxmox)"
+    },
+    {
+      "access": [
+        "read"
+      ],
+      "format": "PEM",
+      "kind": "file",
+      "mode": null,
+      "owner": null,
+      "path": "<tls_key>",
+      "purpose": "admin-configured private key",
+      "source": "omz-setup/src/tls.rs:633-637",
+      "who": "daemon"
+    }
+  ],
+  "headers": [
+    {
+      "direction": "client-read",
+      "name": "x-omz-version; x-omz-public-url",
+      "source": "omzero/src/client.rs:255-300,303-330; omz-profile/src/domain.rs:10",
+      "value": "read by the CLI: version mismatch hint, and moving a saved profile to https://<domain> once its certificate verifies",
+      "where": "omzero CLI"
+    },
+    {
+      "direction": "outbound",
+      "name": "authorization",
+      "source": "omz-chat/src/api.rs:62-82",
+      "value": "Basic base64(<delivery_email>:<api_key>) of the person's Zulip account; Host = external host",
+      "where": "chat proxy -> Zulip"
+    },
+    {
+      "direction": "outbound",
+      "name": "authorization / <custom>",
+      "source": "omz-connections/src/proxy.rs:424-498",
+      "value": "connection secret as Bearer, Basic, a named header or a query parameter; incoming Accept-Encoding, Authorization, Cookie, Host, Origin and hop-by-hop removed",
+      "where": "connections proxy -> external API"
+    },
+    {
+      "direction": "outbound",
+      "name": "authorization; accept; mcp-session-id; mcp-protocol-version; content-type",
+      "source": "omzero/src/client.rs:214-219,391-406; omzero/src/bridge.rs:13,51-75; omz-setup/src/client.rs:141",
+      "value": "CLI requests: Authorization `Bearer <api_key, else session>` or `Setup <setup_token>` (Best prefers Bearer, Setup-only calls prefer Setup), or `Local <token>` with local root access; `omzero mcp` bridge sends Content-Type application/json, Accept `application/json, text/event-stream`, and echoes mcp-session-id / mcp-protocol-version",
+      "where": "omzero CLI -> server"
+    },
+    {
+      "direction": "outbound",
+      "name": "host; x-forwarded-*; cookie",
+      "source": "omz-vault/src/proxy.rs:250-302",
+      "value": "Host: Vaultwarden authority; X-Forwarded-Proto: https; X-Forwarded-Host: public host; X-Forwarded-For: client IP; Cookie without omz_session; server credentials removed",
+      "where": "/vault proxy -> Vaultwarden"
+    },
+    {
+      "direction": "outbound",
+      "name": "host; x-forwarded-proto; x-forwarded-host; x-forwarded-for",
+      "source": "omz-setup/src/hostnames.rs:437-467",
+      "value": "Host and X-Forwarded-Host: the public host; X-Forwarded-Proto: https; X-Forwarded-For: client IP (incoming x-forwarded-* dropped)",
+      "where": "service host proxy -> upstream"
+    },
+    {
+      "direction": "outbound",
+      "name": "host; x-forwarded-proto; x-forwarded-host; x-forwarded-for",
+      "source": "omz-services/src/proxy.rs:220-235",
+      "value": "Host: <module addr>; X-Forwarded-Proto: https; X-Forwarded-Host: incoming Host; X-Forwarded-For: client IP",
+      "where": "service module proxy -> module"
+    },
+    {
+      "direction": "outbound",
+      "name": "origin; x-forwarded-host",
+      "source": "omz-sign/src/gate.rs:236-268",
+      "value": "Origin rewritten to the engine's own origin when it matches; X-Forwarded-Host = Host",
+      "where": "Sign host -> Documenso"
+    },
+    {
+      "direction": "outbound",
+      "name": "user-agent",
+      "source": "omz-profile/src/tls.rs:38",
+      "value": "omegastar-zero/<version> (omz-profile TLS client)",
+      "where": "CLI/desktop HTTP client"
+    },
+    {
+      "direction": "outbound",
+      "name": "user-agent",
+      "source": "omz-update/src/release.rs:12,425-432",
+      "value": "omegastar-zero/<version>",
+      "where": "release downloads and GitHub API"
+    },
+    {
+      "direction": "outbound",
+      "name": "x-forwarded-for; x-forwarded-host; x-forwarded-proto",
+      "source": "omz-identity/src/proxy.rs:29-31,88-131",
+      "value": "X-Forwarded-For: <incoming chain>, <peer>; X-Forwarded-Host: Host or URI authority; X-Forwarded-Proto: https; Host removed; Authorization removed when it is Setup or Bearer omz_*",
+      "where": "/kc proxy -> Keycloak"
+    },
+    {
+      "direction": "outbound",
+      "name": "x-omz-actor",
+      "source": "omz-services/src/events.rs:136-148",
+      "value": "system actor token on event webhooks POSTed to a module",
+      "where": "omz-services events -> module"
+    },
+    {
+      "direction": "outbound",
+      "name": "x-omz-actor",
+      "source": "omz-services/src/proxy.rs:35,173-238",
+      "value": "signed actor token (JWT, verify with /.well-known/jwks.json) for the caller; client-sent x-omz-* and x-forwarded-* are dropped, as are Authorization, Cookie omz_session, Host and hop-by-hop",
+      "where": "service module proxy -> module"
+    },
+    {
+      "direction": "request",
+      "name": "authorization",
+      "source": "omz-core/src/auth.rs:17-37; omz-identity/src/token.rs:35-42",
+      "value": "`Setup <token>`: setup actor while in setup mode and the token equals setup_token; any other Setup value is 401",
+      "where": "authenticator (setup and identity)"
+    },
+    {
+      "direction": "request",
+      "name": "authorization",
+      "source": "omz-setup/src/local_admin.rs:12,35-57; omz-server/src/lib.rs:324-341",
+      "value": "`Local <token>`: local root access, only from a loopback peer and only when the SHA-256 of the trimmed token equals that of <data_dir>/local-admin.token; else 401",
+      "where": "every main-router request, before the authenticator"
+    },
+    {
+      "direction": "request",
+      "name": "authorization",
+      "source": "omz-identity/src/token.rs:33-59; omz-identity/src/auth.rs:48-60",
+      "value": "`Bearer omz_s_...` session (stale = 401), `Bearer omz_k_...` API key; other Bearer tokens are ignored (e.g. Keycloak's through /kc)",
+      "where": "identity authenticator"
+    },
+    {
+      "direction": "request",
+      "name": "authorization",
+      "source": "omz-notify/src/bouncer.rs:136-185",
+      "value": "`Basic base64(<org_id>:<org_key>)` of Zulip's push bouncer credentials; else 401 {result:error, code:INVALID_ZULIP_SERVER}",
+      "where": "push bouncer listener (/api/v1/remotes/...)"
+    },
+    {
+      "direction": "request",
+      "name": "cookie",
+      "source": "omz-identity/src/token.rs:61-70",
+      "value": "omz_session (see cookies)",
+      "where": "identity authenticator"
+    },
+    {
+      "direction": "request",
+      "name": "host",
+      "source": "omz-proxmox/src/admin.rs:50-55; omz-proxmox/src/enroll.rs:120-144",
+      "value": "base URL of the Proxmox enroll script / code (`https://<host>` unless loopback or unsafe; else the server address)",
+      "where": "POST /api/v1/proxmox/enroll-codes, GET /api/v1/proxmox/enroll.sh"
+    },
+    {
+      "direction": "request",
+      "name": "host",
+      "source": "omz-setup/src/hostnames.rs:355-386",
+      "value": "with a domain, Host (port and trailing dot stripped, lowercased; else the URI authority) `<prefix>.<domain>` routes to that service host's upstream",
+      "where": "hostnames::front on the main listener and :443"
+    },
+    {
+      "direction": "request",
+      "name": "host / x-forwarded-host",
+      "source": "omz-identity/src/flows.rs:124-135",
+      "value": "public origin fallback `https://<x-forwarded-host or host>` when no public URL is stored (Keycloak redirect URIs, links)",
+      "where": "identity flows"
+    },
+    {
+      "direction": "request",
+      "name": "if-match",
+      "source": "omz-docs/src/access.rs:120-150",
+      "value": "optimistic concurrency on docs access updates: the If-Match header (or the body field if_match) must name the current etag (quotes and W/ ignored), else 409 docs_access_stale",
+      "where": "PUT /api/v1/docs/spaces/{key}/access, PUT /api/v1/docs/pages/{id}/access"
+    },
+    {
+      "direction": "request",
+      "name": "if-none-match",
+      "source": "omz-docs/src/db/acl.rs:363-376; omz-people/src/handlers.rs:1145-1147",
+      "value": "ETag revalidation (weak W/ prefix accepted, * matches)",
+      "where": "docs ACL/tree/space/attachments; people photo"
+    },
+    {
+      "direction": "request",
+      "name": "origin",
+      "source": "omz-docs/src/live.rs:178-185,206,276-317",
+      "value": "a docs live WebSocket without Authorization must send an Origin equal (scheme, host, port) to the stored public URL or https://<domain>; else 403 docs_bad_origin",
+      "where": "GET /api/v1/docs/pages/{id}/live"
+    },
+    {
+      "direction": "request",
+      "name": "upgrade / connection",
+      "source": "omz-services/src/proxy.rs:165-171; omz-vault/src/proxy.rs:243-248; omz-setup/src/hostnames.rs:424-433",
+      "value": "WebSocket upgrades are tunnelled by the service module, Vaultwarden and service host proxies",
+      "where": "proxies"
+    },
+    {
+      "direction": "request",
+      "name": "x-documenso-secret",
+      "source": "omz-sign/src/hooks.rs:25-29,139-165",
+      "value": "must equal the Sign engine hook secret (compared by SHA-256)",
+      "where": "POST /api/v1/sign/hooks"
+    },
+    {
+      "direction": "request",
+      "name": "x-frappe-webhook-signature",
+      "source": "omz-erp/src/hooks.rs:23-27,197-213",
+      "value": "HMAC of the body with the ERP hook secret",
+      "where": "POST /api/v1/erp/hooks"
+    },
+    {
+      "direction": "request",
+      "name": "x-kaneo-signature",
+      "source": "omz-tasks/src/hooks.rs:25,30,124-150; omz-tasks/src/api.rs:117",
+      "value": "hex HMAC-SHA256 of the body with the tasks engine secret",
+      "where": "POST /api/v1/tasks/hooks/kaneo"
+    },
+    {
+      "direction": "request",
+      "name": "x-request-id",
+      "source": "omz-services/src/proxy.rs:215-219",
+      "value": "kept and forwarded to service modules (else a UUID v7 is made)",
+      "where": "service module proxy"
+    },
+    {
+      "direction": "request",
+      "name": "x-vault-authorization",
+      "source": "omz-vault/src/proxy.rs:36,266-269",
+      "value": "moved into Authorization for Vaultwarden (the app keeps its own Authorization for the server)",
+      "where": "/vault proxy"
+    },
+    {
+      "direction": "response",
+      "name": "(Keycloak response headers)",
+      "source": "omz-identity/src/lib.rs:172-173; omz-identity/src/proxy.rs:17-27,37-66,80-86",
+      "value": "passed through minus hop-by-hop (incl. proxy-connection); redirects not followed",
+      "where": "ANY /kc, /kc/{*rest}"
+    },
+    {
+      "direction": "response",
+      "name": "(MCP transport headers)",
+      "source": "omz-mcp/src/lib.rs:66-88",
+      "value": "rmcp StreamableHttpService in stateless JSON mode (json_response, no legacy sessions, allowed-hosts check off); 401 JSON error for anonymous callers",
+      "where": "/mcp"
+    },
+    {
+      "direction": "response",
+      "name": "(ServeDir defaults)",
+      "source": "omz-server/src/lib.rs:99-101,320-322; omz-server/src/api.rs:206",
+      "value": "content-type by extension, last-modified, etag-less; index.html fallback for unknown paths",
+      "where": "web app under web_dir as router fallback; without web_dir the fallback is api::no_route (404 JSON)"
+    },
+    {
+      "direction": "response",
+      "name": "(Vaultwarden response headers)",
+      "source": "omz-vault/src/proxy.rs:30,40-49,110-111,333-360",
+      "value": "passed through minus hop-by-hop; 101 upgrades tunnelled",
+      "where": "ANY /vault, /vault/{*rest}"
+    },
+    {
+      "direction": "response",
+      "name": "(Zulip response headers)",
+      "source": "omz-chat/src/routes.rs:325-356; omz-chat/src/api.rs:133-147",
+      "value": "passed through minus hop-by-hop",
+      "where": "/api/v1/chat/{*path} and chat media proxies"
+    },
+    {
+      "direction": "response",
+      "name": "(connection upstream response headers)",
+      "source": "omz-connections/src/api.rs:67-68; omz-connections/src/proxy.rs:361-373,500-530",
+      "value": "passed through minus Connection, Content-Length, Host, Proxy-Authenticate, Proxy-Authorization, TE, Trailer, Transfer-Encoding, Upgrade, keep-alive and the names Connection lists",
+      "where": "ANY /api/v1/connections/{slug}/proxy[/{*path}]"
+    },
+    {
+      "direction": "response",
+      "name": "(service host upstream response headers)",
+      "source": "omz-setup/src/hostnames.rs:378-386,399-422,521-559",
+      "value": "passed through unchanged (no x-omz-version, no x-omz-public-url); 101 upgrades bridged",
+      "where": "requests whose Host is <prefix>.<domain> of a registered service host, and every request on a service host's dedicated port"
+    },
+    {
+      "direction": "response",
+      "name": "(service module response headers)",
+      "source": "omz-services/src/proxy.rs:40-49,333-346",
+      "value": "passed through minus hop-by-hop (connection, keep-alive, proxy-authenticate, proxy-authorization, te, trailer, transfer-encoding, upgrade); 101 upgrades tunnelled",
+      "where": "service module proxy"
+    },
+    {
+      "direction": "response",
+      "name": "cache-control",
+      "source": "omz-server/src/lib.rs:118-125,320-322",
+      "value": "no-cache",
+      "where": "any main-router answer whose Content-Type starts with text/html and that has no Cache-Control yet (web app pages incl. index.html fallback); hashed assets keep ServeDir's defaults (no Cache-Control)"
+    },
+    {
+      "direction": "response",
+      "name": "cache-control; x-accel-buffering",
+      "source": "omz-docs/src/m3/events/mod.rs:36,50,76-90",
+      "value": "Cache-Control: no-cache; X-Accel-Buffering: no (SSE, keep-alive comment `keepalive` every 15 s)",
+      "where": "GET /api/v1/docs/events"
+    },
+    {
+      "direction": "response",
+      "name": "content-type",
+      "source": "omz-setup/src/api.rs:27,116; omz-tasks/src/live.rs:20,77; omz-sign/src/live.rs:22,96; omz-proxmox/src/api.rs:107,129; omz-notify/src/handlers.rs:276,298",
+      "value": "text/event-stream (axum Sse, default keep-alive)",
+      "where": "GET /api/setup/events, /api/v1/tasks/events, /api/v1/sign/events, /api/v1/proxmox/events, /api/v1/notify/events"
+    },
+    {
+      "direction": "response",
+      "name": "content-type",
+      "source": "omz-platform/src/apis/manage.rs:496-510",
+      "value": "text/plain; charset=utf-8",
+      "where": "GET /api/v1/platform/apis/{slug}/types.ts"
+    },
+    {
+      "direction": "response",
+      "name": "content-type",
+      "source": "omz-proxmox/src/admin.rs:343-358",
+      "value": "text/x-shellscript; charset=utf-8",
+      "where": "GET /api/v1/proxmox/enroll.sh"
+    },
+    {
+      "direction": "response",
+      "name": "content-type",
+      "source": "omz-sign/src/gate.rs:146-157,195-212,262-286",
+      "value": "text/plain; charset=utf-8 (404 `Nothing here. Open the signing link you were sent.`) / text/html; charset=utf-8 (410 voided page)",
+      "where": "Sign host (sign.<domain> or its port) for closed engine paths and voided documents; other engine headers passed minus hop-by-hop and Host"
+    },
+    {
+      "direction": "response",
+      "name": "content-type",
+      "source": "omz-server/src/rejections.rs:56-95",
+      "value": "application/json",
+      "where": "plain-text (text/plain*) rejections of /api/ requests no larger than MAX_TEXT are rewritten into the JSON error body with the same status"
+    },
+    {
+      "direction": "response",
+      "name": "content-type; cache-control",
+      "source": "omz-platform/src/lib.rs:175; omz-platform/src/plugins/http.rs:609-635",
+      "value": "Content-Type: stored file type; Cache-Control: no-cache",
+      "where": "GET /plugins/{id}/{*path} (current version file of a plugin)"
+    },
+    {
+      "direction": "response",
+      "name": "content-type; cache-control; etag",
+      "source": "omz-people/src/handlers.rs:527-547,1138-1168",
+      "value": "Content-Type: stored photo type (image/svg+xml initials when there is no photo); Cache-Control: private, max-age=300; ETag from (id, version); 304 with empty body when If-None-Match equals the tag or *",
+      "where": "GET /api/v1/people/{id}/photo"
+    },
+    {
+      "direction": "response",
+      "name": "content-type; content-disposition; cache-control",
+      "source": "omz-sign/src/files.rs:256-277,280,341,494,543; omz-sign/src/templates.rs:410,454",
+      "value": "Content-Type: application/pdf; Content-Disposition: `inline|attachment; filename=\"<name without \">\"`; Cache-Control: private, no-store",
+      "where": "GET /api/v1/sign/documents/{id}/file, GET /api/v1/sign/shares/{share_id}, GET /api/v1/sign/templates/{id}/file"
+    },
+    {
+      "direction": "response",
+      "name": "content-type; content-disposition; x-content-type-options; cache-control; x-docs-export-cut; content-security-policy",
+      "source": "omz-docs/src/m3/export/mod.rs:35,57,137-168; omz-docs/src/m3/attachments/mod.rs:223-225",
+      "value": "Content-Type: the export type; Content-Disposition: attachment; filename=\"<ascii>\"; filename*=UTF-8''<encoded>; X-Content-Type-Options: nosniff; Cache-Control: private, no-store; X-Docs-Export-Cut: true|false (the export was cut short); for text/html only Content-Security-Policy: sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:",
+      "where": "GET /api/v1/docs/pages/{id}/export"
+    },
+    {
+      "direction": "response",
+      "name": "content-type; content-disposition; x-content-type-options; content-security-policy",
+      "source": "omz-docs/src/m3/attachments/serve.rs:17,75-140; omz-docs/src/m3/attachments/mod.rs:105-110",
+      "value": "Content-Type: stored mime (application/octet-stream when invalid); Content-Disposition: `inline|attachment; filename=\"<ascii, non-graphic/\"/\\\\ -> _>\"; filename*=UTF-8''<percent-encoded, + as %20>` (attachment when ?download or not an inline type); X-Content-Type-Options: nosniff; Content-Security-Policy: sandbox; default-src 'none'; plus ETag \"<sha256 hex>\" and Cache-Control private, no-cache",
+      "where": "GET /api/v1/docs/attachments/{id}/content, GET /api/v1/docs/pages/{id}/files/{blob_id}"
+    },
+    {
+      "direction": "response",
+      "name": "etag; cache-control",
+      "source": "omz-docs/src/db/acl.rs:363-389; omz-docs/src/spaces.rs:263-266; omz-docs/src/tree.rs:100-103; omz-docs/src/access.rs:170,219,383,521",
+      "value": "ETag: <tag>; Cache-Control: private, no-cache (304 Not Modified with the same two headers when If-None-Match names the tag or is *)",
+      "where": "docs: GET /api/v1/docs/spaces/{key}, /spaces/{key}/tree, /spaces/{key}/access (GET, PUT), /pages/{id}/access (GET, PUT), attachment/file content"
+    },
+    {
+      "direction": "response",
+      "name": "location",
+      "source": "omz-identity/src/flows.rs:421-440",
+      "value": "303 to return_to (default /) with Set-Cookie omz_session; registration: 303 to <path>?passkey=<result> when a return path was given",
+      "where": "GET /api/auth/callback"
+    },
+    {
+      "direction": "response",
+      "name": "location",
+      "source": "omz-identity/src/http.rs:290-307; omz-identity/src/flows.rs:186-188,432-434,509-516",
+      "value": "303 to /?login_error=<code of [A-Za-z0-9_], default missing_code>",
+      "where": "GET /api/auth/callback without state or after a failed login; passkey start without domain -> /?login_error=passkeys_unavailable"
+    },
+    {
+      "direction": "response",
+      "name": "location",
+      "source": "omz-identity/src/http.rs:272-288; omz-identity/src/flows.rs:171-191,334-363",
+      "value": "303 See Other (axum Redirect::to) to the Keycloak auth URL",
+      "where": "GET /api/auth/google/start, /api/auth/passkey/start, /api/auth/handoff/{id}/open"
+    },
+    {
+      "direction": "response",
+      "name": "location",
+      "source": "omz-meet/src/handlers.rs:35,50-51,665-706",
+      "value": "303 See Other: GET /api/v1/meet/auth (Jitsi TOKEN_AUTH_URL) -> /meetings?join=<room> when the caller cannot write, else the minted room link; GET /meet/{room} -> /meetings without a meet domain, the minted link when signed in, the room URL for guests, or /meetings?join=<room> when guests are kept out",
+      "where": "GET /api/v1/meet/auth, GET /meet/{room}"
+    },
+    {
+      "direction": "response",
+      "name": "location",
+      "source": "omz-chat/src/routes.rs:37-38,294-356,458-490",
+      "value": "chat media redirects from Zulip rewritten from .../user_uploads/<path> or .../user_avatars/<path> to the server's /chat/user_uploads/<path> or /chat/user_avatars/<path>",
+      "where": "GET /chat/user_uploads/{*path}, /chat/user_avatars/{*path}"
+    },
+    {
+      "direction": "response",
+      "name": "retry-after",
+      "source": "omz-docs/src/room/ws.rs:78-84; omz-docs/src/live.rs:218",
+      "value": "300",
+      "where": "423 room_held on GET /api/v1/docs/pages/{id}/live (rows need repair)"
+    },
+    {
+      "direction": "response",
+      "name": "retry-after",
+      "source": "omz-docs/src/room/depth/strikes.rs:144-161",
+      "value": "<whole seconds left, min 1>",
+      "where": "429 room_update_refused for a docs socket after strikes"
+    },
+    {
+      "direction": "response",
+      "name": "retry-after",
+      "source": "omz-server/src/rejections.rs:65-77",
+      "value": "5",
+      "where": "any /api/ answer with status 503 (json_rejections middleware)"
+    },
+    {
+      "direction": "response",
+      "name": "retry-after",
+      "source": "omz-chat/src/api.rs:149-161,189-197",
+      "value": "5",
+      "where": "every 503 of the chat routes (chat_starting while Zulip starts)"
+    },
+    {
+      "direction": "response",
+      "name": "x-omz-public-url",
+      "source": "omz-setup/src/hostnames.rs:53,378-397",
+      "value": "https://<domain>",
+      "where": "every answer that went through the main router while a domain is set and its certificate is Active (front middleware); absent otherwise and on service-host answers"
+    },
+    {
+      "direction": "response",
+      "name": "x-omz-version",
+      "source": "omz-server/src/lib.rs:103-126; omz-update/src/lib.rs:32",
+      "value": "the server version (omz_update::CURRENT = CARGO_PKG_VERSION, e.g. 0.2.5)",
+      "where": "every answer of the main router (stamp middleware, outermost after tracing): API, web app, errors; NOT on answers proxied by service hosts (hostnames::front returns before the router) and not on the dedicated host ports, the bouncer, the Sign host listener"
+    },
+    {
+      "direction": "response",
+      "name": "x-request-id",
+      "source": "omz-services/src/proxy.rs:36,215-219,316-346",
+      "value": "the request's X-Request-Id, else a new UUID v7; echoed on the service response",
+      "where": "service module proxy (/modules/<id>/... and service routes)"
+    }
+  ],
+  "headers_not_set": [
+    "no CORS headers (no CorsLayer, no Access-Control-*): tower-http is built with only the fs and trace features (Cargo.toml:108; omz-server/src/lib.rs:103-106)",
+    "no Strict-Transport-Security, X-Frame-Options, Referrer-Policy or global Content-Security-Policy; CSP and nosniff only on docs downloads/exports",
+    "no WWW-Authenticate: 401 answers are the JSON error body only (omz-core/src/error.rs)",
+    "no response compression layer"
+  ],
+  "listeners": [
+    {
+      "address": "127.0.0.1:<ephemeral port>",
+      "name": "Sign host",
+      "protocol": "plain HTTP",
+      "serves": "gate between sign.<domain> (registered as a service host upstream) and the Documenso engine; started once on demand",
+      "source": "omz-sign/src/gate.rs:159-185"
+    },
+    {
+      "address": "bouncer.listen, default <runtime.daemon_address or 0.0.0.0>:7445",
+      "name": "chat push bouncer",
+      "protocol": "plain HTTP",
+      "serves": "Zulip remotes API (/api/v1/remotes/...), Basic org id/key auth; bind retried every 15 s until the bridge exists",
+      "source": "omz-notify/src/bouncer.rs:13,101-130,136-150; omz-core/src/config.rs:280-288"
+    },
+    {
+      "address": "0.0.0.0:443",
+      "name": "domain listener",
+      "protocol": "TLS with the same resolver as the main listener",
+      "serves": "the same public app; opened while a domain is set, closed (10 s grace) when it is removed; also answers ACME TLS-ALPN-01 challenges",
+      "source": "omz-server/src/lib.rs:174-196"
+    },
+    {
+      "address": "127.0.0.1:<services.internal_port, default 7480>, plus <runtime.daemon_address>:<port> when that address is set and not loopback",
+      "name": "internal listener",
+      "protocol": "plain HTTP",
+      "serves": "the main router (no hostnames::front) for service modules and engines (OMZ_URL); JWKS at /.well-known/jwks.json",
+      "source": "omz-server/src/lib.rs:146-152,284-294; omz-services/src/install.rs:34-62,75"
+    },
+    {
+      "address": "server.toml listen / OMZ_LISTEN, default 0.0.0.0:7443",
+      "name": "main HTTPS listener",
+      "protocol": "TLS (rustls, ALPN h2, http/1.1, acme-tls/1), HTTP/1.1+HTTP/2; certificate by SNI (lowercased): a TLS-ALPN-01 challenge gets the ACME issuer for that name; else the uploaded custom certificate when it covers the name; else the ACME certificate issued for exactly that name (the domain and <prefix>.<domain> of each service host); else, and without SNI, the pinned certificate",
+      "serves": "the full router behind hostnames::front (Host-based service hosts), connect info for peer IPs; drains with a 10 s grace on SIGTERM/SIGINT",
+      "source": "omz-server/src/lib.rs:36,128-171,296-318; omz-core/src/config.rs:171; omz-setup/src/tls.rs:54-62,366-383,393-424"
+    },
+    {
+      "address": "UDP 0.0.0.0:10000 (bound and dropped)",
+      "name": "meet media port check",
+      "protocol": "UDP",
+      "serves": "checks whether the meeting media port is free",
+      "source": "omz-meet/src/firewall.rs:96-106; omz-meet/src/pod.rs:14"
+    },
+    {
+      "address": "UDP 0.0.0.0:0 connected to 192.0.2.1:9 (no packet sent)",
+      "name": "outgoing IP probe",
+      "protocol": "UDP",
+      "serves": "finds the outgoing interface address for meetings",
+      "source": "omz-meet/src/service.rs:29,72-80"
+    },
+    {
+      "address": "0.0.0.0:443 or [::]:443 (held only during the domain preflight, when free)",
+      "name": "port 443 probe",
+      "protocol": "TCP listen (never accepts)",
+      "serves": "lets the preflight connect to <public ip>:443 to see if the network passes it",
+      "source": "omz-setup/src/domain.rs:215-231"
+    },
+    {
+      "address": "0.0.0.0:<port> per registered service host; ports handed out from 7446-7499; 443, 7443, 7444, 7445, 7480 reserved (7444 kept for chat)",
+      "name": "service host ports",
+      "protocol": "TLS (pinned certificate when reached by address)",
+      "serves": "hostnames::port_app: every request proxied to that service host's plain-HTTP upstream (no auth layer, no stamp)",
+      "source": "omz-server/src/lib.rs:228-271; omz-setup/src/hostnames.rs:42-49,399-422"
+    },
+    {
+      "address": "127.0.0.1:<candidate port> (bound and dropped); module ports come from 17500-17999",
+      "name": "service module port probe",
+      "protocol": "TCP",
+      "serves": "picks a free port for a new service module",
+      "source": "omz-services/src/install.rs:77,151-156"
+    }
+  ],
+  "processes": [
+    {
+      "command": "<exe dir>/omzero-tui or /usr/local/bin/omzero-tui  (env OMZ_TUI_URL=https://127.0.0.1:<port>, OMZ_TUI_FINGERPRINT=<pin>, OMZ_TUI_SETUP_TOKEN=<token>)",
+      "purpose": "full-screen progress view when stdin and stdout are terminals; falls back to plain lines",
+      "source": "omzero/src/install.rs:364-400",
+      "who": "installer, `omzero status --watch`"
+    },
+    {
+      "command": "<exe>.new version",
+      "purpose": "try the downloaded binary; stdout must be `omzero <version>`",
+      "source": "omzero/src/update_cmd.rs:465-470",
+      "who": "CLI (`omzero self-update`)"
+    },
+    {
+      "command": "<k3s> crictl inspecti --quiet <image>; <k3s> crictl pull <image>  (pull: 3600 s)",
+      "purpose": "make an image available on the node",
+      "source": "omz-runtime/src/k3s.rs:714-727",
+      "who": "daemon"
+    },
+    {
+      "command": "<k3s> ctr --namespace k8s.io images mount <image> <data_dir>/services/.manifests/omz-manifest-<uuid>  (30 min limit); <k3s> ctr --namespace k8s.io images unmount --rm <dir> (60 s)",
+      "purpose": "read /omz-module.json from a module image",
+      "source": "omz-services/src/runtime.rs:29-30,541-604",
+      "who": "daemon"
+    },
+    {
+      "command": "<k3s> kubectl <sub> --kubeconfig <k3s_config> --namespace <namespace> ...  (program = [runtime] k3s or `k3s` on PATH; 120 s limit, 3600 s for pulls; stdin piped only with input; kill_on_drop)",
+      "purpose": "every cluster call; errors name only `k3s kubectl <sub>`",
+      "source": "omz-runtime/src/command.rs:68-107; omz-runtime/src/k3s.rs:25-26,123-168; omz-runtime/src/lib.rs:134-145",
+      "who": "daemon"
+    },
+    {
+      "command": "<k3s> kubectl <sub> --kubeconfig <k3s_config> --namespace <namespace> apply --server-side --field-manager omzero --force-conflicts -f -  (stdin: v1 List of Secret, PVCs, Service, Deployment)",
+      "purpose": "apply a service",
+      "source": "omz-runtime/src/k3s.rs:144-160",
+      "who": "daemon"
+    },
+    {
+      "command": "<k3s> kubectl <sub> --kubeconfig <k3s_config> --namespace <namespace> delete deployment,service,secret -l omzero.io/service=<name> --ignore-not-found",
+      "purpose": "remove a service",
+      "source": "omz-runtime/src/k3s.rs:669-682",
+      "who": "daemon"
+    },
+    {
+      "command": "<k3s> kubectl <sub> --kubeconfig <k3s_config> --namespace <namespace> exec [-i] deployment/<service> -c <container> -- <argv...>",
+      "purpose": "run a command in a container (stdin piped with -i)",
+      "source": "omz-runtime/src/k3s.rs:623-637,689-701",
+      "who": "daemon"
+    },
+    {
+      "command": "<k3s> kubectl <sub> --kubeconfig <k3s_config> --namespace <namespace> get deployment <name> --ignore-not-found -o json",
+      "purpose": "read a Deployment",
+      "source": "omz-runtime/src/k3s.rs:211-218,235-240",
+      "who": "daemon"
+    },
+    {
+      "command": "<k3s> kubectl <sub> --kubeconfig <k3s_config> --namespace <namespace> get replicaset|pod -l omzero.io/service=<name> -o json; get endpointslice -l kubernetes.io/service-name=<name> -o json",
+      "purpose": "rollout state",
+      "source": "omz-runtime/src/k3s.rs:241-288",
+      "who": "daemon"
+    },
+    {
+      "command": "<k3s> kubectl <sub> --kubeconfig <k3s_config> --namespace <namespace> get service <name> -o json",
+      "purpose": "read a Service (endpoints)",
+      "source": "omz-runtime/src/k3s.rs:221-229",
+      "who": "daemon"
+    },
+    {
+      "command": "<k3s> kubectl <sub> --kubeconfig <k3s_config> --namespace <namespace> logs deployment/<service> -c <container> --tail=<lines>",
+      "purpose": "container logs",
+      "source": "omz-runtime/src/k3s.rs:703-713",
+      "who": "daemon"
+    },
+    {
+      "command": "<k3s> kubectl <sub> --kubeconfig <k3s_config> --namespace <namespace> rollout restart deployment/<name>",
+      "purpose": "restart on Policy::Always when the spec is unchanged",
+      "source": "omz-runtime/src/k3s.rs:639-659",
+      "who": "daemon"
+    },
+    {
+      "command": "<k3s> kubectl <sub> --kubeconfig <k3s_config> --namespace <namespace> scale deployment/<name> --replicas=0",
+      "purpose": "stop a service",
+      "source": "omz-runtime/src/k3s.rs:661-667",
+      "who": "daemon"
+    },
+    {
+      "command": "<k3s> kubectl apply --server-side --field-manager omzero -f - --kubeconfig <k3s_config>  (stdin: Namespace manifest)",
+      "purpose": "create the namespace",
+      "source": "omz-runtime/src/k3s.rs:194-208",
+      "who": "daemon"
+    },
+    {
+      "command": "<k3s> kubectl get namespace <namespace> --ignore-not-found -o name --kubeconfig <k3s_config>",
+      "purpose": "does the namespace exist (failure = assume it exists)",
+      "source": "omz-runtime/src/k3s.rs:173-191",
+      "who": "daemon"
+    },
+    {
+      "command": "<staging>/<job id>/release/omzero version",
+      "purpose": "try the unpacked binary (time limited) before switching",
+      "source": "omz-setup/src/update/apply.rs:385-410",
+      "who": "daemon updater"
+    },
+    {
+      "command": "exec omz-chat/zulip: sh -c 'umask 077; cat > /tmp/omz-chat-owner-password; chown zulip /tmp/omz-chat-owner-password; chmod 600 /tmp/omz-chat-owner-password'  (stdin: password)",
+      "purpose": "hand the realm owner password to the container without a command line",
+      "source": "omz-chat/src/accounts.rs:21,139-155,184-198",
+      "who": "daemon (chat)"
+    },
+    {
+      "command": "exec omz-chat/zulip: su zulip -c \"cd /home/zulip/deployments/current && ./manage.py change_user_role -r '' <email> can_create_users\"",
+      "purpose": "let the owner create users",
+      "source": "omz-chat/src/accounts.rs:175-181",
+      "who": "daemon (chat)"
+    },
+    {
+      "command": "exec omz-chat/zulip: su zulip -c \"cd /home/zulip/deployments/current && ./manage.py create_realm --string-id '' --password-file /tmp/omz-chat-owner-password --automated <name> <email> 'Chat service'\"; rm -f /tmp/omz-chat-owner-password",
+      "purpose": "create the Zulip realm and its owner",
+      "source": "omz-chat/src/accounts.rs:157-172",
+      "who": "daemon (chat)"
+    },
+    {
+      "command": "exec omz-erp/erp-backend: tar -C /home/frappe/frappe-bench/sites/erp.local/private/backups -cf - -- <files...>; mkdir -p <dir>; tar -C <dir> --no-same-owner -xvf -  (stdin: archive)",
+      "purpose": "move ERP backups in and out of the container",
+      "source": "omz-erp/src/engine.rs:456-478,512-530; omz-erp/src/service.rs:40-44",
+      "who": "daemon (erp backup/restore)"
+    },
+    {
+      "command": "exec omz-erp/erp-backend: true | omz-erp job <id> <args...> | omz-erp job-status <id> | omz-erp put <path> (stdin: content) | omz-erp take <path> | omz-erp backups",
+      "purpose": "ERPNext steps (new-site, configure, backup, restore, migrate) run detached in the backend container",
+      "source": "omz-erp/src/service.rs:109-222; omz-erp/src/engine.rs:178,330,462-464,534,539,698",
+      "who": "daemon (erp)"
+    },
+    {
+      "command": "firewall-cmd --state; firewall-cmd --list-ports  (5 s limit each)",
+      "purpose": "firewalld open ports",
+      "source": "omz-meet/src/firewall.rs:121-126",
+      "who": "daemon (meet firewall check)"
+    },
+    {
+      "command": "ip -j -4 addr show  (5 s limit)",
+      "purpose": "list interface IPv4 addresses (global scope, skipping cni/flannel/veth/docker/br-/virbr/lo)",
+      "source": "omz-setup/src/host.rs:93-99",
+      "who": "daemon"
+    },
+    {
+      "command": "journalctl -u omz-svc-<id>.service -n <lines> --no-pager -o cat  (60 s)",
+      "purpose": "binary module logs",
+      "source": "omz-services/src/runtime.rs:512-538",
+      "who": "daemon"
+    },
+    {
+      "command": "k3s --version",
+      "purpose": "detect K3s (plain Command, no timeout) and check it after install (timeout 60)",
+      "source": "omzero/src/install.rs:230-235,276",
+      "who": "installer"
+    },
+    {
+      "command": "pg_dump --dbname=<url without password> --format=custom --file=<path> [--schema=<id>] --no-owner  (env PGPASSWORD=<password>, stdin null, kill_on_drop)",
+      "purpose": "module backup",
+      "source": "omz-services/src/backup.rs:309-321,367-375,472-500",
+      "who": "daemon (services.backup)"
+    },
+    {
+      "command": "pg_restore --dbname=<url without password> --clean --if-exists --single-transaction --exit-on-error [--schema=<id>] --no-owner [--role=<db_role>] <path>  (env PGPASSWORD=<password>)",
+      "purpose": "module restore (the module is stopped before and started after)",
+      "source": "omz-services/src/backup.rs:408-430,472-500",
+      "who": "daemon (services.restore)"
+    },
+    {
+      "command": "stty -echo / stty echo  (stdin inherited)",
+      "purpose": "hide typed passwords",
+      "source": "omzero/src/account.rs:265-292",
+      "who": "CLI (password prompts)"
+    },
+    {
+      "command": "systemctl daemon-reload | enable omz-svc-<id>.service | restart omz-svc-<id>.service  (60 s limit each)",
+      "purpose": "deploy a binary module",
+      "source": "omz-services/src/runtime.rs:274-290,369-379",
+      "who": "daemon (service modules)"
+    },
+    {
+      "command": "systemctl disable --now omz-svc-<id>.service",
+      "purpose": "stop / remove a binary module (remove also deletes the unit and runs daemon-reload)",
+      "source": "omz-services/src/runtime.rs:451-469,481-489",
+      "who": "daemon"
+    },
+    {
+      "command": "systemctl enable --now omz-svc-<id>.service",
+      "purpose": "start a binary module",
+      "source": "omz-services/src/runtime.rs:435-449",
+      "who": "daemon"
+    },
+    {
+      "command": "systemctl is-active omegastar-zero.service",
+      "purpose": "service state line",
+      "source": "omzero/src/status.rs:30-38",
+      "who": "CLI (`omzero status`)"
+    },
+    {
+      "command": "timeout --kill-after=10 120 systemctl daemon-reload",
+      "purpose": "reload units",
+      "source": "omzero/src/install.rs:301",
+      "who": "installer"
+    },
+    {
+      "command": "timeout --kill-after=10 120 systemctl enable omegastar-zero.service",
+      "purpose": "enable the daemon",
+      "source": "omzero/src/install.rs:302",
+      "who": "installer"
+    },
+    {
+      "command": "timeout --kill-after=10 120 systemctl restart omegastar-zero.service",
+      "purpose": "restart after a change (pairing.txt removed first)",
+      "source": "omzero/src/install.rs:312",
+      "who": "installer"
+    },
+    {
+      "command": "timeout --kill-after=10 120 systemctl start omegastar-zero.service",
+      "purpose": "start when nothing changed",
+      "source": "omzero/src/install.rs:303-305",
+      "who": "installer"
+    },
+    {
+      "command": "timeout --kill-after=10 1800 sh -c 'curl -sfL https://get.k3s.io | sh -'",
+      "purpose": "install K3s when missing",
+      "source": "omzero/src/install.rs:274-275,413",
+      "who": "installer"
+    },
+    {
+      "command": "timeout --kill-after=10 30 journalctl --unit <unit> --lines 8 --no-pager --output cat",
+      "purpose": "last log lines for the failure detail",
+      "source": "omz-update/src/systemd.rs:139-153",
+      "who": "update unit"
+    },
+    {
+      "command": "timeout --kill-after=10 30 systemctl show <unit> --property=ActiveState,SubState,Result,ExecMainStatus,NRestarts",
+      "purpose": "describe the unit when it fails",
+      "source": "omz-update/src/systemd.rs:125-138",
+      "who": "update unit"
+    },
+    {
+      "command": "timeout --kill-after=10 300 sh -c '<TRAEFIK_RELEASE script>' sh <tries: 60 when the drop-in changed, else 1>",
+      "purpose": "release Traefik's service finalizer: loops `k3s kubectl get --raw=/readyz`, `k3s kubectl -n kube-system get service traefik`, `... -o jsonpath='{.metadata.deletionTimestamp}'`, then `k3s kubectl -n kube-system patch service traefik --type=merge -p '{\"metadata\":{\"finalizers\":null}}'`",
+      "source": "omzero/src/install.rs:266-271,415-424",
+      "who": "installer"
+    },
+    {
+      "command": "timeout --kill-after=10 300 systemctl restart <unit>",
+      "purpose": "restart the daemon on the new (or rolled back) release",
+      "source": "omz-update/src/systemd.rs:119-123",
+      "who": "update unit (`omzero update-finish`)"
+    },
+    {
+      "command": "timeout --kill-after=10 300 systemctl restart k3s",
+      "purpose": "restart K3s once after the drop-in changed",
+      "source": "omzero/src/install.rs:258-265",
+      "who": "installer"
+    },
+    {
+      "command": "timeout --kill-after=10 60 systemctl daemon-reload",
+      "purpose": "after writing a changed update unit",
+      "source": "omz-update/src/systemd.rs:66-94; omz-setup/src/update/apply.rs:301-303",
+      "who": "daemon updater"
+    },
+    {
+      "command": "timeout --kill-after=10 60 systemctl start --no-block <unit stem>-update.service",
+      "purpose": "hand the switch to the one-shot update unit",
+      "source": "omz-update/src/systemd.rs:96-105; omz-setup/src/update/apply.rs:308",
+      "who": "daemon updater"
+    },
+    {
+      "command": "timeout --kill-after=10 <seconds> <program> <args...>  (env DEBIAN_FRONTEND=noninteractive, stdin /dev/null)",
+      "purpose": "wrapper of every installer step (sh / sh_quiet)",
+      "source": "omzero/src/install.rs:184-226",
+      "who": "installer"
+    },
+    {
+      "command": "ufw status  (5 s limit, kill_on_drop)",
+      "purpose": "host firewall state",
+      "source": "omz-meet/src/firewall.rs:107-127",
+      "who": "daemon (meet firewall check)"
+    },
+    {
+      "command": "xdg-open <url>  (macOS: open <url>), stdio null, spawned",
+      "purpose": "open the sign-in link",
+      "source": "omzero/src/account.rs:246-263",
+      "who": "CLI (browser sign-in)"
+    }
+  ],
+  "profile_file": {
+    "contract": "contract/profile.md",
+    "crate": "omz-profile",
+    "domain_follow": "a saved profile used without OMZ_URL/OMZ_FINGERPRINT moves, once per process, from its address URL to https://<domain> named by the x-omz-public-url response header when the domain's certificate verifies against public roots; the fingerprint is then dropped; the file is re-loaded and saved; stderr: `profile <name> now uses <url>: the server's domain has a trusted certificate`",
+    "domain_follow_source": "omz-profile/src/domain.rs:1-80; omzero/src/client.rs:200-207,303-335",
+    "example": "current = \"default\"\n\n[profiles.default]\nurl = \"https://203.0.113.7:7443\"\nfingerprint = \"<64 lowercase hex>\"\napi_key = \"omz_k_...\"\nsession = \"omz_s_...\"\n",
+    "format": "TOML via toml::to_string_pretty of {current?: string, profiles: BTreeMap<name, Profile>}; `current` omitted when None; profiles sorted by name; Profile keys in order url (always written, may be \"\"), fingerprint, api_key, setup_token, session (each omitted when None); no deny_unknown_fields (unknown keys ignored)",
+    "format_source": "omz-profile/src/file.rs:15-53,61-63",
+    "mode": "0600",
+    "path": "$XDG_CONFIG_HOME/omegastar-zero/profiles.toml when XDG_CONFIG_HOME is set and absolute; else $HOME/.config/omegastar-zero/profiles.toml; a relative XDG_CONFIG_HOME is ignored; neither usable -> ProfileError::NoHome. Same path on macOS.",
+    "path_cases": [
+      {
+        "HOME": "/home/a",
+        "XDG_CONFIG_HOME": "/x",
+        "path": "/x/omegastar-zero/profiles.toml"
+      },
+      {
+        "HOME": "/home/a",
+        "XDG_CONFIG_HOME": "relative",
+        "path": "/home/a/.config/omegastar-zero/profiles.toml"
+      },
+      {
+        "HOME": "/home/a",
+        "XDG_CONFIG_HOME": null,
+        "path": "/home/a/.config/omegastar-zero/profiles.toml"
+      },
+      {
+        "HOME": null,
+        "XDG_CONFIG_HOME": "/x",
+        "path": "/x/omegastar-zero/profiles.toml"
+      },
+      {
+        "HOME": null,
+        "XDG_CONFIG_HOME": null,
+        "path": null
+      }
+    ],
+    "path_cases_source": "omz-profile/src/file.rs:471-500",
+    "path_source": "omz-profile/src/file.rs:116-130",
+    "read": "missing file = empty Profiles; unreadable = ProfileError::Read; bad TOML = ProfileError::Parse; an empty string for fingerprint/api_key/setup_token/session reads as absent",
+    "read_source": "omz-profile/src/file.rs:55-58,133-150",
+    "resolution": "name = OMZ_PROFILE, else `current`, else \"default\"; profile = that entry; if missing: OMZ_URL set -> empty profile; OMZ_PROFILE set or file has profiles -> UnknownProfile{name}; else NoServer; then OMZ_URL replaces url, OMZ_API_KEY replaces api_key, OMZ_FINGERPRINT replaces fingerprint; empty url -> NoServer. OMZ_* empty strings count as unset.",
+    "resolution_source": "omz-profile/src/file.rs:96-107,180-235",
+    "upsert": "adds or replaces <name> and sets current = <name> (login, pair, setup save)",
+    "upsert_source": "omz-profile/src/file.rs:186-191; omzero/src/account.rs:325; omzero/src/setup_cmd.rs:119",
+    "write": "create_dir_all(parent) (default mode), write the whole file to <path with extension replaced by toml.tmp> = profiles.toml.tmp opened O_CREAT|O_TRUNC|O_WRONLY mode 0600, then rename over profiles.toml (mode stays 0600, existing file permissions replaced)",
+    "write_source": "omz-profile/src/file.rs:152-178"
+  },
+  "sockets": {
+    "note": "no Unix domain sockets are bound or opened by the daemon or the CLI (grep UnixListener/UnixStream: none)",
+    "unix_sockets": []
+  },
+  "test_env": [
+    {
+      "meaning": "test-only knob (live/soak/property tests)",
+      "name": "DD_SEED",
+      "source": "omz-docmodel/tests/inline_damage/prop.rs:346"
+    },
+    {
+      "meaning": "test-only knob (live/soak/property tests)",
+      "name": "DM_SEEDS",
+      "source": "omz-docmodel/tests/soak/mod.rs:50"
+    },
+    {
+      "meaning": "test-only knob (live/soak/property tests)",
+      "name": "DOCMODEL_BUDGET_CASE",
+      "source": "omz-docmodel/tests/markdown_budget.rs:40"
+    },
+    {
+      "meaning": "test-only knob (live/soak/property tests)",
+      "name": "DOCMODEL_CASES",
+      "source": "omz-docmodel/tests/attr_cases/html.rs:172; omz-docmodel/tests/depth_text.rs:84; omz-docmodel/tests/html.rs:45; omz-docmodel/tests/inline_damage.rs:26; omz-docmodel/tests/markdown_inert.rs:27; omz-docmodel/tests/markdown_syntax.rs:29; (+7 more)"
+    },
+    {
+      "meaning": "test-only knob (live/soak/property tests)",
+      "name": "DOCMODEL_INTEROP_REQUIRED",
+      "source": "omz-docmodel/tests/interop/node.rs:15"
+    },
+    {
+      "meaning": "test-only knob (live/soak/property tests)",
+      "name": "DOCMODEL_SCHEMA_DIR",
+      "source": "omz-docmodel/tests/interop/node.rs:64"
+    },
+    {
+      "meaning": "test-only knob (live/soak/property tests)",
+      "name": "EBH_EDIT",
+      "source": "omz-docmodel/tests/yjs_review/regress_holder.rs:375"
+    },
+    {
+      "meaning": "test-only knob (live/soak/property tests)",
+      "name": "EBH_SEED",
+      "source": "omz-docmodel/tests/yjs_review/oracle.rs:74; omz-docmodel/tests/yjs_review/regress_holder.rs:374"
+    },
+    {
+      "meaning": "test-only knob (live/soak/property tests)",
+      "name": "OMZ_CHAT_TEST_AVATAR",
+      "source": "omz-chat/src/tests.rs:57"
+    },
+    {
+      "meaning": "test-only knob (live/soak/property tests)",
+      "name": "OMZ_CHAT_TEST_EXTERNAL_HOST",
+      "source": "omz-chat/src/tests.rs:56"
+    },
+    {
+      "meaning": "test-only knob (live/soak/property tests)",
+      "name": "OMZ_CHAT_TEST_OWNER_EMAIL",
+      "source": "omz-chat/src/tests.rs:54"
+    },
+    {
+      "meaning": "test-only knob (live/soak/property tests)",
+      "name": "OMZ_CHAT_TEST_OWNER_PASSWORD",
+      "source": "omz-chat/src/tests.rs:55"
+    },
+    {
+      "meaning": "test-only knob (live/soak/property tests)",
+      "name": "OMZ_CHAT_TEST_ZULIP_URL",
+      "source": "omz-chat/src/tests.rs:210; omz-chat/src/tests.rs:53"
+    },
+    {
+      "meaning": "test-only knob (live/soak/property tests)",
+      "name": "OMZ_LIVE_HARNESS",
+      "source": "omz-docs/src/room/pg_tests.rs:844"
+    },
+    {
+      "meaning": "test-only knob (live/soak/property tests)",
+      "name": "OMZ_LIVE_KEYCLOAK_ADMIN_PASSWORD",
+      "source": "omz-people/src/pg_tests.rs:1432"
+    },
+    {
+      "meaning": "test-only knob (live/soak/property tests)",
+      "name": "OMZ_LIVE_KEYCLOAK_ADMIN_USER",
+      "source": "omz-people/src/pg_tests.rs:1431"
+    },
+    {
+      "meaning": "test-only knob (live/soak/property tests)",
+      "name": "OMZ_LIVE_KEYCLOAK_URL",
+      "source": "omz-people/src/pg_tests.rs:1430"
+    },
+    {
+      "meaning": "marks the child process of the profile path test",
+      "name": "OMZ_PROFILE_TEST_CHILD",
+      "source": "omz-profile/src/file.rs:435; omz-profile/src/file.rs:439"
+    },
+    {
+      "meaning": "native PostgreSQL URL whose user may create databases; each DB test makes and drops its own database; unset = those tests return early",
+      "name": "OMZ_TEST_DATABASE_URL",
+      "source": "omz-chat/src/channels.rs:223; omz-chat/src/push.rs:89; omz-chat/src/tests.rs:213; omz-chat/src/tests.rs:52; omz-connections/src/tests.rs:114; omz-core/tests/pg.rs:30; (+28 more)"
+    },
+    {
+      "meaning": "test-only knob (live/soak/property tests)",
+      "name": "OMZ_TEST_KEYCLOAK_ADMIN_PASSWORD",
+      "source": "omz-identity/src/live_passkey_tests.rs:38; omz-identity/src/live_tests.rs:40; omz-people/src/live_tests.rs:44"
+    },
+    {
+      "meaning": "test-only knob (live/soak/property tests)",
+      "name": "OMZ_TEST_KEYCLOAK_ADMIN_USER",
+      "source": "omz-identity/src/live_passkey_tests.rs:36; omz-identity/src/live_tests.rs:39; omz-people/src/live_tests.rs:42"
+    },
+    {
+      "meaning": "test-only knob (live/soak/property tests)",
+      "name": "OMZ_TEST_KEYCLOAK_REALM_PER_PROCESS",
+      "source": "omz-identity/src/live_passkey_tests.rs:25; omz-identity/src/live_tests.rs:27"
+    },
+    {
+      "meaning": "test-only knob (live/soak/property tests)",
+      "name": "OMZ_TEST_KEYCLOAK_URL",
+      "source": "omz-identity/src/live_passkey_tests.rs:35; omz-identity/src/live_passkey_tests.rs:633; omz-identity/src/live_tests.rs:38; omz-identity/src/live_tests.rs:93; omz-people/src/live_tests.rs:41"
+    },
+    {
+      "meaning": "test-only knob (live/soak/property tests)",
+      "name": "OMZ_TEST_MEET_LIVE",
+      "source": "omz-meet/src/tests.rs:961"
+    },
+    {
+      "meaning": "test-only knob (live/soak/property tests)",
+      "name": "OMZ_TEST_TASKS_DAEMON_ADDRESS",
+      "source": "omzero/tests/tasks_live.rs:285"
+    },
+    {
+      "meaning": "test-only knob (live/soak/property tests)",
+      "name": "OMZ_TEST_TASKS_DB",
+      "source": "omzero/tests/tasks_live.rs:293"
+    },
+    {
+      "meaning": "test-only knob (live/soak/property tests)",
+      "name": "OMZ_TEST_TASKS_NAME",
+      "source": "omzero/tests/tasks_live.rs:289"
+    },
+    {
+      "meaning": "test-only knob (live/soak/property tests)",
+      "name": "OMZ_TEST_TASKS_PORT",
+      "source": "omzero/tests/tasks_live.rs:292"
+    },
+    {
+      "meaning": "test-only knob (live/soak/property tests)",
+      "name": "OMZ_TEST_TASKS_UI_PORT",
+      "source": "omzero/tests/tasks_live.rs:266; omzero/tests/tasks_live.rs:432"
+    },
+    {
+      "meaning": "test-only knob (live/soak/property tests)",
+      "name": "OMZ_TEST_TASKS_UI_STOP",
+      "source": "omzero/tests/tasks_live.rs:437"
+    },
+    {
+      "meaning": "`1` rewrites deploy/k3s/*.yaml from the service specs instead of comparing",
+      "name": "OMZ_WRITE_MANIFESTS",
+      "source": "omz-meet/src/pod.rs:297; omz-setup/src/services.rs:646; omz-sign/src/engine.rs:1015; omz-tasks/src/engine.rs:566"
+    },
+    {
+      "meaning": "test-only knob (live/soak/property tests)",
+      "name": "ROOM_DEPTH_SEED",
+      "source": "omz-docs/src/room/tests/depth_props.rs:62"
+    },
+    {
+      "meaning": "test-only knob (live/soak/property tests)",
+      "name": "ROOM_DEPTH_SOAK",
+      "source": "omz-docs/src/room/tests/depth_props.rs:53"
+    }
+  ],
+  "version": "0.2.5"
+}

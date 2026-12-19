@@ -1,0 +1,4 @@
+proxmox host add
+  Add a Proxmox host by hand with an API token
+  POST /api/v1/proxmox/hosts
+  --data <json or @file> (required)  the request body

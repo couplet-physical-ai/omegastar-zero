@@ -1,0 +1,3 @@
+access group member remove <id> <user_id>
+  Remove a user from a group
+  DELETE /api/v1/access/groups/{id}/members/{user_id}

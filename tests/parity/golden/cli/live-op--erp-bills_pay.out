@@ -1,0 +1,4 @@
+erp bills pay <id>
+  Pay a submitted bill; without amount, what is outstanding
+  POST /api/v1/erp/bills/{id}/payments
+  --data <json or @file> (required)  the request body

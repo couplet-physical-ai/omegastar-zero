@@ -1,0 +1,3 @@
+proxmox host remove <id>
+  Stop monitoring a cluster or host
+  DELETE /api/v1/proxmox/hosts/{id}

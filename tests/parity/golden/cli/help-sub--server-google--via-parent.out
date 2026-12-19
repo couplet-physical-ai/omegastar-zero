@@ -1,0 +1,13 @@
+Google sign-in: turn on with an OAuth client, or turn off
+
+Usage: omzero server google [OPTIONS] <COMMAND>
+
+Commands:
+  set     Turn on Google sign-in; the redirect URI to allow is in `omzero server domain show`
+  remove  Turn off Google sign-in
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+      --json   Print raw JSON answers instead of tables
+      --local  Local root access to the server on this machine; automatic for root there
+  -h, --help   Print help

@@ -1,0 +1,4 @@
+docs resolve
+  Find the page a link points to
+  GET /api/v1/docs/resolve
+  --url <string>  The link (at most 8192 characters).

@@ -1,0 +1,4 @@
+platform plugins put <id>
+  Register a plugin, or rename it (admin)
+  PUT /api/v1/platform/plugins/{id}
+  --data <json or @file> (required)  the request body

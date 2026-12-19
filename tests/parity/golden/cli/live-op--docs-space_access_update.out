@@ -1,0 +1,4 @@
+docs space access update <key>
+  Replace who can open a space
+  PUT /api/v1/docs/spaces/{key}/access
+  --data <json or @file> (required)  the request body

@@ -1,0 +1,1224 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import http2 from "node:http2";
+import net from "node:net";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { Duplex } from "node:stream";
+import tls from "node:tls";
+
+import { Hono, type MiddlewareHandler } from "hono";
+import { getConnInfo } from "hono/bun";
+
+import { type OmzEnv, SocketAddr, upgradeWebSocket } from "../core/index.ts";
+import {
+  type App,
+  ACCESS_DENIED_ALERT,
+  ALPN_PROTOCOLS,
+  type CertResolver,
+  chooseAlpn,
+  type ClientHelloInfo,
+  drainOn,
+  Handle,
+  type HostEntry,
+  ILLEGAL_PARAMETER_ALERT,
+  ioErrorText,
+  layered,
+  type Listeners,
+  NO_APPLICATION_PROTOCOL_ALERT,
+  type PemPair,
+  serveDomain,
+  serveHostnames,
+  serveOn,
+  type ServeEnv,
+  type SniTable,
+  syncPorts,
+  type Tls,
+} from "./listen.ts";
+import { bounded, goaway, h2Connect, h2Events, h2Request, makeCert, parseClientHello } from "./listen-testing.ts";
+import { Watch } from "./watch.ts";
+
+let dir = "";
+const certs: Record<string, PemPair> = {};
+
+beforeAll(() => {
+  dir = mkdtempSync(join(tmpdir(), "omz-listen-"));
+  for (const name of ["pinned.test", "work.test", "other.test", "acme.test"]) certs[name] = makeCert(dir, name);
+});
+
+afterAll(() => {
+  rmSync(dir, { recursive: true, force: true });
+});
+
+function pem(name: string): PemPair {
+  const found = certs[name];
+  if (found === undefined) throw new Error(`no certificate for ${name}`);
+  return found;
+}
+
+const ACME = "acme-tls/1";
+
+/// A TLS-ALPN-01 challenge offers exactly `acme-tls/1`, as rustls-acme's `is_tls_alpn_challenge`.
+function isChallenge(alpn: readonly string[]): boolean {
+  return alpn.length === 1 && alpn[0] === ACME;
+}
+
+/// Whether `pattern` (a name or a one-label wildcard) covers `name`, as setup's `CertInfo.covers`.
+function covers(pattern: string, name: string): boolean {
+  if (pattern === name) return true;
+  if (!pattern.startsWith("*.")) return false;
+  const dot = name.indexOf(".");
+  return dot > 0 && name.slice(dot + 1) === pattern.slice(2);
+}
+
+/// A resolver with setup's API and rules: the uploaded certificate when it covers the name, else the one
+/// issued for it, else the pinned one; a TLS-ALPN-01 hello gets its name's challenge certificate or a fatal
+/// alert, and every such hello is taken.
+class FakeResolver implements CertResolver {
+  issued: Map<string, PemPair>;
+  custom: { names: string[]; pair: PemPair } | undefined;
+  /// Names with an ACME task, which answer challenges with the `acme.test` certificate.
+  challenging = new Set<string>();
+  readonly challenges: ClientHelloInfo[] = [];
+  readonly hellos: ClientHelloInfo[] = [];
+  readonly #listeners = new Set<() => void>();
+
+  constructor(issued: string[]) {
+    this.issued = new Map(issued.map((name) => [name, pem(name)]));
+    this.challenging = new Set(issued);
+  }
+
+  resolve(serverName: string | undefined, alpn: readonly string[]): PemPair | undefined {
+    const name = serverName === undefined || net.isIP(serverName) !== 0 ? undefined : serverName.toLowerCase();
+    if (isChallenge(alpn)) return name !== undefined && this.challenging.has(name) ? pem("acme.test") : undefined;
+    if (name !== undefined && this.custom?.names.some((pattern) => covers(pattern, name)) === true) {
+      return this.custom.pair;
+    }
+    return (name === undefined ? undefined : this.issued.get(name)) ?? pem("pinned.test");
+  }
+
+  sniTable(): SniTable {
+    const names = [...this.issued].map(([serverName, pair]) => ({ serverName, ...pair }));
+    for (const serverName of this.custom?.names ?? []) names.unshift({ serverName, ...(this.custom as { pair: PemPair }).pair });
+    return { fallback: pem("pinned.test"), names };
+  }
+
+  onChange(listener: () => void): () => void {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  }
+
+  change(issued: string[], custom?: { names: string[]; pair: PemPair }): void {
+    this.issued = new Map(issued.map((name) => [name, pem(name)]));
+    this.custom = custom;
+    for (const listener of this.#listeners) listener();
+  }
+
+  listenerCount(): number {
+    return this.#listeners.size;
+  }
+
+  answerAcme(raw: net.Socket, first: Buffer, hello: ClientHelloInfo): boolean {
+    this.hellos.push(hello);
+    if (!isChallenge(hello.alpn)) return false;
+    this.challenges.push(hello);
+    if (hello.invalidServerName === true) {
+      raw.end(ILLEGAL_PARAMETER_ALERT);
+      return true;
+    }
+    const pair = this.resolve(hello.serverName, hello.alpn);
+    if (pair === undefined) {
+      raw.end(ACCESS_DENIED_ALERT);
+      return true;
+    }
+    const replay = new Duplex({
+      read() {
+        raw.resume();
+      },
+      write(chunk, _encoding, done) {
+        raw.write(chunk, done);
+      },
+      final(done) {
+        raw.end();
+        done();
+      },
+      destroy(error, done) {
+        raw.destroy(error ?? undefined);
+        done(error);
+      },
+    });
+    replay.push(first);
+    raw.on("data", (chunk: Buffer) => {
+      if (!replay.push(chunk)) raw.pause();
+    });
+    raw.on("end", () => replay.push(null));
+    const secure = new tls.TLSSocket(replay as unknown as net.Socket, { isServer: true, ALPNProtocols: [ACME], ...pair });
+    secure.on("secure", () => secure.end());
+    secure.on("error", () => secure.destroy());
+    return true;
+  }
+}
+
+/// The resolver of a server whose names `issued` have certificates.
+function tableOf(issued: string[]): FakeResolver {
+  return new FakeResolver(issued);
+}
+
+function tlsOf(resolver: FakeResolver): Tls {
+  return { resolver, parseClientHello };
+}
+
+/// The subject's common name and the ALPN protocol of a TLS connection; `alpn` null sends no ALPN extension.
+function handshake(
+  port: number,
+  servername?: string,
+  alpn: string[] | null = ["http/1.1"],
+): Promise<{ cn: string; alpn: string | false }> {
+  return new Promise((resolve, reject) => {
+    const socket = tls.connect(
+      { host: "127.0.0.1", port, servername, rejectUnauthorized: false, ALPNProtocols: alpn ?? undefined },
+      () => {
+        const cn = String(socket.getPeerCertificate().subject?.CN ?? "");
+        resolve({ cn, alpn: socket.alpnProtocol ?? false });
+        socket.end();
+      },
+    );
+    socket.on("error", reject);
+  });
+}
+
+/// The first bytes a TLS client asking for `servername` with `alpn` sends: its ClientHello.
+async function helloBytes(servername: string, alpn: string[] = ["http/1.1"]): Promise<Buffer> {
+  const capture = net.createServer();
+  const got = new Promise<Buffer>((resolve) => {
+    capture.once("connection", (socket) => {
+      socket.once("data", (chunk: Buffer) => {
+        resolve(chunk);
+        socket.destroy();
+      });
+    });
+  });
+  await new Promise<void>((resolve) => capture.listen(0, "127.0.0.1", () => resolve()));
+  const client = tls.connect({
+    host: "127.0.0.1",
+    port: (capture.address() as net.AddressInfo).port,
+    servername,
+    ALPNProtocols: alpn,
+    rejectUnauthorized: false,
+  });
+  client.on("error", () => client.destroy());
+  try {
+    return await got;
+  } finally {
+    client.destroy();
+    capture.close();
+  }
+}
+
+/// Everything the listener sends back to `bytes` until it closes.
+function answerTo(port: number, bytes: Buffer): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    const socket = net.connect({ host: "127.0.0.1", port }, () => socket.write(bytes));
+    const timer = setTimeout(() => socket.destroy(), 3000);
+    socket.on("data", (chunk: Buffer) => chunks.push(chunk));
+    socket.on("close", () => {
+      clearTimeout(timer);
+      resolve(Buffer.concat(chunks));
+    });
+    socket.on("error", reject);
+  });
+}
+
+/// One HTTP/1.1 request over TLS (offering `alpn`, none by default); the answer and the client's own port.
+function httpsGet(
+  port: number,
+  path: string,
+  servername?: string,
+  alpn?: string[],
+): Promise<{ status: number; body: string; localPort: number }> {
+  return new Promise((resolve, reject) => {
+    let localPort = 0;
+    let text = "";
+    const socket = tls.connect({ host: "127.0.0.1", port, servername, rejectUnauthorized: false, ALPNProtocols: alpn }, () => {
+      localPort = socket.localPort ?? 0;
+      socket.write(`GET ${path} HTTP/1.1\r\nHost: work.test\r\nConnection: close\r\n\r\n`);
+    });
+    socket.setEncoding("utf8");
+    socket.on("data", (chunk: string) => {
+      text += chunk;
+    });
+    socket.on("end", () => {
+      const [head = "", ...rest] = text.split("\r\n\r\n");
+      const status = Number(head.split(" ")[1]);
+      let body = rest.join("\r\n\r\n");
+      if (/transfer-encoding: chunked/i.test(head)) body = unchunk(body);
+      resolve({ status, body, localPort });
+    });
+    socket.on("error", reject);
+  });
+}
+
+function unchunk(body: string): string {
+  let out = "";
+  let rest = body;
+  for (;;) {
+    const line = rest.indexOf("\r\n");
+    if (line < 0) return out;
+    const size = Number.parseInt(rest.slice(0, line), 16);
+    if (!(size > 0)) return out;
+    out += rest.slice(line + 2, line + 2 + size);
+    rest = rest.slice(line + 2 + size + 2);
+  }
+}
+
+/// What the event streams of [`peerApp`] saw: streams started, request signals aborted, bodies cancelled.
+const events = { started: 0, aborted: 0, cancelled: 0 };
+
+/// An app that answers what it knows of the request's peer.
+function peerApp(): Hono<OmzEnv> {
+  const app = new Hono<OmzEnv>();
+  app.get("/peer", (c) => {
+    const env = c.env as ServeEnv;
+    return c.json({
+      peer: env.peer,
+      requestIP: env.requestIP(c.req.raw),
+      connInfo: getConnInfo(c).remote,
+      timeout: typeof env.timeout,
+      sameServer: env.server === env,
+      httpVersion: env.httpVersion,
+      host: c.req.header("host") ?? null,
+      url: c.req.url,
+    });
+  });
+  // A long-lived event stream: one event now, then nothing until the client goes away.
+  app.get("/events", (c) => {
+    events.started += 1;
+    c.req.raw.signal.addEventListener("abort", () => {
+      events.aborted += 1;
+    });
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode("data: hello\n\n"));
+      },
+      cancel() {
+        events.cancelled += 1;
+      },
+    });
+    return new Response(body, { headers: { "content-type": "text/event-stream" } });
+  });
+  app.post("/echo", async (c) => c.text(`${c.req.method} ${(await c.req.text()).length}`));
+  app.get("/cookies", () => {
+    const headers = new Headers({ "content-type": "text/plain", connection: "keep-alive", "keep-alive": "timeout=5" });
+    headers.append("set-cookie", "a=1; Path=/");
+    headers.append("set-cookie", "b=2; Path=/");
+    return new Response("two cookies", { headers });
+  });
+  app.get("/slow", async (c) => {
+    await Bun.sleep(300);
+    return c.text("done");
+  });
+  app.get(
+    "/ws",
+    upgradeWebSocket(() => ({
+      onMessage(event, ws) {
+        ws.send(`echo ${String(event.data)}`);
+      },
+    })),
+  );
+  return app;
+}
+
+/// What a service host's port answers in these tests: the service's name.
+function portApp(service: string): App {
+  const app = new Hono<OmzEnv>();
+  app.all("*", (c) => c.text(service));
+  return app;
+}
+
+/// A service port app that bridges WebSockets to an upstream, as setup's `portApp` does.
+function bridgeApp(upstreamPort: number): (service: string) => App {
+  return () => {
+    const app = new Hono<OmzEnv>();
+    app.get(
+      "*",
+      upgradeWebSocket(() => {
+        let upstream: WebSocket | undefined;
+        const waiting: string[] = [];
+        return {
+          onOpen(_event, ws) {
+            upstream = new WebSocket(`ws://127.0.0.1:${upstreamPort}/`);
+            upstream.addEventListener("open", () => {
+              for (const message of waiting.splice(0)) upstream?.send(message);
+            });
+            upstream.addEventListener("message", (event) => ws.send(String(event.data)));
+          },
+          onMessage(event) {
+            const message = String(event.data);
+            if (upstream?.readyState === WebSocket.OPEN) upstream.send(message);
+            else waiting.push(message);
+          },
+          onClose() {
+            upstream?.close();
+          },
+        };
+      }),
+    );
+    return app;
+  };
+}
+
+/// A port nothing listens on right now.
+async function freePort(): Promise<number> {
+  const server = net.createServer();
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+  const port = (server.address() as net.AddressInfo).port;
+  await new Promise<void>((resolve) => server.close(() => resolve()));
+  return port;
+}
+
+/// Whether something accepts TCP connections on `port`.
+function accepts(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = net.connect({ host: "127.0.0.1", port }, () => {
+      socket.destroy();
+      resolve(true);
+    });
+    socket.on("error", () => resolve(false));
+  });
+}
+
+async function eventually(check: () => Promise<boolean>, ms = 3000): Promise<boolean> {
+  const deadline = Date.now() + ms;
+  while (Date.now() < deadline) {
+    if (await check()) return true;
+    await Bun.sleep(25);
+  }
+  return check();
+}
+
+/// Starts `app` on a free loopback port; answers the port, the handle and the running listener.
+async function start(
+  app: App,
+  tlsConfig?: Tls,
+  upgradeHeaders?: () => Record<string, string>,
+): Promise<{ port: number; handle: Handle; served: Promise<void> }> {
+  const handle = new Handle();
+  const served = serveOn(SocketAddr.of("127.0.0.1", 0), app, { handle, tls: tlsConfig, upgradeHeaders });
+  const addr = await Promise.race([handle.listening(), served.then(() => Promise.reject(new Error("ended")))]);
+  return { port: addr.port, handle, served };
+}
+
+describe("tls listener", () => {
+  test("SNI picks the certificate of the name, else the pinned one", async () => {
+    const resolver = tableOf(["work.test", "other.test"]);
+    const { port, handle, served } = await start(peerApp(), tlsOf(resolver));
+    try {
+      expect((await handshake(port)).cn).toBe("pinned.test");
+      expect((await handshake(port, "work.test")).cn).toBe("work.test");
+      expect((await handshake(port, "other.test")).cn).toBe("other.test");
+      expect((await handshake(port, "unknown.test")).cn).toBe("pinned.test");
+      // rustls lowercases the name; Bun's own SNI match would not.
+      expect((await handshake(port, "WORK.Test")).cn).toBe("work.test");
+      // An uploaded certificate covers its wildcard's names, one label deep.
+      resolver.change(["work.test"], { names: ["*.parent.test"], pair: pem("other.test") });
+      expect((await handshake(port, "a.parent.test")).cn).toBe("other.test");
+      expect((await handshake(port, "A.Parent.Test")).cn).toBe("other.test");
+      expect((await handshake(port, "x.a.parent.test")).cn).toBe("pinned.test");
+      expect((await handshake(port, "work.test")).cn).toBe("work.test");
+    } finally {
+      handle.gracefulShutdown(1000);
+      await served;
+    }
+    expect(resolver.listenerCount()).toBe(0);
+  });
+
+  test("hellos rustls refuses get its fatal alerts", async () => {
+    const resolver = tableOf(["work.test"]);
+    const { port, handle, served } = await start(peerApp(), tlsOf(resolver));
+    try {
+      expect(await answerTo(port, await helloBytes("bad..name"))).toEqual(Buffer.from(ILLEGAL_PARAMETER_ALERT));
+      expect(await answerTo(port, await helloBytes("bad..name", [ACME]))).toEqual(Buffer.from(ILLEGAL_PARAMETER_ALERT));
+      // A challenge for a name without an ACME task.
+      expect(await answerTo(port, await helloBytes("other.test", [ACME]))).toEqual(Buffer.from(ACCESS_DENIED_ALERT));
+      expect((await httpsGet(port, "/peer", "work.test")).status).toBe(200);
+    } finally {
+      handle.gracefulShutdown(1000);
+      await served;
+    }
+  });
+
+  test("a client without SNI gets the pinned certificate, as the updater's health probe", async () => {
+    const resolver = tableOf(["work.test"]);
+    const { port, handle, served } = await start(peerApp(), tlsOf(resolver));
+    try {
+      const plain = await new Promise<string>((resolve, reject) => {
+        const socket = tls.connect({ host: "127.0.0.1", port, servername: "", rejectUnauthorized: false }, () => {
+          resolve(String(socket.getPeerCertificate().subject?.CN ?? ""));
+          socket.end();
+        });
+        socket.on("error", reject);
+      });
+      expect(plain).toBe("pinned.test");
+      expect(resolver.hellos.at(-1)?.serverName).toBeUndefined();
+      const health = await fetch(`https://127.0.0.1:${port}/peer`, { tls: { rejectUnauthorized: false } });
+      expect(health.status).toBe(200);
+    } finally {
+      handle.gracefulShutdown(1000);
+      await served;
+    }
+  });
+
+  test("passes a TLS client on to the loopback server with its real peer", async () => {
+    const resolver = tableOf(["work.test"]);
+    const { port, handle, served } = await start(peerApp(), tlsOf(resolver));
+    try {
+      const answer = await httpsGet(port, "/peer", "work.test");
+      expect(answer.status).toBe(200);
+      const body = JSON.parse(answer.body) as {
+        peer: { address: string; port: number };
+        requestIP: { address: string; port: number; family: string };
+        connInfo: { address: string; port: number };
+        timeout: string;
+        sameServer: boolean;
+      };
+      expect(body.peer).toEqual({ address: "127.0.0.1", port: answer.localPort });
+      expect(body.requestIP).toEqual({ address: "127.0.0.1", port: answer.localPort, family: "IPv4" });
+      expect(body.connInfo.port).toBe(answer.localPort);
+      expect(body.timeout).toBe("function");
+      expect(body.sameServer).toBe(true);
+      expect(resolver.challenges).toEqual([]);
+    } finally {
+      handle.gracefulShutdown(1000);
+      await served;
+    }
+  });
+
+  test("hands acme-tls/1 hellos to the resolver", async () => {
+    const resolver = tableOf(["work.test"]);
+    const { port, handle, served } = await start(peerApp(), tlsOf(resolver));
+    try {
+      const answered = await handshake(port, "work.test", ["acme-tls/1"]);
+      expect(answered).toEqual({ cn: "acme.test", alpn: "acme-tls/1" });
+      expect(resolver.challenges).toEqual([{ serverName: "work.test", alpn: ["acme-tls/1"] }]);
+      // Other connections still get the server.
+      expect((await httpsGet(port, "/peer", "work.test")).status).toBe(200);
+    } finally {
+      handle.gracefulShutdown(1000);
+      await served;
+    }
+  });
+
+  test("a hello in small pieces is read whole before deciding", async () => {
+    const resolver = tableOf(["work.test"]);
+    const { port, handle, served } = await start(peerApp(), tlsOf(resolver));
+    try {
+      // A slow front: forward the client's bytes one at a time.
+      const relay = net.createServer((client) => {
+        const upstream = net.connect({ host: "127.0.0.1", port });
+        upstream.setNoDelay(true);
+        client.on("data", (chunk: Buffer) => {
+          client.pause();
+          void (async () => {
+            for (const byte of chunk) {
+              upstream.write(Buffer.from([byte]));
+              await Bun.sleep(0);
+            }
+            client.resume();
+          })();
+        });
+        upstream.pipe(client);
+        client.on("close", () => upstream.destroy());
+        upstream.on("close", () => client.destroy());
+        client.on("error", () => upstream.destroy());
+        upstream.on("error", () => client.destroy());
+      });
+      await new Promise<void>((resolve) => relay.listen(0, "127.0.0.1", () => resolve()));
+      const relayPort = (relay.address() as net.AddressInfo).port;
+      try {
+        expect(await handshake(relayPort, "work.test", ["acme-tls/1"])).toEqual({ cn: "acme.test", alpn: "acme-tls/1" });
+        expect((await handshake(relayPort, "work.test")).cn).toBe("work.test");
+      } finally {
+        relay.close();
+      }
+    } finally {
+      handle.gracefulShutdown(1000);
+      await served;
+    }
+  });
+
+  test("new certificates apply to new connections", async () => {
+    const resolver = tableOf([]);
+    const { port, handle, served } = await start(peerApp(), tlsOf(resolver));
+    try {
+      expect((await handshake(port, "work.test")).cn).toBe("pinned.test");
+      resolver.change(["work.test"]);
+      expect((await handshake(port, "work.test")).cn).toBe("work.test");
+      expect((await httpsGet(port, "/peer", "work.test")).status).toBe(200);
+      resolver.change([]);
+      expect((await handshake(port, "work.test")).cn).toBe("pinned.test");
+    } finally {
+      handle.gracefulShutdown(1000);
+      await served;
+    }
+  });
+
+  test("WebSockets work through the listener", async () => {
+    const resolver = tableOf([]);
+    const { port, handle, served } = await start(peerApp(), tlsOf(resolver));
+    try {
+      const ws = new WebSocket(`wss://127.0.0.1:${port}/ws`, { tls: { rejectUnauthorized: false } } as unknown as string[]);
+      const reply = await new Promise<string>((resolve, reject) => {
+        ws.addEventListener("open", () => ws.send("hi"));
+        ws.addEventListener("message", (event) => resolve(String(event.data)));
+        ws.addEventListener("error", () => reject(new Error("websocket failed")));
+      });
+      expect(reply).toBe("echo hi");
+      ws.close();
+    } finally {
+      handle.gracefulShutdown(1000);
+      await served;
+    }
+  });
+
+  test("a graceful shutdown lets the open request finish and refuses new connections", async () => {
+    const resolver = tableOf([]);
+    const { port, handle, served } = await start(peerApp(), tlsOf(resolver));
+    const slow = httpsGet(port, "/slow");
+    await Bun.sleep(100);
+    handle.gracefulShutdown(5000);
+    expect((await slow).body).toBe("done");
+    await served;
+    expect(await accepts(port)).toBe(false);
+  });
+});
+
+describe("plain listener", () => {
+  test("serves with the real peer until the handle shuts it down", async () => {
+    const { port, handle, served } = await start(peerApp());
+    const answer = await fetch(`http://127.0.0.1:${port}/peer`);
+    const body = (await answer.json()) as { peer: { address: string; port: number }; timeout: string };
+    expect(body.peer.address).toBe("127.0.0.1");
+    expect(body.peer.port).toBeGreaterThan(0);
+    expect(body.timeout).toBe("function");
+    const slow = fetch(`http://127.0.0.1:${port}/slow`).then((r) => r.text());
+    await Bun.sleep(100);
+    handle.gracefulShutdown(5000);
+    expect(await slow).toBe("done");
+    await served;
+    expect(await accepts(port)).toBe(false);
+  });
+
+  test("a listener started after the shutdown stops at once", async () => {
+    const handle = new Handle();
+    handle.gracefulShutdown(1000);
+    await serveOn(SocketAddr.of("127.0.0.1", 0), peerApp(), { handle });
+  });
+
+  test("a taken port is an error that reads like Rust's", async () => {
+    const { port, handle, served } = await start(peerApp());
+    try {
+      let failure: unknown;
+      try {
+        await serveOn(SocketAddr.of("127.0.0.1", port), peerApp());
+      } catch (error) {
+        failure = error;
+      }
+      expect(ioErrorText(failure)).toMatch(/^Address already in use \(os error \d+\)$/);
+      let tlsFailure: unknown;
+      try {
+        await serveOn(SocketAddr.of("127.0.0.1", port), peerApp(), { tls: tlsOf(tableOf([])) });
+      } catch (error) {
+        tlsFailure = error;
+      }
+      expect(ioErrorText(tlsFailure)).toMatch(/^Address already in use \(os error \d+\)$/);
+    } finally {
+      handle.gracefulShutdown(1000);
+      await served;
+    }
+  });
+});
+
+describe("layered", () => {
+  test("the layer sees each request first, with the peer, and the app answers the rest", async () => {
+    const inner = new Hono<OmzEnv>();
+    inner.get("/inner", (c) => c.json({ peer: (c.env as ServeEnv).peer?.address ?? null }));
+    const app = layered(inner, async (c, next) => {
+      if (c.req.path === "/front") return c.text(`front ${c.get("peer")?.address ?? "none"}`);
+      await next();
+      c.header("x-layer", "1");
+    });
+    const { port, handle, served } = await start(app);
+    try {
+      const front = await fetch(`http://127.0.0.1:${port}/front`);
+      expect(await front.text()).toBe("front 127.0.0.1");
+      const passed = await fetch(`http://127.0.0.1:${port}/inner`);
+      expect(passed.headers.get("x-layer")).toBe("1");
+      expect(await passed.json()).toEqual({ peer: "127.0.0.1" });
+      const head = await fetch(`http://127.0.0.1:${port}/inner`, { method: "HEAD" });
+      expect(head.status).toBe(200);
+      expect(head.headers.get("x-layer")).toBe("1");
+    } finally {
+      handle.gracefulShutdown(1000);
+      await served;
+    }
+  });
+});
+
+/// A router that stamps its version on every answer, as the server's router does.
+function stampedRouter(): Hono<OmzEnv> {
+  const app = new Hono<OmzEnv>();
+  app.use("*", async (c, next) => {
+    await next();
+    c.header("x-omz-version", "9.9.9");
+  });
+  app.get("/healthz", (c) => c.json({ ok: true }));
+  return app;
+}
+
+/// A front as setup's: requests for a service host are answered by the service; the rest go on to the
+/// router and get the public URL.
+const front: MiddlewareHandler<OmzEnv> = async (c, next) => {
+  if (c.req.header("host")?.startsWith("wiki.") === true) return new Response("from the service");
+  await next();
+  c.header("x-omz-public-url", "https://work.test");
+};
+
+describe("headers of the main router only", () => {
+  test("proxied and service port answers carry neither header, router answers both", async () => {
+    const resolver = tableOf([]);
+    const { port, handle, served } = await start(layered(stampedRouter(), front), tlsOf(resolver));
+    const servicePort = await freePort();
+    const listening: Listeners = new Map();
+    try {
+      const normal = await fetch(`https://127.0.0.1:${port}/healthz`, { tls: { rejectUnauthorized: false } });
+      expect(normal.headers.get("x-omz-version")).toBe("9.9.9");
+      expect(normal.headers.get("x-omz-public-url")).toBe("https://work.test");
+      const proxied = await fetch(`https://127.0.0.1:${port}/healthz`, {
+        headers: { host: "wiki.work.test" },
+        tls: { rejectUnauthorized: false },
+      });
+      expect(await proxied.text()).toBe("from the service");
+      expect(proxied.headers.get("x-omz-version")).toBeNull();
+      expect(proxied.headers.get("x-omz-public-url")).toBeNull();
+      syncPorts([{ service: "wiki", port: servicePort }], listening, portApp, tlsOf(resolver), "127.0.0.1");
+      expect(await eventually(() => accepts(servicePort))).toBe(true);
+      const dedicated = await fetch(`https://127.0.0.1:${servicePort}/healthz`, { tls: { rejectUnauthorized: false } });
+      expect(await dedicated.text()).toBe("wiki");
+      expect(dedicated.headers.get("x-omz-version")).toBeNull();
+      expect(dedicated.headers.get("x-omz-public-url")).toBeNull();
+    } finally {
+      for (const [, serviceHandle] of listening.values()) serviceHandle.gracefulShutdown(1000);
+      handle.gracefulShutdown(1000);
+      await served;
+    }
+  });
+});
+
+/// The head of the answer to a WebSocket upgrade of `path`, over TLS.
+function upgradeHead(port: number, path: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const socket = tls.connect({ host: "127.0.0.1", port, rejectUnauthorized: false }, () => {
+      socket.write(
+        `GET ${path} HTTP/1.1\r\nHost: work.test\r\nConnection: Upgrade\r\nUpgrade: websocket\r\n` +
+          "Sec-WebSocket-Version: 13\r\nSec-WebSocket-Key: dGhlIHNhbXBsZSBub25jZQ==\r\n\r\n",
+      );
+    });
+    let text = "";
+    socket.setEncoding("utf8");
+    socket.on("data", (chunk: string) => {
+      text += chunk;
+      const end = text.indexOf("\r\n\r\n");
+      if (end >= 0) {
+        resolve(text.slice(0, end).toLowerCase());
+        socket.destroy();
+      }
+    });
+    socket.on("error", reject);
+  });
+}
+
+/// What the main listener's env adds to a `101` in these tests.
+function publicUrlHeaders(): Record<string, string> {
+  return { "x-omz-public-url": "https://work.test" };
+}
+
+describe("101 headers", () => {
+  test("the main listener's 101 carries the front's public URL, others only the version", async () => {
+    const resolver = tableOf([]);
+    const main = await start(layered(peerApp(), front), tlsOf(resolver), publicUrlHeaders);
+    const other = await start(peerApp(), tlsOf(resolver));
+    try {
+      const mainHead = await upgradeHead(main.port, "/ws");
+      expect(mainHead).toStartWith("http/1.1 101");
+      expect(mainHead).toContain("x-omz-public-url: https://work.test");
+      expect(mainHead).toContain("x-omz-version: ");
+      const otherHead = await upgradeHead(other.port, "/ws");
+      expect(otherHead).toStartWith("http/1.1 101");
+      expect(otherHead).not.toContain("x-omz-public-url");
+      expect(otherHead).toContain("x-omz-version: ");
+    } finally {
+      main.handle.gracefulShutdown(1000);
+      other.handle.gracefulShutdown(1000);
+      await Promise.all([main.served, other.served]);
+    }
+  });
+});
+
+describe("quiet connections", () => {
+  test(
+    "stay open past 15 s: an idle keep-alive connection, a slow answer and an event stream",
+    async () => {
+      const app = new Hono<OmzEnv>();
+      app.get("/quiet", async (c) => {
+        await Bun.sleep(16_000);
+        return c.text("late");
+      });
+      app.get("/events", () => {
+        const body = new ReadableStream<Uint8Array>({
+          async start(controller) {
+            controller.enqueue(new TextEncoder().encode("data: a\n\n"));
+            await Bun.sleep(16_000);
+            controller.enqueue(new TextEncoder().encode("data: b\n\n"));
+            controller.close();
+          },
+        });
+        return new Response(body, { headers: { "content-type": "text/event-stream" } });
+      });
+      app.get("/", (c) => c.text("ok"));
+      const plain = await start(app);
+      const secure = await start(app, tlsOf(tableOf([])));
+      try {
+        // A keep-alive connection that asks again after 16 quiet seconds.
+        const keepAlive = new Promise<number>((resolve, reject) => {
+          const socket = net.connect({ host: "127.0.0.1", port: plain.port }, () => {
+            socket.write("GET / HTTP/1.1\r\nHost: x\r\n\r\n");
+            setTimeout(() => socket.write("GET / HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n"), 16_000);
+          });
+          let text = "";
+          socket.setEncoding("utf8");
+          socket.on("data", (chunk: string) => {
+            text += chunk;
+          });
+          socket.on("end", () => resolve(text.split("HTTP/1.1 200").length - 1));
+          socket.on("error", reject);
+        });
+        const quietPlain = fetch(`http://127.0.0.1:${plain.port}/quiet`).then((r) => r.text());
+        const quietTls = httpsGet(secure.port, "/quiet").then((r) => r.body);
+        const stream = fetch(`https://127.0.0.1:${secure.port}/events`, { tls: { rejectUnauthorized: false } }).then(
+          (r) => r.text(),
+        );
+        // The same over HTTP/2: a quiet stream and a quiet answer on one connection.
+        const session = await h2Connect(secure.port);
+        const h2Stream = h2Request(session, "/events", { ms: 30_000 });
+        const h2Quiet = h2Request(session, "/quiet", { ms: 30_000 });
+        expect(await keepAlive).toBe(2);
+        expect(await quietPlain).toBe("late");
+        expect(await quietTls).toBe("late");
+        expect(await stream).toBe("data: a\n\ndata: b\n\n");
+        expect((await h2Stream).body).toBe("data: a\n\ndata: b\n\n");
+        expect((await h2Quiet).body).toBe("late");
+        session.close();
+      } finally {
+        plain.handle.gracefulShutdown(1000);
+        secure.handle.gracefulShutdown(1000);
+        await Promise.all([plain.served, secure.served]);
+      }
+    },
+    40_000,
+  );
+});
+
+describe("domain and service host ports", () => {
+  test("the domain's port is open exactly while there is a domain", async () => {
+    const port = await freePort();
+    const domain = new Watch<string | undefined>(undefined);
+    const stopping = new Watch(false);
+    const resolver = tableOf(["work.test"]);
+    const running = serveDomain(domain, peerApp(), tlsOf(resolver), stopping, { addr: SocketAddr.of("127.0.0.1", port) });
+    await Bun.sleep(50);
+    expect(await accepts(port)).toBe(false);
+    domain.send("work.test");
+    expect(await eventually(() => accepts(port))).toBe(true);
+    expect((await handshake(port, "work.test")).cn).toBe("work.test");
+    domain.send(undefined);
+    expect(await eventually(async () => !(await accepts(port)))).toBe(true);
+    domain.send("work.test");
+    expect(await eventually(() => accepts(port))).toBe(true);
+    stopping.send(true);
+    await running;
+    expect(await accepts(port)).toBe(false);
+  });
+
+  test("service host ports follow the registry", async () => {
+    const [first, second] = [await freePort(), await freePort()];
+    const entries = new Watch<readonly HostEntry[]>([{ service: "wiki", port: first }]);
+    const stopping = new Watch(false);
+    const resolver = tableOf([]);
+    const running = serveHostnames(entries, portApp, tlsOf(resolver), stopping, "127.0.0.1");
+    expect(await eventually(() => accepts(first))).toBe(true);
+    expect((await httpsGet(first, "/")).body).toBe("wiki");
+    entries.send([{ service: "wiki", port: second }]);
+    expect(await eventually(async () => !(await accepts(first)))).toBe(true);
+    expect(await eventually(() => accepts(second))).toBe(true);
+    expect((await httpsGet(second, "/")).body).toBe("wiki");
+    stopping.send(true);
+    await running;
+    expect(await eventually(async () => !(await accepts(second)))).toBe(true);
+  });
+
+  test("a WebSocket upgrade through a service port reaches its upstream", async () => {
+    const upstream = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request, server) {
+        return server.upgrade(request, { data: undefined }) ? undefined : new Response("no upgrade", { status: 400 });
+      },
+      websocket: {
+        message(ws, message) {
+          ws.send(`upstream ${String(message)}`);
+        },
+      },
+    });
+    const servicePort = await freePort();
+    const listening: Listeners = new Map();
+    try {
+      syncPorts([{ service: "chat", port: servicePort }], listening, bridgeApp(upstream.port ?? 0), tlsOf(tableOf([])), "127.0.0.1");
+      expect(await eventually(() => accepts(servicePort))).toBe(true);
+      const ws = new WebSocket(`wss://127.0.0.1:${servicePort}/socket`, {
+        tls: { rejectUnauthorized: false },
+      } as unknown as string[]);
+      const reply = await new Promise<string>((resolve, reject) => {
+        ws.addEventListener("open", () => ws.send("hi"));
+        ws.addEventListener("message", (event) => resolve(String(event.data)));
+        ws.addEventListener("error", () => reject(new Error("websocket failed")));
+      });
+      expect(reply).toBe("upstream hi");
+      ws.close();
+    } finally {
+      for (const [, handle] of listening.values()) handle.gracefulShutdown(1000);
+      await upstream.stop(true);
+    }
+  });
+
+  test("sync_ports keeps unchanged ports and replaces moved ones", async () => {
+    const [first, second] = [await freePort(), await freePort()];
+    const listening: Listeners = new Map();
+    const tlsConfig = tlsOf(tableOf([]));
+    syncPorts([{ service: "a", port: first }], listening, portApp, tlsConfig, "127.0.0.1");
+    const kept = listening.get("a");
+    syncPorts([{ service: "a", port: first }], listening, portApp, tlsConfig, "127.0.0.1");
+    expect(listening.get("a")).toBe(kept as [number, Handle]);
+    syncPorts([{ service: "b", port: second }], listening, portApp, tlsConfig, "127.0.0.1");
+    expect([...listening.keys()]).toEqual(["b"]);
+    expect(listening.get("b")?.[0]).toBe(second);
+    expect(await eventually(() => accepts(second))).toBe(true);
+    expect(await eventually(async () => !(await accepts(first)))).toBe(true);
+    for (const [, handle] of listening.values()) handle.gracefulShutdown(1000);
+    expect(await eventually(async () => !(await accepts(second)))).toBe(true);
+  });
+});
+
+describe("drain", () => {
+  test("the trigger drains the handle's listeners and flips the flag", async () => {
+    const { promise: trigger, resolve: fire } = Promise.withResolvers<void>();
+    const { handle, stopping } = drainOn(trigger);
+    const served = serveOn(SocketAddr.of("127.0.0.1", 0), peerApp(), { handle });
+    const addr = await handle.listening();
+    expect(await accepts(addr.port)).toBe(true);
+    expect(stopping.get()).toBe(false);
+    fire();
+    await served;
+    expect(stopping.get()).toBe(true);
+    expect(await accepts(addr.port)).toBe(false);
+  });
+});
+
+describe("HTTP/2 on the TLS listeners", () => {
+  test("ALPN is picked as rustls picks it, with the server's preference", () => {
+    expect(ALPN_PROTOCOLS).toEqual(["h2", "http/1.1", "acme-tls/1"]);
+    expect(chooseAlpn([])).toBeUndefined();
+    expect(chooseAlpn(["h2", "http/1.1"])).toBe("h2");
+    expect(chooseAlpn(["http/1.1", "h2"])).toBe("h2");
+    expect(chooseAlpn(["http/1.1"])).toBe("http/1.1");
+    expect(chooseAlpn(["foo", "http/1.1"])).toBe("http/1.1");
+    expect(chooseAlpn(["acme-tls/1", "foo"])).toBe("acme-tls/1");
+    expect(chooseAlpn(["foo"])).toBeNull();
+    expect(chooseAlpn(["spdy/3", "h2c"])).toBeNull();
+  });
+
+  test("h2 gets HTTP/2, http/1.1 or no ALPN gets HTTP/1.1, no overlap gets rustls' fatal alert, ACME still answers", async () => {
+    const resolver = tableOf(["work.test"]);
+    const { port, handle, served } = await start(peerApp(), tlsOf(resolver));
+    try {
+      expect(await bounded(handshake(port, "work.test", ["h2", "http/1.1"]), "h2")).toEqual({ cn: "work.test", alpn: "h2" });
+      expect((await bounded(handshake(port, "work.test", ["http/1.1", "h2"]), "h2 last")).alpn).toBe("h2");
+      expect((await bounded(handshake(port, "work.test", ["http/1.1"]), "http/1.1")).alpn).toBe("http/1.1");
+      expect((await bounded(handshake(port, "work.test", ["foo", "http/1.1"]), "foo, http/1.1")).alpn).toBe("http/1.1");
+      expect((await bounded(handshake(port, "work.test", null), "no ALPN")).alpn).toBe(false);
+      // No protocol in common: the alert rustls sends (TLS 1.2 bytes; rustls sends TLS 1.3's after its ServerHello).
+      for (const offered of [["foo"], ["spdy/3", "h2c"]]) {
+        const answer = await bounded(answerTo(port, await helloBytes("work.test", offered)), "no overlap");
+        expect(answer).toEqual(Buffer.from(NO_APPLICATION_PROTOCOL_ALERT));
+      }
+      const refused = await bounded(
+        handshake(port, "work.test", ["foo"]).then(
+          () => "connected",
+          (error: unknown) => String(error),
+        ),
+        "refused handshake",
+      );
+      expect(refused).toMatch(/NO_APPLICATION_PROTOCOL/);
+      // A certificate is resolved first: a hello no certificate answers gets access_denied, whatever it offers.
+      expect(await bounded(answerTo(port, await helloBytes("other.test", [ACME])), "challenge")).toEqual(
+        Buffer.from(ACCESS_DENIED_ALERT),
+      );
+      expect(await bounded(handshake(port, "work.test", [ACME]), "challenge")).toEqual({ cn: "acme.test", alpn: ACME });
+
+      const session = await h2Connect(port, "work.test");
+      try {
+        const answer = await h2Request(session, "/peer");
+        expect(answer.status).toBe(200);
+        expect((JSON.parse(answer.body) as { httpVersion: string }).httpVersion).toBe("HTTP/2.0");
+      } finally {
+        session.close();
+      }
+      for (const alpn of [["http/1.1"], undefined]) {
+        const answer = await bounded(httpsGet(port, "/peer", "work.test", alpn), "HTTP/1.1 /peer");
+        expect((JSON.parse(answer.body) as { httpVersion: string }).httpVersion).toBe("HTTP/1.1");
+      }
+    } finally {
+      handle.gracefulShutdown(1000);
+      await bounded(served, "shutdown");
+    }
+  });
+
+  test("an HTTP/2 request sees the real peer, its version and the authority as its host", async () => {
+    const { port, handle, served } = await start(peerApp(), tlsOf(tableOf(["work.test"])));
+    const session = await h2Connect(port, "work.test");
+    try {
+      const localPort = session.socket.localPort ?? 0;
+      const answer = await h2Request(session, "/peer?x=1");
+      expect(answer.status).toBe(200);
+      const body = JSON.parse(answer.body) as Record<string, unknown>;
+      expect(body["peer"]).toEqual({ address: "127.0.0.1", port: localPort });
+      expect(body["requestIP"]).toEqual({ address: "127.0.0.1", port: localPort, family: "IPv4" });
+      expect((body["connInfo"] as { port: number }).port).toBe(localPort);
+      expect(body["sameServer"]).toBe(true);
+      expect(body["httpVersion"]).toBe("HTTP/2.0");
+      // The client's :authority (it names the SNI host) becomes the host, as hyper's URI carried it.
+      expect(body["host"]).toBe(`work.test:${port}`);
+      expect(body["url"]).toBe(`https://work.test:${port}/peer?x=1`);
+      const named = JSON.parse((await h2Request(session, "/peer", { headers: { ":authority": "work.test" } })).body) as {
+        host: string;
+        url: string;
+      };
+      expect([named.host, named.url]).toEqual(["work.test", "https://work.test/peer"]);
+    } finally {
+      session.close();
+      handle.gracefulShutdown(1000);
+      await bounded(served, "shutdown");
+    }
+  });
+
+  test("ten event streams stay open on one HTTP/2 connection while other requests answer; cancelling reaches the handlers", async () => {
+    const { port, handle, served } = await start(peerApp(), tlsOf(tableOf([])));
+    const session = await h2Connect(port);
+    const before = { ...events };
+    try {
+      const streams = await Promise.all(Array.from({ length: 10 }, () => h2Events(session)));
+      expect(events.started - before.started).toBe(10);
+      const peer = await h2Request(session, "/peer");
+      expect(peer.status).toBe(200);
+      expect((JSON.parse(peer.body) as { peer: { port: number } }).peer.port).toBe(session.socket.localPort ?? 0);
+      expect((await h2Request(session, "/echo", { method: "POST", body: "x".repeat(100_000) })).body).toBe("POST 100000");
+      expect(events.aborted - before.aborted).toBe(0);
+      for (const stream of streams) stream.close(http2.constants.NGHTTP2_CANCEL);
+      expect(
+        await eventually(
+          () => Promise.resolve(events.aborted - before.aborted === 10 && events.cancelled - before.cancelled === 10),
+          3000,
+        ),
+      ).toBe(true);
+      // The connection is still good after the cancellations.
+      expect((await h2Request(session, "/peer")).status).toBe(200);
+    } finally {
+      session.close();
+      handle.gracefulShutdown(1000);
+      await bounded(served, "shutdown");
+    }
+  });
+
+  test("answers over HTTP/2: each set-cookie apart, no connection headers, a date, HEAD without a body", async () => {
+    const { port, handle, served } = await start(peerApp(), tlsOf(tableOf([])));
+    const session = await h2Connect(port);
+    try {
+      const cookies = await h2Request(session, "/cookies");
+      expect(cookies.status).toBe(200);
+      expect(cookies.headers["set-cookie"]).toEqual(["a=1; Path=/", "b=2; Path=/"]);
+      expect(cookies.headers["connection"]).toBeUndefined();
+      expect(cookies.headers["keep-alive"]).toBeUndefined();
+      expect(cookies.headers["content-length"]).toBe("11");
+      expect(typeof cookies.headers["date"]).toBe("string");
+      expect(cookies.body).toBe("two cookies");
+      // HEAD answers as over HTTP/1.1, without a body.
+      const head = await h2Request(session, "/cookies", { method: "HEAD" });
+      const head1 = await bounded(
+        fetch(`https://127.0.0.1:${port}/cookies`, { method: "HEAD", tls: { rejectUnauthorized: false } }),
+        "HTTP/1.1 HEAD",
+      );
+      expect([head.status, head.body, head.headers["content-length"]]).toEqual([
+        200,
+        "",
+        head1.headers.get("content-length") ?? undefined,
+      ]);
+      expect((await h2Request(session, "/nowhere")).status).toBe(404);
+    } finally {
+      session.close();
+      handle.gracefulShutdown(1000);
+      await bounded(served, "shutdown");
+    }
+  });
+
+  test("a WebSocket GET over HTTP/2 gets axum's refusal; WebSockets still upgrade over HTTP/1.1 on the same listener", async () => {
+    const { port, handle, served } = await start(peerApp(), tlsOf(tableOf([])));
+    const session = await h2Connect(port);
+    try {
+      const refused = await h2Request(session, "/ws", { headers: { "sec-websocket-version": "13" } });
+      expect(refused.status).toBe(405);
+      expect(refused.body).toBe("Request method must be `CONNECT`");
+      const ws = new WebSocket(`wss://127.0.0.1:${port}/ws`, { tls: { rejectUnauthorized: false } } as unknown as string[]);
+      const reply = await bounded(
+        new Promise<string>((resolve, reject) => {
+          ws.addEventListener("open", () => ws.send("hi"));
+          ws.addEventListener("message", (event) => resolve(String(event.data)));
+          ws.addEventListener("error", () => reject(new Error("websocket failed")));
+        }),
+        "WebSocket echo",
+      );
+      expect(reply).toBe("echo hi");
+      ws.close();
+    } finally {
+      session.close();
+      handle.gracefulShutdown(1000);
+      await bounded(served, "shutdown");
+    }
+  });
+
+  test("a graceful shutdown sends GOAWAY, lets the open HTTP/2 request finish and refuses new connections", async () => {
+    const { port, handle, served } = await start(peerApp(), tlsOf(tableOf([])));
+    const session = await h2Connect(port);
+    const away = goaway(session);
+    const slow = h2Request(session, "/slow");
+    await Bun.sleep(100);
+    const started = Date.now();
+    handle.gracefulShutdown(5000);
+    expect((await slow).body).toBe("done");
+    await bounded(away, "GOAWAY");
+    await bounded(served, "shutdown");
+    expect(Date.now() - started).toBeLessThan(4000);
+    expect(await accepts(port)).toBe(false);
+    session.destroy();
+  });
+
+  test("an event stream that never ends is cut once the grace has passed", async () => {
+    const { port, handle, served } = await start(peerApp(), tlsOf(tableOf([])));
+    const session = await h2Connect(port);
+    const stream = await h2Events(session);
+    const closed = new Promise<void>((resolve) => stream.once("close", () => resolve()));
+    const started = Date.now();
+    handle.gracefulShutdown(300);
+    await bounded(served, "shutdown", 3000);
+    await bounded(closed, "the stream closing", 3000);
+    expect(Date.now() - started).toBeGreaterThanOrEqual(250);
+    session.destroy();
+  });
+
+  test("new certificates apply to new HTTP/2 connections; the old server finishes its open streams and goes away", async () => {
+    const resolver = tableOf(["work.test"]);
+    const { port, handle, served } = await start(peerApp(), tlsOf(resolver));
+    const old = await h2Connect(port, "work.test");
+    try {
+      expect((await h2Request(old, "/peer")).status).toBe(200);
+      const away = goaway(old);
+      const slow = h2Request(old, "/slow");
+      await Bun.sleep(100);
+      resolver.change([]);
+      // The pruned server drains: its open stream finishes, its connection gets GOAWAY.
+      expect((await slow).body).toBe("done");
+      await bounded(away, "GOAWAY from the pruned server");
+      expect(await bounded(handshake(port, "work.test", ["h2", "http/1.1"]), "new handshake")).toEqual({
+        cn: "pinned.test",
+        alpn: "h2",
+      });
+      const fresh = await h2Connect(port, "work.test");
+      try {
+        expect((await h2Request(fresh, "/peer")).status).toBe(200);
+      } finally {
+        fresh.close();
+      }
+    } finally {
+      old.destroy();
+      handle.gracefulShutdown(1000);
+      await bounded(served, "shutdown");
+    }
+  });
+
+  test("the layer sees each HTTP/2 request first, with the peer, and the app answers the rest", async () => {
+    const inner = new Hono<OmzEnv>();
+    inner.get("/inner", (c) => c.json({ peer: (c.env as ServeEnv).peer?.address ?? null }));
+    const app = layered(inner, async (c, next) => {
+      if (c.req.path === "/front") return c.text(`front ${c.get("peer")?.address ?? "none"}`);
+      await next();
+      c.header("x-layer", "1");
+    });
+    const { port, handle, served } = await start(app, tlsOf(tableOf([])));
+    const session = await h2Connect(port);
+    try {
+      expect((await h2Request(session, "/front")).body).toBe("front 127.0.0.1");
+      const passed = await h2Request(session, "/inner");
+      expect(passed.headers["x-layer"]).toBe("1");
+      expect(JSON.parse(passed.body)).toEqual({ peer: "127.0.0.1" });
+      const head = await h2Request(session, "/inner", { method: "HEAD" });
+      expect([head.status, head.headers["x-layer"], head.body]).toEqual([200, "1", ""]);
+    } finally {
+      session.close();
+      handle.gracefulShutdown(1000);
+      await bounded(served, "shutdown");
+    }
+  });
+
+  test("over HTTP/2 too, proxied and service port answers carry neither header, router answers both", async () => {
+    const resolver = tableOf([]);
+    const main = await start(layered(stampedRouter(), front), tlsOf(resolver), publicUrlHeaders);
+    const servicePort = await freePort();
+    const listening: Listeners = new Map();
+    const session = await h2Connect(main.port);
+    try {
+      const normal = await h2Request(session, "/healthz");
+      expect(normal.headers["x-omz-version"]).toBe("9.9.9");
+      expect(normal.headers["x-omz-public-url"]).toBe("https://work.test");
+      // The front reads the host from the request's authority, as hyper's `uri().authority()` gave it.
+      const proxied = await h2Request(session, "/healthz", { headers: { ":authority": "wiki.work.test" } });
+      expect(proxied.body).toBe("from the service");
+      expect(proxied.headers["x-omz-version"]).toBeUndefined();
+      expect(proxied.headers["x-omz-public-url"]).toBeUndefined();
+      syncPorts([{ service: "wiki", port: servicePort }], listening, portApp, tlsOf(resolver), "127.0.0.1");
+      expect(await eventually(() => accepts(servicePort))).toBe(true);
+      const dedicated = await h2Connect(servicePort);
+      try {
+        const answer = await h2Request(dedicated, "/healthz");
+        expect(answer.body).toBe("wiki");
+        expect(answer.headers["x-omz-version"]).toBeUndefined();
+        expect(answer.headers["x-omz-public-url"]).toBeUndefined();
+      } finally {
+        dedicated.close();
+      }
+    } finally {
+      session.close();
+      for (const [, serviceHandle] of listening.values()) serviceHandle.gracefulShutdown(1000);
+      main.handle.gracefulShutdown(1000);
+      await bounded(main.served, "shutdown");
+    }
+  });
+});

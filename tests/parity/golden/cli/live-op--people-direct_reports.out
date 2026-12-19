@@ -1,0 +1,3 @@
+people direct reports <id>
+  List a person's direct reports
+  GET /api/v1/people/{id}/reports

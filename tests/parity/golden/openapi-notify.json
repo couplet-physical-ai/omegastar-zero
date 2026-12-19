@@ -1,0 +1,1018 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "omz-notify",
+    "description": "Omegastar Zero Notifications module: inbox, live events and Apple push delivery",
+    "license": {
+      "name": "Apache-2.0",
+      "identifier": "Apache-2.0"
+    },
+    "version": "<version>"
+  },
+  "paths": {
+    "/api/v1/notify/apns": {
+      "get": {
+        "tags": [
+          "notify"
+        ],
+        "summary": "Show the Apple push setup of this server",
+        "operationId": "notify.apns_get",
+        "responses": {
+          "200": {
+            "description": "The Apple push setup",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApnsView"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "notify"
+        ],
+        "summary": "Set up Apple push delivery with your team id, key id, bundle id and .p8 key",
+        "operationId": "notify.apns_set",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApnsInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The Apple push setup",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApnsView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The key is not an Apple .p8 key"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "notify"
+        ],
+        "summary": "Remove the Apple push setup and key; pushes stop, the inbox keeps working",
+        "operationId": "notify.apns_clear",
+        "responses": {
+          "204": {
+            "description": "Removed"
+          }
+        }
+      }
+    },
+    "/api/v1/notify/devices": {
+      "get": {
+        "tags": [
+          "notify"
+        ],
+        "summary": "List the phones that receive your push notifications",
+        "operationId": "notify.device_list",
+        "responses": {
+          "200": {
+            "description": "Your devices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeviceList"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "notify"
+        ],
+        "summary": "Register this phone for push notifications; registering a known token moves it to you",
+        "operationId": "notify.device_register",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RegisterDevice"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The registered device",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Device"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/notify/devices/{id}": {
+      "delete": {
+        "tags": [
+          "notify"
+        ],
+        "summary": "Stop push notifications to one of your phones, for example on sign-out",
+        "operationId": "notify.device_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Device id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "404": {
+            "description": "No such device of yours"
+          }
+        }
+      }
+    },
+    "/api/v1/notify/events": {
+      "get": {
+        "tags": [
+          "notify"
+        ],
+        "summary": "Stream your new notifications and unread count as server-sent events",
+        "operationId": "notify.events",
+        "responses": {
+          "200": {
+            "description": "`notification` events carry an inbox item, `unread` events `{unread_count}`; the first event is the current unread count",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxItem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/notify/inbox": {
+      "get": {
+        "tags": [
+          "notify"
+        ],
+        "summary": "List your notifications, newest first, with the unread count",
+        "operationId": "notify.inbox",
+        "parameters": [
+          {
+            "name": "unread",
+            "in": "query",
+            "description": "Only unread notifications.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` of the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of notifications",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InboxPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/notify/inbox/read": {
+      "post": {
+        "tags": [
+          "notify"
+        ],
+        "summary": "Mark some or all of your notifications read",
+        "operationId": "notify.inbox_read",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReadInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The unread count after marking",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Unread"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/notify/preferences": {
+      "get": {
+        "tags": [
+          "notify"
+        ],
+        "summary": "Show which notification kinds push to your phones, and your quiet hours",
+        "operationId": "notify.preferences_get",
+        "responses": {
+          "200": {
+            "description": "Your preferences",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preferences"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "notify"
+        ],
+        "summary": "Choose which notification kinds push to your phones, and set quiet hours",
+        "operationId": "notify.preferences_set",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Preferences"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Your preferences",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Preferences"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/notify/send": {
+      "post": {
+        "tags": [
+          "notify"
+        ],
+        "summary": "Send a notification to people's inboxes and phones (notify:send, which service modules hold)",
+        "operationId": "notify.send",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The inbox rows written",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Sent"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/notify/test": {
+      "post": {
+        "tags": [
+          "notify"
+        ],
+        "summary": "Send a test notification to your inbox and phones and report each phone's result",
+        "operationId": "notify.test",
+        "responses": {
+          "200": {
+            "description": "Per-device results",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TestResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "ApnsInput": {
+        "type": "object",
+        "required": [
+          "team_id",
+          "key_id",
+          "bundle_id",
+          "environment"
+        ],
+        "properties": {
+          "bundle_id": {
+            "type": "string",
+            "description": "The app's bundle id."
+          },
+          "environment": {
+            "$ref": "#/components/schemas/Environment"
+          },
+          "key_id": {
+            "type": "string",
+            "description": "The id of the APNs auth key."
+          },
+          "key_p8": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The `.p8` key file as PEM text; leave out to keep the stored key."
+          },
+          "team_id": {
+            "type": "string",
+            "description": "The 10-character Apple developer team id."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ApnsView": {
+        "type": "object",
+        "description": "The Apple push configuration as admins see it; the key never leaves the server.",
+        "required": [
+          "team_id",
+          "key_id",
+          "bundle_id",
+          "environment",
+          "configured"
+        ],
+        "properties": {
+          "bundle_id": {
+            "type": "string"
+          },
+          "configured": {
+            "type": "boolean",
+            "description": "Whether a team id, key id and key are all set."
+          },
+          "environment": {
+            "$ref": "#/components/schemas/Environment"
+          },
+          "key_id": {
+            "type": "string"
+          },
+          "team_id": {
+            "type": "string"
+          }
+        }
+      },
+      "Category": {
+        "type": "string",
+        "description": "The iOS notification category, which decides the actions a banner offers.",
+        "enum": [
+          "CHAT_MESSAGE",
+          "CONNECTION_REQUEST",
+          "GENERIC"
+        ]
+      },
+      "ChatTarget": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "stream_id",
+              "topic",
+              "type"
+            ],
+            "properties": {
+              "stream_id": {
+                "type": "integer",
+                "format": "int64"
+              },
+              "topic": {
+                "type": "string"
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "stream"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "recipients",
+              "user_ids",
+              "type"
+            ],
+            "properties": {
+              "recipients": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Chat addresses of the other people in the conversation."
+              },
+              "type": {
+                "type": "string",
+                "enum": [
+                  "private"
+                ]
+              },
+              "user_ids": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "format": "int64"
+                },
+                "description": "Chat user ids of the other people in the conversation."
+              }
+            }
+          }
+        ],
+        "description": "Where a chat notification points, so the app can reply without opening the conversation."
+      },
+      "Delivery": {
+        "type": "string",
+        "description": "What happened to one device.",
+        "enum": [
+          "sent",
+          "removed",
+          "failed",
+          "not_configured"
+        ]
+      },
+      "Device": {
+        "type": "object",
+        "description": "A phone that receives the person's push notifications.",
+        "required": [
+          "id",
+          "platform",
+          "token",
+          "bundle_id",
+          "environment",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "bundle_id": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "environment": {
+            "$ref": "#/components/schemas/Environment"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "platform": {
+            "$ref": "#/components/schemas/Platform"
+          },
+          "token": {
+            "type": "string",
+            "description": "The APNs device token, hex."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "DeviceList": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Device"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "DeviceResult": {
+        "type": "object",
+        "required": [
+          "device_id",
+          "result"
+        ],
+        "properties": {
+          "device_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Apple's reason, such as `BadDeviceToken`."
+          },
+          "result": {
+            "$ref": "#/components/schemas/Delivery"
+          },
+          "status": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Apple's HTTP status, when it answered.",
+            "minimum": 0
+          }
+        }
+      },
+      "Environment": {
+        "type": "string",
+        "description": "Which Apple push gateway a device token belongs to.",
+        "enum": [
+          "sandbox",
+          "production"
+        ]
+      },
+      "InboxItem": {
+        "type": "object",
+        "description": "One row of a person's notification inbox.",
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "body",
+          "url",
+          "data",
+          "created_at"
+        ],
+        "properties": {
+          "actor": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PersonRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "body": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "data": {
+            "type": "object",
+            "description": "Extra fields, such as `request_id` for connection requests."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "The notification kind, such as `chat.mention`."
+          },
+          "read_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "subtitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      },
+      "InboxPage": {
+        "type": "object",
+        "required": [
+          "items",
+          "unread_count"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InboxItem"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "unread_count": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "Kind": {
+        "type": "string",
+        "description": "What a notification is about. Each kind maps to one preference switch.",
+        "enum": [
+          "chat.direct",
+          "chat.mention",
+          "chat.followed",
+          "connections.request",
+          "connections.approved",
+          "connections.denied",
+          "passwords.waiting",
+          "passwords.shared",
+          "docs.comment",
+          "docs.mention",
+          "docs.share",
+          "docs.access_request",
+          "docs.watch",
+          "access.role",
+          "notify.test",
+          "server.update",
+          "module"
+        ]
+      },
+      "PersonRef": {
+        "type": "object",
+        "description": "The person behind a notification.",
+        "required": [
+          "id",
+          "email",
+          "name"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "Platform": {
+        "type": "string",
+        "enum": [
+          "ios"
+        ]
+      },
+      "Preferences": {
+        "type": "object",
+        "description": "Which kinds may push to the person's devices. The inbox always gets every notification.",
+        "properties": {
+          "access": {
+            "type": "boolean",
+            "default": true
+          },
+          "chat_direct": {
+            "type": "boolean",
+            "default": true
+          },
+          "chat_followed": {
+            "type": "boolean",
+            "default": true
+          },
+          "chat_mention": {
+            "type": "boolean",
+            "default": true
+          },
+          "connections": {
+            "type": "boolean",
+            "default": true
+          },
+          "docs": {
+            "type": "boolean",
+            "default": true
+          },
+          "modules": {
+            "type": "boolean",
+            "description": "Notifications from service modules.",
+            "default": true
+          },
+          "passwords": {
+            "type": "boolean",
+            "default": true
+          },
+          "quiet_hours": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/QuietHours"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "server": {
+            "type": "boolean",
+            "description": "New server releases and how updates ended (admins).",
+            "default": true
+          }
+        },
+        "additionalProperties": false
+      },
+      "QuietHours": {
+        "type": "object",
+        "description": "Times when pushes wait silently in the inbox.",
+        "required": [
+          "start",
+          "end",
+          "tz"
+        ],
+        "properties": {
+          "end": {
+            "type": "string",
+            "description": "`HH:MM`, local to `tz`; earlier than `start` means the window spans midnight."
+          },
+          "start": {
+            "type": "string",
+            "description": "`HH:MM`, local to `tz`."
+          },
+          "tz": {
+            "type": "string",
+            "description": "IANA time zone such as `Europe/Berlin`."
+          }
+        },
+        "additionalProperties": false
+      },
+      "ReadInput": {
+        "type": "object",
+        "properties": {
+          "all": {
+            "type": "boolean",
+            "description": "Mark every notification read."
+          },
+          "ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Notifications to mark read."
+          }
+        },
+        "additionalProperties": false
+      },
+      "RegisterDevice": {
+        "type": "object",
+        "required": [
+          "platform",
+          "token",
+          "bundle_id",
+          "environment"
+        ],
+        "properties": {
+          "bundle_id": {
+            "type": "string",
+            "description": "The app's bundle id, used as the APNs topic."
+          },
+          "environment": {
+            "$ref": "#/components/schemas/Environment"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A name to tell devices apart, such as \"Ada's iPhone\"."
+          },
+          "platform": {
+            "$ref": "#/components/schemas/Platform"
+          },
+          "token": {
+            "type": "string",
+            "description": "The APNs device token in hex."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SendInput": {
+        "type": "object",
+        "required": [
+          "to",
+          "title",
+          "url"
+        ],
+        "properties": {
+          "actor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "The person who caused it."
+          },
+          "body": {
+            "type": "string"
+          },
+          "data": {
+            "type": "object",
+            "description": "Extra fields for the app, sent as `omz.data`; the server adds `sender`, the caller's id."
+          },
+          "subtitle": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "thread": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Groups banners on the device."
+          },
+          "title": {
+            "type": "string"
+          },
+          "to": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "Ids of the people to notify, at most 100."
+          },
+          "url": {
+            "type": "string",
+            "description": "App path the notification opens, such as `/p/hello.greetings`."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Sent": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SentItem"
+            },
+            "description": "The inbox rows written; empty while notifications are off."
+          }
+        }
+      },
+      "SentItem": {
+        "type": "object",
+        "description": "One inbox row written.",
+        "required": [
+          "person_id",
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "person_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "TestResult": {
+        "type": "object",
+        "required": [
+          "inbox_id",
+          "devices"
+        ],
+        "properties": {
+          "devices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DeviceResult"
+            },
+            "description": "One entry per registered device; empty when you have none."
+          },
+          "inbox_id": {
+            "type": "string",
+            "format": "uuid",
+            "description": "The test notification's inbox id."
+          }
+        }
+      },
+      "Unread": {
+        "type": "object",
+        "required": [
+          "unread_count"
+        ],
+        "properties": {
+          "unread_count": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "notify",
+      "description": "Your notification inbox, devices and push preferences"
+    }
+  ]
+}

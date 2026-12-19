@@ -1,0 +1,3 @@
+people get <id>
+  Get a person by identity id
+  GET /api/v1/people/{id}

@@ -1,0 +1,3 @@
+access group roles get <id>
+  Roles a group grants its members, with their permissions
+  GET /api/v1/access/groups/{id}/roles

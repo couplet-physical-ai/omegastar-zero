@@ -1,0 +1,3 @@
+connections my access
+  List the caller's active service grants
+  GET /api/v1/connections/my-access

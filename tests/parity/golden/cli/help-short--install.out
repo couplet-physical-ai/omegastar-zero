@@ -1,0 +1,15 @@
+Install the server on this machine
+
+Usage: omzero install [OPTIONS]
+
+Options:
+      --json                     Print raw JSON answers instead of tables
+      --public-ip <PUBLIC_IP>    Public IP address clients reach this server at; skips looking it up
+      --local                    Local root access to the server on this machine; automatic for root there
+      --port <PORT>              HTTPS port of the server [default: 7443]
+      --yes                      Install without asking for confirmation
+      --watch                    Follow the progress of the server on this machine without installing anything
+      --plain                    Print progress as plain lines instead of the full-screen view
+      --k3s-config <K3S_CONFIG>  The K3s credentials file [default: /etc/rancher/k3s/k3s.yaml]
+      --namespace <NAMESPACE>    The K3s namespace of the services [default: omz]
+  -h, --help                     Print help

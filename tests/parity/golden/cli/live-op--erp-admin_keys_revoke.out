@@ -1,0 +1,3 @@
+erp admin keys revoke <person>
+  Revoke a person's ERP key; their next call issues a new one if they still hold an erp permission
+  DELETE /api/v1/erp/admin/keys/{person}

@@ -1,0 +1,6 @@
+notify inbox
+  List your notifications, newest first, with the unread count
+  GET /api/v1/notify/inbox
+  --unread <boolean>  Only unread notifications.
+  --limit <integer>
+  --cursor <string>  `next_cursor` of the previous page.

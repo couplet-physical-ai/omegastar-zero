@@ -1,0 +1,3 @@
+notify device remove <id>
+  Stop push notifications to one of your phones, for example on sign-out
+  DELETE /api/v1/notify/devices/{id}

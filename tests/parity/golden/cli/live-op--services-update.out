@@ -1,0 +1,4 @@
+services update <id>
+  Update a service module: a new manifest, or its source read again, then a redeploy (admin)
+  PUT /api/v1/services/{id}
+  --data <json or @file> (required)  the request body

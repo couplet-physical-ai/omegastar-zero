@@ -1,0 +1,4 @@
+services restore <id>
+  Replace a module's data with a backup services.backup made (admin)
+  POST /api/v1/services/{id}/restore
+  --data <json or @file> (required)  the request body

@@ -1,0 +1,4 @@
+people teams update <team_id>
+  Update team description and lead
+  PATCH /api/v1/people/teams/{team_id}
+  --data <json or @file> (required)  the request body

@@ -1,0 +1,2042 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "omz-proxmox",
+    "description": "Omegastar Zero Proxmox module: live and historical monitoring of Proxmox VE hosts through their own API",
+    "license": {
+      "name": "Apache-2.0",
+      "identifier": "Apache-2.0"
+    },
+    "version": "<version>"
+  },
+  "paths": {
+    "/api/v1/proxmox/alerts": {
+      "get": {
+        "tags": [
+          "proxmox"
+        ],
+        "summary": "List open alerts",
+        "description": "Alerts open now, critical first: offline nodes, hosts that do not answer, lost quorum, CPU, memory or storage over their thresholds for the sustain window, failing disks, degraded ZFS pools and failed backups. Each clears by itself when the condition is over. Needs proxmox:read.",
+        "operationId": "proxmox.alert_list",
+        "responses": {
+          "200": {
+            "description": "The alerts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Alert"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/proxmox/enroll": {
+      "post": {
+        "tags": [
+          "proxmox"
+        ],
+        "summary": "Enroll a Proxmox node with a one-time code",
+        "description": "What `enroll.sh` sends from the node: the code, the token it made, the node's certificate fingerprint, its name and cluster, and every node's fingerprint. The code is the only credential and is used up. The daemon connects back before it saves anything. Errors: code_expired, host_unreachable, fingerprint_mismatch, token_invalid.",
+        "operationId": "proxmox.enroll",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnrollRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Enrolled",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Enrolled"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/proxmox/enroll-codes": {
+      "post": {
+        "tags": [
+          "proxmox"
+        ],
+        "summary": "Make a one-time code and the command that enrolls a Proxmox host",
+        "description": "A code that works once for 30 minutes, and `command`, the one line to run as root on any node: it fetches `enroll.sh` from this server, makes a read-only OMZMonitor role, user and token there, and sends them back with the node's certificate fingerprint. Enrolling one node of a cluster adds every node. Without a domain the command pins this server's certificate. Pass `address` when the nodes reach this server at another address than the one you call it at. Needs proxmox:admin.",
+        "operationId": "proxmox.enroll_code",
+        "parameters": [
+          {
+            "name": "address",
+            "in": "query",
+            "description": "The server's address as the Proxmox nodes see it, such as `10.0.0.5` or `omz.lan:7443`;\nthe server's port when it names none. Without it, the domain or the address this request came to.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The code",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EnrollCode"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/proxmox/enroll.sh": {
+      "get": {
+        "tags": [
+          "proxmox"
+        ],
+        "summary": "The enroll script that Proxmox nodes run",
+        "description": "The bash script the enrollment command pipes to `bash -s -- <code>` on a Proxmox VE 8 or 9 node. It needs no sign-in, holds no secret, and points back at this server with its pin. Read it before you run it. `--remove` deletes the user, token and role it made.",
+        "operationId": "proxmox.enroll_script",
+        "responses": {
+          "200": {
+            "description": "The script",
+            "content": {
+              "text/x-shellscript": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/proxmox/events": {
+      "get": {
+        "tags": [
+          "proxmox"
+        ],
+        "summary": "Stream live Proxmox changes as server-sent events",
+        "description": "Server-sent events: `snapshot` (an overview) first and whenever hosts, nodes or guests come or go, then `node` (a node) and `guest` (a guest) after each poll that changed them, `alert` when one opens and `alert_cleared` ({id}) when one clears. A stream that falls behind gets a fresh `snapshot`. Needs proxmox:read.",
+        "operationId": "proxmox.events",
+        "responses": {
+          "200": {
+            "description": "The events",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "$ref": "#/components/schemas/Overview"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/proxmox/guests": {
+      "get": {
+        "tags": [
+          "proxmox"
+        ],
+        "summary": "List virtual machines and containers",
+        "description": "Every VM and container on every enrolled host with status, CPU, memory, disk, network rates, uptime and tags; templates are left out. Filter by node id, type (qemu or lxc), status, and `q`, which matches part of the name, the vmid or a tag. Needs proxmox:read.",
+        "operationId": "proxmox.guest_list",
+        "parameters": [
+          {
+            "name": "node",
+            "in": "query",
+            "description": "A node id.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "type",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/GuestType"
+            }
+          },
+          {
+            "name": "status",
+            "in": "query",
+            "description": "`running`, `stopped` and so on.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Part of the name, the vmid or a tag.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The guests",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Guest"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/proxmox/history": {
+      "get": {
+        "tags": [
+          "proxmox"
+        ],
+        "summary": "History of a node, guest or storage from the host's own RRD",
+        "description": "Points from Proxmox's round-robin database for `node:<id>`, `guest:<id>` or `storage:<id>` over the last hour, day, week, month or year, averaged or the maximum per step. Nodes have cpu, memory, network, load and iowait; guests cpu, memory, network and disk IO; storage used and total. Null marks a gap. Answers are kept 30 seconds for an hour up to 10 minutes for a year. Needs proxmox:read.",
+        "operationId": "proxmox.history",
+        "parameters": [
+          {
+            "name": "target",
+            "in": "query",
+            "description": "`node:<id>`, `guest:<id>` or `storage:<id>`.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "timeframe",
+            "in": "query",
+            "description": "Default `hour`.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Timeframe"
+            }
+          },
+          {
+            "name": "cf",
+            "in": "query",
+            "description": "Default `AVERAGE`.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Consolidation"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The history",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/History"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/proxmox/hosts": {
+      "get": {
+        "tags": [
+          "proxmox"
+        ],
+        "summary": "List enrolled Proxmox clusters and standalone hosts",
+        "description": "Each enrolled cluster or standalone host with its URL, nodes, token id, pinned certificate fingerprint, whether the last poll reached it and its last error, who added it and when it was last seen. Token secrets are never shown. Needs proxmox:read.",
+        "operationId": "proxmox.host_list",
+        "responses": {
+          "200": {
+            "description": "The hosts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Host"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "proxmox"
+        ],
+        "summary": "Add a Proxmox host by hand with an API token",
+        "description": "Adds a host with a token made on it, as `{url, token_id, token_secret, fingerprint?}`. The daemon connects first and finds the cluster and its nodes; one host per cluster is enough. Without `fingerprint`, a certificate the system does not trust is pinned as first seen. Errors: host_unreachable, fingerprint_mismatch, token_invalid. `proxmox.enroll_code` is the one-command way. Needs proxmox:admin.",
+        "operationId": "proxmox.host_add",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/HostAdd"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The host",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Host"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/proxmox/hosts/{id}": {
+      "delete": {
+        "tags": [
+          "proxmox"
+        ],
+        "summary": "Stop monitoring a cluster or host",
+        "description": "Forgets the host, its token and its open alerts; its nodes and guests leave the overview at once. The user and token stay on the Proxmox side: run `enroll.sh --remove` there as root to delete them. Needs proxmox:admin.",
+        "operationId": "proxmox.host_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Host id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          }
+        }
+      }
+    },
+    "/api/v1/proxmox/hosts/{id}/test": {
+      "post": {
+        "tags": [
+          "proxmox"
+        ],
+        "summary": "Check that the daemon reaches a host with its token and pin",
+        "description": "Connects to the enrolled address with the stored token and pinned fingerprint, then reads the version and the cluster's nodes. Answers `ok` with what it found, or the error code (host_unreachable, fingerprint_mismatch, token_invalid, pve_error) and message. Changes nothing. Needs proxmox:admin.",
+        "operationId": "proxmox.host_test",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Host id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "What the test found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HostTest"
+                }
+              }
+            }
+          }
+        },
+        "x-omz-read-only": true
+      }
+    },
+    "/api/v1/proxmox/journal": {
+      "get": {
+        "tags": [
+          "proxmox"
+        ],
+        "summary": "A node's system journal, or the cluster log",
+        "description": "With `node` (a node id), the last `lines` lines of that node's systemd journal, oldest first. Without it, the last `lines` entries of every enrolled cluster's log: logins, task starts and ends, HA and quorum events, one per line with UTC time and node. `lines` is 1 to 5000, default 200. Needs proxmox:read.",
+        "operationId": "proxmox.journal",
+        "parameters": [
+          {
+            "name": "node",
+            "in": "query",
+            "description": "A node id; without it, the cluster log of every cluster.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lines",
+            "in": "query",
+            "description": "1 to 5000, default 200.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The lines",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Lines"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/proxmox/nodes/{id}": {
+      "get": {
+        "tags": [
+          "proxmox"
+        ],
+        "summary": "One node with its guests, storage, disks, ZFS pools and HA state",
+        "description": "The node as in the overview, plus the guests on it, its storage, its disks with SMART health and wear-out, its ZFS pools and the cluster's HA lines about it. Disks refresh every 15 minutes, pools and HA every minute. The id is `<cluster>/<node>`; percent-encode the slash. Needs proxmox:read.",
+        "operationId": "proxmox.node_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Node id, `<cluster>/<node>`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The node",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NodeDetail"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/proxmox/overview": {
+      "get": {
+        "tags": [
+          "proxmox"
+        ],
+        "summary": "Every cluster, node and open alert at a glance",
+        "description": "Clusters with quorum and online counts, every node with its CPU, memory, load, network, versions and pending updates, totals over all nodes and storage, and the open alerts. Comes from memory: the daemon polls each host every `poll_s` seconds. Needs proxmox:read.",
+        "operationId": "proxmox.overview",
+        "responses": {
+          "200": {
+            "description": "The overview",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Overview"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/proxmox/settings": {
+      "get": {
+        "tags": [
+          "proxmox"
+        ],
+        "summary": "The poll interval, alert thresholds and whether alerts notify",
+        "description": "How often the daemon polls each host (`poll_s`), the CPU, memory and storage shares that alert once crossed for `sustain_s` seconds, and whether alerts notify the people holding proxmox:admin. Defaults: 5 s, 0.9, 0.9, 0.85, 300 s, on. Needs proxmox:read.",
+        "operationId": "proxmox.settings_get",
+        "responses": {
+          "200": {
+            "description": "The settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Settings"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "proxmox"
+        ],
+        "summary": "Change the poll interval, alert thresholds or notifications",
+        "description": "Replaces the settings: `poll_s` 2 to 300, thresholds as shares above 0 and up to 1, `sustain_s` up to 86400, and `notify`. The next poll uses them. Send the whole object, as `proxmox.settings_get` returns it. Needs proxmox:admin.",
+        "operationId": "proxmox.settings_put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Settings"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The settings",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Settings"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/proxmox/storage": {
+      "get": {
+        "tags": [
+          "proxmox"
+        ],
+        "summary": "List storage on every node",
+        "description": "Every storage each node sees, with its type, whether it is shared, used and total bytes and what it holds. Shared storage shows once per node. Use the id with `proxmox.history` as `storage:<id>`. Needs proxmox:read.",
+        "operationId": "proxmox.storage_list",
+        "responses": {
+          "200": {
+            "description": "The storage",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Storage"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/proxmox/tasks": {
+      "get": {
+        "tags": [
+          "proxmox"
+        ],
+        "summary": "Recent Proxmox tasks: backups, migrations, starts and the rest",
+        "description": "Tasks newest first. With `node` (a node id), that node's task history; without it, the recent tasks of every enrolled cluster. `errors=true` keeps only failed ones. `ok` is false for a task that failed; running tasks have status `running`. Read a task's output with `proxmox.task_log`. Needs proxmox:read.",
+        "operationId": "proxmox.task_list",
+        "parameters": [
+          {
+            "name": "node",
+            "in": "query",
+            "description": "A node id; without it, the recent tasks of every cluster.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 to 500, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "errors",
+            "in": "query",
+            "description": "Only tasks that failed.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The tasks",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Task"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/proxmox/tasks/{node}/{upid}/log": {
+      "get": {
+        "tags": [
+          "proxmox"
+        ],
+        "summary": "The output of one Proxmox task",
+        "description": "Every line a task wrote, such as a backup's progress and its error, up to 5000 lines. `node` is the task's node id and `upid` its UPID from `proxmox.task_list`; percent-encode both in the path. Needs proxmox:read.",
+        "operationId": "proxmox.task_log",
+        "parameters": [
+          {
+            "name": "node",
+            "in": "path",
+            "description": "Node id, `<cluster>/<node>`",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "upid",
+            "in": "path",
+            "description": "The task's UPID",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The log",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Lines"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Alert": {
+        "type": "object",
+        "description": "Something wrong now. `target` is `node:<id>`, `guest:<id>`, `storage:<id>`, `disk:<node id>:<devpath>`,\n`pool:<node id>/<pool>`, `cluster:<id>` or `host:<host id>`.",
+        "required": [
+          "id",
+          "severity",
+          "kind",
+          "target",
+          "message",
+          "since"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "`<kind>:<target>`."
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AlertKind"
+          },
+          "message": {
+            "type": "string"
+          },
+          "severity": {
+            "$ref": "#/components/schemas/Severity"
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "target": {
+            "type": "string"
+          }
+        }
+      },
+      "AlertCleared": {
+        "type": "object",
+        "description": "The `alert_cleared` event.",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          }
+        }
+      },
+      "AlertKind": {
+        "type": "string",
+        "enum": [
+          "node_offline",
+          "cpu_high",
+          "mem_high",
+          "storage_full",
+          "disk_failing",
+          "zfs_degraded",
+          "backup_failed",
+          "quorum_lost",
+          "host_unreachable"
+        ]
+      },
+      "ClusterSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "host_id",
+          "name",
+          "standalone",
+          "nodes_total",
+          "nodes_online"
+        ],
+        "properties": {
+          "host_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nodes_online": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "nodes_total": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "quorate": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Null while the host does not answer."
+          },
+          "standalone": {
+            "type": "boolean",
+            "description": "A host enrolled on its own, not in a Proxmox cluster."
+          }
+        }
+      },
+      "Consolidation": {
+        "type": "string",
+        "enum": [
+          "AVERAGE",
+          "MAX"
+        ]
+      },
+      "Disk": {
+        "type": "object",
+        "description": "A disk with its SMART verdict.",
+        "required": [
+          "node",
+          "devpath"
+        ],
+        "properties": {
+          "devpath": {
+            "type": "string"
+          },
+          "health": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`PASSED` or `OK` when SMART is happy, `FAILED` when not, `UNKNOWN` without SMART."
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "node": {
+            "type": "string"
+          },
+          "serial": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`ssd`, `hdd`, `nvme`, `usb` or `unknown`."
+          },
+          "used": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What uses the disk: `LVM`, `ZFS`, `partitions`, `mounted` and so on."
+          },
+          "wearout": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Percent of rated life left, for SSDs that report it.",
+            "minimum": 0
+          }
+        }
+      },
+      "EnrollCode": {
+        "type": "object",
+        "description": "A one-time code and the command that enrolls a host with it.",
+        "required": [
+          "code",
+          "expires_at",
+          "command"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "command": {
+            "type": "string",
+            "description": "Run as root on a Proxmox VE node."
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "EnrollRequest": {
+        "type": "object",
+        "description": "What `enroll.sh` sends.",
+        "required": [
+          "code",
+          "token_id",
+          "token_secret",
+          "fingerprint",
+          "node"
+        ],
+        "properties": {
+          "cluster": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Empty or absent for a standalone host."
+          },
+          "code": {
+            "type": "string"
+          },
+          "fingerprint": {
+            "type": "string"
+          },
+          "node": {
+            "type": "string"
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/NodeCert"
+            },
+            "description": "Every node's certificate, so the daemon can fall back to another node."
+          },
+          "token_id": {
+            "type": "string"
+          },
+          "token_secret": {
+            "type": "string"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where the daemon reaches the node; without it, the address the request came from."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Enrolled": {
+        "type": "object",
+        "required": [
+          "host_id",
+          "name",
+          "nodes"
+        ],
+        "properties": {
+          "cluster": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "host_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "Guest": {
+        "type": "object",
+        "description": "A virtual machine or container. Templates are left out.",
+        "required": [
+          "id",
+          "vmid",
+          "name",
+          "type",
+          "node",
+          "status",
+          "tags"
+        ],
+        "properties": {
+          "cpu": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Share of the guest's own CPUs in use, 0 to 1."
+          },
+          "cpus": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "disk_total": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "disk_used": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string"
+          },
+          "mem_total": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "mem_used": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          },
+          "net_in_bps": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "net_out_bps": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "node": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "description": "`running`, `stopped`, `paused` and the other states Proxmox reports."
+          },
+          "tags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "type": {
+            "$ref": "#/components/schemas/GuestType"
+          },
+          "uptime_s": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "vmid": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "GuestType": {
+        "type": "string",
+        "enum": [
+          "qemu",
+          "lxc"
+        ]
+      },
+      "HaItem": {
+        "type": "object",
+        "description": "One line of the HA manager's status.",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "node": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sid": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "state": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "type": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`quorum`, `master`, `lrm`, `service` or `fencing`."
+          }
+        }
+      },
+      "History": {
+        "type": "object",
+        "required": [
+          "target",
+          "timeframe",
+          "step_s",
+          "series"
+        ],
+        "properties": {
+          "series": {
+            "$ref": "#/components/schemas/Series"
+          },
+          "step_s": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Seconds between points."
+          },
+          "target": {
+            "type": "string"
+          },
+          "timeframe": {
+            "$ref": "#/components/schemas/Timeframe"
+          }
+        }
+      },
+      "Host": {
+        "type": "object",
+        "description": "An enrolled cluster or standalone host. The token secret never leaves the server.",
+        "required": [
+          "id",
+          "name",
+          "url",
+          "nodes",
+          "token_id",
+          "status",
+          "added_at"
+        ],
+        "properties": {
+          "added_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "added_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "cluster": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The Proxmox cluster name; null for a standalone host."
+          },
+          "fingerprint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "SHA-256 of the pinned certificate, lowercase hex; null when the host has a trusted certificate."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "last_error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_seen": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "name": {
+            "type": "string",
+            "description": "The cluster's name, or the node's name for a standalone host; the prefix of its ids."
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "$ref": "#/components/schemas/HostStatus"
+          },
+          "token_id": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      },
+      "HostAdd": {
+        "type": "object",
+        "required": [
+          "url",
+          "token_id",
+          "token_secret"
+        ],
+        "properties": {
+          "fingerprint": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The certificate's SHA-256 as `pvenode cert info` prints it.\nWithout it, a certificate the system does not trust is pinned as first seen."
+          },
+          "token_id": {
+            "type": "string",
+            "description": "`omz@pve!omz`."
+          },
+          "token_secret": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string",
+            "description": "`https://<host>:8006`; a bare host gets port 8006."
+          }
+        },
+        "additionalProperties": false
+      },
+      "HostStatus": {
+        "type": "string",
+        "enum": [
+          "ok",
+          "unreachable",
+          "pending"
+        ]
+      },
+      "HostTest": {
+        "type": "object",
+        "description": "What `host_test` found.",
+        "required": [
+          "ok",
+          "nodes"
+        ],
+        "properties": {
+          "cluster": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "error_code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`host_unreachable`, `fingerprint_mismatch`, `token_invalid` or `pve_error`."
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "ok": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The Proxmox VE version, such as `8.3.0`."
+          }
+        }
+      },
+      "Lines": {
+        "type": "object",
+        "required": [
+          "lines"
+        ],
+        "properties": {
+          "lines": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "Node": {
+        "type": "object",
+        "description": "A Proxmox VE node.",
+        "required": [
+          "id",
+          "host_id",
+          "cluster",
+          "name",
+          "status",
+          "guests_running",
+          "guests_total"
+        ],
+        "properties": {
+          "cluster": {
+            "type": "string"
+          },
+          "cpu": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Share of all CPUs in use, 0 to 1."
+          },
+          "cpus": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "minimum": 0
+          },
+          "guests_running": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "guests_total": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "host_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "id": {
+            "type": "string"
+          },
+          "kernel": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "last_seen": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the node last answered."
+          },
+          "load": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "number",
+              "format": "double"
+            },
+            "description": "Load averages over 1, 5 and 15 minutes."
+          },
+          "mem_total": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "mem_used": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "name": {
+            "type": "string"
+          },
+          "net_in_bps": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double",
+            "description": "Bytes per second, averaged over the last minute."
+          },
+          "net_out_bps": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "format": "double"
+          },
+          "pve_version": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rootfs_total": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "rootfs_used": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "status": {
+            "$ref": "#/components/schemas/NodeStatus"
+          },
+          "swap_total": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "swap_used": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "updates_pending": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Packages with an update; null until the first check, which runs every 30 minutes.",
+            "minimum": 0
+          },
+          "uptime_s": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "NodeCert": {
+        "type": "object",
+        "description": "A node's certificate, as the enroll script reads it from `/etc/pve/nodes/<node>/`.",
+        "required": [
+          "name",
+          "fingerprint"
+        ],
+        "properties": {
+          "fingerprint": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "NodeDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Node"
+          },
+          {
+            "type": "object",
+            "required": [
+              "guests",
+              "storage",
+              "disks",
+              "zfs",
+              "ha"
+            ],
+            "properties": {
+              "disks": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Disk"
+                }
+              },
+              "guests": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Guest"
+                }
+              },
+              "ha": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/HaItem"
+                },
+                "description": "The cluster's HA status lines about this node, with the quorum and master lines."
+              },
+              "storage": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Storage"
+                }
+              },
+              "zfs": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Pool"
+                }
+              }
+            }
+          }
+        ],
+        "description": "A node with what runs on it and its health extras."
+      },
+      "NodeStatus": {
+        "type": "string",
+        "enum": [
+          "online",
+          "offline",
+          "unknown"
+        ]
+      },
+      "Overview": {
+        "type": "object",
+        "description": "Everything at a glance; also the first `snapshot` event of `proxmox.events`.",
+        "required": [
+          "clusters",
+          "nodes",
+          "totals",
+          "alerts"
+        ],
+        "properties": {
+          "alerts": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Alert"
+            }
+          },
+          "clusters": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ClusterSummary"
+            }
+          },
+          "nodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Node"
+            }
+          },
+          "totals": {
+            "$ref": "#/components/schemas/Totals"
+          },
+          "updated_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the last poll ended; null before the first."
+          }
+        }
+      },
+      "Pool": {
+        "type": "object",
+        "description": "A ZFS pool.",
+        "required": [
+          "node",
+          "name"
+        ],
+        "properties": {
+          "alloc": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "frag": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "Fragmentation in percent.",
+            "minimum": 0
+          },
+          "free": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "health": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`ONLINE`, `DEGRADED`, `FAULTED`, `OFFLINE`, `UNAVAIL` or `REMOVED`."
+          },
+          "name": {
+            "type": "string"
+          },
+          "node": {
+            "type": "string"
+          },
+          "size": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "Series": {
+        "type": "object",
+        "description": "Points of one target's history, all of the same length as `time`; `null` marks a gap.",
+        "required": [
+          "time"
+        ],
+        "properties": {
+          "cpu": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            }
+          },
+          "disk_read": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            },
+            "description": "Bytes per second."
+          },
+          "disk_write": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            }
+          },
+          "iowait": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            },
+            "description": "Share of CPU time waiting on IO, 0 to 1."
+          },
+          "loadavg": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            }
+          },
+          "mem_total": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            }
+          },
+          "mem_used": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            }
+          },
+          "net_in": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            },
+            "description": "Bytes per second."
+          },
+          "net_out": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            }
+          },
+          "time": {
+            "type": "array",
+            "items": {
+              "type": "integer",
+              "format": "int64"
+            },
+            "description": "Unix seconds."
+          },
+          "total": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            }
+          },
+          "used": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": [
+                "number",
+                "null"
+              ],
+              "format": "double"
+            },
+            "description": "Storage bytes."
+          }
+        }
+      },
+      "Settings": {
+        "type": "object",
+        "required": [
+          "poll_s",
+          "thresholds",
+          "notify"
+        ],
+        "properties": {
+          "notify": {
+            "type": "boolean",
+            "description": "Whether alerts notify the people holding `proxmox:admin`."
+          },
+          "poll_s": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Seconds between polls, 2 to 300.",
+            "minimum": 0
+          },
+          "thresholds": {
+            "$ref": "#/components/schemas/Thresholds"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Severity": {
+        "type": "string",
+        "enum": [
+          "warning",
+          "critical"
+        ]
+      },
+      "Storage": {
+        "type": "object",
+        "description": "A storage as one node sees it. Shared storage shows once per node.",
+        "required": [
+          "id",
+          "node",
+          "name",
+          "type",
+          "shared",
+          "content"
+        ],
+        "properties": {
+          "content": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "node": {
+            "type": "string"
+          },
+          "shared": {
+            "type": "boolean"
+          },
+          "total": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "type": {
+            "type": "string",
+            "description": "The storage plugin: `dir`, `lvmthin`, `zfspool`, `nfs`, `rbd` and so on."
+          },
+          "used": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "Task": {
+        "type": "object",
+        "description": "A Proxmox task, such as a backup, a migration or a start.",
+        "required": [
+          "upid",
+          "node",
+          "type",
+          "id",
+          "user",
+          "status",
+          "ok"
+        ],
+        "properties": {
+          "endtime": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "id": {
+            "type": "string",
+            "description": "The guest or object it worked on, often a vmid."
+          },
+          "node": {
+            "type": "string"
+          },
+          "ok": {
+            "type": "boolean",
+            "description": "Whether it ended well or still runs."
+          },
+          "starttime": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "status": {
+            "type": "string",
+            "description": "`OK`, the error, `WARNINGS: <n>`, or `running`."
+          },
+          "type": {
+            "type": "string",
+            "description": "`vzdump`, `qmstart`, `qmigrate`, `vzcreate` and the other task types."
+          },
+          "upid": {
+            "type": "string"
+          },
+          "user": {
+            "type": "string"
+          }
+        }
+      },
+      "Thresholds": {
+        "type": "object",
+        "required": [
+          "cpu",
+          "mem",
+          "storage",
+          "sustain_s"
+        ],
+        "properties": {
+          "cpu": {
+            "type": "number",
+            "format": "double",
+            "description": "Node CPU share, 0 to 1."
+          },
+          "mem": {
+            "type": "number",
+            "format": "double",
+            "description": "Node memory share, 0 to 1."
+          },
+          "storage": {
+            "type": "number",
+            "format": "double",
+            "description": "Storage share, 0 to 1."
+          },
+          "sustain_s": {
+            "type": "integer",
+            "format": "int32",
+            "description": "How long a threshold must be crossed before it alerts, in seconds.",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "Timeframe": {
+        "type": "string",
+        "enum": [
+          "hour",
+          "day",
+          "week",
+          "month",
+          "year"
+        ]
+      },
+      "Totals": {
+        "type": "object",
+        "required": [
+          "cpu_used",
+          "cpu_total",
+          "mem_used",
+          "mem_total",
+          "disk_used",
+          "disk_total",
+          "guests_running",
+          "guests_total"
+        ],
+        "properties": {
+          "cpu_total": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "cpu_used": {
+            "type": "number",
+            "format": "double",
+            "description": "CPUs in use, in CPUs."
+          },
+          "disk_total": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "disk_used": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Storage, with shared storage counted once per cluster.",
+            "minimum": 0
+          },
+          "guests_running": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "guests_total": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "mem_total": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "mem_used": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "proxmox",
+      "description": "Proxmox VE monitoring through each host's own API"
+    }
+  ]
+}

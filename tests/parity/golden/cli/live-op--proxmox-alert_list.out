@@ -1,0 +1,3 @@
+proxmox alert list
+  List open alerts
+  GET /api/v1/proxmox/alerts

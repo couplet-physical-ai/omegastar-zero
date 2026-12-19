@@ -1,0 +1,3 @@
+docs page ancestors <id>
+  List a page's ancestors, root first
+  GET /api/v1/docs/pages/{id}/ancestors

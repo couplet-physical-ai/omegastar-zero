@@ -1,0 +1,8 @@
+error: the following required arguments were not provided:
+  --name <NAME>
+  --email <EMAIL>
+  --password <PASSWORD>
+
+Usage: omzero setup admin --name <NAME> --email <EMAIL> --password <PASSWORD>
+
+For more information, try '--help'.

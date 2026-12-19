@@ -1,0 +1,4 @@
+docs file get <id> <blob_id>
+  Download a file attached to a page by its file id
+  GET /api/v1/docs/pages/{id}/files/{blob_id}
+  --download <boolean>  true: always `Content-Disposition: attachment`

@@ -1,0 +1,9 @@
+docs spaces list
+  List the spaces you can see
+  GET /api/v1/docs/spaces
+  --limit <integer>  Page size, 1 to 200 (default 50).
+  --cursor <string>  The `next_cursor` of the previous answer.
+  --q <string>  Matches the name anywhere or the key as a prefix.
+  --kind <string>  team | personal | archive
+  --starred <boolean>
+  --include_archived <boolean>

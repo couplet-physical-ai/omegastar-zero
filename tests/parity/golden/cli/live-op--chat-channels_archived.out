@@ -1,0 +1,3 @@
+chat channels archived
+  List archived channels, public and private (chat admin); chat.channel_unarchive brings one back
+  GET /api/v1/chat-channels/archived

@@ -1,0 +1,4 @@
+docs comment create <id>
+  Comment on a page, start an inline thread or reply
+  POST /api/v1/docs/pages/{id}/comments
+  --data <json or @file> (required)  the request body

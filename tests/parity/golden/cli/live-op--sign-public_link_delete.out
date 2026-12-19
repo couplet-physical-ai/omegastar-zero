@@ -1,0 +1,3 @@
+sign public link delete <id>
+  Delete a template's public link
+  DELETE /api/v1/sign/templates/{id}/public-link

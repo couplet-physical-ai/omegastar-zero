@@ -1,0 +1,6 @@
+error: the following required arguments were not provided:
+  --job <JOB>
+
+Usage: omzero update-finish --job <JOB>
+
+For more information, try '--help'.

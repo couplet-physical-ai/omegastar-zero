@@ -1,0 +1,3 @@
+proxmox storage list
+  List storage on every node
+  GET /api/v1/proxmox/storage

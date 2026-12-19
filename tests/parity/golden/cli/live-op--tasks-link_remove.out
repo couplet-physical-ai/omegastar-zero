@@ -1,0 +1,3 @@
+tasks link remove <task> <link>
+  Remove a link from a task
+  DELETE /api/v1/tasks/items/{task}/links/{link}

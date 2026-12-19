@@ -1,0 +1,6 @@
+  ui sidebar default get           Show the server's default sidebar layout
+  ui sidebar default put           Set the server's default sidebar layout; admins only
+  ui sidebar get                   Show the sidebar layout that applies to you, and whether it is your own, the server default or the built-in one
+  ui sidebar personal delete       Drop your own sidebar layout and follow the server default again
+  ui sidebar personal get          Show your own sidebar layout
+  ui sidebar personal put          Set your own sidebar layout; it always beats the server default

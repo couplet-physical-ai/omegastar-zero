@@ -1,0 +1,3 @@
+notify test
+  Send a test notification to your inbox and phones and report each phone's result
+  POST /api/v1/notify/test

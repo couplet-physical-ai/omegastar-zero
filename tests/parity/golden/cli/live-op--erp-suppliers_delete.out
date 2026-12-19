@@ -1,0 +1,3 @@
+erp suppliers delete <id>
+  Delete a supplier no document uses; one in use answers 409 erp_linked, so disable it instead
+  DELETE /api/v1/erp/suppliers/{id}

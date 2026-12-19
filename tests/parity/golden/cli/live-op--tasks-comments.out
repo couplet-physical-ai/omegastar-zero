@@ -1,0 +1,5 @@
+tasks comments <task>
+  List a task's comments, oldest first
+  GET /api/v1/tasks/items/{task}/comments
+  --limit <integer>  At most 200; 50 when left out.
+  --cursor <string>  `next_cursor` of the previous page.

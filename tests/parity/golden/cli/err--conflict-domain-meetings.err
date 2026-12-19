@@ -1,0 +1,5 @@
+error: the argument '--no-meetings' cannot be used with '--meetings'
+
+Usage: omzero server domain set --no-meetings <DOMAIN>
+
+For more information, try '--help'.

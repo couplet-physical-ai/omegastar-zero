@@ -1,0 +1,11 @@
+Remove all of someone's passkeys, as after a lost device; their password stays
+
+Usage: omzero admin clear-passkeys [OPTIONS] <EMAIL>
+
+Arguments:
+  <EMAIL>  The person's email
+
+Options:
+      --json   Print raw JSON answers instead of tables
+      --local  Local root access to the server on this machine; automatic for root there
+  -h, --help   Print help

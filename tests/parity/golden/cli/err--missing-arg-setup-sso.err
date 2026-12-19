@@ -1,0 +1,6 @@
+error: the following required arguments were not provided:
+  --google-client-id <GOOGLE_CLIENT_ID>
+
+Usage: omzero setup sso --google-client-id <GOOGLE_CLIENT_ID>
+
+For more information, try '--help'.

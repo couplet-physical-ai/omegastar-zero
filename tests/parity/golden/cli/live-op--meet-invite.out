@@ -1,0 +1,4 @@
+meet invite <id>
+  Invite people
+  POST /api/v1/meet/rooms/{id}/invite
+  --data <json or @file> (required)  the request body

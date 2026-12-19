@@ -1,0 +1,9 @@
+Run the server daemon
+
+Usage: omzero serve [OPTIONS]
+
+Options:
+      --config <CONFIG>  Config file. A missing file means defaults, with `OMZ_*` environment overrides [env: OMZ_CONFIG=] [default: /etc/omegastar-zero/server.toml]
+      --json             Print raw JSON answers instead of tables
+      --local            Local root access to the server on this machine; automatic for root there
+  -h, --help             Print help

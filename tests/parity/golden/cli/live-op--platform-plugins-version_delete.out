@@ -1,0 +1,3 @@
+platform plugins version delete <id> <version>
+  Delete one version of a plugin; the current version cannot be deleted (admin)
+  DELETE /api/v1/platform/plugins/{id}/versions/{version}

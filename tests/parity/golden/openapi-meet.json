@@ -1,0 +1,774 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "omz-meet",
+    "description": "Omegastar Zero Meetings module: video calls on the bundled Jitsi Meet",
+    "license": {
+      "name": "Apache-2.0",
+      "identifier": "Apache-2.0"
+    },
+    "version": "<version>"
+  },
+  "paths": {
+    "/api/v1/meet/disable": {
+      "post": {
+        "tags": [
+          "meet"
+        ],
+        "summary": "Turn meetings off",
+        "description": "Stops the meeting service and removes `meet.<domain>`. Room records stay.",
+        "operationId": "meet.disable",
+        "responses": {
+          "200": {
+            "description": "The status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetStatus"
+                }
+              }
+            }
+          }
+        },
+        "x-omz-destructive": true
+      }
+    },
+    "/api/v1/meet/enable": {
+      "post": {
+        "tags": [
+          "meet"
+        ],
+        "summary": "Turn meetings on",
+        "description": "Starts the meeting service at `meet.<domain>` and points chat's video call button at it. Needs a domain.\nCan take a few minutes the first time, while the images download.",
+        "operationId": "meet.enable",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EnableRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meet/rooms": {
+      "get": {
+        "tags": [
+          "meet"
+        ],
+        "summary": "List rooms",
+        "description": "Rooms everyone here can see, newest first. `status=live` lists rooms with people in them now.",
+        "operationId": "meet.rooms_list",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Only rooms in a call now, waiting for their start, or past their end.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/RoomFilter"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Page size, 1 to 200 (default 50).",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` of the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of rooms",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomPage"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "meet"
+        ],
+        "summary": "Create a room",
+        "description": "The call itself starts when the first signed-in person joins. With `chat_channel`, the link is posted there as you.",
+        "operationId": "meet.rooms_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoomCreate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The room",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoomCreated"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meet/rooms/{id}": {
+      "get": {
+        "tags": [
+          "meet"
+        ],
+        "summary": "Get a room",
+        "operationId": "meet.rooms_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Room id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The room",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Room"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "meet"
+        ],
+        "summary": "Delete a room",
+        "description": "Links to it stop working; a call in progress goes on until people leave.",
+        "operationId": "meet.rooms_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Room id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "meet"
+        ],
+        "summary": "Update a room",
+        "description": "Change the title, the schedule or whether guests may join. Only whoever made the room, or an admin.",
+        "operationId": "meet.rooms_update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Room id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoomUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The room",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Room"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meet/rooms/{id}/invite": {
+      "post": {
+        "tags": [
+          "meet"
+        ],
+        "summary": "Invite people",
+        "description": "Notifies people with an account here and returns the link to send everyone else.",
+        "operationId": "meet.invite",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Room id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Who was told",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Invited"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meet/rooms/{id}/join": {
+      "post": {
+        "tags": [
+          "meet"
+        ],
+        "summary": "Join a room",
+        "description": "A personal link into the call, valid for an hour, that names you. Whoever made the room joins as moderator.\nOpen it yourself; do not share it. Takes a room id, or a room name such as the end of a chat call link.",
+        "operationId": "meet.join",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Room id or room name",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Your link",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinLink"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/meet/status": {
+      "get": {
+        "tags": [
+          "meet"
+        ],
+        "summary": "Meeting service status",
+        "description": "Whether meetings are on, the health of the web app and the video bridge, calls in progress and firewall advice.",
+        "operationId": "meet.status",
+        "responses": {
+          "200": {
+            "description": "The status",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeetStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "EnableRequest": {
+        "type": "object",
+        "properties": {
+          "advertise_ips": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Addresses the bridge tells browsers to send media to, such as a cloud server's public IP.\nAn empty list goes back to the found ones."
+          },
+          "turn": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Adds a TURN server on TCP 3478 for people on networks that block UDP."
+          }
+        },
+        "additionalProperties": false
+      },
+      "InviteRequest": {
+        "type": "object",
+        "properties": {
+          "emails": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Email addresses; people with an account here get a notification."
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "People ids to notify."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Invited": {
+        "type": "object",
+        "required": [
+          "link",
+          "notified",
+          "share_with"
+        ],
+        "properties": {
+          "link": {
+            "type": "string",
+            "description": "The link to share."
+          },
+          "notified": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "People who got a notification."
+          },
+          "share_with": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Addresses with no account here: send them the link yourself."
+          }
+        }
+      },
+      "JoinLink": {
+        "type": "object",
+        "description": "A personal link into the call.",
+        "required": [
+          "url",
+          "room",
+          "moderator",
+          "expires_at"
+        ],
+        "properties": {
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "moderator": {
+            "type": "boolean"
+          },
+          "room": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string",
+            "description": "Opens the call as the caller. It carries their token: do not share it."
+          }
+        }
+      },
+      "MeetStatus": {
+        "type": "object",
+        "required": [
+          "enabled",
+          "service",
+          "web",
+          "bridge",
+          "media_port",
+          "turn",
+          "advertise_ips",
+          "advice"
+        ],
+        "properties": {
+          "advertise_ips": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "advice": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Firewall advice, for admins."
+          },
+          "bridge": {
+            "type": "boolean",
+            "description": "The video bridge reports healthy."
+          },
+          "conferences": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "domain": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "media_port": {
+            "type": "integer",
+            "format": "int32",
+            "description": "The UDP port media uses; it must be open to the server.",
+            "minimum": 0
+          },
+          "participants": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "minimum": 0
+          },
+          "service": {
+            "$ref": "#/components/schemas/ServiceState"
+          },
+          "turn": {
+            "type": "boolean"
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`https://meet.<domain>` while on."
+          },
+          "web": {
+            "type": "boolean",
+            "description": "The web app answers."
+          }
+        }
+      },
+      "Room": {
+        "type": "object",
+        "description": "A meeting room.",
+        "required": [
+          "id",
+          "slug",
+          "title",
+          "created_by",
+          "guests_allowed",
+          "created_at",
+          "updated_at",
+          "status"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "created_by": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ends_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "guests_allowed": {
+            "type": "boolean",
+            "description": "Whether people without an account may join from the link, once someone signed in is in the call."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "link": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The link to share, `https://<domain>/meet/<slug>`: signed-in people join as themselves, others as guests.\nNull while meetings are off."
+          },
+          "participants": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "People in the call now; null when the meeting service cannot be asked.",
+            "minimum": 0
+          },
+          "slug": {
+            "type": "string",
+            "description": "The Jitsi room name."
+          },
+          "starts_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RoomStatus"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "RoomCreate": {
+        "type": "object",
+        "required": [
+          "title"
+        ],
+        "properties": {
+          "chat_channel": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A chat channel to post the link to, as the caller."
+          },
+          "chat_topic": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The topic for `chat_channel`; the title when absent."
+          },
+          "ends_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "guests_allowed": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Default true."
+          },
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The room name: 1 to 64 lowercase letters, digits, `-` and `_`. Made from the title when absent."
+          },
+          "starts_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RoomCreated": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Room"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "chat_posted": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "description": "Null without `chat_channel`."
+              }
+            }
+          }
+        ],
+        "description": "The new room, and whether its link reached chat."
+      },
+      "RoomFilter": {
+        "type": "string",
+        "description": "What `status` lists.",
+        "enum": [
+          "live",
+          "scheduled",
+          "ended"
+        ]
+      },
+      "RoomPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Room"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "RoomStatus": {
+        "type": "string",
+        "description": "Whether a room is in use, waits for its time, or is over.",
+        "enum": [
+          "open",
+          "scheduled",
+          "live",
+          "ended"
+        ]
+      },
+      "RoomUpdate": {
+        "type": "object",
+        "properties": {
+          "ends_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "A time, or null to clear it."
+          },
+          "guests_allowed": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "starts_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "A time, or null to clear it."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "ServiceState": {
+        "type": "string",
+        "description": "The meeting service as the runtime sees it.",
+        "enum": [
+          "missing",
+          "stopped",
+          "starting",
+          "ready",
+          "unknown"
+        ]
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "meet",
+      "description": "Video meetings on the bundled Jitsi Meet"
+    }
+  ]
+}

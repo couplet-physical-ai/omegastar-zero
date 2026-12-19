@@ -56,6 +56,34 @@ jobs:
       - name: check.sh
         run: scripts/check.sh "$BASE"
 
+  server:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      OMZ_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/omz_ci
+    defaults:
+      run:
+        working-directory: server
+    steps:
+      - uses: actions/checkout@v4
+      - name: PostgreSQL
+        working-directory: .
+        run: |
+          sudo apt-get update
+          sudo apt-get -y install postgresql-16
+          sudo systemctl start postgresql
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "ALTER USER postgres PASSWORD 'postgres'"
+          sudo -u postgres createdb omz_ci
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.3
+      - run: bun install --frozen-lockfile
+      - run: bun run typecheck
+      - run: bun run lint
+      # One bun test process per module plus the repository's tests/parity suite (build/test.ts).
+      - run: bun run test
+      - run: bun run build
+
   app:
     runs-on: ubuntu-24.04
     timeout-minutes: 20

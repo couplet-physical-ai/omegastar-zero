@@ -1,0 +1,4 @@
+docs revision create <id>
+  Save the page's current content as a named version
+  POST /api/v1/docs/pages/{id}/versions
+  --data <json or @file> (required)  the request body

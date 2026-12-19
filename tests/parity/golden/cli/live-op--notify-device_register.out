@@ -1,0 +1,4 @@
+notify device register
+  Register this phone for push notifications; registering a known token moves it to you
+  POST /api/v1/notify/devices
+  --data <json or @file> (required)  the request body

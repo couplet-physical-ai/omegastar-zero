@@ -1,0 +1,3 @@
+people emails <id>
+  List a person's emails, the primary one first
+  GET /api/v1/people/{id}/emails

@@ -1,0 +1,12 @@
+Setup 100%, done
+ ✓ Download service images      100%  6 images left for the K3s node to pull
+ ✓ Connect the database         100%  PostgreSQL <pg_version>, database <database> as <database>
+ ✓ Start Keycloak               100%  healthy at http://<ip>:8180/kc
+ ✓ Start Vaultwarden            100%  healthy at http://<ip>:8280/vault
+ ✓ Start Zulip                  100%  healthy at http://<ip>:80
+ ✓ Set up sign-in               100%  sign-in at <url>
+ ✓ Set up Passwords             100%  vault ready
+ ✓ Set up Chat                  100%  chat realm ready
+ ✓ Choose a domain              100%  skipped
+ ✓ Set up single sign-on        100%  skipped
+ ✓ Create the first admin       100%  admin admin@example.com

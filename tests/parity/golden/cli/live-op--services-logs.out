@@ -1,0 +1,4 @@
+services logs <id>
+  Read the last lines a service module or a built-in engine wrote (admin)
+  GET /api/v1/services/{id}/logs
+  --lines <integer>  How many lines, 200 by default and 2000 at most

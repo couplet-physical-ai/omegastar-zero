@@ -1,0 +1,3 @@
+platform apis types <slug>
+  TypeScript types of a config API's records and bodies
+  GET /api/v1/platform/apis/{slug}/types.ts

@@ -1,0 +1,3 @@
+proxmox node get <id>
+  One node with its guests, storage, disks, ZFS pools and HA state
+  GET /api/v1/proxmox/nodes/{id}

@@ -1,0 +1,4 @@
+erp bills create
+  Draft a bill from a submitted purchase order (from_po) or from a supplier and lines
+  POST /api/v1/erp/bills
+  --data <json or @file> (required)  the request body

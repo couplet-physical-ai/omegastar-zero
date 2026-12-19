@@ -1,0 +1,7 @@
+proxmox guest list
+  List virtual machines and containers
+  GET /api/v1/proxmox/guests
+  --node <string>  A node id.
+  --type <string>
+  --status <string>  `running`, `stopped` and so on.
+  --q <string>  Part of the name, the vmid or a tag.

@@ -1,0 +1,3 @@
+sign admin certificate get
+  Show the certificate completed documents are signed with
+  GET /api/v1/sign/admin/certificate

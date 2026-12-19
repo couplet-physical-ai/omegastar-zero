@@ -1,0 +1,3 @@
+connections call log
+  Read recent proxy calls
+  GET /api/v1/connections/call-log

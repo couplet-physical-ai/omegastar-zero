@@ -1,0 +1,3 @@
+tasks project <project>
+  Get a project by id or key
+  GET /api/v1/tasks/projects/{project}

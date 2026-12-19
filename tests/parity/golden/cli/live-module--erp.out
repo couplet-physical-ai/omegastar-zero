@@ -1,0 +1,67 @@
+  erp admin disable                Stop the ERP; the books stay and erp.admin_enable starts it again
+  erp admin enable                 Start the ERP again after erp.admin_disable
+  erp admin install                Install the ERP for a company; it runs in the background and erp.admin_status follows it
+  erp admin keys list              List who has an ERP key, with their permissions and ERP roles
+  erp admin keys revoke            Revoke a person's ERP key; their next call issues a new one if they still hold an erp permission
+  erp admin logs                   Read the last lines of one of the ERP's processes
+  erp admin reconfigure            Apply the address, sign-in, role map and webhooks to the ERP again
+  erp admin remove                 Remove the ERP's processes, address, sign-in and keys; the books stay for a later install
+  erp admin role map get           Show which ERP roles each erp permission gives
+  erp admin role map set           Change which ERP roles each erp permission gives; people get them at their next call
+  erp admin status                 Show whether the ERP is installed and running, and what an installation is doing
+  erp admin users sync             Turn off the ERP users of people who left or were deactivated, and revoke their keys
+  erp approvals act                Approve or reject a draft, or take another action of its approval workflow
+  erp approvals list               List purchase orders, bills and invoices waiting for approval, newest first
+  erp bills cancel                 Cancel a submitted bill; its postings are reversed
+  erp bills create                 Draft a bill from a submitted purchase order (from_po) or from a supplier and lines
+  erp bills delete                 Delete a draft bill; a submitted one is cancelled instead
+  erp bills get                    Get a bill with its lines
+  erp bills list                   List bills from suppliers, newest first, without their lines
+  erp bills pay                    Pay a submitted bill; without amount, what is outstanding
+  erp bills submit                 Submit a draft bill: it posts to the books as owed to the supplier
+  erp bills update                 Change a draft bill: bill_no, bill_date, due_date or lines
+  erp comments create              Comment on a document
+  erp comments delete              Delete a comment on a document: your own, or anyone's as an ERP admin
+  erp comments list                List the comments on a document, newest first
+  erp customers create             Add a customer
+  erp customers delete             Delete a customer no document uses; one in use answers 409 erp_linked, so disable it instead
+  erp customers get                Get a customer
+  erp customers list               List customers with what each still owes
+  erp customers update             Change a customer, or disable one; fields left out stay as they are
+  erp files list                   List the files attached to a document, newest first
+  erp info                         Describe the ERP and what the caller may do in it
+  erp invoices cancel              Cancel a submitted invoice; its postings are reversed
+  erp invoices create              Draft an invoice to a customer
+  erp invoices delete              Delete a draft invoice; a submitted one is cancelled instead
+  erp invoices get                 Get an invoice with its lines
+  erp invoices list                List invoices to customers, newest first, without their lines
+  erp invoices pay                 Record a customer's payment of a submitted invoice; without amount, what is outstanding
+  erp invoices submit              Submit a draft invoice: it posts to the books as owed by the customer
+  erp invoices update              Change a draft invoice; lines sent replace the lines it has
+  erp items create                 Add an item
+  erp items delete                 Delete an item no document or stock uses; one in use answers 409 erp_linked, so disable it instead
+  erp items get                    Get an item
+  erp items list                   List items: what the company buys and sells
+  erp items update                 Change an item; the code stays, fields left out stay as they are
+  erp links create                 Link a document to a task, chat topic or doc page
+  erp links delete                 Remove a link from a document
+  erp links list                   List the tasks, chat topics and doc pages linked to a document
+  erp payments cancel              Cancel a submitted payment; the documents it settled are owed again
+  erp payments get                 Get a payment with the documents it settles
+  erp payments list                List payments to suppliers and from customers, newest first
+  erp pos cancel                   Cancel a submitted purchase order
+  erp pos create                   Draft a purchase order; submit it to place the order
+  erp pos delete                   Delete a draft purchase order; a submitted one is cancelled instead
+  erp pos get                      Get a purchase order with its lines
+  erp pos list                     List purchase orders, newest first, without their lines
+  erp pos receive                  Record goods received against a submitted purchase order; without lines, everything still to receive
+  erp pos submit                   Submit a draft purchase order: the order is placed with the supplier
+  erp pos update                   Change a draft purchase order; lines sent replace the lines it has
+  erp reports list                 List the reports erp.reports_run runs
+  erp reports run                  Run a report for a period; without dates, the fiscal year so far
+  erp search                       Find documents, suppliers, customers and items by id or name
+  erp suppliers create             Add a supplier
+  erp suppliers delete             Delete a supplier no document uses; one in use answers 409 erp_linked, so disable it instead
+  erp suppliers get                Get a supplier
+  erp suppliers list               List suppliers with what is still owed to each
+  erp suppliers update             Change a supplier; fields left out stay as they are

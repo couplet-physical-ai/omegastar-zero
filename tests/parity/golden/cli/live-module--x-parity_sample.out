@@ -1,0 +1,7 @@
+  x parity-sample batch            Write many Parity sample records at once
+  x parity-sample create           Create a Parity sample record
+  x parity-sample delete           Delete a Parity sample record
+  x parity-sample get              Get one Parity sample record
+  x parity-sample list             List Parity sample records
+  x parity-sample query            Query Parity sample records
+  x parity-sample update           Update a Parity sample record

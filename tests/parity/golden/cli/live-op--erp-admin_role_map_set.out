@@ -1,0 +1,4 @@
+erp admin role map set
+  Change which ERP roles each erp permission gives; people get them at their next call
+  PUT /api/v1/erp/admin/role-map
+  --data <json or @file> (required)  the request body

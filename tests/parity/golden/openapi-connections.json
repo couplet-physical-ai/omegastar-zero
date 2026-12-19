@@ -1,0 +1,1265 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "omz-connections",
+    "description": "Omegastar Zero Connections module",
+    "license": {
+      "name": "Apache-2.0",
+      "identifier": "Apache-2.0"
+    },
+    "version": "<version>"
+  },
+  "paths": {
+    "/api/v1/connections": {
+      "get": {
+        "tags": [
+          "connections"
+        ],
+        "summary": "List the service catalogue and the caller's access",
+        "operationId": "connections.list",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionCatalog"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "connections"
+        ],
+        "summary": "Create a service catalogue entry",
+        "operationId": "connections.create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectionInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionSummary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/connections/call-log": {
+      "get": {
+        "tags": [
+          "connections"
+        ],
+        "summary": "Read recent proxy calls",
+        "operationId": "connections.call_log",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CallPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/connections/grants": {
+      "get": {
+        "tags": [
+          "connections"
+        ],
+        "summary": "List grants visible to the caller",
+        "operationId": "connections.grants_list",
+        "parameters": [
+          {
+            "name": "connection_slug",
+            "in": "query",
+            "description": "Filter by service slug",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GrantPage"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "connections"
+        ],
+        "summary": "Grant access directly to a person or group",
+        "operationId": "connections.grant_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrantInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessGrant"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/connections/grants/{id}": {
+      "delete": {
+        "tags": [
+          "connections"
+        ],
+        "summary": "Revoke an access grant",
+        "operationId": "connections.grant_revoke",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Grant id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Revoked"
+          }
+        }
+      }
+    },
+    "/api/v1/connections/my-access": {
+      "get": {
+        "tags": [
+          "connections"
+        ],
+        "summary": "List the caller's active service grants",
+        "operationId": "connections.my_access",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyAccessPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/connections/requests": {
+      "get": {
+        "tags": [
+          "connections"
+        ],
+        "summary": "List requests visible to the caller",
+        "operationId": "connections.requests_list",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "description": "Optional request status",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RequestPage"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "connections"
+        ],
+        "summary": "Request access to a service",
+        "operationId": "connections.request_access",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RequestInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessRequest"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/connections/requests/{id}": {
+      "delete": {
+        "tags": [
+          "connections"
+        ],
+        "summary": "Withdraw your own pending access request",
+        "description": "Only the person who asked, and only while the request is pending: a decided request answers 409 request_already_decided. Anyone else gets 404.",
+        "operationId": "connections.request_withdraw",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Request id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Withdrawn"
+          }
+        }
+      }
+    },
+    "/api/v1/connections/requests/{id}/approve": {
+      "post": {
+        "tags": [
+          "connections"
+        ],
+        "summary": "Approve an access request and create its grant",
+        "operationId": "connections.request_approve",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Request id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApprovalInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessRequest"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/connections/requests/{id}/deny": {
+      "post": {
+        "tags": [
+          "connections"
+        ],
+        "summary": "Deny an access request",
+        "operationId": "connections.request_deny",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Request id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccessRequest"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/connections/{slug}": {
+      "get": {
+        "tags": [
+          "connections"
+        ],
+        "summary": "Get service metadata without its secret",
+        "operationId": "connections.get",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Service slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionSummary"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "connections"
+        ],
+        "summary": "Update service metadata",
+        "operationId": "connections.update",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Service slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ConnectionInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectionSummary"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "connections"
+        ],
+        "summary": "Delete a service from the catalogue",
+        "operationId": "connections.delete",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Service slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          }
+        }
+      }
+    },
+    "/api/v1/connections/{slug}/approvers": {
+      "get": {
+        "tags": [
+          "connections"
+        ],
+        "summary": "List people and groups allowed to approve requests",
+        "operationId": "connections.approvers_list",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Service slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApproverPage"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "connections"
+        ],
+        "summary": "Replace the approvers for a service",
+        "operationId": "connections.approvers_set",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Service slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApproverSet"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApproverPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/connections/{slug}/proxy": {
+      "get": {
+        "tags": [
+          "connections"
+        ],
+        "summary": "Proxy a request to a service root",
+        "operationId": "connections.proxy_root",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Service slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Upstream response"
+          }
+        }
+      }
+    },
+    "/api/v1/connections/{slug}/proxy-call": {
+      "post": {
+        "tags": [
+          "connections"
+        ],
+        "summary": "Call a service with the requested method and path",
+        "operationId": "connections.proxy",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Service slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProxyCallInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Upstream response"
+          }
+        }
+      }
+    },
+    "/api/v1/connections/{slug}/proxy/{path}": {
+      "get": {
+        "tags": [
+          "connections"
+        ],
+        "summary": "Proxy a request to a service path",
+        "operationId": "connections.proxy_path",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Service slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "in": "path",
+            "description": "Path relative to the upstream base URL",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Upstream response"
+          }
+        }
+      }
+    },
+    "/api/v1/connections/{slug}/secret": {
+      "put": {
+        "tags": [
+          "connections"
+        ],
+        "summary": "Replace the encrypted upstream secret",
+        "operationId": "connections.secret_set",
+        "parameters": [
+          {
+            "name": "slug",
+            "in": "path",
+            "description": "Service slug",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecretInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecretResult"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AccessGrant": {
+        "type": "object",
+        "required": [
+          "id",
+          "connection_id",
+          "connection_slug",
+          "target_kind",
+          "target_id",
+          "level",
+          "created_at",
+          "can_revoke"
+        ],
+        "properties": {
+          "can_revoke": {
+            "type": "boolean"
+          },
+          "connection_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "connection_slug": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "level": {
+            "$ref": "#/components/schemas/AccessLevel"
+          },
+          "revoked_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "target_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "target_kind": {
+            "$ref": "#/components/schemas/TargetKind"
+          }
+        }
+      },
+      "AccessLevel": {
+        "type": "string",
+        "enum": [
+          "read",
+          "write"
+        ]
+      },
+      "AccessRequest": {
+        "type": "object",
+        "required": [
+          "id",
+          "requester",
+          "connection_id",
+          "connection_slug",
+          "level",
+          "reason",
+          "status",
+          "created_at",
+          "can_decide",
+          "can_withdraw"
+        ],
+        "properties": {
+          "can_decide": {
+            "type": "boolean"
+          },
+          "can_withdraw": {
+            "type": "boolean",
+            "description": "The caller made it and it is still pending, so they may withdraw it."
+          },
+          "connection_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "connection_slug": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "decided_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "decided_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "level": {
+            "$ref": "#/components/schemas/AccessLevel"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requester": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string"
+          }
+        }
+      },
+      "ApprovalInput": {
+        "type": "object",
+        "properties": {
+          "expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "level": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AccessLevel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "Approver": {
+        "type": "object",
+        "required": [
+          "target_kind",
+          "target_id"
+        ],
+        "properties": {
+          "target_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "target_kind": {
+            "$ref": "#/components/schemas/TargetKind"
+          }
+        }
+      },
+      "ApproverPage": {
+        "type": "object",
+        "description": "Approvers of a service, in the list shape `{items, next_cursor}`; `next_cursor` is always null.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Approver"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ApproverSet": {
+        "type": "object",
+        "required": [
+          "people",
+          "groups"
+        ],
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
+      "AuthKind": {
+        "type": "string",
+        "enum": [
+          "bearer",
+          "header",
+          "basic",
+          "query",
+          "none"
+        ]
+      },
+      "CallEntry": {
+        "type": "object",
+        "required": [
+          "actor_id",
+          "connection_slug",
+          "method",
+          "path",
+          "status",
+          "duration_ms",
+          "created_at"
+        ],
+        "properties": {
+          "actor_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "connection_slug": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "duration_ms": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "method": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "status": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          }
+        }
+      },
+      "CallPage": {
+        "type": "object",
+        "description": "Recent proxy calls, newest first; `next_cursor` is always null.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CallEntry"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ConnectionCatalog": {
+        "type": "object",
+        "required": [
+          "items",
+          "can_admin"
+        ],
+        "properties": {
+          "can_admin": {
+            "type": "boolean"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectionSummary"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The whole catalogue comes in one answer, so this is always null."
+          }
+        }
+      },
+      "ConnectionInput": {
+        "type": "object",
+        "required": [
+          "name",
+          "slug",
+          "description",
+          "base_url",
+          "auth_kind"
+        ],
+        "properties": {
+          "auth_kind": {
+            "$ref": "#/components/schemas/AuthKind"
+          },
+          "auth_parameter": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "base_url": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "slug": {
+            "type": "string"
+          }
+        }
+      },
+      "ConnectionSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "slug",
+          "description",
+          "base_url",
+          "auth_kind",
+          "secret_set"
+        ],
+        "properties": {
+          "auth_kind": {
+            "$ref": "#/components/schemas/AuthKind"
+          },
+          "auth_parameter": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "base_url": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "my_access": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AccessLevel"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "secret_set": {
+            "type": "boolean"
+          },
+          "slug": {
+            "type": "string"
+          }
+        }
+      },
+      "GrantInput": {
+        "type": "object",
+        "required": [
+          "connection_slug",
+          "target_kind",
+          "target_id",
+          "level"
+        ],
+        "properties": {
+          "connection_slug": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "level": {
+            "$ref": "#/components/schemas/AccessLevel"
+          },
+          "target_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "target_kind": {
+            "$ref": "#/components/schemas/TargetKind"
+          }
+        }
+      },
+      "GrantPage": {
+        "type": "object",
+        "description": "Visible access grants, newest first; `next_cursor` is always null.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccessGrant"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "MyAccess": {
+        "type": "object",
+        "required": [
+          "connection_id",
+          "connection_slug",
+          "connection_name",
+          "level"
+        ],
+        "properties": {
+          "connection_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "connection_name": {
+            "type": "string"
+          },
+          "connection_slug": {
+            "type": "string"
+          },
+          "expires_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "level": {
+            "$ref": "#/components/schemas/AccessLevel"
+          }
+        }
+      },
+      "MyAccessPage": {
+        "type": "object",
+        "description": "The caller's active access per service; `next_cursor` is always null.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MyAccess"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ProxyCallInput": {
+        "type": "object",
+        "required": [
+          "method",
+          "path"
+        ],
+        "properties": {
+          "body": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "content_type": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "method": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "query": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "RequestFilter": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "RequestInput": {
+        "type": "object",
+        "required": [
+          "connection_slug",
+          "level",
+          "reason"
+        ],
+        "properties": {
+          "connection_slug": {
+            "type": "string"
+          },
+          "level": {
+            "$ref": "#/components/schemas/AccessLevel"
+          },
+          "reason": {
+            "type": "string"
+          }
+        }
+      },
+      "RequestPage": {
+        "type": "object",
+        "description": "Visible access requests, newest first; `next_cursor` is always null.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AccessRequest"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "SecretInput": {
+        "type": "object",
+        "required": [
+          "secret"
+        ],
+        "properties": {
+          "secret": {
+            "type": "string"
+          }
+        }
+      },
+      "SecretResult": {
+        "type": "object",
+        "required": [
+          "secret_set"
+        ],
+        "properties": {
+          "secret_set": {
+            "type": "boolean"
+          }
+        }
+      },
+      "TargetKind": {
+        "type": "string",
+        "enum": [
+          "person",
+          "group"
+        ]
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "connections",
+      "description": "Service access catalogue and proxy"
+    }
+  ]
+}

@@ -1,0 +1,3 @@
+ui sidebar get
+  Show the sidebar layout that applies to you, and whether it is your own, the server default or the built-in one
+  GET /api/v1/ui/sidebar

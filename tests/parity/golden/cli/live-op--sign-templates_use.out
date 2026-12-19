@@ -1,0 +1,4 @@
+sign templates use <id>
+  Make a document from a template
+  POST /api/v1/sign/templates/{id}/use
+  --data <json or @file> (required)  the request body

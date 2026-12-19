@@ -1,0 +1,3 @@
+platform apis get <slug>
+  Get a config API's spec
+  GET /api/v1/platform/apis/{slug}

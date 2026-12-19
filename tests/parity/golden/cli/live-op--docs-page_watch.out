@@ -1,0 +1,3 @@
+docs page watch <id>
+  Watch a page
+  PUT /api/v1/docs/pages/{id}/watch

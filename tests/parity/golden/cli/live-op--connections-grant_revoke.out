@@ -1,0 +1,3 @@
+connections grant revoke <id>
+  Revoke an access grant
+  DELETE /api/v1/connections/grants/{id}

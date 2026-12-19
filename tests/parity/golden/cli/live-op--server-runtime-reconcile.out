@@ -1,0 +1,3 @@
+server runtime reconcile
+  Apply the current settings and pinned images to every bundled service (admin)
+  POST /api/v1/server/runtime/reconcile

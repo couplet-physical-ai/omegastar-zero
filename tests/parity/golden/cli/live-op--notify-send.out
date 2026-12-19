@@ -1,0 +1,4 @@
+notify send
+  Send a notification to people's inboxes and phones (notify:send, which service modules hold)
+  POST /api/v1/notify/send
+  --data <json or @file> (required)  the request body

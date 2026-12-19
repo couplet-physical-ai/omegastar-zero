@@ -1,0 +1,9 @@
+  platform apis create             Create a config API and its table
+  platform apis delete             Archive a config API (keeps its records), or purge it with ?mode=purge (admin; drops its table)
+  platform apis get                Get a config API's spec
+  platform apis list               List config APIs, archived ones included
+  platform apis openapi            The OpenAPI document of a config API's routes
+  platform apis revisions          List the saved revisions of a config API, newest first
+  platform apis types              TypeScript types of a config API's records and bodies
+  platform apis update             Save a new revision of a config API's spec and migrate its table (restores an archived API)
+  platform apis validate           Check a spec and show the table changes saving it would make, without saving

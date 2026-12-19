@@ -1,0 +1,4 @@
+connections grant create
+  Grant access directly to a person or group
+  POST /api/v1/connections/grants
+  --data <json or @file> (required)  the request body

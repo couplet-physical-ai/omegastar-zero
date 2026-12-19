@@ -1,0 +1,3 @@
+server runtime restart <service>
+  Replace one bundled service with a fresh container or pod, keeping its data (admin)
+  POST /api/v1/server/runtime/services/{service}/restart

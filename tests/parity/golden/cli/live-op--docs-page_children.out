@@ -1,0 +1,5 @@
+docs page children <id>
+  List a page's children in sibling order
+  GET /api/v1/docs/pages/{id}/children
+  --limit <integer>  Page size, 1 to 200 (default 50).
+  --cursor <string>  The `next_cursor` of the previous answer.

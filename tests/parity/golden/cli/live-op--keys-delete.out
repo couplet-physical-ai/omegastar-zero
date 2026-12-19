@@ -1,0 +1,3 @@
+keys delete <id>
+  Revoke an API key
+  DELETE /api/keys/{id}

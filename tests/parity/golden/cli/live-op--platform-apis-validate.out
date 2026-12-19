@@ -1,0 +1,4 @@
+platform apis validate
+  Check a spec and show the table changes saving it would make, without saving
+  POST /api/v1/platform/apis/_validate
+  --data <json or @file> (required)  the request body

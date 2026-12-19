@@ -1,0 +1,3 @@
+proxmox events
+  Stream live Proxmox changes as server-sent events
+  GET /api/v1/proxmox/events

@@ -1,0 +1,6 @@
+docs page get <id>
+  Get a page with its content as JSON, Markdown, HTML or text
+  GET /api/v1/docs/pages/{id}
+  --format <string>  json (default) | markdown | html | text | none
+  --visit <boolean>  false = do not record a visit.
+  --block <string>  Only this block (a heading: its whole section).

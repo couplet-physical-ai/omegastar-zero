@@ -1,0 +1,6 @@
+erp search
+  Find documents, suppliers, customers and items by id or name
+  GET /api/v1/erp/search
+  --q <string> (required)  Matches ids and names.
+  --types <string>  Comma-separated document types, such as `bill,supplier`; every type when absent.
+  --limit <integer>  At most this many hits of each type; 10 when absent, at most 50.

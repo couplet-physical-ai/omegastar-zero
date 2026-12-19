@@ -1,0 +1,4 @@
+erp suppliers update <id>
+  Change a supplier; fields left out stay as they are
+  PATCH /api/v1/erp/suppliers/{id}
+  --data <json or @file> (required)  the request body

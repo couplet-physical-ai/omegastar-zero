@@ -1,0 +1,4 @@
+people email add <id>
+  Add a secondary email that also signs in
+  POST /api/v1/people/{id}/emails
+  --data <json or @file> (required)  the request body

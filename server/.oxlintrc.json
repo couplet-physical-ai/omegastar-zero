@@ -1,0 +1,5 @@
+{
+  "plugins": ["typescript", "unicorn"],
+  "categories": { "correctness": "error", "suspicious": "error" },
+  "rules": {}
+}

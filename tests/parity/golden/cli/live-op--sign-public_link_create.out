@@ -1,0 +1,4 @@
+sign public link create <id>
+  Make a public 'anyone with the link can sign' link
+  POST /api/v1/sign/templates/{id}/public-link
+  --data <json or @file> (required)  the request body

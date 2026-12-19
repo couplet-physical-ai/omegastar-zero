@@ -1,0 +1,3 @@
+erp admin disable
+  Stop the ERP; the books stay and erp.admin_enable starts it again
+  POST /api/v1/erp/admin/disable

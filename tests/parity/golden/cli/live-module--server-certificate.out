@@ -1,0 +1,14 @@
+Use your own certificate instead of Let's Encrypt, or stop using it
+
+Usage: omzero server certificate [OPTIONS] <COMMAND>
+
+Commands:
+  set            Use your own certificate for the DNS names it covers
+  remove         Stop using the uploaded certificate
+  rotate-pinned  Replace the pinned self-signed certificate; every paired client must pin the new fingerprint
+  help           Print this message or the help of the given subcommand(s)
+
+Options:
+      --json   Print raw JSON answers instead of tables
+      --local  Local root access to the server on this machine; automatic for root there
+  -h, --help   Print help

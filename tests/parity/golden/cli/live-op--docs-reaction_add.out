@@ -1,0 +1,4 @@
+docs reaction add
+  React to a page or comment with an emoji
+  PUT /api/v1/docs/reactions
+  --data <json or @file> (required)  the request body

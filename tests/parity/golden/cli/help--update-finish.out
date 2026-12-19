@@ -1,0 +1,9 @@
+The server update unit's step: switch to the downloaded release, restart, check, roll back
+
+Usage: omzero update-finish [OPTIONS] --job <JOB>
+
+Options:
+      --job <JOB>  The update job the server wrote
+      --json       Print raw JSON answers instead of tables
+      --local      Local root access to the server on this machine; automatic for root there
+  -h, --help       Print help

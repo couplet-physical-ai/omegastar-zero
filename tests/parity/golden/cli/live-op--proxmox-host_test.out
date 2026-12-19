@@ -1,0 +1,3 @@
+proxmox host test <id>
+  Check that the daemon reaches a host with its token and pin
+  POST /api/v1/proxmox/hosts/{id}/test

@@ -1,0 +1,6 @@
+error: loading <home>/server.toml: invalid config file <home>/server.toml: TOML parse error at line 1, column 10
+  |
+1 | listen = "not an address"
+  |          ^^^^^^^^^^^^^^^^
+invalid socket address syntax
+

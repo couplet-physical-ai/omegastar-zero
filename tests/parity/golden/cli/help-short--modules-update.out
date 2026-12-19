@@ -1,0 +1,12 @@
+Redeploy a service module; give a new manifest file, URL or image, or read its source again
+
+Usage: omzero modules update [OPTIONS] <ID> [SOURCE]
+
+Arguments:
+  <ID>      
+  [SOURCE]  
+
+Options:
+      --json   Print raw JSON answers instead of tables
+      --local  Local root access to the server on this machine; automatic for root there
+  -h, --help   Print help

@@ -1,0 +1,3 @@
+people invite revoke <id>
+  Withdraw a person's waiting invite link
+  DELETE /api/v1/people/{id}/invite

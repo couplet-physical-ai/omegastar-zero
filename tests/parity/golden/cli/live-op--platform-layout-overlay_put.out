@@ -1,0 +1,4 @@
+platform layout overlay put <slug>
+  Create or replace an org or audience overlay (admin)
+  PUT /api/v1/platform/layout/overlays/{slug}
+  --data <json or @file> (required)  the request body

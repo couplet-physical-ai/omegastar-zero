@@ -1,0 +1,3 @@
+tasks admin status
+  Show how the task engine is doing (admin)
+  GET /api/v1/tasks/admin/status

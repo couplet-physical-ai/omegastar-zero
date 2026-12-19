@@ -1,0 +1,3 @@
+docs space access get <key>
+  Read who can open a space
+  GET /api/v1/docs/spaces/{key}/access

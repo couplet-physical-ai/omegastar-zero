@@ -1,0 +1,910 @@
+{
+  "components": {
+    "schemas": {
+      "XParitySample": {
+        "description": "Parity sample — Every field kind a config API has, for the parity checks.",
+        "properties": {
+          "active": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "code": {
+            "description": "Code",
+            "readOnly": true,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "created_by": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "due": {
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "extra": {
+            "description": "Free-form JSON.",
+            "type": [
+              "object",
+              "array",
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "description": "Name — Shown as the record's title.",
+            "maxLength": 120,
+            "type": "string"
+          },
+          "notes": {
+            "maxLength": 2000,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "owner": {
+            "description": "The id of a person.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parent": {
+            "description": "Parent",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "price": {
+            "minimum": 0,
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "quantity": {
+            "format": "int64",
+            "maximum": 1000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "seen_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "active",
+              "retired"
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tags": {
+            "items": {
+              "maxLength": 40,
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          },
+          "updated_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "updated_by": {
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "created_at",
+          "created_by",
+          "id",
+          "updated_at",
+          "updated_by",
+          "active",
+          "code",
+          "due",
+          "extra",
+          "name",
+          "notes",
+          "owner",
+          "parent",
+          "price",
+          "quantity",
+          "seen_at",
+          "status",
+          "tags"
+        ],
+        "type": "object"
+      },
+      "XParitySampleNew": {
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "due": {
+            "format": "date",
+            "type": "string"
+          },
+          "extra": {
+            "description": "Free-form JSON.",
+            "type": [
+              "object",
+              "array",
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "id": {
+            "description": "A version 7 UUID; the server picks one when absent.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "name": {
+            "description": "Name — Shown as the record's title.",
+            "maxLength": 120,
+            "type": "string"
+          },
+          "notes": {
+            "maxLength": 2000,
+            "type": "string"
+          },
+          "owner": {
+            "description": "The id of a person.",
+            "format": "uuid",
+            "type": "string"
+          },
+          "parent": {
+            "description": "Parent",
+            "format": "uuid",
+            "type": "string"
+          },
+          "price": {
+            "minimum": 0,
+            "type": "number"
+          },
+          "quantity": {
+            "format": "int64",
+            "maximum": 1000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "seen_at": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "active",
+              "retired"
+            ],
+            "type": "string"
+          },
+          "tags": {
+            "items": {
+              "maxLength": 40,
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "type": "object"
+      },
+      "XParitySamplePatch": {
+        "properties": {
+          "active": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "due": {
+            "format": "date",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "extra": {
+            "description": "Free-form JSON.",
+            "type": [
+              "object",
+              "array",
+              "string",
+              "number",
+              "boolean",
+              "null"
+            ]
+          },
+          "name": {
+            "description": "Name — Shown as the record's title.",
+            "maxLength": 120,
+            "type": "string"
+          },
+          "notes": {
+            "maxLength": 2000,
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "owner": {
+            "description": "The id of a person.",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "parent": {
+            "description": "Parent",
+            "format": "uuid",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "price": {
+            "minimum": 0,
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "quantity": {
+            "format": "int64",
+            "maximum": 1000,
+            "minimum": 0,
+            "type": "integer"
+          },
+          "seen_at": {
+            "format": "date-time",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "enum": [
+              "draft",
+              "active",
+              "retired"
+            ],
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tags": {
+            "items": {
+              "maxLength": 40,
+              "type": "string"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
+      }
+    }
+  },
+  "info": {
+    "title": "Omegastar Zero config APIs",
+    "version": "<version>"
+  },
+  "openapi": "3.1.0",
+  "paths": {
+    "/api/v1/x/parity-sample": {
+      "get": {
+        "description": "Newest first. Filter by equality with ?<field>=<value> on active, code, due, name, notes, owner, parent, price, quantity, seen_at, status; sort with ?sort=<field> or ?sort=-<field>; search text with ?q=.",
+        "operationId": "x.parity-sample.list",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "maximum": 200,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "cursor",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "A field, or -field for descending.",
+            "in": "query",
+            "name": "sort",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Case-insensitive text search.",
+            "in": "query",
+            "name": "q",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "active",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "in": "query",
+            "name": "code",
+            "required": false,
+            "schema": {
+              "readOnly": true,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "due",
+            "required": false,
+            "schema": {
+              "format": "date",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "name",
+            "required": false,
+            "schema": {
+              "maxLength": 120,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "notes",
+            "required": false,
+            "schema": {
+              "maxLength": 2000,
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "owner",
+            "required": false,
+            "schema": {
+              "description": "The id of a person.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "parent",
+            "required": false,
+            "schema": {
+              "description": "The id of a parity-sample record.",
+              "format": "uuid",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "price",
+            "required": false,
+            "schema": {
+              "minimum": 0,
+              "type": "number"
+            }
+          },
+          {
+            "in": "query",
+            "name": "quantity",
+            "required": false,
+            "schema": {
+              "format": "int64",
+              "maximum": 1000,
+              "minimum": 0,
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "seen_at",
+            "required": false,
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "status",
+            "required": false,
+            "schema": {
+              "enum": [
+                "draft",
+                "active",
+                "retired"
+              ],
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "$ref": "#/components/schemas/XParitySample"
+                      },
+                      "type": "array"
+                    },
+                    "next_cursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "next_cursor"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of records"
+          },
+          "default": {
+            "description": "Error: {\"error\": {\"code\", \"message\", \"hint\"}}"
+          }
+        },
+        "summary": "List Parity sample records",
+        "tags": [
+          "x.parity-sample"
+        ]
+      },
+      "post": {
+        "description": "Rules: unique name_unique (name); never changes once set: code; status starts as draft; status moves only active → retired, draft → active, draft → retired; code is assigned by the server as PS-{n}.",
+        "operationId": "x.parity-sample.create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/XParitySampleNew"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/XParitySample"
+                }
+              }
+            },
+            "description": "The new record"
+          },
+          "default": {
+            "description": "Error: {\"error\": {\"code\", \"message\", \"hint\"}}"
+          }
+        },
+        "summary": "Create a Parity sample record",
+        "tags": [
+          "x.parity-sample"
+        ]
+      }
+    },
+    "/api/v1/x/parity-sample/_batch": {
+      "post": {
+        "description": "Runs 1-100 ops in one transaction: all succeed or none does. Rules: unique name_unique (name); never changes once set: code; status starts as draft; status moves only active → retired, draft → active, draft → retired; code is assigned by the server as PS-{n}.",
+        "operationId": "x.parity-sample.batch",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "note": {
+                    "type": "string"
+                  },
+                  "ops": {
+                    "items": {
+                      "oneOf": [
+                        {
+                          "properties": {
+                            "data": {
+                              "$ref": "#/components/schemas/XParitySampleNew"
+                            },
+                            "op": {
+                              "enum": [
+                                "create"
+                              ],
+                              "type": "string"
+                            },
+                            "ref": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "op",
+                            "data"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "properties": {
+                            "expect": {
+                              "description": "Field values the stored record must have.",
+                              "type": "object"
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "op": {
+                              "enum": [
+                                "update"
+                              ],
+                              "type": "string"
+                            },
+                            "patch": {
+                              "$ref": "#/components/schemas/XParitySamplePatch"
+                            }
+                          },
+                          "required": [
+                            "op",
+                            "id",
+                            "patch"
+                          ],
+                          "type": "object"
+                        },
+                        {
+                          "properties": {
+                            "expect": {
+                              "description": "Field values the stored record must have.",
+                              "type": "object"
+                            },
+                            "id": {
+                              "type": "string"
+                            },
+                            "op": {
+                              "enum": [
+                                "delete"
+                              ],
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "op",
+                            "id"
+                          ],
+                          "type": "object"
+                        }
+                      ]
+                    },
+                    "maxItems": 100,
+                    "minItems": 1,
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "ops"
+                ],
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "results": {
+                      "items": {
+                        "properties": {
+                          "item": {
+                            "oneOf": [
+                              {
+                                "$ref": "#/components/schemas/XParitySample"
+                              },
+                              {
+                                "type": "null"
+                              }
+                            ]
+                          },
+                          "op": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "op",
+                          "item"
+                        ],
+                        "type": "object"
+                      },
+                      "type": "array"
+                    }
+                  },
+                  "required": [
+                    "results"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "One result per op"
+          },
+          "default": {
+            "description": "Error: {\"error\": {\"code\", \"message\", \"hint\"}}"
+          }
+        },
+        "summary": "Write many Parity sample records at once",
+        "tags": [
+          "x.parity-sample"
+        ]
+      }
+    },
+    "/api/v1/x/parity-sample/_query": {
+      "post": {
+        "description": "Conditions are ANDed; the page continues with next_cursor.",
+        "operationId": "x.parity-sample.query",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "properties": {
+                  "cursor": {
+                    "type": "string"
+                  },
+                  "limit": {
+                    "maximum": 200,
+                    "minimum": 1,
+                    "type": "integer"
+                  },
+                  "q": {
+                    "type": "string"
+                  },
+                  "sort": {
+                    "type": "string"
+                  },
+                  "where": {
+                    "items": {
+                      "properties": {
+                        "field": {
+                          "type": "string"
+                        },
+                        "op": {
+                          "enum": [
+                            "eq",
+                            "ne",
+                            "lt",
+                            "lte",
+                            "gt",
+                            "gte",
+                            "in",
+                            "contains",
+                            "starts_with",
+                            "is_null",
+                            "not_null"
+                          ],
+                          "type": "string"
+                        },
+                        "value": {
+                          "description": "The operand; an array for in.",
+                          "type": [
+                            "object",
+                            "array",
+                            "string",
+                            "number",
+                            "boolean",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "field",
+                        "op"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  }
+                },
+                "type": "object"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "properties": {
+                    "items": {
+                      "items": {
+                        "$ref": "#/components/schemas/XParitySample"
+                      },
+                      "type": "array"
+                    },
+                    "next_cursor": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "items",
+                    "next_cursor"
+                  ],
+                  "type": "object"
+                }
+              }
+            },
+            "description": "A page of records"
+          },
+          "default": {
+            "description": "Error: {\"error\": {\"code\", \"message\", \"hint\"}}"
+          }
+        },
+        "summary": "Query Parity sample records",
+        "tags": [
+          "x.parity-sample"
+        ]
+      }
+    },
+    "/api/v1/x/parity-sample/{id}": {
+      "delete": {
+        "description": "Rules: unique name_unique (name); never changes once set: code; status starts as draft; status moves only active → retired, draft → active, draft → retired; code is assigned by the server as PS-{n}.",
+        "operationId": "x.parity-sample.delete",
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "default": {
+            "description": "Error: {\"error\": {\"code\", \"message\", \"hint\"}}"
+          }
+        },
+        "summary": "Delete a Parity sample record",
+        "tags": [
+          "x.parity-sample"
+        ]
+      },
+      "get": {
+        "description": "",
+        "operationId": "x.parity-sample.get",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/XParitySample"
+                }
+              }
+            },
+            "description": "The record"
+          },
+          "default": {
+            "description": "Error: {\"error\": {\"code\", \"message\", \"hint\"}}"
+          }
+        },
+        "summary": "Get one Parity sample record",
+        "tags": [
+          "x.parity-sample"
+        ]
+      },
+      "parameters": [
+        {
+          "in": "path",
+          "name": "id",
+          "required": true,
+          "schema": {
+            "format": "uuid",
+            "type": "string"
+          }
+        }
+      ],
+      "patch": {
+        "description": "Sets the given fields; null clears an optional one. Rules: unique name_unique (name); never changes once set: code; status starts as draft; status moves only active → retired, draft → active, draft → retired; code is assigned by the server as PS-{n}.",
+        "operationId": "x.parity-sample.update",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/XParitySamplePatch"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/XParitySample"
+                }
+              }
+            },
+            "description": "The record"
+          },
+          "default": {
+            "description": "Error: {\"error\": {\"code\", \"message\", \"hint\"}}"
+          }
+        },
+        "summary": "Update a Parity sample record",
+        "tags": [
+          "x.parity-sample"
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,1927 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "omz-people",
+    "description": "Omegastar Zero People module",
+    "license": {
+      "name": "Apache-2.0",
+      "identifier": "Apache-2.0"
+    },
+    "version": "<version>"
+  },
+  "paths": {
+    "/api/v1/people": {
+      "get": {
+        "tags": [
+          "people"
+        ],
+        "summary": "List people with search, filters, and keyset paging",
+        "operationId": "people.list",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "team_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "department_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "manager_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "active",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of people",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonPage"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Create an identity account and directory profile",
+        "description": "Without `password` the person is invited: the answer's `invite_link.url` is one link that signs them in once and makes them choose a password. `invite` sets how long it works and whether they may change the email.",
+        "operationId": "people.create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreatePerson"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The created person, with the invite link when invited",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CreatedPerson"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "email_taken: the email is already a person's"
+          }
+        }
+      }
+    },
+    "/api/v1/people/departments": {
+      "get": {
+        "tags": [
+          "people"
+        ],
+        "summary": "List departments from identity groups",
+        "operationId": "people.departments_list",
+        "responses": {
+          "200": {
+            "description": "Departments",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupPage"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Create a department identity group and metadata row",
+        "operationId": "people.departments_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DepartmentWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created department",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupSummary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/people/departments/{id}": {
+      "delete": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Delete a department group and metadata row",
+        "operationId": "people.departments_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Department group id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Department deleted"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Update department description and lead",
+        "operationId": "people.departments_update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Department group id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupMetadataUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated department",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupSummary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/people/invites/accept": {
+      "post": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Sign in with an invite link and choose a password (no sign-in needed)",
+        "description": "Without `new_password` the answer is 403 `password_change_required`, as `auth.login` answers a temporary password. With it the person's password is set, the link is used up and the answer is a session, as `auth.login` gives.",
+        "operationId": "people.invite_accept",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptInvite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Signed in",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginAnswer"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The one-time password does not match the link"
+          },
+          "403": {
+            "description": "password_change_required"
+          },
+          "409": {
+            "description": "email_taken"
+          },
+          "410": {
+            "description": "invite_used, invite_expired or invite_revoked"
+          }
+        }
+      }
+    },
+    "/api/v1/people/invites/open": {
+      "post": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Read an invite link (no sign-in needed)",
+        "description": "What the `/join/<token>` page shows: the person's name and email, whether they may change the email, and the link's one-time password for `people.invite_accept`.",
+        "operationId": "people.invite_open",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InviteToken"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InviteView"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No invite has this token"
+          },
+          "410": {
+            "description": "invite_used, invite_expired or invite_revoked"
+          }
+        },
+        "x-omz-read-only": true
+      }
+    },
+    "/api/v1/people/org-chart": {
+      "get": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Get the active people tree from manager links",
+        "operationId": "people.org_chart",
+        "responses": {
+          "200": {
+            "description": "Org chart roots",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OrgChart"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/people/teams": {
+      "get": {
+        "tags": [
+          "people"
+        ],
+        "summary": "List teams from identity groups",
+        "operationId": "people.teams_list",
+        "responses": {
+          "200": {
+            "description": "Teams",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupPage"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Create a team identity group and metadata row",
+        "operationId": "people.teams_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TeamWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created team",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupSummary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/people/teams/{team_id}": {
+      "delete": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Delete a team group and metadata row",
+        "operationId": "people.teams_delete",
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "description": "Team group id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Team deleted"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Update team description and lead",
+        "operationId": "people.teams_update",
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "description": "Team group id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GroupMetadataUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated team",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/GroupSummary"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/people/teams/{team_id}/members": {
+      "get": {
+        "tags": [
+          "people"
+        ],
+        "summary": "List active members of a team",
+        "operationId": "people.team_members",
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "description": "Team group id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Team members",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TeamMembers"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/people/teams/{team_id}/members/{person_id}": {
+      "put": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Add a person to a team",
+        "operationId": "people.team_member_add",
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "description": "Team group id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "person_id",
+            "in": "path",
+            "description": "Identity user id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Member added"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Remove a person from a team",
+        "operationId": "people.team_member_remove",
+        "parameters": [
+          {
+            "name": "team_id",
+            "in": "path",
+            "description": "Team group id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "person_id",
+            "in": "path",
+            "description": "Identity user id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Member removed"
+          }
+        }
+      }
+    },
+    "/api/v1/people/{id}": {
+      "get": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Get a person by identity id",
+        "operationId": "people.get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Identity user id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The person",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Person"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Person not found"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Delete a person, their account and their bundled service accounts",
+        "description": "For good: the identity account, the chat and vault accounts, the profile with its emails, invites, photo and team and department places. Reports keep a blank manager. Pages, comments and other things the person made stay and show a deleted user as their author. An active person can be deleted without being deactivated first.",
+        "operationId": "people.delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Person id or one of their emails",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Person deleted"
+          },
+          "404": {
+            "description": "Person not found"
+          },
+          "409": {
+            "description": "self: you cannot delete yourself; last_admin: the last active admin"
+          }
+        },
+        "x-omz-destructive": true
+      },
+      "patch": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Update a person or the caller's own profile",
+        "operationId": "people.update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Identity user id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdatePerson"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The updated person",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Person"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/people/{id}/deactivate": {
+      "post": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Deactivate a person and bundled service accounts",
+        "operationId": "people.deactivate",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Identity user id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Person deactivated"
+          }
+        }
+      }
+    },
+    "/api/v1/people/{id}/emails": {
+      "get": {
+        "tags": [
+          "people"
+        ],
+        "summary": "List a person's emails, the primary one first",
+        "operationId": "people.emails",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Person id or one of their emails",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonEmails"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Add a secondary email that also signs in",
+        "operationId": "people.email_add",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Person id or one of their emails",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EmailWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The person's emails",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonEmails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "email_taken: the email is already a person's"
+          }
+        }
+      }
+    },
+    "/api/v1/people/{id}/emails/{email}": {
+      "delete": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Remove a secondary email",
+        "operationId": "people.email_remove",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Person id or one of their emails",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "email",
+            "in": "path",
+            "description": "The secondary email to remove",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The person's emails",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonEmails"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "primary_email: make another email primary first"
+          }
+        }
+      }
+    },
+    "/api/v1/people/{id}/emails/{email}/primary": {
+      "post": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Make a secondary email the primary one",
+        "description": "The primary email is the one notifications, the ERP and Sign use, and the account's username. The old primary email stays as a secondary one.",
+        "operationId": "people.email_primary",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Person id or one of their emails",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "email",
+            "in": "path",
+            "description": "One of the person's secondary emails",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The person's emails",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonEmails"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/people/{id}/invite": {
+      "post": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Make a new invite link for a person who has not joined",
+        "description": "Answers one link, `https://<server>/join/<token>`, that signs the person in once and makes them choose their own password. Any earlier link of theirs stops working. The link is shown only here.",
+        "operationId": "people.invite",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Person id or one of their emails",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "expires_in_days",
+            "in": "query",
+            "description": "Days the link works, 1 to 30; 7 when left out.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "email_editable",
+            "in": "query",
+            "description": "Whether the person may change the email on the invite page; false when left out.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "The new link",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/IssuedInvite"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "already_joined or person_inactive"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Withdraw a person's waiting invite link",
+        "operationId": "people.invite_revoke",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Person id or one of their emails",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The link no longer works"
+          },
+          "404": {
+            "description": "No waiting link"
+          }
+        }
+      }
+    },
+    "/api/v1/people/{id}/photo": {
+      "get": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Get a stored photo or generated initials",
+        "operationId": "people.photo_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Identity user id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Photo data with ETag and cache headers",
+            "content": {
+              "image/*": {}
+            }
+          },
+          "304": {
+            "description": "Photo is unchanged"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Upload a PNG, JPEG, or WebP photo",
+        "operationId": "people.photo_upload",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Identity user id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/PhotoUploadForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Photo version",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PhotoMetadata"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "people"
+        ],
+        "summary": "Remove a person's photo so initials show again",
+        "operationId": "people.photo_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Identity user id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Photo removed"
+          }
+        }
+      }
+    },
+    "/api/v1/people/{id}/reports": {
+      "get": {
+        "tags": [
+          "people"
+        ],
+        "summary": "List a person's direct reports",
+        "operationId": "people.direct_reports",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Manager identity user id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Direct reports",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PersonPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AcceptInvite": {
+        "type": "object",
+        "description": "Accepting an invite. Without `new_password` the answer is 403 `password_change_required`.",
+        "required": [
+          "token",
+          "password"
+        ],
+        "properties": {
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A different email, when the invite lets the person change it."
+          },
+          "new_password": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The person's own password."
+          },
+          "password": {
+            "type": "string",
+            "description": "The one-time password from `people.invite_open`."
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "CreatePerson": {
+        "type": "object",
+        "required": [
+          "name",
+          "email"
+        ],
+        "properties": {
+          "department": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Department by name, as listed by `people.departments_list`. Blank means none."
+          },
+          "department_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Department by id, as editing a person takes it. Wins over `department` when both are sent."
+          },
+          "email": {
+            "type": "string"
+          },
+          "invite": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/InviteOptions",
+                "description": "How the invite link is made when no `password` is given; the answer then carries the link."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "manager_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "password": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "team_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Job title. Blank means none."
+          }
+        },
+        "additionalProperties": false
+      },
+      "CreatedPerson": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Person"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "invite_link": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/IssuedInvite"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        ],
+        "description": "A created person, with the invite link when they were added without a password."
+      },
+      "DepartmentWrite": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lead_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "EmailWrite": {
+        "type": "object",
+        "required": [
+          "email"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "GroupMetadataUpdate": {
+        "type": "object",
+        "required": [
+          "description"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "lead_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        },
+        "additionalProperties": false
+      },
+      "GroupPage": {
+        "type": "object",
+        "description": "Every team or department in one page: `next_cursor` is always null.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/GroupSummary"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "GroupSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "name"
+        ],
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "lead_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "InviteOptions": {
+        "type": "object",
+        "description": "How an invite link is made.",
+        "properties": {
+          "email_editable": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Whether the person may change the email on the invite page; false when left out."
+          },
+          "expires_in_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Days the link works, 1 to 30; 7 when left out.",
+            "minimum": 0
+          }
+        },
+        "additionalProperties": false
+      },
+      "InviteState": {
+        "type": "string",
+        "description": "Whether a waiting invite link still works.",
+        "enum": [
+          "open",
+          "expired"
+        ]
+      },
+      "InviteStatus": {
+        "type": "object",
+        "description": "The latest invite link of a person who has not joined, without the link itself.",
+        "required": [
+          "id",
+          "state",
+          "email_editable",
+          "created_at",
+          "expires_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "email_editable": {
+            "type": "boolean"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "$ref": "#/components/schemas/InviteState"
+          }
+        }
+      },
+      "InviteToken": {
+        "type": "object",
+        "description": "The token from an invite link, `/join/<token>`.",
+        "required": [
+          "token"
+        ],
+        "properties": {
+          "token": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "InviteView": {
+        "type": "object",
+        "description": "What the invite page shows. `password` is the link's one-time password, for a hidden field.",
+        "required": [
+          "name",
+          "email",
+          "email_editable",
+          "expires_at",
+          "server",
+          "password"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "email_editable": {
+            "type": "boolean"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "invited_by": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Who made the link, when known."
+          },
+          "name": {
+            "type": "string"
+          },
+          "password": {
+            "type": "string"
+          },
+          "server": {
+            "type": "string",
+            "description": "The host people open the server at, such as `work.example.com`."
+          }
+        }
+      },
+      "IssuedInvite": {
+        "type": "object",
+        "description": "A new invite link. The link is shown only here; the server keeps a hash of its token.",
+        "required": [
+          "id",
+          "url",
+          "email_editable",
+          "expires_at"
+        ],
+        "properties": {
+          "email_editable": {
+            "type": "boolean"
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "url": {
+            "type": "string",
+            "description": "`https://<server>/join/<token>`: one link that signs the person in once."
+          }
+        }
+      },
+      "LoginAnswer": {
+        "type": "object",
+        "description": "A new session: the token is also set as the `omz_session` cookie.",
+        "required": [
+          "session",
+          "user"
+        ],
+        "properties": {
+          "session": {
+            "type": "string"
+          },
+          "user": {
+            "$ref": "#/components/schemas/Me"
+          }
+        }
+      },
+      "Me": {
+        "type": "object",
+        "description": "The signed-in person, as `GET /api/me` returns it.",
+        "required": [
+          "id",
+          "email",
+          "name",
+          "roles",
+          "permissions"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "photo_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "OrgChart": {
+        "type": "object",
+        "description": "The roots of the org chart; the whole tree comes in one answer.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrgNode"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "OrgNode": {
+        "type": "object",
+        "required": [
+          "person",
+          "reports"
+        ],
+        "properties": {
+          "person": {
+            "$ref": "#/components/schemas/Person"
+          },
+          "reports": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OrgNode"
+            }
+          }
+        }
+      },
+      "Person": {
+        "type": "object",
+        "required": [
+          "id",
+          "email",
+          "secondary_emails",
+          "name",
+          "team_ids",
+          "provisioning_status",
+          "active",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "active": {
+            "type": "boolean"
+          },
+          "bio": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "department_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "email": {
+            "type": "string",
+            "description": "The primary email: sign-in, notifications and every bundled service use it."
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "invite": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/InviteStatus",
+                "description": "The invite link waiting for the person, while they have not joined."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "joined_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "When the person first set their password through an invite, or was added with one; `null` while invited."
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "manager_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pronouns": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "provisioning_status": {
+            "type": "string"
+          },
+          "secondary_emails": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Other emails that also sign in and find the person, lowercased, in order."
+          },
+          "start_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "status_emoji": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status_text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "team_ids": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          "timezone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "PersonEmail": {
+        "type": "object",
+        "description": "One of a person's emails.",
+        "required": [
+          "email",
+          "primary"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "primary": {
+            "type": "boolean",
+            "description": "The one email used for notifications, the ERP, Sign and the bundled services."
+          }
+        }
+      },
+      "PersonEmails": {
+        "type": "object",
+        "description": "Every email of a person, the primary one first; `next_cursor` is always null.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PersonEmail"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "PersonPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Person"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "PhotoMetadata": {
+        "type": "object",
+        "required": [
+          "id",
+          "content_type",
+          "version"
+        ],
+        "properties": {
+          "content_type": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "PhotoUploadForm": {
+        "type": "object",
+        "required": [
+          "file"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary"
+          }
+        }
+      },
+      "TeamMembers": {
+        "type": "object",
+        "required": [
+          "team_id",
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Person"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "team_id": {
+            "type": "string",
+            "format": "uuid"
+          }
+        }
+      },
+      "TeamWrite": {
+        "type": "object",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lead_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "UpdatePerson": {
+        "type": "object",
+        "properties": {
+          "bio": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "department_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "manager_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "pronouns": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "start_date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date"
+          },
+          "status_emoji": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status_text": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "timezone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "people",
+      "description": "People directory, teams, departments, and reporting lines"
+    }
+  ]
+}

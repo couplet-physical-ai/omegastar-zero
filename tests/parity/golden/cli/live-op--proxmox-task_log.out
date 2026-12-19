@@ -1,0 +1,3 @@
+proxmox task log <node> <upid>
+  The output of one Proxmox task
+  GET /api/v1/proxmox/tasks/{node}/{upid}/log

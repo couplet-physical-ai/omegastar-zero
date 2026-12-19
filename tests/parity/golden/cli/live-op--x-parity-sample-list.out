@@ -1,0 +1,18 @@
+x parity-sample list
+  List Parity sample records
+  GET /api/v1/x/parity-sample
+  --limit <integer>
+  --cursor <string>
+  --sort <string>  A field, or -field for descending.
+  --q <string>  Case-insensitive text search.
+  --active <boolean>
+  --code <string>
+  --due <string>
+  --name <string>
+  --notes <string>
+  --owner <string>
+  --parent <string>
+  --price <number>
+  --quantity <integer>
+  --seen_at <string>
+  --status <string>

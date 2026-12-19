@@ -1,0 +1,7 @@
+sign documents list
+  List your documents out for signature
+  GET /api/v1/sign/documents
+  --status <string>  `draft`, `pending`, `completed`, `declined` or `voided`.
+  --q <string>  Words in the title.
+  --limit <integer>  1 to 100, default 50.
+  --cursor <string>  The `next_cursor` of the page before.

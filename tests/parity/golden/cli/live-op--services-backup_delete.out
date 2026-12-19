@@ -1,0 +1,3 @@
+services backup delete <id> <file>
+  Delete a backup services.backup made (admin)
+  DELETE /api/v1/services/{id}/backups/{file}

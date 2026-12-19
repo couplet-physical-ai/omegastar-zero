@@ -1,0 +1,3 @@
+ui sidebar personal delete
+  Drop your own sidebar layout and follow the server default again
+  DELETE /api/v1/ui/sidebar/personal

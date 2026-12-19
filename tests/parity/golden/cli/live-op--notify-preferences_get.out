@@ -1,0 +1,3 @@
+notify preferences get
+  Show which notification kinds push to your phones, and your quiet hours
+  GET /api/v1/notify/preferences

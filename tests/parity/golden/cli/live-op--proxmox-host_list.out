@@ -1,0 +1,3 @@
+proxmox host list
+  List enrolled Proxmox clusters and standalone hosts
+  GET /api/v1/proxmox/hosts

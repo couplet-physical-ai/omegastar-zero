@@ -1,0 +1,11 @@
+Install a service module from an omz-module.json file, a manifest URL, an image reference or the id of an add-on that `omzero services catalog` lists, such as procure
+
+Usage: omzero modules install [OPTIONS] <SOURCE>
+
+Arguments:
+  <SOURCE>  
+
+Options:
+      --json   Print raw JSON answers instead of tables
+      --local  Local root access to the server on this machine; automatic for root there
+  -h, --help   Print help

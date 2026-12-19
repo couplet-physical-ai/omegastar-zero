@@ -1,0 +1,4 @@
+access user roles set <id>
+  Replace a user's roles
+  PUT /api/v1/access/users/{id}/roles
+  --data <json or @file> (required)  the request body

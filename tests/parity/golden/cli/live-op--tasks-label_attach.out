@@ -1,0 +1,3 @@
+tasks label attach <task> <label>
+  Put a label on a task
+  PUT /api/v1/tasks/items/{task}/labels/{label}

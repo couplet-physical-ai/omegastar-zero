@@ -1,0 +1,3 @@
+connections list
+  List the service catalogue and the caller's access
+  GET /api/v1/connections

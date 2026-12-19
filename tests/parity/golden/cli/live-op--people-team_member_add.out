@@ -1,0 +1,3 @@
+people team member add <team_id> <person_id>
+  Add a person to a team
+  PUT /api/v1/people/teams/{team_id}/members/{person_id}

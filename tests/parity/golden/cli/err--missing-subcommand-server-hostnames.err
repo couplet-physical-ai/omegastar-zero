@@ -1,0 +1,14 @@
+Services with a host of their own (<prefix>.<domain>, or a dedicated port)
+
+Usage: omzero server hostnames [OPTIONS] <COMMAND>
+
+Commands:
+  list    List the service hosts
+  set     Give a service its own host, e.g. `set erp --prefix erp --upstream 10.0.0.5:8080`
+  remove  Stop serving a service at its own host and port
+  help    Print this message or the help of the given subcommand(s)
+
+Options:
+      --json   Print raw JSON answers instead of tables
+      --local  Local root access to the server on this machine; automatic for root there
+  -h, --help   Print help

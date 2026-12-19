@@ -1,0 +1,4 @@
+meet rooms update <id>
+  Update a room
+  PATCH /api/v1/meet/rooms/{id}
+  --data <json or @file> (required)  the request body

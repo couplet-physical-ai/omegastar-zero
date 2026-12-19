@@ -1,0 +1,3 @@
+sign admin enable
+  Start Sign again after sign.admin_disable
+  POST /api/v1/sign/admin/enable

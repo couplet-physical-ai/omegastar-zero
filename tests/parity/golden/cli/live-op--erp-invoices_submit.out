@@ -1,0 +1,3 @@
+erp invoices submit <id>
+  Submit a draft invoice: it posts to the books as owed by the customer
+  POST /api/v1/erp/invoices/{id}/submit

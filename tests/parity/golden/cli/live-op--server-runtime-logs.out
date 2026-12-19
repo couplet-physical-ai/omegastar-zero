@@ -1,0 +1,5 @@
+server runtime logs <service>
+  Read the last lines a bundled service wrote (admin)
+  GET /api/v1/server/runtime/services/{service}/logs
+  --lines <integer>  How many lines, 200 by default and 2000 at most
+  --container <string>  Which container; the main one by default. The chat pod has zulip, zulip-redis, zulip-memcached and zulip-rabbitmq

@@ -1,0 +1,3 @@
+notify apns get
+  Show the Apple push setup of this server
+  GET /api/v1/notify/apns

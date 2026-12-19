@@ -1,0 +1,3 @@
+people email primary <id> <email>
+  Make a secondary email the primary one
+  POST /api/v1/people/{id}/emails/{email}/primary

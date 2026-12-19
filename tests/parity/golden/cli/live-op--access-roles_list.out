@@ -1,0 +1,3 @@
+access roles list
+  List roles with the permissions they grant
+  GET /api/v1/access/roles

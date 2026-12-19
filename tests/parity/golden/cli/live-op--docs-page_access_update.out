@@ -1,0 +1,4 @@
+docs page access update <id>
+  Restrict a page or make it inherit again
+  PUT /api/v1/docs/pages/{id}/access
+  --data <json or @file> (required)  the request body

@@ -1,0 +1,4 @@
+me passkey register
+  Get the browser URL that adds a passkey to your account
+  POST /api/me/passkeys/register
+  --data <json or @file> (required)  the request body

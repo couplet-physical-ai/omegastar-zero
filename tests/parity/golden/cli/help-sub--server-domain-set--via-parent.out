@@ -1,0 +1,16 @@
+Set or change the domain; certificates come from Let's Encrypt without a restart
+
+Usage: omzero server domain set [OPTIONS] <DOMAIN>
+
+Arguments:
+  <DOMAIN>  e.g. work.example.com
+
+Options:
+      --json               Print raw JSON answers instead of tables
+      --skip-checks        Set it even when the check fails, e.g. on a private network with your own certificate
+      --local              Local root access to the server on this machine; automatic for root there
+      --no-meetings        Do not turn on Meetings at meet.<domain>
+      --meetings           Turn on Meetings even when the domain stays the same
+      --no-wait            Return at once instead of waiting for the certificate and the services
+      --timeout <TIMEOUT>  How long to wait, in seconds [default: 180]
+  -h, --help               Print help

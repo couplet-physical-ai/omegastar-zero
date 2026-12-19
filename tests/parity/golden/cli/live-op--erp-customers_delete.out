@@ -1,0 +1,3 @@
+erp customers delete <id>
+  Delete a customer no document uses; one in use answers 409 erp_linked, so disable it instead
+  DELETE /api/v1/erp/customers/{id}

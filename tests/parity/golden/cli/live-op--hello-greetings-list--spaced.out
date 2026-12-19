@@ -1,0 +1,4 @@
+hello greetings list
+  List greetings you sent or received (admins see all), and who the service sees calling
+  GET /api/v1/hello/greetings
+  --limit <integer>

@@ -1,0 +1,7 @@
+error: unexpected argument '--frob' found
+
+  tip: to pass '--frob' as a value, use '-- --frob'
+
+Usage: omzero login <TARGET|--url <URL>>
+
+For more information, try '--help'.

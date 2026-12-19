@@ -1,0 +1,12 @@
+Check that a domain points to this server and port 443 is open, with what to fix
+
+Usage: omzero server domain check [OPTIONS] <DOMAIN>
+
+Arguments:
+  <DOMAIN>  e.g. work.example.com
+
+Options:
+      --json         Print raw JSON answers instead of tables
+      --no-meetings  Leave out the advice Meetings needs
+      --local        Local root access to the server on this machine; automatic for root there
+  -h, --help         Print help

@@ -1,0 +1,4 @@
+docs space create
+  Create a team space
+  POST /api/v1/docs/spaces
+  --data <json or @file> (required)  the request body

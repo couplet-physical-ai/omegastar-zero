@@ -1,0 +1,4 @@
+tasks comment update <comment>
+  Edit your comment
+  PATCH /api/v1/tasks/comments/{comment}
+  --data <json or @file> (required)  the request body

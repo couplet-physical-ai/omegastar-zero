@@ -1,0 +1,5 @@
+error: unrecognized subcommand 'frobnicate'
+
+Usage: omzero mcp [OPTIONS] [COMMAND]
+
+For more information, try '--help'.

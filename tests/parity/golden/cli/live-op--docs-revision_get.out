@@ -1,0 +1,5 @@
+docs revision get <id> <n>
+  Read one saved version of a page as JSON, Markdown, HTML or text
+  GET /api/v1/docs/pages/{id}/versions/{n}
+  --format <string>  json (default), markdown, html or text
+  --block_ids <boolean>  format=markdown: `<!-- b:ID -->` before every block (default true)

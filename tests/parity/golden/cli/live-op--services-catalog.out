@@ -1,0 +1,3 @@
+services catalog
+  List the add-on modules this server offers and whether each is installed
+  GET /api/v1/services/catalog

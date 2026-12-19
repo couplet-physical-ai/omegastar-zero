@@ -1,0 +1,3 @@
+chat channel unarchive <id>
+  Bring an archived channel back (chat admin)
+  POST /api/v1/chat-channels/{id}/unarchive

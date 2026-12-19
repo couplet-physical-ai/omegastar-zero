@@ -1,0 +1,4 @@
+services set enabled <id>
+  Turn a service module on or off, as Settings, Modules does (admin)
+  PATCH /api/v1/services/{id}
+  --data <json or @file> (required)  the request body

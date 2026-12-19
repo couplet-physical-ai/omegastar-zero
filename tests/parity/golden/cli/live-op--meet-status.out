@@ -1,0 +1,3 @@
+meet status
+  Meeting service status
+  GET /api/v1/meet/status

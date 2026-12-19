@@ -1,0 +1,3 @@
+sign admin remove
+  Remove the signing engine and its host; the data stays
+  POST /api/v1/sign/admin/remove

@@ -1,0 +1,4 @@
+services backups list
+  List the backups kept on the server, newest first, for every module or one (admin)
+  GET /api/v1/services/backups
+  --module <string>  Only this module's backups.

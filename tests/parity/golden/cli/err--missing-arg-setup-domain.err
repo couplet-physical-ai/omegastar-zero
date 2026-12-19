@@ -1,0 +1,6 @@
+error: the following required arguments were not provided:
+  <DOMAIN>
+
+Usage: omzero setup domain <DOMAIN>
+
+For more information, try '--help'.

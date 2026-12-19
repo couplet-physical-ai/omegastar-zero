@@ -1,0 +1,4 @@
+docs access request grant <id>
+  Grant an access request
+  POST /api/v1/docs/access-requests/{id}/grant
+  --data <json or @file> (required)  the request body

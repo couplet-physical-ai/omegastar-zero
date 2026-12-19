@@ -1,0 +1,4 @@
+people invite accept
+  Sign in with an invite link and choose a password (no sign-in needed)
+  POST /api/v1/people/invites/accept
+  --data <json or @file> (required)  the request body

@@ -1,0 +1,4 @@
+connections request approve <id>
+  Approve an access request and create its grant
+  POST /api/v1/connections/requests/{id}/approve
+  --data <json or @file> (required)  the request body

@@ -1,0 +1,16 @@
+The domain, certificates, Google sign-in and service hosts of a set-up server
+
+Usage: omzero server [OPTIONS] <COMMAND>
+
+Commands:
+  domain       The server's domain and its certificate: show, check, set or remove
+  certificate  Use your own certificate instead of Let's Encrypt, or stop using it
+  google       Google sign-in: turn on with an OAuth client, or turn off
+  hostnames    Services with a host of their own (<prefix>.<domain>, or a dedicated port)
+  update       Updates of the server: status, check, apply (download, switch, restart, roll back) and settings
+  help         Print this message or the help of the given subcommand(s)
+
+Options:
+      --json   Print raw JSON answers instead of tables
+      --local  Local root access to the server on this machine; automatic for root there
+  -h, --help   Print help

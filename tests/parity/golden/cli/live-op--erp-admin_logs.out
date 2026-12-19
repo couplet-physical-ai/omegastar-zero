@@ -1,0 +1,5 @@
+erp admin logs
+  Read the last lines of one of the ERP's processes
+  GET /api/v1/erp/admin/logs
+  --process <string>  One of backend, websocket, worker, scheduler, frontend, db, cache and queue; backend when absent.
+  --lines <integer>  The last this many lines; 200 when absent, at most 2000.

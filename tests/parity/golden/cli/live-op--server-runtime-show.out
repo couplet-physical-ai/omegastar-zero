@@ -1,0 +1,3 @@
+server runtime show
+  Show where the bundled services run on K3s, their health, images and the last rollout
+  GET /api/v1/server/runtime

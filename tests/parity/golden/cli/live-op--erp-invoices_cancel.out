@@ -1,0 +1,3 @@
+erp invoices cancel <id>
+  Cancel a submitted invoice; its postings are reversed
+  POST /api/v1/erp/invoices/{id}/cancel

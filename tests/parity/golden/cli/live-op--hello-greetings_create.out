@@ -1,0 +1,4 @@
+hello greetings create
+  Greet someone; they get a notification (needs hello:greet)
+  POST /api/v1/hello/greetings
+  --data <json or @file> (required)  the request body

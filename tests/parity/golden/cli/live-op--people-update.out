@@ -1,0 +1,4 @@
+people update <id>
+  Update a person or the caller's own profile
+  PATCH /api/v1/people/{id}
+  --data <json or @file> (required)  the request body

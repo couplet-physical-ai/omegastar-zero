@@ -1,0 +1,8 @@
+Show the domain, certificate status, Google sign-in and service hosts
+
+Usage: omzero server domain show [OPTIONS]
+
+Options:
+      --json   Print raw JSON answers instead of tables
+      --local  Local root access to the server on this machine; automatic for root there
+  -h, --help   Print help

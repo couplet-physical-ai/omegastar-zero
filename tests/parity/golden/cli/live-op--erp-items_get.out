@@ -1,0 +1,3 @@
+erp items get <id>
+  Get an item
+  GET /api/v1/erp/items/{id}

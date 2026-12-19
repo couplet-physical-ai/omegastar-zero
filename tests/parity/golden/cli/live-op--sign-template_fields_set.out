@@ -1,0 +1,4 @@
+sign template fields set <id>
+  Place a template's fields
+  PUT /api/v1/sign/templates/{id}/fields
+  --data <json or @file> (required)  the request body

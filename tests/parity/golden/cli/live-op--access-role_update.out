@@ -1,0 +1,4 @@
+access role update <name>
+  Change the permissions and description of a custom role
+  PUT /api/v1/access/roles/{name}
+  --data <json or @file> (required)  the request body

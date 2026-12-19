@@ -1,0 +1,4 @@
+sign documents update <id>
+  Change a draft's title and settings
+  PATCH /api/v1/sign/documents/{id}
+  --data <json or @file> (required)  the request body

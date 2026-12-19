@@ -1,0 +1,3 @@
+connections request withdraw <id>
+  Withdraw your own pending access request
+  DELETE /api/v1/connections/requests/{id}

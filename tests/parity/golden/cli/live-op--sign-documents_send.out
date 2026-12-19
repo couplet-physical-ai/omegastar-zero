@@ -1,0 +1,4 @@
+sign documents send <id>
+  Send a draft out for signature
+  POST /api/v1/sign/documents/{id}/send
+  --data <json or @file> (required)  the request body

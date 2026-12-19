@@ -1,0 +1,3 @@
+sign documents delete <id>
+  Delete a document that is not out for signature
+  DELETE /api/v1/sign/documents/{id}

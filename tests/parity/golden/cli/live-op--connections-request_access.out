@@ -1,0 +1,4 @@
+connections request access
+  Request access to a service
+  POST /api/v1/connections/requests
+  --data <json or @file> (required)  the request body

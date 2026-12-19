@@ -1,0 +1,4 @@
+auth passkey start
+  Start signing in with a passkey (browser redirect)
+  GET /api/auth/passkey/start
+  --return <string>  App path to land on afterwards, `/` by default

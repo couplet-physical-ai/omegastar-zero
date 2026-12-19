@@ -1,0 +1,6 @@
+error: the following required arguments were not provided:
+  <ID>
+
+Usage: omzero account passkeys delete <ID>
+
+For more information, try '--help'.

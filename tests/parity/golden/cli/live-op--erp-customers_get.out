@@ -1,0 +1,3 @@
+erp customers get <id>
+  Get a customer
+  GET /api/v1/erp/customers/{id}

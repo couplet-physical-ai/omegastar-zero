@@ -1,0 +1,4 @@
+sign templates create
+  Upload a PDF as a new template
+  POST /api/v1/sign/templates
+  --file file=@<path>  upload a file

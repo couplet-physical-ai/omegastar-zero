@@ -1,0 +1,7 @@
+erp items list
+  List items: what the company buys and sells
+  GET /api/v1/erp/items
+  --q <string>  Matches the id and the name.
+  --group <string>  Only this group.
+  --limit <integer>  At most 200; 50 when absent.
+  --cursor <string>  `next_cursor` of the previous page.

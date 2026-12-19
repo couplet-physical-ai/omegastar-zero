@@ -1,0 +1,4 @@
+tasks project update <project>
+  Rename, re-key, describe, archive or restore a project
+  PATCH /api/v1/tasks/projects/{project}
+  --data <json or @file> (required)  the request body

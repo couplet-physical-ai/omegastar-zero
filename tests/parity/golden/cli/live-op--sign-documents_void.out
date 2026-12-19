@@ -1,0 +1,4 @@
+sign documents void <id>
+  Void a document out for signature
+  POST /api/v1/sign/documents/{id}/void
+  --data <json or @file> (required)  the request body

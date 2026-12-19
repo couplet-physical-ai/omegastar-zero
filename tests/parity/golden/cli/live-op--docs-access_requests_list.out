@@ -1,0 +1,3 @@
+docs access requests list
+  List access requests you can decide
+  GET /api/v1/docs/access-requests

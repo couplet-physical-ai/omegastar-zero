@@ -1,0 +1,3 @@
+access groups list
+  List groups (teams and departments) by path; anyone who can read People may, to pick them
+  GET /api/v1/access/groups

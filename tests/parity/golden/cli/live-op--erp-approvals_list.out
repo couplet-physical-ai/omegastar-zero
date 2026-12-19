@@ -1,0 +1,6 @@
+erp approvals list
+  List purchase orders, bills and invoices waiting for approval, newest first
+  GET /api/v1/erp/approvals
+  --mine <boolean>  Only drafts the caller can act on; true when absent.
+  --limit <integer>  At most 200; 50 when absent.
+  --cursor <string>  `next_cursor` of the previous page.

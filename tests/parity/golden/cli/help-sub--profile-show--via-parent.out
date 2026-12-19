@@ -1,0 +1,11 @@
+Show a profile, the current one by default, with its secrets shortened
+
+Usage: omzero profile show [OPTIONS] [NAME]
+
+Arguments:
+  [NAME]  
+
+Options:
+      --json   Print raw JSON answers instead of tables
+      --local  Local root access to the server on this machine; automatic for root there
+  -h, --help   Print help

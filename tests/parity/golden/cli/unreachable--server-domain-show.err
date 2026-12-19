@@ -1,0 +1,1 @@
+error: cannot reach https://127.0.0.1:1/api/v1/server/domain: error sending request for url (https://127.0.0.1:1/api/v1/server/domain): client error (Connect): tcp connect error: Connection refused (os error 111)

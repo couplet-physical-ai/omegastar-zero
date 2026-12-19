@@ -1,0 +1,4 @@
+access groups create
+  Create a group, at the top or under a parent
+  POST /api/v1/access/groups
+  --data <json or @file> (required)  the request body

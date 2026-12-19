@@ -1,0 +1,4 @@
+me passkey rename <id>
+  Rename one of your passkeys
+  PATCH /api/me/passkeys/{id}
+  --data <json or @file> (required)  the request body

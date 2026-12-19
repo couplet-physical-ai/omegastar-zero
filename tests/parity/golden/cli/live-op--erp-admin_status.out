@@ -1,0 +1,3 @@
+erp admin status
+  Show whether the ERP is installed and running, and what an installation is doing
+  GET /api/v1/erp/admin

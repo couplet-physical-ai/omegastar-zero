@@ -1,0 +1,7 @@
+domain       none: answering by address
+url          <url>
+address      127.0.0.1
+pinned       <fingerprint>
+certificate  rcgen self signed cert (self_signed), until 4096-01-01, for 127.0.0.1, <ip>, localhost
+google       off
+meetings     off

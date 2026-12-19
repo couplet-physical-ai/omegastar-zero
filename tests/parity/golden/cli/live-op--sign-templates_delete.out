@@ -1,0 +1,3 @@
+sign templates delete <id>
+  Delete a template
+  DELETE /api/v1/sign/templates/{id}

@@ -1,0 +1,6 @@
+error: the following required arguments were not provided:
+  <SOURCE>
+
+Usage: omzero modules install <SOURCE>
+
+For more information, try '--help'.

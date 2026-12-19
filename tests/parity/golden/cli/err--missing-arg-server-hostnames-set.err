@@ -1,0 +1,8 @@
+error: the following required arguments were not provided:
+  --prefix <PREFIX>
+  --upstream <UPSTREAM>
+  <SERVICE>
+
+Usage: omzero server hostnames set --prefix <PREFIX> --upstream <UPSTREAM> <SERVICE>
+
+For more information, try '--help'.

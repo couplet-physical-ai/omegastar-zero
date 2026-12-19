@@ -1,0 +1,3 @@
+access user roles <id>
+  A user's roles and effective permissions
+  GET /api/v1/access/users/{id}/roles

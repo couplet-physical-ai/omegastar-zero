@@ -1,0 +1,4 @@
+people invite open
+  Read an invite link (no sign-in needed)
+  POST /api/v1/people/invites/open
+  --data <json or @file> (required)  the request body

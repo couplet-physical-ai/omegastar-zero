@@ -1,0 +1,20 @@
+Install, list, update, switch and remove service modules
+
+Usage: omzero modules [OPTIONS] <COMMAND>
+
+Commands:
+  list     List the service modules with their status
+  get      Show one service module
+  install  Install a service module from an omz-module.json file, a manifest URL, an image reference or the id of an add-on that `omzero services catalog` lists, such as procure
+  update   Redeploy a service module; give a new manifest file, URL or image, or read its source again
+  enable   Turn a service module on: its process, routes, operations and UI
+  disable  Turn a service module off; its data stays
+  secret   Set a declared secret, such as an existing encryption key, and restart the module with it. The value comes from --value or standard input
+  remove   Remove a service module; --purge also drops its database schema, role and secrets
+  logs     Print the last lines a service module wrote
+  help     Print this message or the help of the given subcommand(s)
+
+Options:
+      --json   Print raw JSON answers instead of tables
+      --local  Local root access to the server on this machine; automatic for root there
+  -h, --help   Print help

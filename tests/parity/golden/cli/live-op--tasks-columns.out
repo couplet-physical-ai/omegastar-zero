@@ -1,0 +1,3 @@
+tasks columns <project>
+  List the statuses of a project, its board columns, in order; all on one page
+  GET /api/v1/tasks/projects/{project}/columns

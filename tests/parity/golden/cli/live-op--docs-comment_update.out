@@ -1,0 +1,4 @@
+docs comment update <id>
+  Edit your own comment
+  PATCH /api/v1/docs/comments/{id}
+  --data <json or @file> (required)  the request body

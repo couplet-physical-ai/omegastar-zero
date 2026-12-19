@@ -1,0 +1,10 @@
+  auth callback                    Finish a browser sign-in or passkey registration (Keycloak redirects here)
+  auth google start                Start signing in with Google (browser redirect)
+  auth handoff claim               Collect the session of a handoff sign-in
+  auth handoff create              Start a sign-in that the system browser finishes for this app
+  auth handoff open                Open a handoff sign-in in the browser (browser redirect)
+  auth login                       Sign in with email and password
+  auth logout                      End the current session
+  auth me                          The signed-in user with roles and permissions
+  auth passkey start               Start signing in with a passkey (browser redirect)
+  auth providers                   Which sign-in methods are available

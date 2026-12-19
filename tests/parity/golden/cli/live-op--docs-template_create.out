@@ -1,0 +1,4 @@
+docs template create
+  Create a template from JSON, Markdown or a page
+  POST /api/v1/docs/templates
+  --data <json or @file> (required)  the request body

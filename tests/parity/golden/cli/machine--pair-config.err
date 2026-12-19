@@ -1,0 +1,1 @@
+error: no pairing code: run as root on the server, while setup is not complete (see `omzero status`): cannot read or write <home>/data/pairing.txt: No such file or directory (os error 2)

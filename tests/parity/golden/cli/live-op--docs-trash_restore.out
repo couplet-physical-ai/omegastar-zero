@@ -1,0 +1,4 @@
+docs trash restore <id>
+  Restore a trashed page with the pages trashed with it
+  POST /api/v1/docs/pages/{id}/restore
+  --data <json or @file> (required)  the request body

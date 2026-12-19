@@ -1,0 +1,4 @@
+docs page state <id>
+  Read what a Yjs client lacks of a page's live document
+  GET /api/v1/docs/pages/{id}/state
+  --sv <string>  Base64 (standard) lib0 v1 state vector of what you have; omit for the whole document

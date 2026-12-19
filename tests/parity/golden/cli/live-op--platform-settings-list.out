@@ -1,0 +1,3 @@
+platform settings list
+  List the platform settings with their values and schemas
+  GET /api/v1/platform/settings

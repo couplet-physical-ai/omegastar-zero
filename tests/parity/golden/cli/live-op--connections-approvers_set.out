@@ -1,0 +1,4 @@
+connections approvers set <slug>
+  Replace the approvers for a service
+  PUT /api/v1/connections/{slug}/approvers
+  --data <json or @file> (required)  the request body

@@ -1,0 +1,10 @@
+Use your own certificate for the DNS names it covers
+
+Usage: omzero server certificate set [OPTIONS] --cert <CERT> --key <KEY>
+
+Options:
+      --cert <CERT>  The certificate chain in PEM, leaf first
+      --json         Print raw JSON answers instead of tables
+      --key <KEY>    Its private key in PEM
+      --local        Local root access to the server on this machine; automatic for root there
+  -h, --help         Print help

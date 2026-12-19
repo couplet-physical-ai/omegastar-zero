@@ -1,0 +1,3 @@
+proxmox settings get
+  The poll interval, alert thresholds and whether alerts notify
+  GET /api/v1/proxmox/settings

@@ -1,0 +1,19 @@
+  access group member add          Add a user to a group
+  access group member remove       Remove a user from a group
+  access group members             List the direct members of a group
+  access group roles get           Roles a group grants its members, with their permissions
+  access group roles set           Replace the roles a group grants its members
+  access groups create             Create a group, at the top or under a parent
+  access groups delete             Delete a group and its subgroups
+  access groups list               List groups (teams and departments) by path; anyone who can read People may, to pick them
+  access permissions               List every module permission
+  access role update               Change the permissions and description of a custom role
+  access roles create              Create a custom role from permissions
+  access roles delete              Delete a custom role
+  access roles list                List roles with the permissions they grant
+  access user passkeys clear       Remove all of a person's passkeys, as when a device was lost
+  access user password reset       Reset a person's password, for someone locked out
+  access user roles                A user's roles and effective permissions
+  access user roles set            Replace a user's roles
+  access user security             How a person signs in: password, passkeys and Google
+  access users                     List users for pickers

@@ -1,0 +1,3 @@
+proxmox enroll script
+  The enroll script that Proxmox nodes run
+  GET /api/v1/proxmox/enroll.sh

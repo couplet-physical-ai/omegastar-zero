@@ -1,0 +1,12 @@
+Reach a server in setup mode with the pairing code it printed, and save it as a profile
+
+Usage: omzero setup pair [OPTIONS] <CODE>
+
+Arguments:
+  <CODE>  
+
+Options:
+      --json               Print raw JSON answers instead of tables
+      --profile <PROFILE>  Profile name; the server's host by default
+      --local              Local root access to the server on this machine; automatic for root there
+  -h, --help               Print help

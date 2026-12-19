@@ -1,0 +1,3 @@
+auth handoff open <id>
+  Open a handoff sign-in in the browser (browser redirect)
+  GET /api/auth/handoff/{id}/open

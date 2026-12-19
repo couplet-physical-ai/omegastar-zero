@@ -1,0 +1,4 @@
+erp comments create <doctype> <id>
+  Comment on a document
+  POST /api/v1/erp/{doctype}/{id}/comments
+  --data <json or @file> (required)  the request body

@@ -1,0 +1,3 @@
+sign admin sync
+  Make a signing account for everyone now
+  POST /api/v1/sign/admin/sync

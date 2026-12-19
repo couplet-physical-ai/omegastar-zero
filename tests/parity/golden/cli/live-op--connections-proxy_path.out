@@ -1,0 +1,3 @@
+connections proxy path <slug> <path>
+  Proxy a request to a service path
+  GET /api/v1/connections/{slug}/proxy/{path}

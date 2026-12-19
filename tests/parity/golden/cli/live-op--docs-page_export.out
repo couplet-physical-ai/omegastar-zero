@@ -1,0 +1,5 @@
+docs page export <id>
+  Export a page, or its subtree as a zip
+  GET /api/v1/docs/pages/{id}/export
+  --format <string>  markdown (default), html, print (standalone print-ready HTML) or zip (the subtree as markdown files)
+  --children <boolean>  true: the page and its visible descendants as a `.zip` of files in `format` (at most 500 pages)

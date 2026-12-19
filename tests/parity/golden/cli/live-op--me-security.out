@@ -1,0 +1,3 @@
+me security
+  How you sign in: password, passkeys, Google, and whether this server offers passkeys
+  GET /api/me/security

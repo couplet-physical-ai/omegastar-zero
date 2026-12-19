@@ -1,0 +1,3 @@
+ui sidebar personal get
+  Show your own sidebar layout
+  GET /api/v1/ui/sidebar/personal

@@ -1,0 +1,8 @@
+erp payments list
+  List payments to suppliers and from customers, newest first
+  GET /api/v1/erp/payments
+  --type <string>  `pay` (to suppliers) or `receive` (from customers).
+  --party <string>  Only payments to or from this supplier or customer.
+  --q <string>  Matches the id, the party's name and the reference.
+  --limit <integer>  At most 200; 50 when absent.
+  --cursor <string>  `next_cursor` of the previous page.

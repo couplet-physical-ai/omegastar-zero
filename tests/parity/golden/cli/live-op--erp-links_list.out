@@ -1,0 +1,3 @@
+erp links list <doctype> <id>
+  List the tasks, chat topics and doc pages linked to a document
+  GET /api/v1/erp/{doctype}/{id}/links

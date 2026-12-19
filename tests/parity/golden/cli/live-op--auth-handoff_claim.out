@@ -1,0 +1,4 @@
+auth handoff claim <id>
+  Collect the session of a handoff sign-in
+  POST /api/auth/handoff/{id}/claim
+  --data <json or @file> (required)  the request body

@@ -1,0 +1,13 @@
+  notify apns clear                Remove the Apple push setup and key; pushes stop, the inbox keeps working
+  notify apns get                  Show the Apple push setup of this server
+  notify apns set                  Set up Apple push delivery with your team id, key id, bundle id and .p8 key
+  notify device list               List the phones that receive your push notifications
+  notify device register           Register this phone for push notifications; registering a known token moves it to you
+  notify device remove             Stop push notifications to one of your phones, for example on sign-out
+  notify events                    Stream your new notifications and unread count as server-sent events
+  notify inbox                     List your notifications, newest first, with the unread count
+  notify inbox read                Mark some or all of your notifications read
+  notify preferences get           Show which notification kinds push to your phones, and your quiet hours
+  notify preferences set           Choose which notification kinds push to your phones, and set quiet hours
+  notify send                      Send a notification to people's inboxes and phones (notify:send, which service modules hold)
+  notify test                      Send a test notification to your inbox and phones and report each phone's result

@@ -1,0 +1,224 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "omz-mentions",
+    "description": "Omegastar Zero mentions: find people and objects to mention, and notify the people a text mentions",
+    "license": {
+      "name": "Apache-2.0",
+      "identifier": "Apache-2.0"
+    },
+    "version": "<version>"
+  },
+  "paths": {
+    "/api/v1/mentions/notify": {
+      "post": {
+        "tags": [
+          "mentions"
+        ],
+        "summary": "Tell the people a text mentions, as the caller, with a link to where the text is",
+        "operationId": "mentions.notify",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/NotifyInput"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Who was told and who was not",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Notified"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/mentions/search": {
+      "get": {
+        "tags": [
+          "mentions"
+        ],
+        "summary": "Find people, pages and tasks to mention, best match first, as the caller may see them",
+        "operationId": "mentions.search",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Words to find in people's names, emails and titles and in page titles; empty lists all.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kinds",
+            "in": "query",
+            "description": "Comma-separated kinds in result order: `person`, `doc` and the kinds modules add, such as `task`.\nDefault: every kind you may read.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "Results per page, 1 to 50; default 20.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "Opaque `next_cursor` of the previous page, asked with the same `q` and `kinds`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of people, pages and the kinds modules add",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HitPage"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Hit": {
+        "type": "object",
+        "description": "One person, page or other thing to mention.",
+        "required": [
+          "kind",
+          "id",
+          "label",
+          "detail",
+          "url",
+          "markup"
+        ],
+        "properties": {
+          "detail": {
+            "type": "string",
+            "description": "A person's email, the space a page is in, or a task's ref."
+          },
+          "id": {
+            "type": "string",
+            "description": "A person's or page's UUID, or the id the module gives, such as a task's."
+          },
+          "kind": {
+            "type": "string",
+            "description": "`person`, `doc`, or a kind a module adds, such as `task`."
+          },
+          "label": {
+            "type": "string",
+            "description": "The name shown after `@`."
+          },
+          "markup": {
+            "type": "string",
+            "description": "What to store for this mention, `@[label](kind:id)`."
+          },
+          "url": {
+            "type": "string",
+            "description": "App path that opens it."
+          }
+        }
+      },
+      "HitPage": {
+        "type": "object",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Hit"
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Notified": {
+        "type": "object",
+        "required": [
+          "notified",
+          "skipped"
+        ],
+        "properties": {
+          "notified": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "The people told, in the order the text mentions them."
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            },
+            "description": "People mentioned but not told: you, people not in the directory or inactive, or while notifications are off."
+          }
+        }
+      },
+      "NotifyInput": {
+        "type": "object",
+        "required": [
+          "text",
+          "url"
+        ],
+        "properties": {
+          "text": {
+            "type": "string",
+            "description": "Text with mentions in it, `@[Name](person:<id>)`; each person it mentions is told once."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the text is in, such as a page or task title: \"Ada mentioned you in <title>\"."
+          },
+          "url": {
+            "type": "string",
+            "description": "App path where the text is, which the notification opens, such as `/docs/pages/<id>`."
+          }
+        },
+        "additionalProperties": false
+      }
+    }
+  },
+  "tags": [
+    {
+      "name": "mentions",
+      "description": "Find people and pages to mention, and tell the people a text mentions"
+    }
+  ]
+}

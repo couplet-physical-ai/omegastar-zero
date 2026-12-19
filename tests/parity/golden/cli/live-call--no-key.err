@@ -1,0 +1,2 @@
+error: 401 unauthorized: sign-in required
+hint: Sign in, or send an API key as Authorization: Bearer.

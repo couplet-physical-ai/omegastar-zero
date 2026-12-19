@@ -1,0 +1,4 @@
+docs access request create <id>
+  Ask for access to a page
+  POST /api/v1/docs/pages/{id}/access-requests
+  --data <json or @file> (required)  the request body

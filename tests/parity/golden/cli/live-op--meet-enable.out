@@ -1,0 +1,4 @@
+meet enable
+  Turn meetings on
+  POST /api/v1/meet/enable
+  --data <json or @file> (required)  the request body

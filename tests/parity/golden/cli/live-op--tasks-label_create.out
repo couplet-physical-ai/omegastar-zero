@@ -1,0 +1,4 @@
+tasks label create <workspace>
+  Create a label
+  POST /api/v1/tasks/workspaces/{workspace}/labels
+  --data <json or @file> (required)  the request body

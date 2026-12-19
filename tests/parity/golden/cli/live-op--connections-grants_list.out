@@ -1,0 +1,4 @@
+connections grants list
+  List grants visible to the caller
+  GET /api/v1/connections/grants
+  --connection_slug <string>  Filter by service slug

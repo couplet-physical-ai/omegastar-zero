@@ -1,0 +1,20 @@
+Sign in with a password or a passkey and save a profile with a new personal API key, e.g. `omzero login https://work.example.com --email you@example.com` or `--passkey`
+
+Usage: omzero login [OPTIONS] <TARGET|--url <URL>>
+
+Arguments:
+  [TARGET]  The server's URL, or a pairing code (`OMZ1-…`) that also pins its certificate
+
+Options:
+      --json                         Print raw JSON answers instead of tables
+      --url <URL>                    The server's URL (the same as the first argument)
+      --fingerprint <FINGERPRINT>    Pinned SHA-256 of the server certificate; without it, a certificate no trusted authority signed is shown for confirmation
+      --local                        Local root access to the server on this machine; automatic for root there
+      --yes                          Trust the certificate shown without asking
+      --email <EMAIL>                Your email, to sign in with your password
+      --password <PASSWORD>          Your password; asked for when not given [env: OMZ_PASSWORD]
+      --new-password <NEW_PASSWORD>  The new password to choose when yours is temporary, as after an admin reset; asked for when needed and not given [env: OMZ_NEW_PASSWORD]
+      --passkey                      Sign in with a passkey: opens the system browser and waits until you are done there
+      --google                       Sign in with Google in the system browser
+      --profile <PROFILE>            Profile name; the server's host by default
+  -h, --help                         Print help

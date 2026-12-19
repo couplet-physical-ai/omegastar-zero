@@ -1,0 +1,76 @@
+{
+  "items": [
+    {
+      "api_prefix": "/api/v1/hello",
+      "db_role": "omz_svc_hello_2d4648",
+      "description": "Send a greeting to a colleague; they get a notification. A service module example.",
+      "detail": "left out of the API description (outside /api/v1/hello or not hello.*): GET /api/v1/hello/ping",
+      "enabled": true,
+      "id": "hello",
+      "installed_at": "<timestamp>",
+      "manifest": {
+        "api": {
+          "openapi": "/openapi.json",
+          "prefix": "/api/v1/hello"
+        },
+        "database": true,
+        "database_driver": "libpq",
+        "description": "Send a greeting to a colleague; they get a notification. A service module example.",
+        "events": {
+          "types": [
+            "person.created",
+            "person.deactivated"
+          ],
+          "webhook": "/omz/events"
+        },
+        "id": "hello",
+        "name": "Hello",
+        "permissions": {
+          "hello:greet": "Send greetings to people"
+        },
+        "public_paths": [
+          "/api/v1/hello/ping"
+        ],
+        "roles": {
+          "member": [
+            "hello:read"
+          ]
+        },
+        "runtime": {
+          "health": "/healthz",
+          "image": "localhost/omz-hello-service:0.1.0",
+          "port": 3000
+        },
+        "secrets": [
+          "HELLO_SIGNING_KEY"
+        ],
+        "ui": {
+          "plugin": "/ui/remoteEntry.js"
+        },
+        "version": "0.1.0"
+      },
+      "name": "Hello",
+      "operations": [
+        "hello.greetings_create",
+        "hello.greetings_list"
+      ],
+      "permissions": [
+        "hello:read",
+        "hello:write",
+        "hello:admin",
+        "hello:greet"
+      ],
+      "plugin": "service.hello",
+      "port": 3000,
+      "runtime": "k3s",
+      "schema": "hello",
+      "source": {
+        "kind": "inline"
+      },
+      "status": "running",
+      "updated_at": "<timestamp>",
+      "version": "0.1.0"
+    }
+  ],
+  "next_cursor": null
+}

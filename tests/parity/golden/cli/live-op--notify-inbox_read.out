@@ -1,0 +1,4 @@
+notify inbox read
+  Mark some or all of your notifications read
+  POST /api/v1/notify/inbox/read
+  --data <json or @file> (required)  the request body

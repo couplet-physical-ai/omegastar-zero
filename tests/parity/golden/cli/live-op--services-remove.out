@@ -1,0 +1,4 @@
+services remove <id>
+  Remove a service module; with purge=true also drop its schema, database role and secrets (admin)
+  DELETE /api/v1/services/{id}
+  --purge <boolean>  Also delete the module's data

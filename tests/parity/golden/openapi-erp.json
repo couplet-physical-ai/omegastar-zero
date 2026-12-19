@@ -1,0 +1,5299 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "omz-erp",
+    "description": "Omegastar Zero ERP module: runs ERPNext as a separate service and serves the ERP API",
+    "license": {
+      "name": "Apache-2.0",
+      "identifier": "Apache-2.0"
+    },
+    "version": "<version>"
+  },
+  "paths": {
+    "/api/v1/erp/admin": {
+      "get": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Show whether the ERP is installed and running, and what an installation is doing",
+        "operationId": "erp.admin_status",
+        "responses": {
+          "200": {
+            "description": "The ERP's state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Remove the ERP's processes, address, sign-in and keys; the books stay for a later install",
+        "operationId": "erp.admin_remove",
+        "responses": {
+          "200": {
+            "description": "The ERP's state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/erp/admin/disable": {
+      "post": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Stop the ERP; the books stay and erp.admin_enable starts it again",
+        "operationId": "erp.admin_disable",
+        "responses": {
+          "200": {
+            "description": "The ERP's state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            }
+          }
+        },
+        "x-omz-destructive": true
+      }
+    },
+    "/api/v1/erp/admin/enable": {
+      "post": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Start the ERP again after erp.admin_disable",
+        "operationId": "erp.admin_enable",
+        "responses": {
+          "200": {
+            "description": "The ERP's state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/erp/admin/install": {
+      "post": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Install the ERP for a company; it runs in the background and erp.admin_status follows it",
+        "operationId": "erp.admin_install",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InstallRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Installing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "erp_busy: another ERP change is running"
+          }
+        }
+      }
+    },
+    "/api/v1/erp/admin/keys": {
+      "get": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "List who has an ERP key, with their permissions and ERP roles",
+        "operationId": "erp.admin_keys_list",
+        "responses": {
+          "200": {
+            "description": "The keys",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Items_Key"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/erp/admin/keys/{person}": {
+      "delete": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Revoke a person's ERP key; their next call issues a new one if they still hold an erp permission",
+        "operationId": "erp.admin_keys_revoke",
+        "parameters": [
+          {
+            "name": "person",
+            "in": "path",
+            "description": "The person's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Revoked"
+          },
+          "404": {
+            "description": "The person has no ERP key"
+          }
+        }
+      }
+    },
+    "/api/v1/erp/admin/logs": {
+      "get": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Read the last lines of one of the ERP's processes",
+        "operationId": "erp.admin_logs",
+        "parameters": [
+          {
+            "name": "process",
+            "in": "query",
+            "description": "One of backend, websocket, worker, scheduler, frontend, db, cache and queue; backend when absent.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "lines",
+            "in": "query",
+            "description": "The last this many lines; 200 when absent, at most 2000.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The lines",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Logs"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/erp/admin/reconfigure": {
+      "post": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Apply the address, sign-in, role map and webhooks to the ERP again",
+        "description": "Saves url and hook_url first when given. Without hook_url, webhooks go to the daemon's internal listener, which on K3s is at the daemon's address.",
+        "operationId": "erp.admin_reconfigure",
+        "requestBody": {
+          "description": "Addresses to save first; none to keep them",
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "$ref": "#/components/schemas/Addresses"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The ERP's state",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "An address is not http or https"
+          }
+        }
+      }
+    },
+    "/api/v1/erp/admin/role-map": {
+      "get": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Show which ERP roles each erp permission gives",
+        "operationId": "erp.admin_role_map_get",
+        "responses": {
+          "200": {
+            "description": "The role map",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleMap"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Change which ERP roles each erp permission gives; people get them at their next call",
+        "operationId": "erp.admin_role_map_set",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RoleMap"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The role map",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RoleMap"
+                }
+              }
+            }
+          }
+        },
+        "x-omz-destructive": true
+      }
+    },
+    "/api/v1/erp/admin/users/sync": {
+      "post": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Turn off the ERP users of people who left or were deactivated, and revoke their keys",
+        "operationId": "erp.admin_users_sync",
+        "responses": {
+          "200": {
+            "description": "What changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Synced"
+                }
+              }
+            }
+          }
+        },
+        "x-omz-destructive": true
+      }
+    },
+    "/api/v1/erp/approvals": {
+      "get": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "List purchase orders, bills and invoices waiting for approval, newest first",
+        "operationId": "erp.approvals_list",
+        "parameters": [
+          {
+            "name": "mine",
+            "in": "query",
+            "description": "Only drafts the caller can act on; true when absent.",
+            "required": false,
+            "schema": {
+              "type": "boolean"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most 200; 50 when absent.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` of the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of approvals",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Items_Approval"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/erp/approvals/{doctype}/{id}": {
+      "post": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Approve or reject a draft, or take another action of its approval workflow",
+        "operationId": "erp.approvals_act",
+        "parameters": [
+          {
+            "name": "doctype",
+            "in": "path",
+            "description": "purchase_order, bill or invoice",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The document's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Act"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The approval after the action",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Approval"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Not an action of this approval"
+          }
+        },
+        "x-omz-destructive": true
+      }
+    },
+    "/api/v1/erp/bills": {
+      "get": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "List bills from suppliers, newest first, without their lines",
+        "operationId": "erp.bills_list",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "description": "One of the list's statuses, such as `draft` or `unpaid`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "supplier",
+            "in": "query",
+            "description": "Only this supplier's documents (purchase orders and bills).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "customer",
+            "in": "query",
+            "description": "Only this customer's documents (invoices).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "due_before",
+            "in": "query",
+            "description": "Keeps documents due on or before this date (bills and invoices).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Matches the id and the party's name.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most 200; 50 when absent.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` of the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of bills",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Items_Bill"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Draft a bill from a submitted purchase order (from_po) or from a supplier and lines",
+        "operationId": "erp.bills_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Bill"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field is wrong; error.fields names it"
+          }
+        }
+      }
+    },
+    "/api/v1/erp/bills/{id}": {
+      "get": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Get a bill with its lines",
+        "operationId": "erp.bills_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The bill's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The bill",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Bill"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such bill"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Delete a draft bill; a submitted one is cancelled instead",
+        "operationId": "erp.bills_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The bill's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "404": {
+            "description": "No such bill"
+          },
+          "409": {
+            "description": "erp_not_draft: it was submitted or cancelled"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Change a draft bill: bill_no, bill_date, due_date or lines",
+        "operationId": "erp.bills_update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The bill's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/BillWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Bill"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "erp_not_draft"
+          },
+          "422": {
+            "description": "A field is wrong; error.fields names it"
+          }
+        }
+      }
+    },
+    "/api/v1/erp/bills/{id}/cancel": {
+      "post": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Cancel a submitted bill; its postings are reversed",
+        "operationId": "erp.bills_cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The bill's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The cancelled bill",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Bill"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "erp_not_submitted"
+          }
+        },
+        "x-omz-destructive": true
+      }
+    },
+    "/api/v1/erp/bills/{id}/payments": {
+      "post": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Pay a submitted bill; without amount, what is outstanding",
+        "operationId": "erp.bills_pay",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The bill's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The submitted payment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Payment"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "erp_not_submitted"
+          }
+        },
+        "x-omz-destructive": true
+      }
+    },
+    "/api/v1/erp/bills/{id}/submit": {
+      "post": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Submit a draft bill: it posts to the books as owed to the supplier",
+        "operationId": "erp.bills_submit",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The bill's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The submitted bill",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Bill"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "erp_not_draft"
+          }
+        },
+        "x-omz-destructive": true
+      }
+    },
+    "/api/v1/erp/customers": {
+      "get": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "List customers with what each still owes",
+        "operationId": "erp.customers_list",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Matches the id and the name.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most 200; 50 when absent.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` of the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of customers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Items_Customer"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Add a customer",
+        "operationId": "erp.customers_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomerWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The new customer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Customer"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field is wrong; error.fields names it"
+          }
+        }
+      }
+    },
+    "/api/v1/erp/customers/{id}": {
+      "get": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Get a customer",
+        "operationId": "erp.customers_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The customer's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The customer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Customer"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such customer"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Delete a customer no document uses; one in use answers 409 erp_linked, so disable it instead",
+        "operationId": "erp.customers_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The customer's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "404": {
+            "description": "No such customer"
+          },
+          "409": {
+            "description": "erp_linked: documents use it; set disabled with erp.customers_update instead"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Change a customer, or disable one; fields left out stay as they are",
+        "operationId": "erp.customers_update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The customer's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CustomerWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The customer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Customer"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field is wrong; error.fields names it"
+          }
+        }
+      }
+    },
+    "/api/v1/erp/info": {
+      "get": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Describe the ERP and what the caller may do in it",
+        "operationId": "erp.info",
+        "responses": {
+          "200": {
+            "description": "The ERP and the caller",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Info"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "erp_not_installed"
+          }
+        }
+      }
+    },
+    "/api/v1/erp/invoices": {
+      "get": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "List invoices to customers, newest first, without their lines",
+        "operationId": "erp.invoices_list",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "description": "One of the list's statuses, such as `draft` or `unpaid`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "supplier",
+            "in": "query",
+            "description": "Only this supplier's documents (purchase orders and bills).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "customer",
+            "in": "query",
+            "description": "Only this customer's documents (invoices).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "due_before",
+            "in": "query",
+            "description": "Keeps documents due on or before this date (bills and invoices).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Matches the id and the party's name.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most 200; 50 when absent.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` of the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of invoices",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Items_Invoice"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Draft an invoice to a customer",
+        "operationId": "erp.invoices_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvoiceWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Invoice"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field is wrong; error.fields names it"
+          }
+        }
+      }
+    },
+    "/api/v1/erp/invoices/{id}": {
+      "get": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Get an invoice with its lines",
+        "operationId": "erp.invoices_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The invoice's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The invoice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Invoice"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such invoice"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Delete a draft invoice; a submitted one is cancelled instead",
+        "operationId": "erp.invoices_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The invoice's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "404": {
+            "description": "No such invoice"
+          },
+          "409": {
+            "description": "erp_not_draft: it was submitted or cancelled"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Change a draft invoice; lines sent replace the lines it has",
+        "operationId": "erp.invoices_update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The invoice's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/InvoiceWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Invoice"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "erp_not_draft"
+          },
+          "422": {
+            "description": "A field is wrong; error.fields names it"
+          }
+        }
+      }
+    },
+    "/api/v1/erp/invoices/{id}/cancel": {
+      "post": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Cancel a submitted invoice; its postings are reversed",
+        "operationId": "erp.invoices_cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The invoice's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The cancelled invoice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Invoice"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "erp_not_submitted"
+          }
+        },
+        "x-omz-destructive": true
+      }
+    },
+    "/api/v1/erp/invoices/{id}/payments": {
+      "post": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Record a customer's payment of a submitted invoice; without amount, what is outstanding",
+        "operationId": "erp.invoices_pay",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The invoice's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The submitted payment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Payment"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "erp_not_submitted"
+          }
+        },
+        "x-omz-destructive": true
+      }
+    },
+    "/api/v1/erp/invoices/{id}/submit": {
+      "post": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Submit a draft invoice: it posts to the books as owed by the customer",
+        "operationId": "erp.invoices_submit",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The invoice's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The submitted invoice",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Invoice"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "erp_not_draft"
+          }
+        },
+        "x-omz-destructive": true
+      }
+    },
+    "/api/v1/erp/items": {
+      "get": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "List items: what the company buys and sells",
+        "operationId": "erp.items_list",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Matches the id and the name.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "group",
+            "in": "query",
+            "description": "Only this group.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most 200; 50 when absent.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` of the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of items",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Items_Item"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Add an item",
+        "operationId": "erp.items_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The new item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Item"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field is wrong; error.fields names it"
+          }
+        }
+      }
+    },
+    "/api/v1/erp/items/{id}": {
+      "get": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Get an item",
+        "operationId": "erp.items_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The item code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Item"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such item"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Delete an item no document or stock uses; one in use answers 409 erp_linked, so disable it instead",
+        "operationId": "erp.items_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The item code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "404": {
+            "description": "No such item"
+          },
+          "409": {
+            "description": "erp_linked: documents use it; set disabled with erp.items_update instead"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Change an item; the code stays, fields left out stay as they are",
+        "operationId": "erp.items_update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The item code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ItemWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The item",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Item"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field is wrong; error.fields names it"
+          }
+        }
+      }
+    },
+    "/api/v1/erp/payments": {
+      "get": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "List payments to suppliers and from customers, newest first",
+        "operationId": "erp.payments_list",
+        "parameters": [
+          {
+            "name": "type",
+            "in": "query",
+            "description": "`pay` (to suppliers) or `receive` (from customers).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "party",
+            "in": "query",
+            "description": "Only payments to or from this supplier or customer.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Matches the id, the party's name and the reference.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most 200; 50 when absent.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` of the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of payments",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Items_Payment"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/erp/payments/{id}": {
+      "get": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Get a payment with the documents it settles",
+        "operationId": "erp.payments_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The payment's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The payment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Payment"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such payment"
+          }
+        }
+      }
+    },
+    "/api/v1/erp/payments/{id}/cancel": {
+      "post": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Cancel a submitted payment; the documents it settled are owed again",
+        "operationId": "erp.payments_cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The payment's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The cancelled payment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Payment"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "erp_not_submitted"
+          }
+        },
+        "x-omz-destructive": true
+      }
+    },
+    "/api/v1/erp/purchase-orders": {
+      "get": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "List purchase orders, newest first, without their lines",
+        "operationId": "erp.pos_list",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "description": "One of the list's statuses, such as `draft` or `unpaid`.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "supplier",
+            "in": "query",
+            "description": "Only this supplier's documents (purchase orders and bills).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "customer",
+            "in": "query",
+            "description": "Only this customer's documents (invoices).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "due_before",
+            "in": "query",
+            "description": "Keeps documents due on or before this date (bills and invoices).",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Matches the id and the party's name.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most 200; 50 when absent.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` of the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of purchase orders",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Items_PurchaseOrder"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Draft a purchase order; submit it to place the order",
+        "operationId": "erp.pos_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurchaseOrderWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseOrder"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field is wrong; error.fields names it"
+          }
+        }
+      }
+    },
+    "/api/v1/erp/purchase-orders/{id}": {
+      "get": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Get a purchase order with its lines",
+        "operationId": "erp.pos_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The purchase order's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The purchase order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseOrder"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such purchase order"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Delete a draft purchase order; a submitted one is cancelled instead",
+        "operationId": "erp.pos_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The purchase order's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "404": {
+            "description": "No such purchase order"
+          },
+          "409": {
+            "description": "erp_not_draft: it was submitted or cancelled"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Change a draft purchase order; lines sent replace the lines it has",
+        "operationId": "erp.pos_update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The purchase order's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PurchaseOrderWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseOrder"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "erp_not_draft: it was submitted"
+          },
+          "422": {
+            "description": "A field is wrong; error.fields names it"
+          }
+        }
+      }
+    },
+    "/api/v1/erp/purchase-orders/{id}/cancel": {
+      "post": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Cancel a submitted purchase order",
+        "operationId": "erp.pos_cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The purchase order's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The cancelled purchase order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseOrder"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "erp_not_submitted"
+          }
+        },
+        "x-omz-destructive": true
+      }
+    },
+    "/api/v1/erp/purchase-orders/{id}/receipts": {
+      "post": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Record goods received against a submitted purchase order; without lines, everything still to receive",
+        "operationId": "erp.pos_receive",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The purchase order's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ReceiveWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The purchase order after the receipt",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseOrder"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "erp_not_submitted"
+          }
+        },
+        "x-omz-destructive": true
+      }
+    },
+    "/api/v1/erp/purchase-orders/{id}/submit": {
+      "post": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Submit a draft purchase order: the order is placed with the supplier",
+        "operationId": "erp.pos_submit",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The purchase order's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The submitted purchase order",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PurchaseOrder"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "erp_not_draft"
+          }
+        },
+        "x-omz-destructive": true
+      }
+    },
+    "/api/v1/erp/reports": {
+      "get": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "List the reports erp.reports_run runs",
+        "operationId": "erp.reports_list",
+        "responses": {
+          "200": {
+            "description": "The reports",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Items_Report"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/erp/reports/{name}/run": {
+      "post": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Run a report for a period; without dates, the fiscal year so far",
+        "operationId": "erp.reports_run",
+        "parameters": [
+          {
+            "name": "name",
+            "in": "path",
+            "description": "The report's name, as erp.reports_list shows it",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RunReport"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The report's columns, rows and totals",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportResult"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not one of the reports"
+          }
+        },
+        "x-omz-read-only": true
+      }
+    },
+    "/api/v1/erp/search": {
+      "get": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Find documents, suppliers, customers and items by id or name",
+        "operationId": "erp.search",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Matches ids and names.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "types",
+            "in": "query",
+            "description": "Comma-separated document types, such as `bill,supplier`; every type when absent.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most this many hits of each type; 10 when absent, at most 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The hits, grouped by type",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Items_Hit"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/erp/suppliers": {
+      "get": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "List suppliers with what is still owed to each",
+        "operationId": "erp.suppliers_list",
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Matches the id and the name.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "group",
+            "in": "query",
+            "description": "Only this group.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "At most 200; 50 when absent.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "`next_cursor` of the previous page.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of suppliers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Items_Supplier"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Add a supplier",
+        "operationId": "erp.suppliers_create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupplierWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The new supplier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Supplier"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field is wrong; error.fields names it"
+          }
+        }
+      }
+    },
+    "/api/v1/erp/suppliers/{id}": {
+      "get": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Get a supplier",
+        "operationId": "erp.suppliers_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The supplier's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The supplier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Supplier"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No such supplier"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Delete a supplier no document uses; one in use answers 409 erp_linked, so disable it instead",
+        "operationId": "erp.suppliers_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The supplier's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "404": {
+            "description": "No such supplier"
+          },
+          "409": {
+            "description": "erp_linked: documents use it; set disabled with erp.suppliers_update instead"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Change a supplier; fields left out stay as they are",
+        "operationId": "erp.suppliers_update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The supplier's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SupplierWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The supplier",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Supplier"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "A field is wrong; error.fields names it"
+          }
+        }
+      }
+    },
+    "/api/v1/erp/{doctype}/{id}/comments": {
+      "get": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "List the comments on a document, newest first",
+        "operationId": "erp.comments_list",
+        "parameters": [
+          {
+            "name": "doctype",
+            "in": "path",
+            "description": "purchase_order, bill, invoice, payment, supplier, customer or item",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The document's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The comments",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Items_Comment"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Comment on a document",
+        "operationId": "erp.comments_create",
+        "parameters": [
+          {
+            "name": "doctype",
+            "in": "path",
+            "description": "purchase_order, bill, invoice, payment, supplier, customer or item",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The document's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CommentWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The comment",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Comment"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/erp/{doctype}/{id}/comments/{comment}": {
+      "delete": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Delete a comment on a document: your own, or anyone's as an ERP admin",
+        "operationId": "erp.comments_delete",
+        "parameters": [
+          {
+            "name": "doctype",
+            "in": "path",
+            "description": "purchase_order, bill, invoice, payment, supplier, customer or item",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The document's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "comment",
+            "in": "path",
+            "description": "The comment's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "403": {
+            "description": "Someone else's comment, and the caller has no erp:admin"
+          },
+          "404": {
+            "description": "No such comment on the document"
+          }
+        }
+      }
+    },
+    "/api/v1/erp/{doctype}/{id}/files": {
+      "get": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "List the files attached to a document, newest first",
+        "operationId": "erp.files_list",
+        "parameters": [
+          {
+            "name": "doctype",
+            "in": "path",
+            "description": "purchase_order, bill, invoice, payment, supplier, customer or item",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The document's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The files",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Items_File"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/erp/{doctype}/{id}/links": {
+      "get": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "List the tasks, chat topics and doc pages linked to a document",
+        "operationId": "erp.links_list",
+        "parameters": [
+          {
+            "name": "doctype",
+            "in": "path",
+            "description": "purchase_order, bill, invoice, payment, supplier, customer or item",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The document's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The links, newest first",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Items_Link"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Link a document to a task, chat topic or doc page",
+        "operationId": "erp.links_create",
+        "parameters": [
+          {
+            "name": "doctype",
+            "in": "path",
+            "description": "purchase_order, bill, invoice, payment, supplier, customer or item",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The document's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkWrite"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The link",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Link"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "already_exists: the document already links there"
+          }
+        }
+      }
+    },
+    "/api/v1/erp/{doctype}/{id}/links/{link}": {
+      "delete": {
+        "tags": [
+          "erp"
+        ],
+        "summary": "Remove a link from a document",
+        "operationId": "erp.links_delete",
+        "parameters": [
+          {
+            "name": "doctype",
+            "in": "path",
+            "description": "purchase_order, bill, invoice, payment, supplier, customer or item",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "id",
+            "in": "path",
+            "description": "The document's id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "link",
+            "in": "path",
+            "description": "The link's id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "404": {
+            "description": "No such link on the document"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Act": {
+        "type": "object",
+        "description": "An approval action.",
+        "required": [
+          "action"
+        ],
+        "properties": {
+          "action": {
+            "type": "string",
+            "description": "One of the approval's `actions`, such as `Approve` or `Reject`."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Why; kept as a comment on the document."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Addresses": {
+        "type": "object",
+        "description": "Addresses `erp.admin_reconfigure` saves first. A field left out stays; an empty one goes back to the default.",
+        "properties": {
+          "hook_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where the ERP sends webhooks. By default the daemon's internal listener at the daemon's address;\nwhen that address is not known, set one the ERP's pods can reach."
+          },
+          "url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where people open the ERP. By default its host under the server's domain, or its own port."
+          }
+        }
+      },
+      "Approval": {
+        "type": "object",
+        "description": "A draft waiting for approval.",
+        "required": [
+          "doctype",
+          "id",
+          "title",
+          "total",
+          "actions",
+          "requested_by",
+          "modified",
+          "desk_url"
+        ],
+        "properties": {
+          "actions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What the caller may do, such as `Approve` and `Reject`; empty when they may not act."
+          },
+          "desk_url": {
+            "type": "string"
+          },
+          "doctype": {
+            "type": "string",
+            "description": "`purchase_order`, `bill` or `invoice`."
+          },
+          "id": {
+            "type": "string"
+          },
+          "modified": {
+            "type": "string"
+          },
+          "requested_by": {
+            "$ref": "#/components/schemas/Person"
+          },
+          "title": {
+            "type": "string",
+            "description": "The supplier's or customer's name."
+          },
+          "total": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "workflow_state": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Bill": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Common"
+          },
+          {
+            "type": "object",
+            "required": [
+              "supplier",
+              "supplier_name",
+              "receipts",
+              "total",
+              "outstanding"
+            ],
+            "properties": {
+              "bill_date": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "bill_no": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The supplier's own invoice number."
+              },
+              "due_date": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lines": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "$ref": "#/components/schemas/Line"
+                }
+              },
+              "outstanding": {
+                "$ref": "#/components/schemas/Money"
+              },
+              "posting_date": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "purchase_order": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "receipts": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "supplier": {
+                "type": "string"
+              },
+              "supplier_name": {
+                "type": "string"
+              },
+              "total": {
+                "$ref": "#/components/schemas/Money"
+              }
+            }
+          }
+        ]
+      },
+      "BillWrite": {
+        "type": "object",
+        "properties": {
+          "bill_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "bill_no": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The supplier's own invoice number."
+          },
+          "due_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "from_po": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A submitted purchase order whose lines the bill takes; or give `supplier` and `lines`."
+          },
+          "lines": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/LineWrite"
+            }
+          },
+          "supplier": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "Column": {
+        "type": "object",
+        "required": [
+          "key",
+          "label",
+          "type"
+        ],
+        "properties": {
+          "key": {
+            "type": "string"
+          },
+          "label": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string",
+            "description": "`text`, `date`, `number`, `money` or `link`."
+          }
+        }
+      },
+      "Comment": {
+        "type": "object",
+        "description": "A comment on a document.",
+        "required": [
+          "id",
+          "body",
+          "author",
+          "created_at"
+        ],
+        "properties": {
+          "author": {
+            "$ref": "#/components/schemas/Person"
+          },
+          "body": {
+            "type": "string",
+            "description": "The comment as the ERP keeps it, which may hold simple HTML."
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          }
+        }
+      },
+      "CommentWrite": {
+        "type": "object",
+        "required": [
+          "body"
+        ],
+        "properties": {
+          "body": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Common": {
+        "type": "object",
+        "description": "What every document carries.",
+        "required": [
+          "id",
+          "state",
+          "status",
+          "owner",
+          "modified",
+          "desk_url"
+        ],
+        "properties": {
+          "desk_url": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "modified": {
+            "type": "string"
+          },
+          "owner": {
+            "$ref": "#/components/schemas/Person"
+          },
+          "state": {
+            "type": "string",
+            "description": "`draft`, `submitted` or `cancelled`."
+          },
+          "status": {
+            "type": "string",
+            "description": "The status the books show, for people to read."
+          },
+          "submitted_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Person"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "workflow_state": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Company": {
+        "type": "object",
+        "description": "The company the ERP keeps the books of.",
+        "required": [
+          "name"
+        ],
+        "properties": {
+          "abbr": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Short code used in account and document names; from the name's initials when absent."
+          },
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Country name as `ERPNext` knows it, `United States` when absent."
+          },
+          "currency": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "ISO 4217 code, `USD` when absent."
+          },
+          "name": {
+            "type": "string"
+          },
+          "timezone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "IANA time zone, `UTC` when absent."
+          }
+        }
+      },
+      "Customer": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "disabled",
+          "outstanding",
+          "modified",
+          "desk_url"
+        ],
+        "properties": {
+          "currency": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "desk_url": {
+            "type": "string"
+          },
+          "disabled": {
+            "type": "boolean"
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "modified": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "outstanding": {
+            "$ref": "#/components/schemas/Money",
+            "description": "What the customer still owes on submitted invoices."
+          }
+        }
+      },
+      "CustomerWrite": {
+        "type": "object",
+        "properties": {
+          "currency": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "disabled": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "File": {
+        "type": "object",
+        "description": "A file attached to a document.",
+        "required": [
+          "id",
+          "name",
+          "url",
+          "size",
+          "private",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "private": {
+            "type": "boolean"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "url": {
+            "type": "string",
+            "description": "Where the ERP serves it; a private file needs an ERP sign-in."
+          }
+        }
+      },
+      "Hit": {
+        "type": "object",
+        "description": "One search hit.",
+        "required": [
+          "doctype",
+          "id",
+          "title",
+          "url",
+          "desk_url"
+        ],
+        "properties": {
+          "desk_url": {
+            "type": "string"
+          },
+          "doctype": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "status": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string",
+            "description": "The app page that opens it."
+          }
+        }
+      },
+      "Info": {
+        "type": "object",
+        "description": "The ERP and the caller.",
+        "required": [
+          "configured",
+          "status",
+          "roles",
+          "permissions",
+          "can"
+        ],
+        "properties": {
+          "can": {
+            "type": "object"
+          },
+          "company": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "configured": {
+            "type": "boolean",
+            "description": "False while the ERP is installed but not ready; `status` and `detail` say why."
+          },
+          "counts": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "description": "How many documents of each type the caller can see."
+          },
+          "currency": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "desk_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The ERP's own web interface, for rare admin work."
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The caller's `erp:*` permissions in Omegastar Zero."
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The caller's roles in the ERP."
+          },
+          "status": {
+            "type": "string",
+            "description": "`ready`, `installing` or `error`."
+          },
+          "user": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Person"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "InstallRequest": {
+        "type": "object",
+        "description": "What `erp.admin_install` takes.",
+        "required": [
+          "company"
+        ],
+        "properties": {
+          "company": {
+            "$ref": "#/components/schemas/Company"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Invoice": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Common"
+          },
+          {
+            "type": "object",
+            "required": [
+              "customer",
+              "customer_name",
+              "total",
+              "outstanding"
+            ],
+            "properties": {
+              "customer": {
+                "type": "string"
+              },
+              "customer_name": {
+                "type": "string"
+              },
+              "customer_ref": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "The customer's own order number."
+              },
+              "due_date": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lines": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "$ref": "#/components/schemas/Line"
+                }
+              },
+              "outstanding": {
+                "$ref": "#/components/schemas/Money"
+              },
+              "posting_date": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "total": {
+                "$ref": "#/components/schemas/Money"
+              }
+            }
+          }
+        ]
+      },
+      "InvoiceWrite": {
+        "type": "object",
+        "properties": {
+          "customer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "customer_ref": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The customer's own order number."
+          },
+          "due_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "lines": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/LineWrite"
+            }
+          },
+          "posting_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "Item": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "is_stock_item",
+          "rate",
+          "disabled",
+          "modified",
+          "desk_url"
+        ],
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "desk_url": {
+            "type": "string"
+          },
+          "disabled": {
+            "type": "boolean"
+          },
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "is_stock_item": {
+            "type": "boolean"
+          },
+          "modified": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "rate": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "uom": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "ItemWrite": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The item code; only when creating."
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "disabled": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "is_stock_item": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "rate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A decimal string."
+          },
+          "uom": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "Items_Approval": {
+        "type": "object",
+        "description": "A page of results; pass `next_cursor` back as `cursor` for the next one.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A draft waiting for approval.",
+              "required": [
+                "doctype",
+                "id",
+                "title",
+                "total",
+                "actions",
+                "requested_by",
+                "modified",
+                "desk_url"
+              ],
+              "properties": {
+                "actions": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "What the caller may do, such as `Approve` and `Reject`; empty when they may not act."
+                },
+                "desk_url": {
+                  "type": "string"
+                },
+                "doctype": {
+                  "type": "string",
+                  "description": "`purchase_order`, `bill` or `invoice`."
+                },
+                "id": {
+                  "type": "string"
+                },
+                "modified": {
+                  "type": "string"
+                },
+                "requested_by": {
+                  "$ref": "#/components/schemas/Person"
+                },
+                "title": {
+                  "type": "string",
+                  "description": "The supplier's or customer's name."
+                },
+                "total": {
+                  "$ref": "#/components/schemas/Money"
+                },
+                "workflow_state": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Items_Bill": {
+        "type": "object",
+        "description": "A page of results; pass `next_cursor` back as `cursor` for the next one.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Common"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "supplier",
+                    "supplier_name",
+                    "receipts",
+                    "total",
+                    "outstanding"
+                  ],
+                  "properties": {
+                    "bill_date": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "bill_no": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "The supplier's own invoice number."
+                    },
+                    "due_date": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "lines": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "$ref": "#/components/schemas/Line"
+                      }
+                    },
+                    "outstanding": {
+                      "$ref": "#/components/schemas/Money"
+                    },
+                    "posting_date": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "purchase_order": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "receipts": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "supplier": {
+                      "type": "string"
+                    },
+                    "supplier_name": {
+                      "type": "string"
+                    },
+                    "total": {
+                      "$ref": "#/components/schemas/Money"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Items_Comment": {
+        "type": "object",
+        "description": "A page of results; pass `next_cursor` back as `cursor` for the next one.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A comment on a document.",
+              "required": [
+                "id",
+                "body",
+                "author",
+                "created_at"
+              ],
+              "properties": {
+                "author": {
+                  "$ref": "#/components/schemas/Person"
+                },
+                "body": {
+                  "type": "string",
+                  "description": "The comment as the ERP keeps it, which may hold simple HTML."
+                },
+                "created_at": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Items_Customer": {
+        "type": "object",
+        "description": "A page of results; pass `next_cursor` back as `cursor` for the next one.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "name",
+                "disabled",
+                "outstanding",
+                "modified",
+                "desk_url"
+              ],
+              "properties": {
+                "currency": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "desk_url": {
+                  "type": "string"
+                },
+                "disabled": {
+                  "type": "boolean"
+                },
+                "email": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "group": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "id": {
+                  "type": "string"
+                },
+                "modified": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "outstanding": {
+                  "$ref": "#/components/schemas/Money",
+                  "description": "What the customer still owes on submitted invoices."
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Items_File": {
+        "type": "object",
+        "description": "A page of results; pass `next_cursor` back as `cursor` for the next one.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A file attached to a document.",
+              "required": [
+                "id",
+                "name",
+                "url",
+                "size",
+                "private",
+                "created_at"
+              ],
+              "properties": {
+                "created_at": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "private": {
+                  "type": "boolean"
+                },
+                "size": {
+                  "type": "integer",
+                  "format": "int64",
+                  "minimum": 0
+                },
+                "url": {
+                  "type": "string",
+                  "description": "Where the ERP serves it; a private file needs an ERP sign-in."
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Items_Hit": {
+        "type": "object",
+        "description": "A page of results; pass `next_cursor` back as `cursor` for the next one.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "One search hit.",
+              "required": [
+                "doctype",
+                "id",
+                "title",
+                "url",
+                "desk_url"
+              ],
+              "properties": {
+                "desk_url": {
+                  "type": "string"
+                },
+                "doctype": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "title": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string",
+                  "description": "The app page that opens it."
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Items_Invoice": {
+        "type": "object",
+        "description": "A page of results; pass `next_cursor` back as `cursor` for the next one.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Common"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "customer",
+                    "customer_name",
+                    "total",
+                    "outstanding"
+                  ],
+                  "properties": {
+                    "customer": {
+                      "type": "string"
+                    },
+                    "customer_name": {
+                      "type": "string"
+                    },
+                    "customer_ref": {
+                      "type": [
+                        "string",
+                        "null"
+                      ],
+                      "description": "The customer's own order number."
+                    },
+                    "due_date": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "lines": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "$ref": "#/components/schemas/Line"
+                      }
+                    },
+                    "outstanding": {
+                      "$ref": "#/components/schemas/Money"
+                    },
+                    "posting_date": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "total": {
+                      "$ref": "#/components/schemas/Money"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Items_Item": {
+        "type": "object",
+        "description": "A page of results; pass `next_cursor` back as `cursor` for the next one.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "name",
+                "is_stock_item",
+                "rate",
+                "disabled",
+                "modified",
+                "desk_url"
+              ],
+              "properties": {
+                "description": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "desk_url": {
+                  "type": "string"
+                },
+                "disabled": {
+                  "type": "boolean"
+                },
+                "group": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "id": {
+                  "type": "string"
+                },
+                "is_stock_item": {
+                  "type": "boolean"
+                },
+                "modified": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "rate": {
+                  "$ref": "#/components/schemas/Money"
+                },
+                "uom": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Items_Key": {
+        "type": "object",
+        "description": "A page of results; pass `next_cursor` back as `cursor` for the next one.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A person's ERP key, without the key.",
+              "required": [
+                "person_id",
+                "user",
+                "permissions",
+                "roles",
+                "updated_at"
+              ],
+              "properties": {
+                "email": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "permissions": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "person_id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "roles": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "updated_at": {
+                  "type": "string",
+                  "format": "date-time"
+                },
+                "user": {
+                  "type": "string",
+                  "description": "Their user in the ERP."
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Items_Link": {
+        "type": "object",
+        "description": "A page of results; pass `next_cursor` back as `cursor` for the next one.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "A link from a document to a task, chat topic or doc page.",
+              "required": [
+                "id",
+                "kind",
+                "target",
+                "title",
+                "url",
+                "created_at"
+              ],
+              "properties": {
+                "created_at": {
+                  "type": "string"
+                },
+                "created_by": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/Person"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "detail": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "`task`, `chat` or `doc`."
+                },
+                "target": {
+                  "type": "string",
+                  "description": "A task id, a chat narrow such as `stream/procurement/topic/Calder`, or a page id."
+                },
+                "title": {
+                  "type": "string"
+                },
+                "url": {
+                  "type": "string",
+                  "description": "The app path that opens it."
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Items_Payment": {
+        "type": "object",
+        "description": "A page of results; pass `next_cursor` back as `cursor` for the next one.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Common"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "type",
+                    "party_type",
+                    "party",
+                    "party_name",
+                    "amount",
+                    "references"
+                  ],
+                  "properties": {
+                    "amount": {
+                      "$ref": "#/components/schemas/Money"
+                    },
+                    "date": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "mode": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "party": {
+                      "type": "string"
+                    },
+                    "party_name": {
+                      "type": "string"
+                    },
+                    "party_type": {
+                      "type": "string",
+                      "description": "`supplier` or `customer`."
+                    },
+                    "reference": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "references": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Settled"
+                      }
+                    },
+                    "type": {
+                      "type": "string",
+                      "description": "`pay` or `receive`."
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Items_PurchaseOrder": {
+        "type": "object",
+        "description": "A page of results; pass `next_cursor` back as `cursor` for the next one.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "allOf": [
+                {
+                  "$ref": "#/components/schemas/Common"
+                },
+                {
+                  "type": "object",
+                  "required": [
+                    "supplier",
+                    "supplier_name",
+                    "total",
+                    "received_percent",
+                    "billed_percent"
+                  ],
+                  "properties": {
+                    "billed_percent": {
+                      "type": "number",
+                      "format": "double"
+                    },
+                    "date": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "lines": {
+                      "type": [
+                        "array",
+                        "null"
+                      ],
+                      "items": {
+                        "$ref": "#/components/schemas/Line"
+                      },
+                      "description": "Absent in lists."
+                    },
+                    "notes": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "received_percent": {
+                      "type": "number",
+                      "format": "double"
+                    },
+                    "required_by": {
+                      "type": [
+                        "string",
+                        "null"
+                      ]
+                    },
+                    "supplier": {
+                      "type": "string"
+                    },
+                    "supplier_name": {
+                      "type": "string"
+                    },
+                    "total": {
+                      "$ref": "#/components/schemas/Money"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Items_Report": {
+        "type": "object",
+        "description": "A page of results; pass `next_cursor` back as `cursor` for the next one.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name",
+                "description",
+                "filters"
+              ],
+              "properties": {
+                "description": {
+                  "type": "string"
+                },
+                "filters": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "What `erp.reports_run` takes: `from`, `to` and the keys of `filters`."
+                },
+                "name": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Items_Supplier": {
+        "type": "object",
+        "description": "A page of results; pass `next_cursor` back as `cursor` for the next one.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "name",
+                "disabled",
+                "outstanding",
+                "modified",
+                "desk_url"
+              ],
+              "properties": {
+                "country": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "currency": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "desk_url": {
+                  "type": "string"
+                },
+                "disabled": {
+                  "type": "boolean"
+                },
+                "email": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "group": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "id": {
+                  "type": "string"
+                },
+                "modified": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "outstanding": {
+                  "$ref": "#/components/schemas/Money",
+                  "description": "What is still owed to the supplier on submitted bills."
+                },
+                "phone": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "tax_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Key": {
+        "type": "object",
+        "description": "A person's ERP key, without the key.",
+        "required": [
+          "person_id",
+          "user",
+          "permissions",
+          "roles",
+          "updated_at"
+        ],
+        "properties": {
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "permissions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "person_id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "user": {
+            "type": "string",
+            "description": "Their user in the ERP."
+          }
+        }
+      },
+      "Line": {
+        "type": "object",
+        "description": "One line of a purchase order, bill or invoice.",
+        "required": [
+          "item",
+          "item_name",
+          "qty",
+          "uom",
+          "rate",
+          "amount",
+          "received_qty"
+        ],
+        "properties": {
+          "amount": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "item": {
+            "type": "string"
+          },
+          "item_name": {
+            "type": "string"
+          },
+          "qty": {
+            "type": "number",
+            "format": "double"
+          },
+          "rate": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "received_qty": {
+            "type": "number",
+            "format": "double"
+          },
+          "uom": {
+            "type": "string"
+          }
+        }
+      },
+      "LineWrite": {
+        "type": "object",
+        "description": "One line sent in a create or update body.",
+        "required": [
+          "item",
+          "qty"
+        ],
+        "properties": {
+          "description": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "item": {
+            "type": "string",
+            "description": "The item's code."
+          },
+          "qty": {
+            "type": "number",
+            "format": "double"
+          },
+          "rate": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A decimal string; the item's price when absent."
+          },
+          "uom": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "Link": {
+        "type": "object",
+        "description": "A link from a document to a task, chat topic or doc page.",
+        "required": [
+          "id",
+          "kind",
+          "target",
+          "title",
+          "url",
+          "created_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string"
+          },
+          "created_by": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Person"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "detail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "kind": {
+            "type": "string",
+            "description": "`task`, `chat` or `doc`."
+          },
+          "target": {
+            "type": "string",
+            "description": "A task id, a chat narrow such as `stream/procurement/topic/Calder`, or a page id."
+          },
+          "title": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string",
+            "description": "The app path that opens it."
+          }
+        }
+      },
+      "LinkWrite": {
+        "type": "object",
+        "required": [
+          "kind",
+          "target"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "`task`, `chat` or `doc`."
+          },
+          "target": {
+            "type": "string"
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What the link shows; a doc page's own title when empty."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Logs": {
+        "type": "object",
+        "required": [
+          "process",
+          "text"
+        ],
+        "properties": {
+          "process": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          }
+        }
+      },
+      "Money": {
+        "type": "object",
+        "description": "An amount in a currency. `amount` is a decimal string such as `\"1250.00\"`.",
+        "required": [
+          "amount",
+          "currency"
+        ],
+        "properties": {
+          "amount": {
+            "type": "string"
+          },
+          "currency": {
+            "type": "string"
+          }
+        }
+      },
+      "Payment": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Common"
+          },
+          {
+            "type": "object",
+            "required": [
+              "type",
+              "party_type",
+              "party",
+              "party_name",
+              "amount",
+              "references"
+            ],
+            "properties": {
+              "amount": {
+                "$ref": "#/components/schemas/Money"
+              },
+              "date": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "mode": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "party": {
+                "type": "string"
+              },
+              "party_name": {
+                "type": "string"
+              },
+              "party_type": {
+                "type": "string",
+                "description": "`supplier` or `customer`."
+              },
+              "reference": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "references": {
+                "type": "array",
+                "items": {
+                  "$ref": "#/components/schemas/Settled"
+                }
+              },
+              "type": {
+                "type": "string",
+                "description": "`pay` or `receive`."
+              }
+            }
+          }
+        ]
+      },
+      "PaymentWrite": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A decimal string; what is outstanding when absent."
+          },
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "mode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "A mode of payment such as `Wire Transfer`."
+          },
+          "reference": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "reference_date": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "Person": {
+        "type": "object",
+        "description": "Someone in the books: their email and, when Omegastar Zero knows them, their name.",
+        "required": [
+          "email",
+          "name"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "Phase": {
+        "type": "string",
+        "enum": [
+          "absent",
+          "installing",
+          "installed",
+          "failed"
+        ]
+      },
+      "PurchaseOrder": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Common"
+          },
+          {
+            "type": "object",
+            "required": [
+              "supplier",
+              "supplier_name",
+              "total",
+              "received_percent",
+              "billed_percent"
+            ],
+            "properties": {
+              "billed_percent": {
+                "type": "number",
+                "format": "double"
+              },
+              "date": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "lines": {
+                "type": [
+                  "array",
+                  "null"
+                ],
+                "items": {
+                  "$ref": "#/components/schemas/Line"
+                },
+                "description": "Absent in lists."
+              },
+              "notes": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "received_percent": {
+                "type": "number",
+                "format": "double"
+              },
+              "required_by": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "supplier": {
+                "type": "string"
+              },
+              "supplier_name": {
+                "type": "string"
+              },
+              "total": {
+                "$ref": "#/components/schemas/Money"
+              }
+            }
+          }
+        ]
+      },
+      "PurchaseOrderWrite": {
+        "type": "object",
+        "properties": {
+          "date": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The order date; today when absent."
+          },
+          "lines": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/LineWrite"
+            }
+          },
+          "notes": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "required_by": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "supplier": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "ReceiptLine": {
+        "type": "object",
+        "required": [
+          "item",
+          "qty"
+        ],
+        "properties": {
+          "item": {
+            "type": "string"
+          },
+          "qty": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "additionalProperties": false
+      },
+      "ReceiveWrite": {
+        "type": "object",
+        "properties": {
+          "lines": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/ReceiptLine"
+            },
+            "description": "What arrived; everything still to receive when absent."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Report": {
+        "type": "object",
+        "required": [
+          "name",
+          "description",
+          "filters"
+        ],
+        "properties": {
+          "description": {
+            "type": "string"
+          },
+          "filters": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What `erp.reports_run` takes: `from`, `to` and the keys of `filters`."
+          },
+          "name": {
+            "type": "string"
+          }
+        }
+      },
+      "ReportResult": {
+        "type": "object",
+        "required": [
+          "columns",
+          "rows",
+          "currency",
+          "totals"
+        ],
+        "properties": {
+          "columns": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Column"
+            }
+          },
+          "currency": {
+            "type": "string"
+          },
+          "rows": {
+            "type": "array",
+            "items": {
+              "type": "object"
+            }
+          },
+          "totals": {
+            "type": "object",
+            "description": "The sum of each money column, for reports that list documents."
+          }
+        }
+      },
+      "RoleMap": {
+        "type": "object",
+        "description": "Which ERP roles each Omegastar Zero permission gives.",
+        "required": [
+          "roles"
+        ],
+        "properties": {
+          "roles": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            "propertyNames": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "RunReport": {
+        "type": "object",
+        "description": "A report run.",
+        "properties": {
+          "filters": {
+            "type": "object",
+            "description": "The report's other filters, such as `{\"supplier\": \"Mesa Logistics\"}`.",
+            "additionalProperties": {},
+            "propertyNames": {
+              "type": "string"
+            }
+          },
+          "from": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The first day; the start of the fiscal year when absent."
+          },
+          "to": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The last day; today when absent."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Settled": {
+        "type": "object",
+        "description": "A document a payment settles, with the amount allocated to it.",
+        "required": [
+          "doctype",
+          "id",
+          "allocated"
+        ],
+        "properties": {
+          "allocated": {
+            "$ref": "#/components/schemas/Money"
+          },
+          "doctype": {
+            "type": "string",
+            "description": "`bill`, `invoice` or `purchase_order`; the ERP's own type name for anything else."
+          },
+          "id": {
+            "type": "string"
+          }
+        }
+      },
+      "Status": {
+        "type": "object",
+        "description": "The ERP as an admin sees it.",
+        "required": [
+          "phase",
+          "enabled",
+          "health",
+          "people"
+        ],
+        "properties": {
+          "company": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Company"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "desk_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where people open the ERP's own web interface."
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "health": {
+            "type": "string",
+            "description": "`missing`, `stopped`, `starting` or `ready`: what the processes are doing."
+          },
+          "image": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "installed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          },
+          "people": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many people have an ERP key."
+          },
+          "phase": {
+            "$ref": "#/components/schemas/Phase"
+          },
+          "step": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What an installation is doing now."
+          }
+        }
+      },
+      "Supplier": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "disabled",
+          "outstanding",
+          "modified",
+          "desk_url"
+        ],
+        "properties": {
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "currency": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "desk_url": {
+            "type": "string"
+          },
+          "disabled": {
+            "type": "boolean"
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "modified": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "outstanding": {
+            "$ref": "#/components/schemas/Money",
+            "description": "What is still owed to the supplier on submitted bills."
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tax_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "SupplierWrite": {
+        "type": "object",
+        "properties": {
+          "country": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "currency": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "disabled": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "group": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "phone": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tax_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "Synced": {
+        "type": "object",
+        "required": [
+          "disabled",
+          "kept"
+        ],
+        "properties": {
+          "disabled": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "ERP users turned off because no active person has their email."
+          },
+          "kept": {
+            "type": "integer",
+            "description": "ERP users that still belong to an active person.",
+            "minimum": 0
+          }
+        }
+      }
+    }
+  }
+}

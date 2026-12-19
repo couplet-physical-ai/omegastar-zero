@@ -1,0 +1,4 @@
+docs attachment upload <id>
+  Upload a file to a page (up to 64 MiB)
+  POST /api/v1/docs/pages/{id}/attachments
+  --file file=@<path>  upload a file

@@ -1,0 +1,3 @@
+tasks label detach <task> <label>
+  Take a label off a task
+  DELETE /api/v1/tasks/items/{task}/labels/{label}

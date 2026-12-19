@@ -1,0 +1,3 @@
+platform plugins delete <id>
+  Delete a plugin and every version of it (admin)
+  DELETE /api/v1/platform/plugins/{id}

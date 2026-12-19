@@ -1,0 +1,3 @@
+sign shares revoke <share_id>
+  Revoke a share link
+  DELETE /api/v1/sign/shares/{share_id}

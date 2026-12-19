@@ -1,0 +1,7 @@
+docs templates list
+  List templates
+  GET /api/v1/docs/templates
+  --limit <integer>  Page size, 1 to 200 (default 50).
+  --cursor <string>  The `next_cursor` of the previous answer.
+  --space <string>  Also list this space's templates (its key).
+  --category <string>

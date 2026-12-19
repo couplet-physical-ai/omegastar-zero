@@ -1,0 +1,6 @@
+sign templates list
+  List your templates
+  GET /api/v1/sign/templates
+  --limit <integer>  1 to 100, default 50.
+  --cursor <string>  The `next_cursor` of the page before.
+  --q <string>  Words in the title.

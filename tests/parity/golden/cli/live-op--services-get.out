@@ -1,0 +1,3 @@
+services get <id>
+  Get one service module
+  GET /api/v1/services/{id}

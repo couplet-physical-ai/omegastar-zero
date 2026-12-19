@@ -1,0 +1,360 @@
+{
+  "sqlx": {
+    "version": "0.9.1 (sqlx-core, sqlx-postgres, sqlx-macros-core; Cargo.lock at 61a8e5f)",
+    "resolve": "migrate! uses sqlx_core::migrate::resolve_blocking_with_config with the default config (the repo has no sqlx.toml): file name split once at '_'; version = i64 prefix; type Simple unless the name ends .up.sql/.down.sql (none do); description = rest minus the type suffix ('.sql') with every '_' replaced by ' '; sql = fs::read_to_string (exact bytes, no newline or BOM normalization); no_tx = sql starts with '-- no-transaction' (none do).",
+    "checksum": "SHA-384 of the UTF-8 SQL text (ignored_chars empty, so no fragment stripping) = SHA-384 of the file bytes; stored as BYTEA (48 bytes).",
+    "runner": "omz-core db.rs run_migrations: all modules' migrations merged into Migrator::with_migrations (sorted by version), ignore_missing = true, table omz._sqlx_migrations, create_schemas [omz], locking = true. Migrator::run: SELECT pg_advisory_lock($1) with lock id 0x3d32ad9e * crc32_iso_hdlc(current_database()) (i64); CREATE SCHEMA IF NOT EXISTS omz; CREATE TABLE IF NOT EXISTS omz._sqlx_migrations (version BIGINT PRIMARY KEY, description TEXT NOT NULL, installed_on TIMESTAMPTZ NOT NULL DEFAULT now(), success BOOLEAN NOT NULL, checksum BYTEA NOT NULL, execution_time BIGINT NOT NULL); fail Dirty if any row has success = false; applied versions not in the set are ignored; an applied version whose checksum differs fails VersionMismatch; each pending migration in version order runs in its own transaction: execute the SQL as a simple (multi-statement) query, then INSERT (version, description, success, checksum, execution_time) VALUES ($1, $2, TRUE, $3, -1); commit; then UPDATE ... SET execution_time = <elapsed nanoseconds as i64> WHERE version = $2 outside the transaction; finally pg_advisory_unlock($1)."
+  },
+  "migrations": [
+    {
+      "crate": "omz-core",
+      "version": 1000,
+      "description": "core",
+      "file": "1000_core.sql",
+      "bytes": 586,
+      "sha384": "ad8227ae1662296aef68a77a1f58837f8e3b7624eea6b4401e6e1294196269a3bd263e14f7ec63b99c038ba20ff5dc57",
+      "no_tx": false,
+      "migration_type": "Simple"
+    },
+    {
+      "crate": "omz-platform",
+      "version": 2000,
+      "description": "platform",
+      "file": "2000_platform.sql",
+      "bytes": 2742,
+      "sha384": "c0335d124b33f74ba1fa60ce40978f022b8de0fef024363702108fef176cf55307a5c2a0dc87b2bc4917b55d387e9d19",
+      "no_tx": false,
+      "migration_type": "Simple"
+    },
+    {
+      "crate": "omz-platform",
+      "version": 2001,
+      "description": "layout locks and plugin versions",
+      "file": "2001_layout_locks_and_plugin_versions.sql",
+      "bytes": 1417,
+      "sha384": "c7faba41f7099a5681d2744d09c1024200e0e9104cd4dc0edb84baada318269eb1a073e54fb288c7391ece39c1774f1b",
+      "no_tx": false,
+      "migration_type": "Simple"
+    },
+    {
+      "crate": "omz-identity",
+      "version": 3000,
+      "description": "access",
+      "file": "3000_access.sql",
+      "bytes": 790,
+      "sha384": "449e96a0069c03d030c17c2e95f467003ed63b03e32bdf002ac9dbec1ed74cee8e4f4bab2a1198c877153a73fbe88fa6",
+      "no_tx": false,
+      "migration_type": "Simple"
+    },
+    {
+      "crate": "omz-identity",
+      "version": 3001,
+      "description": "passkeys",
+      "file": "3001_passkeys.sql",
+      "bytes": 297,
+      "sha384": "49415033a6bf455e1c7ac390d35bfea63af791bb9977e8ed63179bc7c6013a7a8411f6029a854cc0d72e7bd6f3ed51b7",
+      "no_tx": false,
+      "migration_type": "Simple"
+    },
+    {
+      "crate": "omz-people",
+      "version": 4000,
+      "description": "people",
+      "file": "4000_people.sql",
+      "bytes": 1875,
+      "sha384": "20053c523681b221e8404311e28b6d47a6986e95ca8fd957d7c0b7c5d5adccc9af0062e51c91ba41dfc3b8d0488ea5e6",
+      "no_tx": false,
+      "migration_type": "Simple"
+    },
+    {
+      "crate": "omz-people",
+      "version": 4001,
+      "description": "invites and emails",
+      "file": "4001_invites_and_emails.sql",
+      "bytes": 1199,
+      "sha384": "1bdd360b59b845d4b803b6241eb0dd72bba354dc03e931466ce7bd723111ca50540bccb5beff9dd18701838b21f3c897",
+      "no_tx": false,
+      "migration_type": "Simple"
+    },
+    {
+      "crate": "omz-connections",
+      "version": 5000,
+      "description": "connections",
+      "file": "5000_connections.sql",
+      "bytes": 2438,
+      "sha384": "00ffdd982c02a3119aca82270db50ba29607bdfb3b42520dda7e1ae9aae0126d04f6bf215849e5da15f489b28d77f63a",
+      "no_tx": false,
+      "migration_type": "Simple"
+    },
+    {
+      "crate": "omz-chat",
+      "version": 7000,
+      "description": "chat accounts",
+      "file": "7000_chat_accounts.sql",
+      "bytes": 283,
+      "sha384": "e1e99781bc13979a1a2bbed7b17bcea073a03826a2cdbfb1996c8a6ab49a0fdc5ed0067e9ebc47581e68f2a2db3ea626",
+      "no_tx": false,
+      "migration_type": "Simple"
+    },
+    {
+      "crate": "omz-docs",
+      "version": 8000,
+      "description": "docs",
+      "file": "8000_docs.sql",
+      "bytes": 3842,
+      "sha384": "52f29926417dbbbf36713b6d6f959351ba7513e077bef1721a7fe96e2f8cb93f12939bae3bcf5fcdb75843f4c63f14e3",
+      "no_tx": false,
+      "migration_type": "Simple"
+    },
+    {
+      "crate": "omz-docs",
+      "version": 8001,
+      "description": "docs access levels",
+      "file": "8001_docs_access_levels.sql",
+      "bytes": 323,
+      "sha384": "78474a07b065bdd8dfdec127a64022287d95bfb71882739a6136686dd37f0c9f83ee7a9c72889afebfed8bf43ace6b68",
+      "no_tx": false,
+      "migration_type": "Simple"
+    },
+    {
+      "crate": "omz-docs",
+      "version": 8002,
+      "description": "docs v1 rename",
+      "file": "8002_docs_v1_rename.sql",
+      "bytes": 1593,
+      "sha384": "6139e48116521856aafdcf052da162a49518f68af9179dc6af31ea88f7d74d76adea34ace9f4881a2c3b8276a70fd623",
+      "no_tx": false,
+      "migration_type": "Simple"
+    },
+    {
+      "crate": "omz-docs",
+      "version": 8003,
+      "description": "docs extensions",
+      "file": "8003_docs_extensions.sql",
+      "bytes": 2269,
+      "sha384": "8fabb0aa0ff2b9ea3ed6220f017c9924c3ac4f39f21c076d169e3ea68bb19c874a8f623ead0f2e740c64dfbfb89b0c4d",
+      "no_tx": false,
+      "migration_type": "Simple"
+    },
+    {
+      "crate": "omz-docs",
+      "version": 8010,
+      "description": "docs spaces acl",
+      "file": "8010_docs_spaces_acl.sql",
+      "bytes": 8302,
+      "sha384": "eacba6fd50ca08e67342d656d039d164363021e2aa7dae42a03478f76b39744de9a98744b21933247439d6da3a69ada8",
+      "no_tx": false,
+      "migration_type": "Simple"
+    },
+    {
+      "crate": "omz-docs",
+      "version": 8011,
+      "description": "docs pages",
+      "file": "8011_docs_pages.sql",
+      "bytes": 6944,
+      "sha384": "e907128c01f01bcbd4299b35b7a13f6af32bf2bf6958a99c267556b031ead8ece45c54c88f8b9fe7fc038f9be17102aa",
+      "no_tx": false,
+      "migration_type": "Simple"
+    },
+    {
+      "crate": "omz-docs",
+      "version": 8012,
+      "description": "docs comments mentions",
+      "file": "8012_docs_comments_mentions.sql",
+      "bytes": 3483,
+      "sha384": "359b880daa04bdb7a201b453061da68e3ff0ba84873a1c1a4771273bc467ec82c87804794334af1a07b187a98674bd87",
+      "no_tx": false,
+      "migration_type": "Simple"
+    },
+    {
+      "crate": "omz-docs",
+      "version": 8013,
+      "description": "docs labels links",
+      "file": "8013_docs_labels_links.sql",
+      "bytes": 1477,
+      "sha384": "81c06ed7fb0660469b4daf3889b554edda56e59b07d8a58a31e4304856e9b7a7b284f9aa4ee8e8e8365b01c7d873fc87",
+      "no_tx": false,
+      "migration_type": "Simple"
+    },
+    {
+      "crate": "omz-docs",
+      "version": 8014,
+      "description": "docs files",
+      "file": "8014_docs_files.sql",
+      "bytes": 2655,
+      "sha384": "267183da0b44d6ac52ac87ea9b0c60def49d94a1aed121abaa3bad18f06ca02febd42bf0a1717ca473e0fe625d69a15a",
+      "no_tx": false,
+      "migration_type": "Simple"
+    },
+    {
+      "crate": "omz-docs",
+      "version": 8015,
+      "description": "docs templates",
+      "file": "8015_docs_templates.sql",
+      "bytes": 1119,
+      "sha384": "9d21116fd75892e99c11a6370fc0bdafeb178c5d0929fe2f94e805f36113e759a13286ed664d7d2fd9e2ae2b988bc5a2",
+      "no_tx": false,
+      "migration_type": "Simple"
+    },
+    {
+      "crate": "omz-docs",
+      "version": 8016,
+      "description": "docs versions",
+      "file": "8016_docs_versions.sql",
+      "bytes": 1483,
+      "sha384": "06ec60350dc9fcd537ad327aae9f6e3360c853ba2cedb44d8d334670ae49f7e3dca0da9eebf4650ac743b7ad1e23b327",
+      "no_tx": false,
+      "migration_type": "Simple"
+    },
+    {
+      "crate": "omz-docs",
+      "version": 8017,
+      "description": "docs stars watch visits",
+      "file": "8017_docs_stars_watch_visits.sql",
+      "bytes": 1396,
+      "sha384": "63dffe0264eca4a405282e03e9dce04c1b568c5e4a70dbaf07ea9f35de81d5f8535cf7f7b9c05064624e83dad69d10ae",
+      "no_tx": false,
+      "migration_type": "Simple"
+    },
+    {
+      "crate": "omz-docs",
+      "version": 8018,
+      "description": "docs access requests",
+      "file": "8018_docs_access_requests.sql",
+      "bytes": 1177,
+      "sha384": "0c61940c070923708735aa82168ff0587a4d16e0816c70404c6534568aa8ed359e3480cf1b550100aa252ab6f1eb350c",
+      "no_tx": false,
+      "migration_type": "Simple"
+    },
+    {
+      "crate": "omz-docs",
+      "version": 8019,
+      "description": "docs import map",
+      "file": "8019_docs_import_map.sql",
+      "bytes": 3512,
+      "sha384": "b6e605d7a1ab8d6981de4b177aff0242010bc41eca53dc8f951746c9fca95d582de7a7851694411be008c07685ed98f5",
+      "no_tx": false,
+      "migration_type": "Simple"
+    },
+    {
+      "crate": "omz-docs",
+      "version": 8020,
+      "description": "docs search embeddings",
+      "file": "8020_docs_search_embeddings.sql",
+      "bytes": 2075,
+      "sha384": "387f0adf5ff779081b94ffbd47a79d8e26955f4605dac6bdd0735bcab2fbd46350894ee15b079898296734e8bd4292d3",
+      "no_tx": false,
+      "migration_type": "Simple"
+    },
+    {
+      "crate": "omz-docs",
+      "version": 8021,
+      "description": "docs unfurl key",
+      "file": "8021_docs_unfurl_key.sql",
+      "bytes": 402,
+      "sha384": "ef75e0daf9f48a02fa714194c2add8a5768a3faec79438393aecc95d92942e90e792157afa74791a579966c93a399380",
+      "no_tx": false,
+      "migration_type": "Simple"
+    },
+    {
+      "crate": "omz-docs",
+      "version": 8022,
+      "description": "docs space key",
+      "file": "8022_docs_space_key.sql",
+      "bytes": 527,
+      "sha384": "860ed2140d21c2d6f28b68fb0ff80c95a3419ec7bb7251056b152109e4dd1eb2ae3b9cc396ebc11a66204a67a690194c",
+      "no_tx": false,
+      "migration_type": "Simple"
+    },
+    {
+      "crate": "omz-docs",
+      "version": 8023,
+      "description": "docs people delete",
+      "file": "8023_docs_people_delete.sql",
+      "bytes": 1543,
+      "sha384": "3b5f7ba473df64b56e1a4b88cac9215dca70f00628da8bfc8c2ebbf30ba5e9f638fa8193b137557b8b8e8cb95b209d72",
+      "no_tx": false,
+      "migration_type": "Simple"
+    },
+    {
+      "crate": "omz-notify",
+      "version": 10000,
+      "description": "notify",
+      "file": "10000_notify.sql",
+      "bytes": 1111,
+      "sha384": "1e9766527b0249deb22d97bc2f090b354d219cb92e6abe5962085aa9dcee551641de77baec0419b71e3e8d5f02e44cb3",
+      "no_tx": false,
+      "migration_type": "Simple"
+    },
+    {
+      "crate": "omz-services",
+      "version": 11000,
+      "description": "services",
+      "file": "11000_services.sql",
+      "bytes": 724,
+      "sha384": "a909af2638a60074bfb06a708da80c9b3f1ffbcd4b8d712d572eec8c885eb3d33d282d1d1a50ed611721313d488ab7be",
+      "no_tx": false,
+      "migration_type": "Simple"
+    },
+    {
+      "crate": "omz-tasks",
+      "version": 12000,
+      "description": "tasks",
+      "file": "12000_tasks.sql",
+      "bytes": 810,
+      "sha384": "78cac206fccbdaa296b00481567e951b52a5819b622dc9757486b67878a68700141ed13c1136cb15cbabde557d085f9f",
+      "no_tx": false,
+      "migration_type": "Simple"
+    },
+    {
+      "crate": "omz-erp",
+      "version": 13000,
+      "description": "erp",
+      "file": "13000_erp.sql",
+      "bytes": 1207,
+      "sha384": "90cb25c928514eaf92dfaee1c87b383fbbe3164dc04f17af69d850b3427f31b923c0fb8c03ec154a1a0528e436523a2f",
+      "no_tx": false,
+      "migration_type": "Simple"
+    },
+    {
+      "crate": "omz-meet",
+      "version": 14000,
+      "description": "meet",
+      "file": "14000_meet.sql",
+      "bytes": 721,
+      "sha384": "083188d55c2aea3e5d07c2538375876a01102c9e2dd6ee79976d075bdf799f247b436d3e17d7adedb007962ba4dcd6f9",
+      "no_tx": false,
+      "migration_type": "Simple"
+    },
+    {
+      "crate": "omz-proxmox",
+      "version": 15000,
+      "description": "proxmox",
+      "file": "15000_proxmox.sql",
+      "bytes": 1215,
+      "sha384": "5cfdfbb949c8a8ad18015cf21d22695e562735d5b51927dbea13bc28ae28a59bdec4f9d1ba26beb0a14f2bb5e99e00c7",
+      "no_tx": false,
+      "migration_type": "Simple"
+    },
+    {
+      "crate": "omz-ui",
+      "version": 16000,
+      "description": "ui",
+      "file": "16000_ui.sql",
+      "bytes": 269,
+      "sha384": "914e2f479d1d591f22bc202f46b818d90fbbd3be34a228ba43fa2122eb9b9a86176b6a0919dfad70eb3413950bfe1605",
+      "no_tx": false,
+      "migration_type": "Simple"
+    },
+    {
+      "crate": "omz-sign",
+      "version": 17000,
+      "description": "sign",
+      "file": "17000_sign.sql",
+      "bytes": 1895,
+      "sha384": "9685ff47fed2492235ed8a376d663bb0b02a828d2593c1b03acaf9bbbe9e60488e4576ad156dc0b8d70c123f08df6af6",
+      "no_tx": false,
+      "migration_type": "Simple"
+    }
+  ]
+}

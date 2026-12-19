@@ -1,0 +1,8 @@
+mentions search
+  Find people, pages and tasks to mention, best match first, as the caller may see them
+  GET /api/v1/mentions/search
+  --q <string>  Words to find in people's names, emails and titles and in page titles; empty lists all.
+  --kinds <string>  Comma-separated kinds in result order: `person`, `doc` and the kinds modules add, such as `task`.
+Default: every kind you may read.
+  --limit <integer>  Results per page, 1 to 50; default 20.
+  --cursor <string>  Opaque `next_cursor` of the previous page, asked with the same `q` and `kinds`.

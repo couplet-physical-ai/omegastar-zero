@@ -1,0 +1,4 @@
+erp suppliers create
+  Add a supplier
+  POST /api/v1/erp/suppliers
+  --data <json or @file> (required)  the request body

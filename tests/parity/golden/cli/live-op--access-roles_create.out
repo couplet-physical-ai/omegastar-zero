@@ -1,0 +1,4 @@
+access roles create
+  Create a custom role from permissions
+  POST /api/v1/access/roles
+  --data <json or @file> (required)  the request body

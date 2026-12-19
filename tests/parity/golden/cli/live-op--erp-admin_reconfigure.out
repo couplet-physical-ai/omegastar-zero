@@ -1,0 +1,4 @@
+erp admin reconfigure
+  Apply the address, sign-in, role map and webhooks to the ERP again
+  POST /api/v1/erp/admin/reconfigure
+  --data <json or @file>  the request body

@@ -1,0 +1,3 @@
+access group members <id>
+  List the direct members of a group
+  GET /api/v1/access/groups/{id}/members

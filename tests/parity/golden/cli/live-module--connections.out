@@ -1,0 +1,21 @@
+  connections approvers list       List people and groups allowed to approve requests
+  connections approvers set        Replace the approvers for a service
+  connections call log             Read recent proxy calls
+  connections create               Create a service catalogue entry
+  connections delete               Delete a service from the catalogue
+  connections get                  Get service metadata without its secret
+  connections grant create         Grant access directly to a person or group
+  connections grant revoke         Revoke an access grant
+  connections grants list          List grants visible to the caller
+  connections list                 List the service catalogue and the caller's access
+  connections my access            List the caller's active service grants
+  connections proxy                Call a service with the requested method and path
+  connections proxy path           Proxy a request to a service path
+  connections proxy root           Proxy a request to a service root
+  connections request access       Request access to a service
+  connections request approve      Approve an access request and create its grant
+  connections request deny         Deny an access request
+  connections request withdraw     Withdraw your own pending access request
+  connections requests list        List requests visible to the caller
+  connections secret set           Replace the encrypted upstream secret
+  connections update               Update service metadata

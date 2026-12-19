@@ -1,0 +1,4 @@
+docs page copy <id>
+  Copy a page, optionally with its subtree
+  POST /api/v1/docs/pages/{id}/copy
+  --data <json or @file> (required)  the request body

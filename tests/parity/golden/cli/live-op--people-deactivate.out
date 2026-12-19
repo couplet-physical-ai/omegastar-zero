@@ -1,0 +1,3 @@
+people deactivate <id>
+  Deactivate a person and bundled service accounts
+  POST /api/v1/people/{id}/deactivate

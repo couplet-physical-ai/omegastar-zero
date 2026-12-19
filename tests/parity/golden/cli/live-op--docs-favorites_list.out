@@ -1,0 +1,5 @@
+docs favorites list
+  List your starred pages and spaces
+  GET /api/v1/docs/starred
+  --limit <integer>  Page size, 1 to 200 (default 50).
+  --cursor <string>  The `next_cursor` of the previous answer.

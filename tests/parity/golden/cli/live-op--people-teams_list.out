@@ -1,0 +1,3 @@
+people teams list
+  List teams from identity groups
+  GET /api/v1/people/teams

@@ -1,0 +1,3 @@
+connections get <slug>
+  Get service metadata without its secret
+  GET /api/v1/connections/{slug}

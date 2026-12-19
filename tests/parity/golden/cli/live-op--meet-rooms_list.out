@@ -1,0 +1,6 @@
+meet rooms list
+  List rooms
+  GET /api/v1/meet/rooms
+  --status <string>  Only rooms in a call now, waiting for their start, or past their end.
+  --limit <integer>  Page size, 1 to 200 (default 50).
+  --cursor <string>  `next_cursor` of the previous page.

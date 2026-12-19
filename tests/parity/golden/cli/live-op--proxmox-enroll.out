@@ -1,0 +1,4 @@
+proxmox enroll
+  Enroll a Proxmox node with a one-time code
+  POST /api/v1/proxmox/enroll
+  --data <json or @file> (required)  the request body

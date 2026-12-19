@@ -1,0 +1,5 @@
+error: the argument '--email <EMAIL>' cannot be used with '--passkey'
+
+Usage: omzero login --email <EMAIL> <TARGET|--url <URL>>
+
+For more information, try '--help'.

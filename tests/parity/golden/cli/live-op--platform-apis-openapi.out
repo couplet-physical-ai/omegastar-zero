@@ -1,0 +1,3 @@
+platform apis openapi <slug>
+  The OpenAPI document of a config API's routes
+  GET /api/v1/platform/apis/{slug}/openapi.json

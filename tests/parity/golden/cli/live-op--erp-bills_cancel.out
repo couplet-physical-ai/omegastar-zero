@@ -1,0 +1,3 @@
+erp bills cancel <id>
+  Cancel a submitted bill; its postings are reversed
+  POST /api/v1/erp/bills/{id}/cancel

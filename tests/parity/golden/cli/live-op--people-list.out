@@ -1,0 +1,10 @@
+people list
+  List people with search, filters, and keyset paging
+  GET /api/v1/people
+  --q <string>
+  --team_id <string>
+  --department_id <string>
+  --manager_id <string>
+  --active <boolean>
+  --limit <integer>
+  --cursor <string>

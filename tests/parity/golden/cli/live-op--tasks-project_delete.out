@@ -1,0 +1,3 @@
+tasks project delete <project>
+  Delete a project and all its tasks (admin)
+  DELETE /api/v1/tasks/projects/{project}

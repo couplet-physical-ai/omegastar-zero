@@ -1,0 +1,4 @@
+platform apis create
+  Create a config API and its table
+  POST /api/v1/platform/apis
+  --data <json or @file> (required)  the request body

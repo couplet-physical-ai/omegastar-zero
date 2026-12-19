@@ -1,0 +1,5 @@
+platform apis revisions <slug>
+  List the saved revisions of a config API, newest first
+  GET /api/v1/platform/apis/{slug}/revisions
+  --limit <integer>
+  --cursor <string>

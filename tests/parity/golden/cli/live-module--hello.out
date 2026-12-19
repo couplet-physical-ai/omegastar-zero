@@ -1,0 +1,2 @@
+  hello greetings create           Greet someone; they get a notification (needs hello:greet)
+  hello greetings list             List greetings you sent or received (admins see all), and who the service sees calling

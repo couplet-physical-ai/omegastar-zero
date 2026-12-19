@@ -1,0 +1,7 @@
+erp suppliers list
+  List suppliers with what is still owed to each
+  GET /api/v1/erp/suppliers
+  --q <string>  Matches the id and the name.
+  --group <string>  Only this group.
+  --limit <integer>  At most 200; 50 when absent.
+  --cursor <string>  `next_cursor` of the previous page.

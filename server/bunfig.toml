@@ -1,0 +1,4 @@
+[test]
+root = "src"
+# Database tests share one PostgreSQL server with other suites; give them room.
+timeout = 30000

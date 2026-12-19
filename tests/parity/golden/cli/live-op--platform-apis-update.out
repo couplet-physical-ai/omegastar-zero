@@ -1,0 +1,4 @@
+platform apis update <slug>
+  Save a new revision of a config API's spec and migrate its table (restores an archived API)
+  PUT /api/v1/platform/apis/{slug}
+  --data <json or @file> (required)  the request body

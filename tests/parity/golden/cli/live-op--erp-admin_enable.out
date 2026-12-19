@@ -1,0 +1,3 @@
+erp admin enable
+  Start the ERP again after erp.admin_disable
+  POST /api/v1/erp/admin/enable

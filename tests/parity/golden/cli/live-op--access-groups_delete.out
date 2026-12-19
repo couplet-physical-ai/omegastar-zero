@@ -1,0 +1,3 @@
+access groups delete <id>
+  Delete a group and its subgroups
+  DELETE /api/v1/access/groups/{id}

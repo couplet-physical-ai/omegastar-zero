@@ -1,0 +1,4 @@
+platform layout base set
+  Replace the base layout (admin)
+  PUT /api/v1/platform/layout/base
+  --data <json or @file> (required)  the request body

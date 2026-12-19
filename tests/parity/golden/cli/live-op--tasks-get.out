@@ -1,0 +1,3 @@
+tasks get <task>
+  Get a task by id or ref
+  GET /api/v1/tasks/items/{task}

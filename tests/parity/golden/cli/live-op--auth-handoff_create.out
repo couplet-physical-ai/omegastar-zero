@@ -1,0 +1,4 @@
+auth handoff create
+  Start a sign-in that the system browser finishes for this app
+  POST /api/auth/handoff
+  --data <json or @file> (required)  the request body

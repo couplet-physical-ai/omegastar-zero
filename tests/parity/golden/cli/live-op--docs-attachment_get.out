@@ -1,0 +1,4 @@
+docs attachment get <id>
+  Download an attachment's bytes
+  GET /api/v1/docs/attachments/{id}/content
+  --download <boolean>  true: always `Content-Disposition: attachment`

@@ -1,0 +1,3 @@
+erp pos cancel <id>
+  Cancel a submitted purchase order
+  POST /api/v1/erp/purchase-orders/{id}/cancel

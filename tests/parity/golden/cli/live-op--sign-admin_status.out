@@ -1,0 +1,3 @@
+sign admin status
+  Show whether Sign is installed and running
+  GET /api/v1/sign/admin/status

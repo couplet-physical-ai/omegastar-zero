@@ -1,0 +1,3 @@
+platform layout overlay delete <slug>
+  Delete an org or audience overlay (admin)
+  DELETE /api/v1/platform/layout/overlays/{slug}

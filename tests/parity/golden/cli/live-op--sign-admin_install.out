@@ -1,0 +1,3 @@
+sign admin install
+  Install Sign; it runs in the background
+  POST /api/v1/sign/admin/install

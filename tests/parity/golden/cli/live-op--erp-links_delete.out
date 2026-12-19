@@ -1,0 +1,3 @@
+erp links delete <doctype> <id> <link>
+  Remove a link from a document
+  DELETE /api/v1/erp/{doctype}/{id}/links/{link}

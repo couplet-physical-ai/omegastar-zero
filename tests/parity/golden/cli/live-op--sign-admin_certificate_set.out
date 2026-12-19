@@ -1,0 +1,4 @@
+sign admin certificate set
+  Sign with a certificate from a certificate authority
+  PUT /api/v1/sign/admin/certificate
+  --data <json or @file> (required)  the request body

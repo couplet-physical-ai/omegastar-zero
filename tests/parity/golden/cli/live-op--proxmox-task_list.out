@@ -1,0 +1,6 @@
+proxmox task list
+  Recent Proxmox tasks: backups, migrations, starts and the rest
+  GET /api/v1/proxmox/tasks
+  --node <string>  A node id; without it, the recent tasks of every cluster.
+  --limit <integer>  1 to 500, default 50.
+  --errors <boolean>  Only tasks that failed.

@@ -1,0 +1,13 @@
+Domain name for the server, or --skip to keep using its address
+
+Usage: omzero setup domain [OPTIONS] [DOMAIN]
+
+Arguments:
+  [DOMAIN]  
+
+Options:
+      --json         Print raw JSON answers instead of tables
+      --skip         
+      --local        Local root access to the server on this machine; automatic for root there
+      --no-meetings  Do not turn on Meetings at meet.<domain> when setup completes
+  -h, --help         Print help

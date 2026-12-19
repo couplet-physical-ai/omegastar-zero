@@ -1,0 +1,4 @@
+platform apis delete <slug>
+  Archive a config API (keeps its records), or purge it with ?mode=purge (admin; drops its table)
+  DELETE /api/v1/platform/apis/{slug}
+  --mode <string>  archive (default) or purge

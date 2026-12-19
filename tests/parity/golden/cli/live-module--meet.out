@@ -1,0 +1,10 @@
+  meet disable                     Turn meetings off
+  meet enable                      Turn meetings on
+  meet invite                      Invite people
+  meet join                        Join a room
+  meet rooms create                Create a room
+  meet rooms delete                Delete a room
+  meet rooms get                   Get a room
+  meet rooms list                  List rooms
+  meet rooms update                Update a room
+  meet status                      Meeting service status

@@ -1,0 +1,3 @@
+docs trash purge <id>
+  Delete a trashed page and its subtree forever
+  DELETE /api/v1/docs/pages/{id}/forever

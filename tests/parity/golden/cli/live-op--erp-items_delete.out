@@ -1,0 +1,3 @@
+erp items delete <id>
+  Delete an item no document or stock uses; one in use answers 409 erp_linked, so disable it instead
+  DELETE /api/v1/erp/items/{id}

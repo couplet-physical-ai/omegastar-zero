@@ -1,0 +1,6 @@
+error: invalid profile file <config>/omegastar-zero/profiles.toml: TOML parse error at line 1, column 12
+  |
+1 | current = [
+  |            ^
+unclosed array, expected `]`
+

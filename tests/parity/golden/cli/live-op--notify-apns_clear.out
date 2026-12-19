@@ -1,0 +1,3 @@
+notify apns clear
+  Remove the Apple push setup and key; pushes stop, the inbox keeps working
+  DELETE /api/v1/notify/apns

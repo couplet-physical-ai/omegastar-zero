@@ -1,0 +1,4 @@
+docs page move <id>
+  Move or reorder a page with its subtree
+  POST /api/v1/docs/pages/{id}/move
+  --data <json or @file> (required)  the request body

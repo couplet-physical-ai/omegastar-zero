@@ -1,0 +1,4 @@
+docs space update <key>
+  Change a space's name, description, icon, home page or archive state
+  PATCH /api/v1/docs/spaces/{key}
+  --data <json or @file> (required)  the request body

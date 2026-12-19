@@ -1,0 +1,1 @@
+error: no Omegastar Zero server is installed on this machine. Run `sudo omzero status` on the server, or `omzero setup status` here for a server you paired with: cannot read PEM from <home>/data/tls/cert.pem: I/O error: No such file or directory (os error 2)

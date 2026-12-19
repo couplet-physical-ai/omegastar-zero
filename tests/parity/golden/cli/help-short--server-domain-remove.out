@@ -1,0 +1,10 @@
+Remove the domain: back to the address and the pinned certificate
+
+Usage: omzero server domain remove [OPTIONS]
+
+Options:
+      --json               Print raw JSON answers instead of tables
+      --no-wait            
+      --local              Local root access to the server on this machine; automatic for root there
+      --timeout <TIMEOUT>  [default: 180]
+  -h, --help               Print help

@@ -1,0 +1,119 @@
+{
+  "items": [
+    {
+      "enabled": true,
+      "id": "setup",
+      "kind": "built_in",
+      "name": "Setup"
+    },
+    {
+      "enabled": true,
+      "id": "access",
+      "kind": "built_in",
+      "name": "Access"
+    },
+    {
+      "enabled": true,
+      "id": "platform",
+      "kind": "built_in",
+      "name": "Platform"
+    },
+    {
+      "enabled": true,
+      "id": "people",
+      "kind": "built_in",
+      "name": "People"
+    },
+    {
+      "enabled": true,
+      "id": "connections",
+      "kind": "built_in",
+      "name": "Connections"
+    },
+    {
+      "enabled": true,
+      "id": "passwords",
+      "kind": "built_in",
+      "name": "Passwords"
+    },
+    {
+      "enabled": true,
+      "id": "chat",
+      "kind": "built_in",
+      "name": "Chat"
+    },
+    {
+      "enabled": true,
+      "id": "docs",
+      "kind": "built_in",
+      "name": "Docs"
+    },
+    {
+      "enabled": true,
+      "id": "erp",
+      "kind": "built_in",
+      "name": "ERP"
+    },
+    {
+      "enabled": true,
+      "id": "sign",
+      "kind": "built_in",
+      "name": "Sign"
+    },
+    {
+      "enabled": true,
+      "id": "meet",
+      "kind": "built_in",
+      "name": "Meetings"
+    },
+    {
+      "enabled": true,
+      "id": "tasks",
+      "kind": "built_in",
+      "name": "Tasks"
+    },
+    {
+      "enabled": true,
+      "id": "notify",
+      "kind": "built_in",
+      "name": "Notifications"
+    },
+    {
+      "enabled": true,
+      "id": "mentions",
+      "kind": "built_in",
+      "name": "Mentions"
+    },
+    {
+      "enabled": true,
+      "id": "mcp",
+      "kind": "built_in",
+      "name": "MCP"
+    },
+    {
+      "enabled": true,
+      "id": "services",
+      "kind": "built_in",
+      "name": "Service modules"
+    },
+    {
+      "enabled": true,
+      "id": "proxmox",
+      "kind": "built_in",
+      "name": "Proxmox"
+    },
+    {
+      "enabled": true,
+      "id": "ui",
+      "kind": "built_in",
+      "name": "Sidebar"
+    },
+    {
+      "enabled": true,
+      "id": "hello",
+      "kind": "service",
+      "name": "Hello"
+    }
+  ],
+  "next_cursor": null
+}

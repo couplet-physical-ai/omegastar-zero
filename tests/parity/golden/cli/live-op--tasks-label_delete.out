@@ -1,0 +1,3 @@
+tasks label delete <workspace> <label>
+  Delete a label and take it off every task
+  DELETE /api/v1/tasks/workspaces/{workspace}/labels/{label}

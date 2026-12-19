@@ -1,0 +1,3 @@
+chat channel archive <id>
+  Archive a channel for everyone (chat admin); its messages are kept and chat.channel_unarchive brings it back
+  DELETE /api/v1/chat-channels/{id}

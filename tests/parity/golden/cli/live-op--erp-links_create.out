@@ -1,0 +1,4 @@
+erp links create <doctype> <id>
+  Link a document to a task, chat topic or doc page
+  POST /api/v1/erp/{doctype}/{id}/links
+  --data <json or @file> (required)  the request body

@@ -1,0 +1,3166 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "omz-sign",
+    "description": "Omegastar Zero Sign module: runs Documenso Community Edition as a separate service and serves the Sign API",
+    "license": {
+      "name": "Apache-2.0",
+      "identifier": "Apache-2.0"
+    },
+    "version": "<version>"
+  },
+  "paths": {
+    "/api/v1/sign/admin/certificate": {
+      "get": {
+        "tags": [
+          "sign"
+        ],
+        "summary": "Show the certificate completed documents are signed with",
+        "description": "Shows the signing certificate: self_signed (made for this server on install) or custom (from a certificate authority), its subject, issuer, expiry and SHA-256.",
+        "operationId": "sign.admin_certificate_get",
+        "responses": {
+          "200": {
+            "description": "The certificate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Certificate"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "tags": [
+          "sign"
+        ],
+        "summary": "Sign with a certificate from a certificate authority",
+        "description": "Replaces the self-signed signing certificate with a PKCS#12 file (p12_base64) and its passphrase, such as a document-signing certificate from a certificate authority, so PDF readers trust signed documents. Restarts the engine.",
+        "operationId": "sign.admin_certificate_set",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CertificateBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The new certificate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Certificate"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "sign"
+        ],
+        "summary": "Go back to a new self-signed certificate",
+        "description": "Replaces the signing certificate with a new self-signed one and restarts the engine. Documents signed before keep the signature they have.",
+        "operationId": "sign.admin_certificate_reset",
+        "responses": {
+          "200": {
+            "description": "The new certificate",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Certificate"
+                }
+              }
+            }
+          }
+        },
+        "x-omz-destructive": true
+      }
+    },
+    "/api/v1/sign/admin/disable": {
+      "post": {
+        "tags": [
+          "sign"
+        ],
+        "summary": "Stop Sign; its data stays",
+        "description": "Stops the signing engine: signing links stop working until sign.admin_enable. Documents and templates stay.",
+        "operationId": "sign.admin_disable",
+        "responses": {
+          "200": {
+            "description": "Sign",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminStatus"
+                }
+              }
+            }
+          }
+        },
+        "x-omz-destructive": true
+      }
+    },
+    "/api/v1/sign/admin/enable": {
+      "post": {
+        "tags": [
+          "sign"
+        ],
+        "summary": "Start Sign again after sign.admin_disable",
+        "description": "Starts the signing engine again and waits until it answers. Documents, templates and links are as they were.",
+        "operationId": "sign.admin_enable",
+        "responses": {
+          "200": {
+            "description": "Sign",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sign/admin/install": {
+      "post": {
+        "tags": [
+          "sign"
+        ],
+        "summary": "Install Sign; it runs in the background",
+        "description": "Installs Sign: a database and role of its own, a self-signed signing certificate, the signing engine on K3s and its host, then a signing account for every person. It runs in the background; sign.admin_status follows it.",
+        "operationId": "sign.admin_install",
+        "responses": {
+          "202": {
+            "description": "Installing",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sign/admin/reconfigure": {
+      "post": {
+        "tags": [
+          "sign"
+        ],
+        "summary": "Apply Sign's address, certificate, SMTP server and webhook address again",
+        "description": "Restarts the signing engine with the current domain, certificate and settings. Give hook_url to send webhooks elsewhere (empty: the daemon's own address), public_url when recipients reach the Sign host at another address (a port forward or a proxy; empty: automatic), and smtp {host, port, username, password, secure, from_address, from_name} to email recipients ({} forgets it).",
+        "operationId": "sign.admin_reconfigure",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Reconfigure"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Sign",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sign/admin/remove": {
+      "post": {
+        "tags": [
+          "sign"
+        ],
+        "summary": "Remove the signing engine and its host; the data stays",
+        "description": "Removes the signing engine and its host. Its database, certificate and people's accounts stay, so installing again brings every document back.",
+        "operationId": "sign.admin_remove",
+        "responses": {
+          "200": {
+            "description": "Sign",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminStatus"
+                }
+              }
+            }
+          }
+        },
+        "x-omz-destructive": true
+      }
+    },
+    "/api/v1/sign/admin/status": {
+      "get": {
+        "tags": [
+          "sign"
+        ],
+        "summary": "Show whether Sign is installed and running",
+        "description": "Shows the installation phase and step, the engine's health and pinned image, where signing links open, where webhooks go, the SMTP server, how many people have a signing account, the signing certificate and any problem.",
+        "operationId": "sign.admin_status",
+        "responses": {
+          "200": {
+            "description": "Sign",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AdminStatus"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sign/admin/sync": {
+      "post": {
+        "tags": [
+          "sign"
+        ],
+        "summary": "Make a signing account for everyone now",
+        "description": "Makes the signing account of every active person who has none yet (otherwise made on their first Sign call) and answers how many people have one. People who left lose theirs within a minute either way.",
+        "operationId": "sign.admin_sync",
+        "responses": {
+          "200": {
+            "description": "How many people have an account",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Synced"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sign/documents": {
+      "get": {
+        "tags": [
+          "sign"
+        ],
+        "summary": "List your documents out for signature",
+        "description": "Lists the documents you sent or drafted, newest first, each with its status and every recipient's status. Filter with status (draft, pending, completed, declined, voided) and q (words in the title); page with limit and cursor.",
+        "operationId": "sign.documents_list",
+        "parameters": [
+          {
+            "name": "status",
+            "in": "query",
+            "description": "`draft`, `pending`, `completed`, `declined` or `voided`.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/DocumentStatus"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Words in the title.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 to 100, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "The `next_cursor` of the page before.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of documents",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Items_DocumentSummary"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "sign"
+        ],
+        "summary": "Upload a PDF as a new draft",
+        "description": "Uploads a PDF (multipart field file, at most 20 MiB; optional title) as a new draft document. Then add recipients (sign.recipients_set), place fields (sign.fields_set) and send it (sign.documents_send).",
+        "operationId": "sign.documents_create",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The new draft",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Document"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sign/documents/{id}": {
+      "get": {
+        "tags": [
+          "sign"
+        ],
+        "summary": "Show a document with its recipients and fields",
+        "description": "Shows one of your documents: status, each recipient with role, signing order, status and their own signing link (once sent), every field, the signed copies OMZ keeps once it completes, and its share links.",
+        "operationId": "sign.documents_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Document id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The document",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Document"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "sign"
+        ],
+        "summary": "Delete a document that is not out for signature",
+        "description": "Deletes a draft, or removes a completed, declined or voided document from your list. A pending document must be voided first (sign.documents_void). Copies OMZ kept and its share links go too.",
+        "operationId": "sign.documents_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Document id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "sign"
+        ],
+        "summary": "Change a draft's title and settings",
+        "description": "Changes a draft's title, email subject and message, signing order (parallel or sequential), distribution (link: you share each signing link yourself; email), redirect_url after signing and email reminders. Drafts only.",
+        "operationId": "sign.documents_update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Document id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The document",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Document"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sign/documents/{id}/audit": {
+      "get": {
+        "tags": [
+          "sign"
+        ],
+        "summary": "A document's audit trail",
+        "description": "Lists what happened to the document, oldest first: created, sent, opened, each field filled, each recipient completing or declining, completed or voided, with who did it, when, and from which address and browser.",
+        "operationId": "sign.documents_audit",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Document id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The audit trail",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/List_AuditEntry"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sign/documents/{id}/fields": {
+      "put": {
+        "tags": [
+          "sign"
+        ],
+        "summary": "Place a draft's fields",
+        "description": "Replaces a draft's fields: type (signature, initials, name, email, date, text, number, checkbox, radio, dropdown), the recipient (recipient_id or recipient_email), page (1-based) and x, y, width, height as percent of the page, required, label, placeholder and options (choices of checkbox, radio and dropdown).",
+        "operationId": "sign.fields_set",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Document id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FieldsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The document",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Document"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sign/documents/{id}/file": {
+      "get": {
+        "tags": [
+          "sign"
+        ],
+        "summary": "Download a document's PDF",
+        "description": "Downloads the original PDF, the signed PDF (completed documents; digitally signed) or the signing certificate (the audit summary). encoding=base64 answers JSON with filename, size, sha256 and content_base64, for agents.",
+        "operationId": "sign.documents_file",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Document id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "in": "query",
+            "description": "`original`, `signed` (default) or `certificate`.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Kind"
+            }
+          },
+          {
+            "name": "encoding",
+            "in": "query",
+            "description": "`pdf` (default) answers the bytes; `base64` answers JSON, for agents.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Encoding"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The PDF as JSON, with encoding=base64",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncodedFile"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sign/documents/{id}/links": {
+      "get": {
+        "tags": [
+          "sign"
+        ],
+        "summary": "Each recipient's signing link",
+        "description": "Lists each recipient's own signing link of a sent document, to paste into a chat, a text message or an email yourself. Anyone holding a link signs as that recipient, so send each only to its recipient.",
+        "operationId": "sign.documents_links",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Document id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The links",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/List_Link"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sign/documents/{id}/recipients": {
+      "put": {
+        "tags": [
+          "sign"
+        ],
+        "summary": "Set a draft's recipients",
+        "description": "Replaces a draft's recipients with the list given: name, email, role (signer, approver, viewer, cc) and order (1-based, for a sequential signing order). Keep a recipient's id to keep their fields; a recipient left out is removed.",
+        "operationId": "sign.recipients_set",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Document id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecipientsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The document",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Document"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sign/documents/{id}/remind": {
+      "post": {
+        "tags": [
+          "sign"
+        ],
+        "summary": "Email a reminder to recipients who have not signed",
+        "description": "Emails the signing request again to the recipients given (default: everyone who has not signed). Only for documents sent by email; for link distribution share the link again (sign.documents_links).",
+        "operationId": "sign.documents_remind",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Document id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RemindBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Who was reminded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Reminded"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sign/documents/{id}/send": {
+      "post": {
+        "tags": [
+          "sign"
+        ],
+        "summary": "Send a draft out for signature",
+        "description": "Sends a draft. With distribution link (the default) nobody is emailed: the answer holds each recipient's signing_url, to paste anywhere. With email the engine mails each recipient their link (needs SMTP, see sign.info email).",
+        "operationId": "sign.documents_send",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Document id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The document, out for signature",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Document"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sign/documents/{id}/shares": {
+      "get": {
+        "tags": [
+          "sign"
+        ],
+        "summary": "List a document's share links",
+        "description": "Lists the links to a completed document's signed PDF: each url (anyone holding it can view and download the PDF), when it expires, whether it was revoked, who made it and how often it was opened.",
+        "operationId": "sign.shares_list",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Document id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The share links",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/List_Share"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "sign"
+        ],
+        "summary": "Make a link to a completed document's signed PDF",
+        "description": "Makes a link anyone can open to view and download the signed PDF of a completed document, without signing in, until it expires (expires_in_days 1 to 90, default 7) or you revoke it (sign.shares_revoke).",
+        "operationId": "sign.shares_create",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Document id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ShareBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The share link",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Share"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sign/documents/{id}/void": {
+      "post": {
+        "tags": [
+          "sign"
+        ],
+        "summary": "Void a document out for signature",
+        "description": "Cancels a pending document: its signing links stop working and nobody can sign it any more. The reason is kept in the audit trail. The document stays in your list as voided.",
+        "operationId": "sign.documents_void",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Document id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoidBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The voided document",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Document"
+                }
+              }
+            }
+          }
+        },
+        "x-omz-destructive": true
+      }
+    },
+    "/api/v1/sign/info": {
+      "get": {
+        "tags": [
+          "sign"
+        ],
+        "summary": "Whether Sign runs, where signing links open and what you may do",
+        "description": "Says whether Sign is installed and running, the address recipients open signing links at, whether email distribution works, whether your signing account exists, your permissions and how many of your documents are drafts, pending, completed, declined and voided. 404 sign_not_installed before an admin installs it.",
+        "operationId": "sign.info",
+        "responses": {
+          "200": {
+            "description": "Sign",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Info"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sign/shares/{share_id}": {
+      "delete": {
+        "tags": [
+          "sign"
+        ],
+        "summary": "Revoke a share link",
+        "description": "Stops a share link from working at once. The link stays listed as revoked; the document and its PDFs are not touched. Only the person who made the link, or someone who can see the document, may revoke it.",
+        "operationId": "sign.shares_revoke",
+        "parameters": [
+          {
+            "name": "share_id",
+            "in": "path",
+            "description": "Share link id",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Revoked"
+          }
+        }
+      }
+    },
+    "/api/v1/sign/templates": {
+      "get": {
+        "tags": [
+          "sign"
+        ],
+        "summary": "List your templates",
+        "description": "Lists your templates, newest first, with their recipient slots and whether each has a public link. Filter with q (words in the title); page with limit and cursor.",
+        "operationId": "sign.templates_list",
+        "parameters": [
+          {
+            "name": "limit",
+            "in": "query",
+            "description": "1 to 100, default 50.",
+            "required": false,
+            "schema": {
+              "type": "integer",
+              "format": "int32",
+              "minimum": 0
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "The `next_cursor` of the page before.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "in": "query",
+            "description": "Words in the title.",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of templates",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Items_TemplateSummary"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "sign"
+        ],
+        "summary": "Upload a PDF as a new template",
+        "description": "Uploads a PDF (multipart field file, at most 20 MiB; optional title) as a new template. Then give it recipient slots (sign.template_recipients_set; names and emails may stay empty), place fields (sign.template_fields_set) and use it.",
+        "operationId": "sign.templates_create",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "$ref": "#/components/schemas/UploadForm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The new template",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Template"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sign/templates/{id}": {
+      "get": {
+        "tags": [
+          "sign"
+        ],
+        "summary": "Show a template",
+        "description": "Shows a template: its recipient slots with roles and order, every field, the signing order and its public link (the url anyone can open to fill in and sign, and whether it is on).",
+        "operationId": "sign.templates_get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Template id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The template",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Template"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "sign"
+        ],
+        "summary": "Delete a template",
+        "description": "Deletes a template and turns off its public link. Documents already made from it stay as they are, with their signatures and audit trails.",
+        "operationId": "sign.templates_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Template id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "sign"
+        ],
+        "summary": "Rename a template or change its signing order",
+        "description": "Changes a template's title and its signing order (parallel: everyone at once; sequential: one after the other in the recipients' order). Documents already made from it keep theirs.",
+        "operationId": "sign.templates_update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Template id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TemplateUpdate"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The template",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Template"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sign/templates/{id}/fields": {
+      "put": {
+        "tags": [
+          "sign"
+        ],
+        "summary": "Place a template's fields",
+        "description": "Replaces a template's fields, each for one recipient slot (recipient_id or recipient_email), with type, page and x, y, width, height as percent of the page, as sign.fields_set does for a document.",
+        "operationId": "sign.template_fields_set",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Template id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/FieldsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The template",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Template"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sign/templates/{id}/file": {
+      "get": {
+        "tags": [
+          "sign"
+        ],
+        "summary": "Download a template's PDF",
+        "description": "Downloads the PDF a template was made from, for placing its fields. encoding=base64 answers JSON with filename, size, sha256 and content_base64, for agents.",
+        "operationId": "sign.templates_file",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Template id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "encoding",
+            "in": "query",
+            "description": "`pdf` (default) answers the bytes; `base64` answers JSON, for agents.",
+            "required": false,
+            "schema": {
+              "$ref": "#/components/schemas/Encoding"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The PDF as JSON, with encoding=base64",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EncodedFile"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sign/templates/{id}/public-link": {
+      "post": {
+        "tags": [
+          "sign"
+        ],
+        "summary": "Make a public 'anyone with the link can sign' link",
+        "description": "Makes the template's public link: anyone who opens it types their name and email into the given signer slot, signs, and a new document is made and completed for them. For one-off forms; other slots must have real recipients.",
+        "operationId": "sign.public_link_create",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Template id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LinkBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The public link",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicLink"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "sign"
+        ],
+        "summary": "Delete a template's public link",
+        "description": "Deletes the public link: its address stops working for good. A new public link gets a new address. The template and documents already signed through the link stay.",
+        "operationId": "sign.public_link_delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Template id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "sign"
+        ],
+        "summary": "Turn a template's public link on or off",
+        "description": "Turns the public link on or off without changing its address: while off, opening it shows nothing to sign. Documents already signed through it stay.",
+        "operationId": "sign.public_link_update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Template id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ToggleBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The public link",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PublicLink"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sign/templates/{id}/recipients": {
+      "put": {
+        "tags": [
+          "sign"
+        ],
+        "summary": "Set a template's recipient slots",
+        "description": "Replaces a template's recipient slots: role (signer, approver, viewer, cc), order, and a name and email that may be placeholders such as Client and client@example.com, replaced when the template is used. Keep ids to keep fields.",
+        "operationId": "sign.template_recipients_set",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Template id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecipientsBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "The template",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Template"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/sign/templates/{id}/use": {
+      "post": {
+        "tags": [
+          "sign"
+        ],
+        "summary": "Make a document from a template",
+        "description": "Makes a new document from a template, each recipient slot filled with a real name and email, as a draft or, with send true, sent at once (distribution link by default: the answer holds every signing_url).",
+        "operationId": "sign.templates_use",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "description": "Template id",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UseBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "The new document",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Document"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "AdminStatus": {
+        "type": "object",
+        "description": "Sign as an admin sees it.",
+        "required": [
+          "phase",
+          "enabled",
+          "image",
+          "health",
+          "people"
+        ],
+        "properties": {
+          "certificate": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Certificate"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "health": {
+            "type": "string",
+            "description": "`ready`, `starting`, `stopped` or `missing`."
+          },
+          "hook_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where the engine sends its webhooks."
+          },
+          "image": {
+            "type": "string",
+            "description": "The pinned engine image."
+          },
+          "people": {
+            "type": "integer",
+            "format": "int64",
+            "description": "How many people have a signing account."
+          },
+          "phase": {
+            "$ref": "#/components/schemas/Phase"
+          },
+          "problem": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Problem"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "public_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "smtp": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Smtp",
+                "description": "SMTP server the engine mails through; the password is never shown."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "step": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "What an installation is doing now."
+          }
+        }
+      },
+      "AuditActor": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "AuditEntry": {
+        "type": "object",
+        "required": [
+          "at",
+          "type",
+          "summary",
+          "actor"
+        ],
+        "properties": {
+          "actor": {
+            "$ref": "#/components/schemas/AuditActor"
+          },
+          "at": {
+            "type": "string"
+          },
+          "ip": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "summary": {
+            "type": "string"
+          },
+          "type": {
+            "type": "string"
+          },
+          "user_agent": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Can": {
+        "type": "object",
+        "description": "What you may do.",
+        "required": [
+          "read",
+          "write",
+          "admin"
+        ],
+        "properties": {
+          "admin": {
+            "type": "boolean"
+          },
+          "read": {
+            "type": "boolean"
+          },
+          "write": {
+            "type": "boolean"
+          }
+        }
+      },
+      "Certificate": {
+        "type": "object",
+        "description": "The certificate as admins see it.",
+        "required": [
+          "source",
+          "subject",
+          "issuer",
+          "not_after",
+          "sha256"
+        ],
+        "properties": {
+          "issuer": {
+            "type": "string"
+          },
+          "not_after": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string",
+            "description": "SHA-256 of the certificate, hex."
+          },
+          "source": {
+            "type": "string",
+            "description": "`self_signed` or `custom`."
+          },
+          "subject": {
+            "type": "string"
+          }
+        }
+      },
+      "CertificateBody": {
+        "type": "object",
+        "description": "A PKCS#12 file and its passphrase.",
+        "required": [
+          "p12_base64",
+          "passphrase"
+        ],
+        "properties": {
+          "p12_base64": {
+            "type": "string",
+            "description": "The .p12 or .pfx file, base64."
+          },
+          "passphrase": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Counts": {
+        "type": "object",
+        "description": "How many of your documents have each status.",
+        "required": [
+          "draft",
+          "pending",
+          "completed",
+          "declined",
+          "voided"
+        ],
+        "properties": {
+          "completed": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "declined": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "draft": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "pending": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          },
+          "voided": {
+            "type": "integer",
+            "format": "int64",
+            "minimum": 0
+          }
+        }
+      },
+      "Distribution": {
+        "type": "string",
+        "enum": [
+          "link",
+          "email"
+        ]
+      },
+      "Document": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "status",
+          "sender",
+          "recipients",
+          "fields",
+          "signing_order",
+          "distribution",
+          "source",
+          "created_at",
+          "updated_at",
+          "stored",
+          "shares"
+        ],
+        "properties": {
+          "completed_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "distribution": {
+            "$ref": "#/components/schemas/Distribution"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Field"
+            }
+          },
+          "id": {
+            "type": "string"
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "page_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "recipients": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Recipient"
+            }
+          },
+          "redirect_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "sender": {
+            "$ref": "#/components/schemas/Person"
+          },
+          "shares": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Share"
+            }
+          },
+          "signing_order": {
+            "$ref": "#/components/schemas/SigningOrder"
+          },
+          "source": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/DocumentStatus"
+          },
+          "stored": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/StoredFile"
+            }
+          },
+          "subject": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "template_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          }
+        }
+      },
+      "DocumentStatus": {
+        "type": "string",
+        "enum": [
+          "draft",
+          "pending",
+          "completed",
+          "declined",
+          "voided"
+        ]
+      },
+      "DocumentSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "status",
+          "sender",
+          "recipients",
+          "signing_order",
+          "distribution",
+          "source",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "completed_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "created_at": {
+            "type": "string"
+          },
+          "distribution": {
+            "$ref": "#/components/schemas/Distribution"
+          },
+          "id": {
+            "type": "string"
+          },
+          "recipients": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecipientBrief"
+            }
+          },
+          "sender": {
+            "$ref": "#/components/schemas/Person"
+          },
+          "signing_order": {
+            "$ref": "#/components/schemas/SigningOrder"
+          },
+          "source": {
+            "type": "string",
+            "description": "`upload`, `template` or `public_link`."
+          },
+          "status": {
+            "$ref": "#/components/schemas/DocumentStatus"
+          },
+          "template_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          }
+        }
+      },
+      "EncodedFile": {
+        "type": "object",
+        "description": "A PDF as JSON.",
+        "required": [
+          "filename",
+          "content_type",
+          "size",
+          "sha256",
+          "content_base64"
+        ],
+        "properties": {
+          "content_base64": {
+            "type": "string"
+          },
+          "content_type": {
+            "type": "string"
+          },
+          "filename": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "Field": {
+        "type": "object",
+        "required": [
+          "id",
+          "recipient_id",
+          "type",
+          "page",
+          "x",
+          "y",
+          "width",
+          "height",
+          "required",
+          "options"
+        ],
+        "properties": {
+          "height": {
+            "type": "number",
+            "format": "double"
+          },
+          "id": {
+            "type": "string"
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "placeholder": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recipient_id": {
+            "type": "string"
+          },
+          "required": {
+            "type": "boolean"
+          },
+          "type": {
+            "$ref": "#/components/schemas/FieldType"
+          },
+          "value": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "width": {
+            "type": "number",
+            "format": "double"
+          },
+          "x": {
+            "type": "number",
+            "format": "double"
+          },
+          "y": {
+            "type": "number",
+            "format": "double"
+          }
+        }
+      },
+      "FieldInput": {
+        "type": "object",
+        "description": "A field as callers give it; `recipient_id` or `recipient_email` names its recipient.",
+        "required": [
+          "type",
+          "page",
+          "x",
+          "y",
+          "width",
+          "height"
+        ],
+        "properties": {
+          "height": {
+            "type": "number",
+            "format": "double"
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "label": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "options": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "page": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "placeholder": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recipient_email": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "recipient_id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "required": {
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "type": {
+            "$ref": "#/components/schemas/FieldType"
+          },
+          "width": {
+            "type": "number",
+            "format": "double"
+          },
+          "x": {
+            "type": "number",
+            "format": "double"
+          },
+          "y": {
+            "type": "number",
+            "format": "double"
+          }
+        },
+        "additionalProperties": false
+      },
+      "FieldType": {
+        "type": "string",
+        "enum": [
+          "signature",
+          "initials",
+          "name",
+          "email",
+          "date",
+          "text",
+          "number",
+          "checkbox",
+          "radio",
+          "dropdown"
+        ]
+      },
+      "FieldsBody": {
+        "type": "object",
+        "description": "`{fields}`.",
+        "required": [
+          "fields"
+        ],
+        "properties": {
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FieldInput"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "Filled": {
+        "type": "object",
+        "description": "One recipient slot filled in.",
+        "required": [
+          "id",
+          "name",
+          "email"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "description": "The template recipient's id."
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "additionalProperties": false
+      },
+      "Info": {
+        "type": "object",
+        "description": "Sign for its users.",
+        "required": [
+          "status",
+          "enabled",
+          "email",
+          "you",
+          "can"
+        ],
+        "properties": {
+          "can": {
+            "$ref": "#/components/schemas/Can"
+          },
+          "counts": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Counts"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "email": {
+            "type": "boolean",
+            "description": "Whether the server can email recipients (distribution email)."
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "public_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where recipients open signing links."
+          },
+          "status": {
+            "type": "string",
+            "description": "`installing`, `running`, `stopped` or `failed`."
+          },
+          "you": {
+            "$ref": "#/components/schemas/You"
+          }
+        }
+      },
+      "Items_DocumentSummary": {
+        "type": "object",
+        "description": "`{items, next_cursor}`.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "title",
+                "status",
+                "sender",
+                "recipients",
+                "signing_order",
+                "distribution",
+                "source",
+                "created_at",
+                "updated_at"
+              ],
+              "properties": {
+                "completed_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "created_at": {
+                  "type": "string"
+                },
+                "distribution": {
+                  "$ref": "#/components/schemas/Distribution"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "recipients": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/RecipientBrief"
+                  }
+                },
+                "sender": {
+                  "$ref": "#/components/schemas/Person"
+                },
+                "signing_order": {
+                  "$ref": "#/components/schemas/SigningOrder"
+                },
+                "source": {
+                  "type": "string",
+                  "description": "`upload`, `template` or `public_link`."
+                },
+                "status": {
+                  "$ref": "#/components/schemas/DocumentStatus"
+                },
+                "template_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "title": {
+                  "type": "string"
+                },
+                "updated_at": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Items_TemplateSummary": {
+        "type": "object",
+        "description": "`{items, next_cursor}`.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "title",
+                "recipients",
+                "created_at",
+                "updated_at"
+              ],
+              "properties": {
+                "created_at": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string"
+                },
+                "public_link": {
+                  "oneOf": [
+                    {
+                      "$ref": "#/components/schemas/PublicLink"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
+                "recipients": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TemplateRecipient"
+                  }
+                },
+                "title": {
+                  "type": "string"
+                },
+                "updated_at": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        }
+      },
+      "Link": {
+        "type": "object",
+        "description": "One recipient's signing link.",
+        "required": [
+          "recipient_id",
+          "name",
+          "email",
+          "role",
+          "status",
+          "url"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "recipient_id": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RecipientStatus"
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      },
+      "LinkBody": {
+        "type": "object",
+        "description": "`{recipient_id}`.",
+        "required": [
+          "recipient_id"
+        ],
+        "properties": {
+          "recipient_id": {
+            "type": "string",
+            "description": "The template's signer slot that whoever opens the link fills in."
+          }
+        },
+        "additionalProperties": false
+      },
+      "List_AuditEntry": {
+        "type": "object",
+        "description": "`{items}` without paging.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "at",
+                "type",
+                "summary",
+                "actor"
+              ],
+              "properties": {
+                "actor": {
+                  "$ref": "#/components/schemas/AuditActor"
+                },
+                "at": {
+                  "type": "string"
+                },
+                "ip": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "summary": {
+                  "type": "string"
+                },
+                "type": {
+                  "type": "string"
+                },
+                "user_agent": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "List_Link": {
+        "type": "object",
+        "description": "`{items}` without paging.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "description": "One recipient's signing link.",
+              "required": [
+                "recipient_id",
+                "name",
+                "email",
+                "role",
+                "status",
+                "url"
+              ],
+              "properties": {
+                "email": {
+                  "type": "string"
+                },
+                "name": {
+                  "type": "string"
+                },
+                "recipient_id": {
+                  "type": "string"
+                },
+                "role": {
+                  "$ref": "#/components/schemas/Role"
+                },
+                "status": {
+                  "$ref": "#/components/schemas/RecipientStatus"
+                },
+                "url": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        }
+      },
+      "List_Share": {
+        "type": "object",
+        "description": "`{items}` without paging.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "url",
+                "created_at",
+                "expires_at",
+                "created_by",
+                "views"
+              ],
+              "properties": {
+                "created_at": {
+                  "type": "string"
+                },
+                "created_by": {
+                  "$ref": "#/components/schemas/Person"
+                },
+                "expires_at": {
+                  "type": "string"
+                },
+                "id": {
+                  "type": "string",
+                  "format": "uuid"
+                },
+                "revoked_at": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "url": {
+                  "type": "string"
+                },
+                "views": {
+                  "type": "integer",
+                  "format": "int32"
+                }
+              }
+            }
+          }
+        }
+      },
+      "Person": {
+        "type": "object",
+        "required": [
+          "name",
+          "email"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "person_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid"
+          }
+        }
+      },
+      "Phase": {
+        "type": "string",
+        "description": "Where an installation stands.",
+        "enum": [
+          "absent",
+          "installing",
+          "installed",
+          "failed"
+        ]
+      },
+      "Problem": {
+        "type": "object",
+        "description": "A problem an admin can fix.",
+        "required": [
+          "code",
+          "message",
+          "hint"
+        ],
+        "properties": {
+          "code": {
+            "type": "string"
+          },
+          "hint": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          }
+        }
+      },
+      "PublicLink": {
+        "type": "object",
+        "required": [
+          "url",
+          "enabled",
+          "recipient_id"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          },
+          "recipient_id": {
+            "type": "string"
+          },
+          "url": {
+            "type": "string"
+          }
+        }
+      },
+      "Recipient": {
+        "type": "object",
+        "required": [
+          "id",
+          "name",
+          "email",
+          "role",
+          "status"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "order": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "rejection_reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "signed_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "signing_url": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status": {
+            "$ref": "#/components/schemas/RecipientStatus"
+          }
+        }
+      },
+      "RecipientBrief": {
+        "type": "object",
+        "description": "A recipient in a list.",
+        "required": [
+          "id",
+          "name",
+          "email",
+          "role",
+          "status"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "status": {
+            "$ref": "#/components/schemas/RecipientStatus"
+          }
+        }
+      },
+      "RecipientInput": {
+        "type": "object",
+        "description": "A recipient as callers give it.",
+        "required": [
+          "name",
+          "email",
+          "role"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "id": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "order": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          }
+        },
+        "additionalProperties": false
+      },
+      "RecipientStatus": {
+        "type": "string",
+        "enum": [
+          "draft",
+          "waiting",
+          "sent",
+          "viewed",
+          "signed",
+          "declined"
+        ]
+      },
+      "RecipientsBody": {
+        "type": "object",
+        "description": "`{recipients}`.",
+        "required": [
+          "recipients"
+        ],
+        "properties": {
+          "recipients": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RecipientInput"
+            }
+          }
+        },
+        "additionalProperties": false
+      },
+      "Reconfigure": {
+        "type": "object",
+        "description": "What `sign.admin_reconfigure` changes.",
+        "properties": {
+          "hook_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where the engine sends webhooks; empty goes back to the daemon's own address."
+          },
+          "public_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where recipients open signing links, when they reach the Sign host at another address.\nThat can be a router's port forward or a proxy in front of the server.\nEmpty goes back to the Sign host's own address."
+          },
+          "smtp": {
+            "description": "The SMTP server for email distribution; `null` keeps it, `{}` without host forgets it."
+          }
+        },
+        "additionalProperties": false
+      },
+      "RemindBody": {
+        "type": "object",
+        "description": "`{recipient_ids?}`.",
+        "properties": {
+          "recipient_ids": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Default: everyone who has not signed yet."
+          }
+        },
+        "additionalProperties": false
+      },
+      "Reminded": {
+        "type": "object",
+        "description": "`{reminded}`.",
+        "required": [
+          "reminded"
+        ],
+        "properties": {
+          "reminded": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "Role": {
+        "type": "string",
+        "description": "A recipient's part in a document.",
+        "enum": [
+          "signer",
+          "approver",
+          "viewer",
+          "cc"
+        ]
+      },
+      "SendBody": {
+        "type": "object",
+        "description": "What `sign.documents_send` takes.",
+        "properties": {
+          "distribution": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Distribution",
+                "description": "`link` (default): nobody is emailed, you share each signing link. `email`: the engine mails them."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "subject": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "Share": {
+        "type": "object",
+        "required": [
+          "id",
+          "url",
+          "created_at",
+          "expires_at",
+          "created_by",
+          "views"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string"
+          },
+          "created_by": {
+            "$ref": "#/components/schemas/Person"
+          },
+          "expires_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "revoked_at": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "url": {
+            "type": "string"
+          },
+          "views": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "ShareBody": {
+        "type": "object",
+        "description": "`{expires_in_days?}`.",
+        "properties": {
+          "expires_in_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "1 to 90; 7 when left out."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SigningOrder": {
+        "type": "string",
+        "enum": [
+          "parallel",
+          "sequential"
+        ]
+      },
+      "Smtp": {
+        "type": "object",
+        "description": "An SMTP server for the engine's mail.",
+        "required": [
+          "host",
+          "port",
+          "from_address"
+        ],
+        "properties": {
+          "from_address": {
+            "type": "string"
+          },
+          "from_name": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "host": {
+            "type": "string"
+          },
+          "port": {
+            "type": "integer",
+            "format": "int32",
+            "minimum": 0
+          },
+          "secure": {
+            "type": "boolean",
+            "description": "Implicit TLS (port 465); otherwise STARTTLS when the server offers it."
+          },
+          "username": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "StoredFile": {
+        "type": "object",
+        "required": [
+          "kind",
+          "size",
+          "sha256",
+          "stored_at"
+        ],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "description": "`signed` or `certificate`."
+          },
+          "sha256": {
+            "type": "string"
+          },
+          "size": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "stored_at": {
+            "type": "string"
+          }
+        }
+      },
+      "Synced": {
+        "type": "object",
+        "description": "`{people}`.",
+        "required": [
+          "people"
+        ],
+        "properties": {
+          "people": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      },
+      "Template": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "recipients",
+          "created_at",
+          "updated_at",
+          "fields",
+          "signing_order"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string"
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Field"
+            }
+          },
+          "id": {
+            "type": "string"
+          },
+          "page_count": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "public_link": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PublicLink"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recipients": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TemplateRecipient"
+            }
+          },
+          "signing_order": {
+            "$ref": "#/components/schemas/SigningOrder"
+          },
+          "title": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          }
+        }
+      },
+      "TemplateRecipient": {
+        "type": "object",
+        "description": "A template recipient in a list.",
+        "required": [
+          "id",
+          "name",
+          "email",
+          "role"
+        ],
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "order": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          }
+        }
+      },
+      "TemplateSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "recipients",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "created_at": {
+            "type": "string"
+          },
+          "id": {
+            "type": "string"
+          },
+          "public_link": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/PublicLink"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recipients": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TemplateRecipient"
+            }
+          },
+          "title": {
+            "type": "string"
+          },
+          "updated_at": {
+            "type": "string"
+          }
+        }
+      },
+      "TemplateUpdate": {
+        "type": "object",
+        "description": "What `sign.templates_update` changes.",
+        "properties": {
+          "signing_order": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SigningOrder"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "ToggleBody": {
+        "type": "object",
+        "description": "`{enabled}`.",
+        "required": [
+          "enabled"
+        ],
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "UpdateBody": {
+        "type": "object",
+        "description": "What `sign.documents_update` changes.",
+        "properties": {
+          "distribution": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Distribution"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "message": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "redirect_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Where recipients land after signing."
+          },
+          "remind_every_days": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Email reminders every this many days to recipients who have not signed; 0 turns them off.",
+            "minimum": 0
+          },
+          "signing_order": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SigningOrder"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "subject": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "The email subject, for distribution email."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "UploadForm": {
+        "type": "object",
+        "description": "A PDF upload: `file` and an optional `title`. Only its schema is used; [`read_upload`] reads the form.",
+        "required": [
+          "file"
+        ],
+        "properties": {
+          "file": {
+            "type": "string",
+            "format": "binary",
+            "description": "The PDF, at most 20 MiB."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Defaults to the file name."
+          }
+        }
+      },
+      "UseBody": {
+        "type": "object",
+        "description": "What `sign.templates_use` takes.",
+        "required": [
+          "recipients"
+        ],
+        "properties": {
+          "distribution": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/Distribution",
+                "description": "`link` (default) or `email`."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recipients": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Filled"
+            }
+          },
+          "send": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Send at once; default false (a draft)."
+          },
+          "title": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "VoidBody": {
+        "type": "object",
+        "description": "`{reason?}`.",
+        "properties": {
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "additionalProperties": false
+      },
+      "You": {
+        "type": "object",
+        "description": "Whether you have an account in the engine.",
+        "required": [
+          "ready"
+        ],
+        "properties": {
+          "ready": {
+            "type": "boolean"
+          }
+        }
+      }
+    }
+  }
+}

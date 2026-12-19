@@ -1,0 +1,3 @@
+meet disable
+  Turn meetings off
+  POST /api/v1/meet/disable

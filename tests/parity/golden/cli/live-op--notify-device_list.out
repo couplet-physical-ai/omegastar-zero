@@ -1,0 +1,3 @@
+notify device list
+  List the phones that receive your push notifications
+  GET /api/v1/notify/devices

@@ -1,0 +1,4 @@
+  server runtime logs              Read the last lines a bundled service wrote (admin)
+  server runtime reconcile         Apply the current settings and pinned images to every bundled service (admin)
+  server runtime restart           Replace one bundled service with a fresh container or pod, keeping its data (admin)
+  server runtime show              Show where the bundled services run on K3s, their health, images and the last rollout

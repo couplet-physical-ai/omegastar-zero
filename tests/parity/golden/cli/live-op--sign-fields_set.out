@@ -1,0 +1,4 @@
+sign fields set <id>
+  Place a draft's fields
+  PUT /api/v1/sign/documents/{id}/fields
+  --data <json or @file> (required)  the request body
