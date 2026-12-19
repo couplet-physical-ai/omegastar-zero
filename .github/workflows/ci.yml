@@ -77,7 +77,13 @@ jobs:
         with:
           bun-version: 1.4.3
       - run: bun install --frozen-lockfile
+      # tests/parity is a package of its own (deps pinned to the server's versions); build/test.ts runs it.
+      - run: bun install --frozen-lockfile
+        working-directory: tests/parity
       - run: bun run typecheck
+      - name: typecheck tests/parity
+        working-directory: tests/parity
+        run: bun x tsc --noEmit -p .
       - run: bun run lint
       # build/test.ts: one bun test process per module, plus `bun test tests/parity` from the repository root.
       - run: bun run test
