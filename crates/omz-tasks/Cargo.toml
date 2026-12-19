@@ -1,6 +1,6 @@
 [package]
 name = "omz-tasks"
-version = "0.2.5"
+version = "0.3.0"
 description = "Omegastar Zero Tasks module: projects, tasks, comments and labels on a bundled task engine"
 license = "Apache-2.0"
 publish = false

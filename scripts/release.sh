@@ -38,7 +38,7 @@ if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
 fi
 
 cargo_files=(crates/*/Cargo.toml app/src-tauri/Cargo.toml)
-json_files=(app/package.json packages/installer/package.json app/src-tauri/tauri.conf.json)
+json_files=(app/package.json packages/installer/package.json app/src-tauri/tauri.conf.json server/package.json)
 for file in "${cargo_files[@]}"; do
   perl -0pi -e 's/^version = "[^"]*"/version = "'"$version"'"/m' "$file"
 done
