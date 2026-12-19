@@ -8,10 +8,11 @@ Every commit needs a Developer Certificate of Origin sign-off. Commit with `git 
 
 ## Before you open a pull request
 
-1. Read [AGENTS.md](AGENTS.md) for the layout and the module contract, and [RUST-RULES.md](RUST-RULES.md) for the Rust rules.
-2. Commit your work, then run `scripts/check.sh origin/main`. It runs the formatter, the lints, the tests and mutation testing on your diff.
-3. Run `scripts/scrub-check.sh`.
-4. If you changed the app, run `bun run typecheck`, `bun run lint`, `bun run test` and `bun run build` in `app/`.
+1. Read [AGENTS.md](AGENTS.md) for the layout and the module contract, and [RUST-RULES.md](RUST-RULES.md) if you change the Rust in `app/src-tauri` or `crates/omz-profile`.
+2. If you changed the server, run `bun run typecheck`, `bun run lint`, `bun run test` and `bun run build` in `server/`.
+3. If you changed the app, run the same four in `app/`.
+4. Commit your work, then run `scripts/check.sh origin/main`. It runs the Rust formatter, the lints, the tests and mutation testing on your diff.
+5. Run `scripts/scrub-check.sh`.
 
 CI runs the same checks on every pull request.
 
@@ -21,7 +22,7 @@ Set `OMZ_TEST_DATABASE_URL` to a PostgreSQL server you run natively, with a user
 
 ## Releases
 
-Pushing a tag `vX.Y.Z` that matches the `omzero` crate version runs `.github/workflows/release.yml`, which builds every asset and publishes the GitHub release. A manual run (`workflow_dispatch`) builds the same assets as a workflow artifact and publishes nothing.
+Pushing a tag `vX.Y.Z` that matches the version in `server/package.json` runs `.github/workflows/release.yml`, which builds every asset and publishes the GitHub release. A manual run (`workflow_dispatch`) builds the same assets as a workflow artifact and publishes nothing.
 
 The desktop app updates itself from the latest release's `latest.json`, a signed manifest the workflow writes next to `Omegastar-Zero_aarch64.app.tar.gz`. Signing uses a Tauri updater key whose public half is `plugins.updater.pubkey` in `app/src-tauri/tauri.conf.json`. Maintainers keep the private half as two repository secrets:
 

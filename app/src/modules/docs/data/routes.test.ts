@@ -1,5 +1,5 @@
-// Every call the Docs client makes, matched against the daemon's routes: `crates/omz-docs` (operation ids beside
-// each line), the people route of `crates/omz-people`, and nothing this server lacks.
+// Every call the Docs client makes, matched against the daemon's routes: `server/src/modules/docs` (operation ids beside
+// each line), the people route of `server/src/modules/people`, and nothing this server lacks.
 
 import { describe, expect, it } from "vitest";
 import { docsApi } from "./client";

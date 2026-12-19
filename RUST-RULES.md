@@ -1,6 +1,7 @@
 # Rust anti-slop setup and rules
 
-Binding for every Rust crate in this repository (server crates, the `omzero` binary and `app/src-tauri`).
+Binding for every Rust crate in this repository: the Tauri shell `app/src-tauri`, its plugins and `crates/omz-profile`.
+The server is TypeScript in `server/` and has its own gate (see AGENTS.md).
 Do the setup once per machine and follow the rules always.
 
 ## Install (once per machine)
@@ -115,11 +116,12 @@ printf 'ruleDirs:\n  - .ast-grep/rules\n' > sgconfig.yml
 ```bash
 #!/usr/bin/env bash
 set -euo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.."
 base="${1:-origin/main}"
 cargo fmt --all --check
 cargo clippy --workspace --all-targets --all-features -- -D warnings
-ast-grep scan
-npx -y nollm --diff "$base"                       # LLM-style comments/prose, changed lines only
+ast-grep scan crates app/src-tauri
+npx -y nollm --diff "$base" crates app/src-tauri  # LLM-style comments/prose, changed lines only
 cargo nextest run --workspace --all-features
 cargo test --doc --workspace
 cargo machete
@@ -143,7 +145,6 @@ cargo mutants --in-diff /tmp/mutants.diff         # any MISSED = a test that tes
   the repo before inventing a new one.
 - If a lint is genuinely wrong at one site: `#[expect(clippy::x, reason = "<real reason>")]`
   on the smallest item, and list it in your summary.
-- Logging: `tracing` with structured fields (`info!(user_id = %id, "...")`), not format strings.
 
 ## 3. Rules: do not
 

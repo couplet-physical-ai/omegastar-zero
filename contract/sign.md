@@ -1,6 +1,6 @@
 # Sign wire contract
 
-The Sign module (`crates/omz-sign`, app `app/src/modules/sign`) puts documents out for electronic signature.
+The Sign module (`server/src/modules/sign`, app `app/src/modules/sign`) puts documents out for electronic signature.
 The engine is Documenso Community Edition, run unmodified from its official image on K3s. People use the OMZ
 screens and the `sign.*` operations, which the MCP server (`sign_*` tools) and the CLI (`omzero sign …`) also
 offer. Documenso's own screens are not shown to people; recipients sign on its signing pages, at the links below.

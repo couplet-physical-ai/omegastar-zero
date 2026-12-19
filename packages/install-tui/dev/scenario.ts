@@ -1,6 +1,6 @@
 /**
  * A realistic install, as a function of time: what the daemon's setup state looks like `t` seconds in.
- * Mirrors crates/omz-setup: step order and labels, the `<image> X of Y MB` pull detail, `needs`, done details.
+ * Mirrors server/src/modules/setup: step order and labels, the `<image> X of Y MB` pull detail, `needs`, done details.
  */
 import type { Need, SetupState, Step, StepStatus } from "../src/types";
 

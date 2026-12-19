@@ -1,6 +1,6 @@
 // The People forms' field rules. They mirror the server, which stays the source of truth:
-// `crates/omz-people/src/validation.rs` (`MAX_NAME`, `MAX_EMAIL`, `validate_new_person`, `validate_update`,
-// `validate_group_name`) and `validate_description` in `crates/omz-people/src/handlers.rs`. `rules.test.ts` reads
+// `server/src/modules/people/validation.ts` (`MAX_NAME`, `MAX_EMAIL`, `validateNewPerson`, `validateUpdate`,
+// `validateGroupName`) and `validateDescription` in `server/src/modules/people/handlers.ts`. `rules.test.ts` reads
 // those files and fails when a limit here drifts from them.
 import type { FieldRule, FormRules } from "../../ui";
 import type { AddPersonForm } from "./new-person";

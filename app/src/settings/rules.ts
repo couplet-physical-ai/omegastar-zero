@@ -1,16 +1,16 @@
 // The field rules of the Settings forms and of Settings → Notifications.
 // They mirror the server, which stays the source of truth.
-// `rules.test.ts` reads the Rust files and fails when a limit here drifts from them.
-// - API keys: `create_key` and `check_scopes` in `crates/omz-identity/src/http.rs` (`MAX_NAME`).
-// - Passkey names: `label` in `crates/omz-identity/src/credentials.rs` (`MAX_LABEL`).
-// - New passwords: `check_new_password` there, and `set_password` in `crates/omz-identity/src/security.rs`.
+// `rules.test.ts` reads the server files and fails when a limit here drifts from them.
+// - API keys: `createKey` and `checkScopes` in `server/src/modules/identity/http.ts` (`MAX_NAME`).
+// - Passkey names: `label` in `server/src/modules/identity/credentials.ts` (`MAX_LABEL`).
+// - New passwords: `checkNewPassword` there, and `setPassword` in `server/src/modules/identity/security.ts`.
 //   The length is the app's own floor. Keycloak's policy checks the rest.
-// - Domain: `valid_domain` in `crates/omz-setup/src/api.rs`, called by `check` and `set_domain` in `server_api.rs`.
-// - Own certificate: `parse_custom` in `crates/omz-setup/src/tls.rs`. Google: `set_google` in `server_api.rs`.
-// - Service modules: `install` in `crates/omz-services/src/http.rs`.
-// - Quiet hours: `check` in `crates/omz-notify/src/quiet.rs`.
-// - Apple push: `set_apns` in `crates/omz-notify/src/handlers.rs` and `Signer::new` in `crates/omz-notify/src/apns.rs`.
-// - Service hosts: `place`, `is_label` and `valid_upstream` in `crates/omz-setup/src/hostnames.rs`.
+// - Domain: `validDomain` in `server/src/modules/setup/api.ts`, called by `check` and `setDomain` in `server_api.ts`.
+// - Own certificate: `parseCustom` in `server/src/modules/setup/tls.ts`. Google: `setGoogle` in `server_api.ts`.
+// - Service modules: `install` in `server/src/modules/services/http.ts`.
+// - Quiet hours: `check` in `server/src/modules/notify/quiet.ts`.
+// - Apple push: `setApns` in `server/src/modules/notify/handlers.ts` and `Signer.load` in `server/src/modules/notify/apns.ts`.
+// - Service hosts: `place`, `isLabel` and `validUpstream` in `server/src/modules/setup/hostnames.ts`.
 import { isDomainName, normalizeDomain } from "../api/server";
 import type { FieldRule, FormRules } from "../ui";
 import { passwordProblem } from "./credentials";
@@ -139,7 +139,7 @@ export const installManifestCodes: readonly string[] = ["invalid_manifest", "mod
 
 const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 
-/** Whether `HH:MM` is a time of day, as `clock` in `quiet.rs` reads it. */
+/** Whether `HH:MM` is a time of day, as `clock` in `quiet.ts` reads it. */
 export const isClock = (value: string): boolean => CLOCK.test(value);
 
 /** Whether the browser knows `zone` as an IANA time zone, as `TimeZone::get` does on the server. */

@@ -7,38 +7,42 @@ Small, focused pull requests get merged fastest. The repository is at <https://g
 Read these three files in the repository root. They are short and binding.
 
 - [AGENTS.md](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/AGENTS.md): the layout, the module contract, the database rules and the migration ranges. People and coding agents follow the same rules.
-- [RUST-RULES.md](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/RUST-RULES.md): the Rust rules and the lint setup.
+- [RUST-RULES.md](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/RUST-RULES.md): the rules and the lint setup for the Rust code: the desktop shell in `app/src-tauri` and `crates/omz-profile`.
 - [CONTRIBUTING.md](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/CONTRIBUTING.md): this page in short.
 
 ## Tools
+
+You need [Bun](https://bun.sh) 1.4.3 for the server, the app and the packages, Node.js 24 or newer for `npx nollm`, and a native PostgreSQL 14 or newer for the database tests. Do not run PostgreSQL in a container for tests.
+
+For the Rust in the desktop shell:
 
 ```sh
 rustup component add clippy rustfmt
 cargo install --locked cargo-nextest cargo-mutants cargo-deny cargo-machete ast-grep
 ```
 
-You also need [Bun](https://bun.sh) for the app and the packages, Node.js 24 or newer for `npx nollm`, and a native PostgreSQL 14 or newer for the database tests. Do not run PostgreSQL in a container for tests.
+## The rules in brief
 
-## The Rust rules in brief
-
-- Lints are strict and every warning fails the build: Clippy's `pedantic` group plus rules against panics (`unwrap`, `expect`, indexing, `panic!`), against silencing (`#[allow]`, `.ok()` that drops an error, `_ =>` over enums) and against common sloppy shapes.
-- Never edit `[lints]`, `clippy.toml`, `sgconfig.yml`, `.ast-grep/` or `scripts/check.sh` to make code pass. When a lint is truly wrong for one item, put `#[expect(lint, reason = "…")]` on that item.
-- Libraries define errors with `thiserror` enums with named fields. Only the `omzero` binary uses `anyhow`.
-- Queries are runtime-checked `sqlx::query` and `sqlx::query_as`; the build has no database, so the `query!` macros are off limits.
+- The server is strict TypeScript, checked by `tsc --noEmit` and oxlint. Every import names its `.ts` file, and every dependency is pinned to an exact version.
+- Use a maintained library or a Bun, Node or Web API built-in before you write a parser, codec or protocol of your own.
+- Handlers throw `OmzError`. SQL is text with `$1` binds through `sql.unsafe(text, params)`, never values pasted into it.
+- In the Rust, lints are strict and every warning fails the build: Clippy's `pedantic` group plus rules against panics, against silencing and against common sloppy shapes. When a lint is truly wrong for one item, put `#[expect(lint, reason = "…")]` on that item.
+- Never edit the lint configs or `scripts/check.sh` to make code pass.
 - No comments that narrate what the code does.
-- Tests test real behavior. Mutation testing runs on every diff, and a surviving mutant means a test is missing.
+- Tests test real behavior. Mutation testing runs on every Rust diff, and a surviving mutant means a test is missing.
 
 ## The gate
 
 Commit first, then run:
 
 ```sh
+cd server && bun run typecheck && bun run lint && bun run test && bun run build
+cd app && bun run typecheck && bun run lint && bun run test && bun run build
 scripts/check.sh origin/main
 scripts/scrub-check.sh
-cd app && bun run typecheck && bun run lint && bun run test && bun run build
 ```
 
-`scripts/check.sh` runs, in order: `cargo fmt --check`, `cargo clippy -D warnings`, `ast-grep scan`, `nollm` on the changed lines, `cargo nextest`, doc tests, `cargo machete`, `cargo deny check` and `cargo mutants` on your diff. Paste the last lines of each in your pull request.
+`bun run test` in `server/` runs one `bun test` process per module; `bun run test docs` runs one. `scripts/check.sh` checks the Rust. It runs `cargo fmt --check`, `cargo clippy -D warnings`, `ast-grep scan` and `nollm` on the changed lines. Then come `cargo nextest`, doc tests, `cargo machete`, `cargo deny check` and `cargo mutants` on your diff. Paste the last lines of each in your pull request.
 
 `scripts/scrub-check.sh` keeps the repository free of names, hosts and identifiers tied to any particular organization. It checks every tracked file against a hashed denylist.
 

@@ -119,7 +119,7 @@ The room is `impl/roomColor.ts` and `impl/multiplayer.ts`, with their tests.
 
 ### Table size
 
-`tableDom.ts` counts table size in slots: TableMap width times rows, as the server check in omz-docmodel counts.
+`tableDom.ts` counts table size in slots: TableMap width times rows, as the server check in `server/src/lib/docmodel` counts.
 
 - A table paints at most 100,000 slots.
   Past that it paints the first rows read-only, then "N more rows not shown" and Copy table as CSV.

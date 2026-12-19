@@ -3,25 +3,25 @@ import { describe, expect, it } from "vitest";
 
 import { FINGERPRINT_HEX, fingerprintProblem, hostServerFields, hostUrlProblem, POLL_MAX_S, POLL_MIN_S, settingsServerFields, SUSTAIN_MAX_S } from "./rules";
 
-const source = (file: string) => readFileSync(new URL(`../../../../crates/omz-proxmox/src/${file}`, import.meta.url), "utf8");
+const source = (file: string) => readFileSync(new URL(`../../../../server/src/modules/proxmox/${file}`, import.meta.url), "utf8");
 const grouped = (n: number) => String(n).replace(/\B(?=(\d{3})+$)/g, "_");
 
 describe("Proxmox rules follow the server", () => {
-  it("uses the limits of admin.rs and pve.rs", () => {
-    const admin = source("admin.rs");
-    const pve = source("pve.rs");
-    expect(admin).toContain(`(${POLL_MIN_S}..=${POLL_MAX_S}).contains(&settings.poll_s)`);
+  it("uses the limits of admin.ts and pve.ts", () => {
+    const admin = source("admin.ts");
+    const pve = source("pve.ts");
+    expect(admin).toContain(`!(settings.poll_s >= ${POLL_MIN_S} && settings.poll_s <= ${POLL_MAX_S})`);
     expect(admin).toContain(`limits.sustain_s > ${grouped(SUSTAIN_MAX_S)}`);
-    expect(admin).toContain("!(value > 0.0 && value <= 1.0)");
-    expect(pve).toContain(`plain.len() == ${FINGERPRINT_HEX}`);
-    expect(pve).toContain('url.scheme() != "https"');
+    expect(admin).toContain("!(value > 0 && value <= 1)");
+    expect(pve).toContain(`/^[0-9a-f]{${FINGERPRINT_HEX}}$/.test(plain)`);
+    expect(pve).toContain('url.protocol !== "https:"');
     expect(pve).toContain("`user@realm!name`");
   });
 
-  it("maps every field admin.rs names in error.fields", () => {
-    const admin = source("admin.rs");
+  it("maps every field admin.ts names in error.fields", () => {
+    const admin = source("admin.ts");
     for (const name of [...Object.keys(settingsServerFields), ...Object.keys(hostServerFields)]) expect(admin).toContain(`"${name}"`);
-    for (const name of ["url", "fingerprint", "address"]) expect(admin).toContain(`error.on_field("${name}")`);
+    for (const name of ["url", "fingerprint", "address"]) expect(admin).toMatch(new RegExp(`onField(Async)?\\("${name}"`));
   });
 
   it("takes the addresses and fingerprints the server takes", () => {

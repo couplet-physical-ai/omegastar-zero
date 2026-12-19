@@ -8,5 +8,5 @@ description = "test fixtures"
 paths = [
   '''app/src/modules/passwords/fixtures/vectors\.json''',
   '''packages/install-tui/dev/demo\.ts''',
-  '''crates/omz-vault/tests/vault\.rs''',
+  '''server/src/modules/vault/proxy\.test\.ts''',
 ]

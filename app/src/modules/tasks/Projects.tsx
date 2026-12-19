@@ -26,7 +26,7 @@ function NewProjectDialog({ open, onClose }: { open: boolean; onClose: () => voi
   );
 }
 
-/** Who may delete a project: the server checks `tasks:admin` (`project_delete` in `crates/omz-tasks/src/api.rs`). */
+/** Who may delete a project: the server checks `tasks:admin` (`projectDelete` in `server/src/modules/tasks/api.ts`). */
 export function useMayDeleteProjects(): boolean {
   const { me } = useSession();
   return holds(me.permissions, me.roles, "tasks:admin");

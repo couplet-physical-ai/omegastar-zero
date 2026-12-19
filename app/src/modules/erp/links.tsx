@@ -52,7 +52,7 @@ interface LinkValues {
 
 const KIND_CHOICE: Record<LinkKind, string> = { doc: "Docs page", task: "Task", chat: "Chat topic" };
 
-/** A Docs page needs the page; a task or chat needs its pasted address and a title, as `links.rs` `checked` asks. */
+/** A Docs page needs the page; a task or chat needs its pasted address and a title, as `links.ts` `checked` asks. */
 const linkRules: FormRules<LinkValues> = {
   kind: { required: true, label: "Link a" },
   doc: { required: (values) => values.kind === "doc", label: "Page" },

@@ -1,7 +1,7 @@
 // URL scheme check for url attrs (same rule as docmodel's sanitizer). No ProseMirror: static paint uses it.
 const SAME_ORIGIN = /^(?:\/(?![/\\])|#)/;
 
-/** Never anywhere in a URL: C0/C1 controls, DEL, every whitespace, backslash (listed, so docmodel's Rust matches). */
+/** Never anywhere in a URL: C0/C1 controls, DEL, every whitespace, backslash (listed, so the server's docmodel matches). */
 // oxlint-disable-next-line eslint/no-control-regex -- control characters are what it rejects
 const FORBIDDEN = /[\u0000-\u0020\u007f-\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000\ufeff\\]/;
 

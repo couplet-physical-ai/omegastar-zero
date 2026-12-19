@@ -2,7 +2,7 @@
 
 ![The People directory in the desktop app, with the iPhone app showing notifications](docs/assets/hero.png)
 
-Omegastar Zero is a self-hosted, agent-first work operating system. One Rust daemon runs on a Linux VM and keeps its data in a PostgreSQL database you own. People use the desktop app or a browser. Agents use the `omzero` CLI or the built-in MCP server, which reach every operation the app can.
+Omegastar Zero is a self-hosted, agent-first work operating system. One daemon runs on a Linux VM and keeps its data in a PostgreSQL database you own. People use the desktop app or a browser. Agents use the `omzero` CLI or the built-in MCP server, which reach every operation the app can.
 
 It starts as a blank slate with a directory of people, sign-in and roles, a password vault, chat and a broker for access to outside services. The builder lets you define your own records, APIs and pages without code, and every module can be turned off.
 
@@ -63,22 +63,24 @@ See [CLI](docs/agents/cli.md) and [MCP](docs/agents/mcp.md).
 
 | Path | Holds |
 |------|-------|
-| `crates/` | The server crates and the `omzero` binary. |
+| `server/` | The server and the `omzero` binary, in TypeScript on Bun. |
 | `app/` | The Tauri and React app, for desktop and web. |
+| `crates/` | `omz-profile`, the profile file and pinned HTTPS in Rust, for the desktop app. |
 | `packages/` | The npm installer, the install TUI, the plugin SDK and the module scaffolder. |
 | `contract/` | Wire contracts shared by the app, the CLI and the server. |
 | `docs/` | The documentation site. |
 | `examples/` | Example plugin and config API. |
 
-Read [AGENTS.md](AGENTS.md) and [RUST-RULES.md](RUST-RULES.md) before changing code, and [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
+Read [AGENTS.md](AGENTS.md) before changing code, and [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
 
 ## Building from source
 
 ```sh
-cargo build -p omzero
-cargo run -p omzero -- serve --config ./server.toml
-cd app && bun install && bun run build
-uvx --with mkdocs-material mkdocs build --strict     # the docs site
+cd server && bun install
+bun src/main.ts serve --config ./server.toml           # the server, from source
+bun run build                                          # omzero for every target, in ../dist/bin-<target>/
+cd ../app && bun install && bun run build
+cd .. && uvx --with mkdocs-material mkdocs build --strict   # the docs site
 ```
 
 With no `database_url` in the config, the server starts in setup mode and serves `https://localhost:7443/healthz` with a self-signed certificate.

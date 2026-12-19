@@ -4,23 +4,23 @@ import { describe, expect, it } from "vitest";
 import { MAX_API_TITLE, NODE_ID, OVERLAY_SLUG, PLUGIN_ID } from "./rules";
 import { MAX_FIELDS, META_COLUMNS, NAME, SLUG } from "./specEdit";
 
-const rust = (path: string) => readFileSync(new URL(`../../../../crates/omz-platform/src/${path}`, import.meta.url), "utf8");
+const server = (path: string) => readFileSync(new URL(`../../../../server/src/modules/platform/${path}`, import.meta.url), "utf8");
 
 describe("Builder rules follow the server", () => {
-  it("uses the spec limits of spec.rs and manage.rs", () => {
-    const spec = rust("apis/spec.rs");
-    expect(spec).toContain("const MAX_SLUG: usize = 30;");
-    expect(spec).toContain("const MAX_FIELD_NAME: usize = 40;");
-    expect(spec).toContain(`const MAX_FIELDS: usize = ${MAX_FIELDS};`);
-    expect(spec).toContain(`self.title.chars().count() > ${MAX_API_TITLE}`);
+  it("uses the spec limits of spec.ts and manage.ts", () => {
+    const spec = server("apis/spec.ts");
+    expect(spec).toContain("const MAX_SLUG = 30;");
+    expect(spec).toContain("const MAX_FIELD_NAME = 40;");
+    expect(spec).toContain(`const MAX_FIELDS = ${MAX_FIELDS};`);
+    expect(spec).toContain(`charCount(spec.title) > ${MAX_API_TITLE}`);
     expect(spec).toContain(`[${META_COLUMNS.map((name) => `"${name}"`).join(", ")}]`);
     expect(spec).toContain(`\`${NAME.source}\``);
-    expect(rust("apis/manage.rs")).toContain(`"must match ${SLUG.source}"`);
+    expect(server("apis/manage.ts")).toContain(`"must match ${SLUG.source}"`);
   });
 
   it("uses the plugin and layout patterns of the server", () => {
-    expect(rust("plugins/mod.rs")).toContain(`\`${PLUGIN_ID.source}\``);
-    expect(rust("layout/http.rs")).toContain(`"must match ${OVERLAY_SLUG.source} and not start with person-"`);
-    expect(rust("layout/http.rs")).toContain(`"must match ${NODE_ID.source.replaceAll("\\/", "/")}"`);
+    expect(server("plugins/index.ts")).toContain(`\`${PLUGIN_ID.source}\``);
+    expect(server("layout/http.ts")).toContain(`"must match ${OVERLAY_SLUG.source} and not start with person-"`);
+    expect(server("layout/http.ts")).toContain(`"must match ${NODE_ID.source.replaceAll("\\/", "/")}"`);
   });
 });

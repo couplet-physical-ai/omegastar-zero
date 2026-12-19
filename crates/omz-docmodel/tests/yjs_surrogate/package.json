@@ -1,9 +1,0 @@
-{
-  "name": "yjs-surrogate",
-  "private": true,
-  "description": "Pinned Yjs for crates/omz-docmodel/tests/yjs_surrogate (fixtures for the yrs surrogate differential)",
-  "dependencies": {
-    "lib0": "0.2.120",
-    "yjs": "13.6.33"
-  }
-}

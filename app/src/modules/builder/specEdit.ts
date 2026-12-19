@@ -178,7 +178,7 @@ export function parseList(text: string): string[] {
   return out;
 }
 
-/** Columns every stored record has, which no field may take (`META_COLUMNS` in `spec.rs`). */
+/** Columns every stored record has, which no field may take (`META_COLUMNS` in `spec.ts`). */
 export const META_COLUMNS: readonly string[] = ["id", "created_at", "updated_at", "created_by", "updated_by"];
 export const MAX_FIELDS = 100;
 

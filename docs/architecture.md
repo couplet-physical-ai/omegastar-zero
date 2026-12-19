@@ -2,7 +2,7 @@
 
 ```text
  desktop app ─┐                      ┌──────────────── VM (Ubuntu 24.04) ───────────────────┐
- browser ─────┤  HTTPS :7443 / :443  │  omzero serve  (one Rust daemon, systemd)            │
+ browser ─────┤  HTTPS :7443 / :443  │  omzero serve  (one daemon, systemd)                 │
  omzero CLI ──┤ ───────────────────▶ │   ├─ /api/…     module routes, auth, OpenAPI         │
  MCP clients ─┘                      │   ├─ /mcp       MCP over streamable HTTP             │
                                      │   ├─ /kc/*      ──▶ Keycloak     127.0.0.1:8180      │
@@ -17,20 +17,20 @@
 
 ## The daemon
 
-`omzero serve` is an [axum](https://github.com/tokio-rs/axum) server. It reads `/etc/omegastar-zero/server.toml`, then `OMZ_*` environment variables (`OMZ_LISTEN`, `OMZ_DATABASE_URL`, `OMZ_DOMAIN`, `OMZ_DATA_DIR`, `OMZ_WEB_DIR` and others). A domain set to an IP address, with or without a port, counts as no domain: the server keeps its pinned certificate and asks Let's Encrypt for nothing. systemd runs it as `omegastar-zero.service` with `Restart=always`.
+`omzero serve` is a [Hono](https://hono.dev) server on [Bun](https://bun.sh), compiled into one executable. It reads `/etc/omegastar-zero/server.toml`, then `OMZ_*` environment variables (`OMZ_LISTEN`, `OMZ_DATABASE_URL`, `OMZ_DOMAIN`, `OMZ_DATA_DIR`, `OMZ_WEB_DIR` and others). A domain set to an IP address, with or without a port, counts as no domain: the server keeps its pinned certificate and asks Let's Encrypt for nothing. systemd runs it as `omegastar-zero.service` with `Restart=always`.
 
 Every request goes through one authentication layer, which turns a session, an API key or the setup token into an **actor**: anonymous, a user with roles, an API key with scopes, or the setup client. Handlers take the actor and check a permission such as `people:write` before they act. Admins hold every permission.
 
-The router is assembled from **modules**. Each server crate exports one `ModuleSpec`:
+The router is assembled from **modules**. Each module in `server/src/modules/` exports one `ModuleSpec`:
 
-```rust
-pub struct ModuleSpec {
-    pub id: &'static str,                       // "people", also the permission prefix
-    pub name: &'static str,                     // "People"
-    pub default_enabled: bool,
-    pub migrator: Option<&'static Migrator>,    // the crate's embedded SQL migrations
-    pub routes: fn(AppState) -> Router,
-    pub openapi: fn() -> OpenApi,               // every operation, for MCP and the CLI
+```ts
+interface ModuleSpec {
+  id: string;                                // "people", also the permission prefix
+  name: string;                              // "People"
+  defaultEnabled: boolean;
+  migrations: Migrator | null;               // the module's embedded SQL migrations
+  routes: (state: AppState) => Hono<OmzEnv>;
+  openapi: () => OpenApi;                    // every operation, for MCP and the CLI
 }
 ```
 
@@ -47,7 +47,7 @@ All persistent data lives in the PostgreSQL database you gave setup, in four sch
 | `vault` | Vaultwarden | Encrypted vault items. |
 | `zulip` | Zulip | Channels, messages and chat accounts. |
 
-Each crate embeds its migrations and owns a range of version numbers; one table records them all, and the daemon runs any new ones at start. Secrets the daemon keeps, such as upstream credentials of Connections and the chat accounts' keys, are encrypted with keys stored in the `omz` settings.
+Each module embeds its migrations and owns a range of version numbers; one table records them all, and the daemon runs any new ones at start. Secrets the daemon keeps, such as upstream credentials of Connections and the chat accounts' keys, are encrypted with keys stored in the `omz` settings.
 
 Only a few things live on the VM's disk:
 
@@ -75,11 +75,11 @@ Setup runs three services on [K3s](k3s.md):
 | Vaultwarden | `docker.io/vaultwarden/server` | Deployment and Service `omz-vaultwarden`, port 8280 under `/vault` |
 | Zulip, with Redis, Memcached and RabbitMQ | `docker.io/zulip/docker-zulip` 11.x | Deployment and Service `omz-chat`, one pod |
 
-Each service is described once, as a spec in `omz-setup`'s `services.rs`. A spec lists images, arguments, plain and secret environment, volumes, ports, the readiness probe and the memory limit. It also names host aliases and the containers that share a pod and its hostname. The `omz-runtime` crate carries a spec out on K3s through one interface: ensure (create, or replace when the spec's fingerprint changed), stop, remove, exec, logs, health and image pulls. Chat setup, upgrades and the `server.runtime.*` operations use it.
+Each service is described once, as a spec in the setup module's `services.ts`. A spec lists images, arguments, plain and secret environment, volumes, ports, the readiness probe and the memory limit. It also names host aliases and the containers that share a pod and its hostname. The runtime (`server/src/lib/runtime`) carries a spec out on K3s through one interface: ensure (create, or replace when the spec's fingerprint changed), stop, remove, exec, logs, health and image pulls. Chat setup, upgrades and the `server.runtime.*` operations use it.
 
 Each service gets a Deployment (one replica, strategy `Recreate`, service links off), a Service, a Secret and volume claims on `local-path`. They live in the server's namespace, applied with `k3s kubectl` server-side apply. The fingerprint is the annotation `omzero.io/spec`. The daemon finds the Services' cluster IPs, or restricted node ports, once and keeps them as the configured service URLs.
 
-The images are pinned in `omz-runtime`'s `images.rs`. When the daemon starts, and whenever the config changes, it rebuilds the specs and pulls any new image first. It then replaces the services whose fingerprint changed and waits until every one is healthy. Data stays in the database and the volumes. `server.runtime.show` reports the last of these rollouts.
+The images are pinned in `server/src/lib/runtime/images.ts`. When the daemon starts, and whenever the config changes, it rebuilds the specs and pulls any new image first. It then replaces the services whose fingerprint changed and waits until every one is healthy. Data stays in the database and the volumes. `server.runtime.show` reports the last of these rollouts.
 
 Health checks use the configured URLs: `[keycloak] url`, `[vault] url` and `[zulip] url`, and `[runtime] keycloak_health_url` for Keycloak's management port. Zulip reaches the push bouncer at `host.containers.internal:7445`, which resolves to the daemon's node address; `[bouncer] listen` and `[bouncer] url` override it.
 

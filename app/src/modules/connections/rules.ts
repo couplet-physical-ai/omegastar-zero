@@ -1,6 +1,6 @@
 // The Connections forms' field rules. They mirror the server, which stays the source of truth:
-// `crates/omz-connections/src/validation.rs` (`validate_connection`: `validate_name_and_slug`, `validate_description`,
-// `validate_base_url`, `validate_auth`) and `crates/omz-connections/src/api.rs` (`create_request`'s reason check,
+// `server/src/modules/connections/validation.ts` (`validateConnection`: `validateNameAndSlug`, `validateDescription`,
+// `validateBaseUrl`, `validateAuth`) and `server/src/modules/connections/api.ts` (`createRequest`'s reason check,
 // `set_secret`). The server counts bytes (`str::len`), so the limits here do too. `rules.test.ts` reads those files
 // and fails when a limit here drifts from them.
 import type { FormRules } from "../../ui";

@@ -1,7 +1,7 @@
 // "Add new …" for Access's lists: a group or a custom role.
 // Each is created in its own small form, then picked in the list that asked.
 // The server lets only Access admins create either:
-// `create_group` and `create_role` in `crates/omz-identity/src/access.rs` require `access:admin`.
+// `createGroup` and `createRole` in `server/src/modules/identity/access.ts` require `access:admin`.
 import { api } from "../../api/client";
 import { useAsync } from "../../platform/useAsync";
 import { type CreateFormProps, type Creator, FormDialog, formKey, SelectField, type SelectOption, Spinner, TextField, useForm } from "../../ui";

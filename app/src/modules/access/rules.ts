@@ -1,8 +1,8 @@
 // The Access forms' field rules. They mirror the identity handlers, which stay the source of truth:
-// `check_role` and `create_group` in `crates/omz-identity/src/access.rs`,
-// `BUILTIN_ROLES` in `crates/omz-identity/src/bootstrap.rs`,
-// `is_internal` in `crates/omz-identity/src/auth.rs`,
-// and `check_new_password` in `crates/omz-identity/src/credentials.rs`.
+// `checkRole` and `createGroup` in `server/src/modules/identity/access.ts`,
+// `BUILTIN_ROLES` in `server/src/modules/identity/bootstrap.ts`,
+// `isInternal` in `server/src/modules/identity/auth.ts`,
+// and `checkNewPassword` in `server/src/modules/identity/credentials.ts`.
 // `rules.test.ts` reads those files and fails when they drift apart.
 import type { FieldRule, FormRules } from "../../ui";
 
@@ -13,7 +13,7 @@ export const MIN_RESET_PASSWORD = 8;
 
 const isInternalRole = (name: string): boolean => name.startsWith("default-roles-") || name === "offline_access" || name === "uma_authorization";
 
-/** A custom role name: 1 to 63 lowercase letters, digits, `-`, `_` and `.`, and not a role the server keeps (`check_role`). */
+/** A custom role name: 1 to 63 lowercase letters, digits, `-`, `_` and `.`, and not a role the server keeps (`checkRole`). */
 export const roleName: FieldRule = {
   label: "Role name",
   required: true,
@@ -26,7 +26,7 @@ export const roleName: FieldRule = {
   },
 };
 
-/** A group name: not blank and no slash (`create_group`). */
+/** A group name: not blank and no slash (`createGroup`). */
 export const groupName: FieldRule = {
   label: "Group name",
   required: true,

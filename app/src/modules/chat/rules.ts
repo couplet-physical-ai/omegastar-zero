@@ -1,9 +1,9 @@
-// The Chat forms' field rules. omz-chat adds no checks of its own.
-// `crates/omz-chat/src/routes.rs` (`proxy_api`, `chat_send`, `permission_for`) hands every write to the chat server,
+// The Chat forms' field rules. The chat module adds no checks of its own.
+// `server/src/modules/chat/routes.ts` (`proxyApi`, `chatSend`, `permissionFor`) hands every write to the chat server,
 // Zulip. These rules mirror its limits: `Stream.MAX_NAME_LENGTH`, `Stream.MAX_DESCRIPTION_LENGTH`,
 // `MAX_TOPIC_NAME_LENGTH`, `settings.MAX_MESSAGE_LENGTH` and `UserStatus.MAX_STATUS_TEXT_LENGTH`.
-// Edit profile also saves to People, whose checks are `validate_update` in `crates/omz-people/src/validation.rs`.
-// `rules.test.ts` reads the Rust files.
+// Edit profile also saves to People, whose checks are `validateUpdate` in `server/src/modules/people/validation.ts`.
+// `rules.test.ts` reads the server files.
 import type { FormRules } from "../../ui";
 import { MAX_NAME, MAX_TITLE } from "../people/rules";
 

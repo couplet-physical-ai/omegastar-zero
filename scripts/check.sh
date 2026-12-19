@@ -1,4 +1,7 @@
 #!/usr/bin/env bash
+# The repository gate: ast-grep and nollm over the whole repository, then the Rust workspace in Cargo.toml
+# (app/src-tauri, its plugins and crates/omz-profile). The server is TypeScript; its own gate is `bun run typecheck`,
+# `lint`, `test` and `build` in server/ (see AGENTS.md).
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 base="${1:-origin/main}"

@@ -28,15 +28,17 @@ die() {
 }
 [[ -n "$ADMIN_DSN" ]] || die "set OMZ_E2E_DATABASE_URL to a PostgreSQL URL that may create databases"
 [[ -n "$KC_URL" && -n "$KC_PASSWORD" ]] || die "set OMZ_E2E_KEYCLOAK_URL and OMZ_E2E_KEYCLOAK_ADMIN_PASSWORD"
-for tool in curl jq openssl psql python3 cargo; do
+for tool in curl jq openssl psql python3 bun; do
   command -v "$tool" >/dev/null || die "$tool is not on PATH"
 done
 python3 -c 'import cryptography, requests, tomllib' 2>/dev/null ||
   die "python3 needs requests and cryptography (or run under: uv run --with requests --with cryptography)"
 
+(cd "$ROOT/server" && timeout 300 bun install --frozen-lockfile >/dev/null)
 if [[ -z "${OMZERO:-}" ]]; then
-  cargo build -q --manifest-path "$ROOT/Cargo.toml" -p omzero
-  OMZERO="$ROOT/target/debug/omzero"
+  TRIPLE="$(uname -m)-unknown-linux-gnu"
+  (cd "$ROOT/server" && timeout 900 bun build/compile.ts --target "$TRIPLE" >/dev/null)
+  OMZERO="$ROOT/dist/bin-$TRIPLE/omzero"
 fi
 mkdir -p "$STATE/data" "$STATE/config" "$STATE/cache"
 chmod 700 "$STATE"
@@ -74,7 +76,7 @@ chmod 600 "$STATE/server.toml"
 
 echo "== preparing the database and realm $REALM"
 OMZ_E2E_REALM=$REALM OMZ_E2E_PUBLIC_URL=$BASE OMZ_E2E_ADMIN_EMAIL=$ADMIN_EMAIL OMZ_E2E_ADMIN_PASSWORD=$ADMIN_PASSWORD \
-  cargo run -q --manifest-path "$ROOT/Cargo.toml" -p omz-identity --example passkey_e2e_setup -- "$STATE/server.toml"
+  timeout 300 bun "$HERE/setup.ts" "$STATE/server.toml"
 
 echo "== starting the server at $BASE (log: $STATE/server.log)"
 OMZ_PUBLIC_IP=none "$OMZERO" serve --config "$STATE/server.toml" >"$STATE/server.log" 2>&1 &

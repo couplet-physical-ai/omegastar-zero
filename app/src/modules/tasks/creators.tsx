@@ -1,5 +1,5 @@
 // "Add new …" for Tasks' lists: a project where tasks pick one, a label where they take labels. Creating either
-// needs tasks:write or tasks:admin (`may_write` in `crates/omz-tasks/src/api.rs`).
+// needs tasks:write or tasks:admin (`mayWrite` in `server/src/modules/tasks/api.ts`).
 import { useState } from "react";
 
 import { ApiError } from "../../api/client";

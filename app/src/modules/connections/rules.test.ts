@@ -4,18 +4,19 @@ import { describe, expect, it } from "vitest";
 import { validate } from "../../ui";
 import { MAX_DESCRIPTION_BYTES, MAX_NAME_BYTES, MAX_REASON_BYTES, MAX_SLUG_BYTES, baseUrlProblem, connectionRules } from "./rules";
 
-const source = (file: string) => readFileSync(new URL(`../../../../crates/omz-connections/src/${file}`, import.meta.url), "utf8");
+const source = (file: string) => readFileSync(new URL(`../../../../server/src/modules/connections/${file}`, import.meta.url), "utf8");
 
 describe("Connections rules follow the server", () => {
-  it("uses the limits of validation.rs and api.rs", () => {
-    const validation = source("validation.rs");
-    expect(validation).toContain(`input.name.len() > ${MAX_NAME_BYTES}`);
-    expect(validation).toContain(`input.slug.len() > ${MAX_SLUG_BYTES}`);
-    expect(validation).toContain(`description.len() > ${MAX_DESCRIPTION_BYTES}`);
-    expect(source("api.rs")).toContain(`input.reason.len() > ${MAX_REASON_BYTES}`);
+  it("uses the limits of validation.ts and api.ts", () => {
+    const validation = source("validation.ts");
+    expect(validation).toContain(`utf8Length(input.name) > ${MAX_NAME_BYTES}`);
+    expect(validation).toContain(`utf8Length(input.slug) > ${MAX_SLUG_BYTES}`);
+    expect(validation).toContain(`utf8Length(description) > ${MAX_DESCRIPTION_BYTES}`);
+    expect(validation).toContain('Buffer.byteLength(text, "utf8")');
+    expect(source("api.ts")).toContain(`Buffer.byteLength(input.reason, "utf8") > ${MAX_REASON_BYTES}`);
   });
 
-  it("takes the base URLs validate_base_url takes", () => {
+  it("takes the base URLs validateBaseUrl takes", () => {
     expect(baseUrlProblem("https://service.example/v1")).toBeNull();
     expect(baseUrlProblem("ftp://service.example")).not.toBeNull();
     expect(baseUrlProblem("https://user:pw@service.example")).not.toBeNull();

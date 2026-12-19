@@ -155,8 +155,8 @@ wait_ready() {
 }
 
 install_binary() {
-  local binary=${1:-$REPO/target/debug/omzero}
-  [[ -x "$binary" ]] || die "no omzero at $binary; cargo build -p omzero first"
+  local binary=${1:-$REPO/dist/bin-$(uname -m)-unknown-linux-gnu/omzero}
+  [[ -x "$binary" ]] || die "no omzero at $binary; run bun build/compile.ts in server/ first"
   sudo install -m 0755 "$binary" "$OMZERO"
   install -m 0755 "$binary" "$CLI"
   "$CLI" version

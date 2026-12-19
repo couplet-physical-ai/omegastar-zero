@@ -1,7 +1,7 @@
 // Where the platform's answers land on a form.
 // A value that does not fit its type comes back as `invalid_input`,
-// with `error.fields` naming its path (`crates/omz-platform/src/error.rs`).
-// `tags[1]` is written `tags.1`, and inside a batch the path is `ops.N.<path>` (`at_op` in `apis/batch.rs`).
+// with `error.fields` naming its path (`server/src/modules/platform/error.ts`).
+// `tags[1]` is written `tags.1`, and inside a batch the path is `ops.N.<path>` (`atOp` in `apis/batch.ts`).
 // A bad spec, layout or plugin document still comes back as `invalid_spec` with no `error.fields`.
 // Only its message names the path, as `<path>: <reason>`.
 // For a whole spec, several of those follow `spec: `, joined by `; `.

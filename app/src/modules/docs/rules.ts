@@ -1,11 +1,11 @@
 // The Docs forms' field rules. They mirror the server, which stays the source of truth.
-// - Spaces: `insert` and `check_text` in `crates/omz-docs/src/spaces.rs`.
-//   The key: `is_team_key` in `crates/omz-docmodel/src/keys.rs`.
-// - Page titles: `MAX_TITLE` in `crates/omz-docs/src/limits.rs`, used by `check_lengths` in `pages.rs` and `copy.rs`.
-// - Templates: `check_fields` in `templates.rs`.
-// - Version names: `label` in `versions.rs`.
-// - Comments: `parse` in `m3/comments/body.rs`.
-// - Access requests: `ask` in `m3/access_requests/ask.rs`.
+// - Spaces: `insert` and `checkText` in `server/src/modules/docs/spaces.ts`.
+//   The key: `isTeamKey` in `server/src/lib/docmodel/keys.ts`.
+// - Page titles: `MAX_TITLE` in `server/src/modules/docs/limits.ts`, used by `checkLengths` in `pages.ts` and `copy.ts`.
+// - Templates: `checkFields` in `templates.ts`.
+// - Version names: `label` in `versions.ts`.
+// - Comments: `parse` in `m3/comments/body.ts`.
+// - Access requests: `ask` in `m3/access_requests/ask.ts`.
 // `rules.test.ts` reads those files and fails when a limit here drifts from them.
 import type { FieldRule, FormRules } from "../../ui";
 

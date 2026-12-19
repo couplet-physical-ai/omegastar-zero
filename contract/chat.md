@@ -1,6 +1,6 @@
 # Chat
 
-The typed `chat.*` operations next to the Zulip proxy (`/api/v1/chat/*` and `chat.request`). Server: `crates/omz-chat`. App: `app/src/modules/chat`.
+The typed `chat.*` operations next to the Zulip proxy (`/api/v1/chat/*` and `chat.request`). Server: `server/src/modules/chat`. App: `app/src/modules/chat`.
 
 ## Channels
 

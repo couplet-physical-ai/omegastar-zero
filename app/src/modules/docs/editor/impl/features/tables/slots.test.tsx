@@ -26,7 +26,7 @@ const fit = (rows: Cell[][]) => fitRows(rows.length, (r) => rowSpans(rows[r]!.le
 /** docs-model's shared case: a first row of one colspan-1000 cell, then one-cell rows. */
 const wideRows = (n: number): Cell[][] => [[{ colspan: 1000 }], ...Array.from({ length: n - 1 }, () => [{}])];
 
-describe("counting slots (the same numbers as docs-model's tests/table_cap.rs)", () => {
+describe("counting slots (the same numbers as the server's docmodel tests/table_cap.test.ts)", () => {
   it("one colspan-1000 cell over 20 rows is 20,000; over 21 rows 21,000", () => {
     expect(fit(wideRows(20))).toEqual({ rows: 20, cells: 20_000, over: false });
     expect(fit(wideRows(21)).cells).toBe(21_000);

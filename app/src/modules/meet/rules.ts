@@ -1,5 +1,5 @@
 // The Meetings form's field rules. They mirror the server, which stays the source of truth:
-// `crates/omz-meet/src/handlers.rs` (`MAX_TITLE`, `title`, `check_times`, `create_room`).
+// `server/src/modules/meet/handlers.ts` (`MAX_TITLE`, `title`, `checkTimes`, `createRoom`).
 // `rules.test.ts` reads that file and fails when a limit here drifts from it.
 import type { FormRules } from "../../ui";
 import { fromLocalInput } from "./state";

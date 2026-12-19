@@ -509,7 +509,7 @@ interface BillValues extends LinesValues {
 /** A new bill for a purchase order sends the order; one for something else, or an edit, sends the lines. */
 const byOrder = (existing: boolean, values: BillValues): boolean => !existing && values.source === "po";
 
-/** What a bill needs hangs on what it is for, so the marks follow the choice (`bill` in writes.rs). */
+/** What a bill needs hangs on what it is for, so the marks follow the choice (`bill` in writes.ts). */
 const billRules = (existing: boolean): FormRules<BillValues> => ({
   source: { required: !existing, label: "What is it for?" },
   from_po: { required: (values) => byOrder(existing, values), label: "Purchase order" },

@@ -69,12 +69,13 @@ The MCP tools have the same names with underscores, such as `tasks_create`, `tas
 
 ## Testing it
 
-`crates/omzero/tests/tasks_live.rs` runs against a real engine, which it starts through the runtime on K3s beside any engine already running. It runs as root on a K3s node. A member and a `tasks:admin` work over the CLI and `omzero mcp`. The test checks that each change is recorded as the person who made it. The member gets no admin operations. A mention in a comment must reach the mentioned person through the engine's webhook. It makes two databases and removes them and the engine when it ends:
+`server/src/cli/tests/tasks_live.test.ts` runs against a real engine, which it starts through the runtime on K3s beside any engine already running. It runs as root on a K3s node. A member and a `tasks:admin` work over the CLI and `omzero mcp`. The test checks that each change is recorded as the person who made it. The member gets no admin operations. A mention in a comment must reach the mentioned person through the engine's webhook. It makes two databases and removes them and the engine when it ends:
 
 ```sh
+cd server
 OMZ_TEST_DATABASE_URL=postgres://…@10.42.0.1:5432/… OMZ_TEST_TASKS_DAEMON_ADDRESS=10.42.0.1 \
   OMZ_TEST_TASKS_NAME=omz-test-tasks OMZ_TEST_TASKS_PORT=17645 OMZ_TEST_TASKS_DB=omz_t_tasks \
-  cargo nextest run -p omzero --test tasks_live
+  bun test src/cli/tests/tasks_live.test.ts
 ```
 
 The database URL names an address the engine's pod reaches, and `OMZ_TEST_TASKS_DAEMON_ADDRESS` is this machine's address as the pods reach it, where the engine sends its webhooks. With `OMZ_TEST_TASKS_UI_PORT` set too, `hold_the_web_app_for_a_browser_run` serves `app/dist` on that port beside a second engine, for a browser run. The browser signs in as the member with the cookie `omz_session=member`, or as the admin with `omz_session=admin`. The server stops when the file `OMZ_TEST_TASKS_UI_STOP` appears. That server has no Keycloak, so the people picker and author names do not resolve there.

@@ -17,7 +17,7 @@ The authenticator in `webauthn.py` makes ES256 passkeys and answers the challeng
 
 ## Run it
 
-You need native PostgreSQL that may create databases, and Keycloak 26.8 started like the bundled one (`KC_HTTP_RELATIVE_PATH=/kc`, `KC_PROXY_HEADERS=xforwarded`, `KC_HOSTNAME_STRICT=false`). The script also uses Rust, `curl`, `jq`, `openssl`, `psql`, and Python 3.11 or later with `requests` and `cryptography`.
+You need native PostgreSQL that may create databases, and Keycloak 26.8 started like the bundled one (`KC_HTTP_RELATIVE_PATH=/kc`, `KC_PROXY_HEADERS=xforwarded`, `KC_HOSTNAME_STRICT=false`). The script also uses [Bun](https://bun.sh) 1.4.3, `curl`, `jq`, `openssl`, `psql`, and Python 3.11 or later with `requests` and `cryptography`.
 
 ```sh
 OMZ_E2E_DATABASE_URL=postgres://omz:secret@127.0.0.1:5432/postgres \
@@ -37,6 +37,6 @@ Without those Python packages, run it under `uv run --with requests --with crypt
 | `OMZ_E2E_PORT` | Port of the server on `localhost` | `37443` |
 | `OMZ_E2E_STATE` | Where the run keeps its config, profiles and server log | `tests/e2e/passkey/.state` |
 | `OMZ_E2E_KEEP` | Keep the database and the realm afterwards | removed |
-| `OMZERO` | A built `omzero` binary | built from this checkout |
+| `OMZERO` | A built `omzero` binary | built from this checkout with `server/build/compile.ts` |
 
 It prints `ok` or `FAIL` per check and `PASS` at the end, and exits 1 when a check fails.

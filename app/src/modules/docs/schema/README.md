@@ -3,8 +3,8 @@
 `contract/docs/schema/schema.json` is the single source of truth for the document model: every node, mark, attr,
 default, content expression and group.
 The editor (`../editor`, Tiptap 3.31.4) builds its extensions to match it.
-`crates/omz-docmodel` reads the same file with `include_str!`.
-A change to the schema ships in one commit with the editor and the Rust side.
+The server's document model, `server/src/lib/docmodel`, imports the same file.
+A change to the schema ships in one commit with the editor and the server.
 
 ## Files
 
@@ -17,7 +17,7 @@ The TypeScript that reads them lives here.
 | `spec.ts` | A typed view of the JSON, `BLOCK_ID_TYPES`, `defaultAttrs`, `newBlockId`. |
 | `pm.ts` | `pmSchema()`: a plain ProseMirror `Schema` built from the JSON, with attr validators (`attrError`, `urlAllowed`). `Node.fromJSON(pmSchema(), json).check()` validates a document. |
 | `types.ts` | `DocJSON`, `NodeJSON`, `MarkJSON`, `NodeAttrsMap`, `MarkAttrsMap`, `NODE_NAMES`, `MARK_NAMES`. |
-| `fixtures/every-node.json` (contract) | A valid document that uses every node and every mark. The Rust side loads it too. |
+| `fixtures/every-node.json` (contract) | A valid document that uses every node and every mark. The server loads it too. |
 | `url-cases.json` (contract) | Every url-attr case: `{value, schemes, relative, maxLength, allowed, note}`. |
 | `check.ts` | The attr checks without ProseMirror (`attrError`, re-exported by `pm.ts`) and the one render sanitizer. |
 | `attr-specs.json` | The attrs of schema.json, compacted for the static bundle. `check.ts` reads it. |
@@ -34,7 +34,7 @@ More on some of them:
 - In `url-cases.json`, reader cases also carry `readerTrimmed`.
   That is the value after an HTML reader trims surrounding ASCII whitespace and U+00A0.
   Markdown trims ASCII only; stored values are never trimmed.
-  `schema.test.ts` and the Rust sanitizer both run every case, and a case the two sides disagree on is a bug.
+  `schema.test.ts` and the server's sanitizer both run every case, and a case the two sides disagree on is a bug.
 - The sanitizer in `check.ts` is `nodeAttrs(type, attrs)` and `markAttrs(type, attrs)`.
   It keeps only the attrs of that type, each one valid or replaced by its default.
   An unknown or built-in type name has no attrs.
@@ -44,10 +44,10 @@ More on some of them:
   `check.test.ts` fails when it drifts.
 - `attr-cases.json` covers every attr that reaches a style, a class, a tag or a React child.
   It adds wrong types and the payloads from the security review.
-  `check.test.ts` runs it, and the server render in omz-docmodel should run the same file.
+  `check.test.ts` runs it, and the server render in `server/src/lib/docmodel` should run the same file.
   Each row repairs one attr.
   A mention with neither `id` nor `email` is valid: it names no one and shows as `@Label`.
-  The Rust side tests that in `crates/omz-docmodel/tests/mentions.rs`,
+  The server tests that in `server/src/lib/docmodel/tests/mentions.test.ts`,
   `a_mention_with_neither_id_nor_email_is_an_unresolved_mention`.
 - `tableSpans.test.ts` runs every case of `table_spans.json` through Yjs, the sanitizer, the live node and the table
   count.
@@ -126,7 +126,7 @@ URL rules:
   U+205F, U+3000, U+FEFF and `\`.
   Nothing is trimmed.
 - `maxLength`, on every string attr, counts UTF-16 code units.
-  JS `.length` and `encode_utf16().count()` in omz-docmodel count the same.
+  JS `.length` in the editor and in `server/src/lib/docmodel` count the same.
 
 Unknown attrs are dropped, since ProseMirror ignores them.
 Missing attrs take the default.

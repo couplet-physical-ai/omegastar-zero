@@ -1,9 +1,9 @@
 // The Builder forms' field rules. They mirror the server, which stays the source of truth.
-// - APIs: `ApiSpec::issues`, `field_issues`, `is_slug` and `is_field_name` in `crates/omz-platform/src/apis/spec.rs`,
-//   with `MAX_SLUG`, `MAX_FIELDS`, `MAX_FIELD_NAME` and a title of 1-200 characters. Also `create` in `apis/manage.rs`.
-// - Plugins: `put` and `is_plugin_id` in `crates/omz-platform/src/plugins/`. A plugin's name must not be blank.
-// - Layouts: `put_overlay`, `is_overlay_slug` and `check_node` in `crates/omz-platform/src/layout/`,
-//   with `is_node_id` in `resolve.rs`.
+// - APIs: `specIssues`, `fieldIssues`, `isSlug` and `isFieldName` in `server/src/modules/platform/apis/spec.ts`,
+//   with `MAX_SLUG`, `MAX_FIELDS`, `MAX_FIELD_NAME` and a title of 1-200 characters. Also `create` in `apis/manage.ts`.
+// - Plugins: `put` and `isPluginId` in `server/src/modules/platform/plugins/`. A plugin's name must not be blank.
+// - Layouts: `putOverlay`, `isOverlaySlug` and `checkNode` in `server/src/modules/platform/layout/`,
+//   with `isNodeId` in `resolve.ts`.
 // `rules.test.ts` reads those files and fails when a limit here drifts from them.
 import type { ApiSpec } from "../../platform/types";
 import type { FieldRule } from "../../ui";

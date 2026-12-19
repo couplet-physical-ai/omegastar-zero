@@ -13,12 +13,12 @@
 It needs sudo, `jq`, `curl`, `openssl`, a native PostgreSQL that `sudo -u postgres psql` reaches, and a K3s node. It never uses containers for PostgreSQL.
 
 ```sh
-cargo build -p omzero
+(cd server && bun install --frozen-lockfile && bun build/compile.ts --target "$(uname -m)-unknown-linux-gnu")
 tests/runtime/live.sh relay 10.42.0.1            # PostgreSQL for pods, when it listens on the loopback only
 OMZ_LIVE_DB_HOST=10.42.0.1 tests/runtime/live.sh up
 tests/runtime/live.sh check
 tests/runtime/live.sh restart
-# a build whose crates/omz-runtime/src/images.rs pins other tags:
+# a build whose server/src/lib/runtime/images.ts pins other tags:
 tests/runtime/live.sh upgrade /path/to/that/omzero
 tests/runtime/live.sh down
 tests/runtime/live.sh unrelay

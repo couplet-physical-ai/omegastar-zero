@@ -44,13 +44,13 @@ Docs page bodies and Docs comment bodies are ProseMirror documents. A mention th
 {"type": "mention", "attrs": {"id": "0193a8c4-7b1e-7c4a-9d2f-5be0c1a2f3d4", "label": "Ada Lovelace"}}
 ```
 
-The id is a bare lowercase person uuid; a node without one is shown as `@Label` and notifies nobody. The server drops any `email` attribute on write and fills in current names on read. The Rust reader is `omz_docmodel::mentions(doc)`: the person ids, each once, in document order.
+The id is a bare lowercase person uuid; a node without one is shown as `@Label` and notifies nobody. The server drops any `email` attribute on write and fills in current names on read. The server's reader is `mentions(doc)` in `server/src/lib/docmodel/mentions.ts`: the person ids, each once, in document order.
 
 The body's Markdown export writes the node as `@[Ada Lovelace](person:0193a8c4-…)`. Markdown sent to Docs reads that markup, and the `[@Ada Lovelace](person:…)` link form, back as the same node. A comment sent as Markdown text and one sent as a ProseMirror document mention the same people. Other kinds (`doc`, `task`) stay ordinary links in the body.
 
 ## Who is notified
 
-The module that stores the text notifies, through omz-notify, the people it newly mentions, and nobody twice for one save:
+The module that stores the text notifies, through the notify module, the people it newly mentions, and nobody twice for one save:
 
 - A Docs page notifies the people its body newly mentions by id: a save tells only people the page did not already name, so saving again tells nobody. Only people who may view the page hear of it, as `docs.mention`.
 - A Docs comment notifies the people it newly mentions by id, again only people who may view the page; editing a comment tells only people the edit adds.
@@ -58,7 +58,7 @@ The module that stores the text notifies, through omz-notify, the people it newl
 
 The writer is never told about their own mention.
 
-The Rust parser is `omz_mentions::markup`: `parse`, `people` (the person ids, each once, in order), `plain` (the text as people read it), `linked_people` and `without_linked_people` for rich text. The app's is `app/src/ui/mentions.ts`, and the plugin SDK's is in `@omegastar-zero/sdk`.
+The server's parser is `server/src/modules/mentions/markup.ts`: `parse`, `people` (the person ids, each once, in order), `plain` (the text as people read it), `linkedPeople` and `withoutLinkedPeople` for rich text. The app's is `app/src/ui/mentions.ts`, and the plugin SDK's is in `@omegastar-zero/sdk`.
 
 ## Operations
 
@@ -77,7 +77,7 @@ Both run as the caller, with their permissions, through HTTP, MCP and the CLI al
 
 People need `people:read` and only active people are listed. Pages need `docs:read`, `docs:write` or `docs:admin`, and come only from spaces the caller may read. Tasks need `tasks:read`, `tasks:write` or `tasks:admin`; the engine searches with the caller's own key, so only their tasks come back. Asking for a kind you may not read is `403`; an unknown kind is `400 unknown_kind`. A module that is turned off adds nothing. Within a kind, names and titles that start with `q` come first. When a module's search fails, its kind adds nothing and the rest still comes back.
 
-A module adds a kind with `omz_mentions::hooks::register`, when the server starts. Its hook gets the caller, the words, and how many of its hits to skip and to return. It answers with an id, a label, a detail and an app path for each hit. Tasks registers `task`.
+A module adds a kind with `register` from `server/src/modules/mentions/hooks.ts`, when the server starts. Its hook gets the caller, the words, and how many of its hits to skip and to return. It answers with an id, a label, a detail and an app path for each hit. Tasks registers `task`.
 
 ```json
 {

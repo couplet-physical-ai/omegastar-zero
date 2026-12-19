@@ -1,6 +1,6 @@
 # shellcheck shell=bash
-# Service modules, sourced by run.sh when OMZ_E2E_SERVICE names a manifest (examples/hello-service/omz-module.json)
-# whose image or binary the server can run.
+# Service modules, sourced by run.sh when OMZ_E2E_SERVICE names the hello-service manifest
+# with a runtime.binary the server can run (see README.md).
 # It installs the module and uses it as the admin, the member and an agent.
 # Then it switches the module off and on, updates it, removes it, and checks its data stays until a purge.
 # It uses run.sh's helpers and the people, keys and sessions run.sh made.

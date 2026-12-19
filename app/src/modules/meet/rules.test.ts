@@ -4,12 +4,12 @@ import { describe, expect, it } from "vitest";
 import { validate } from "../../ui";
 import { MAX_TITLE, startRules } from "./rules";
 
-const rust = readFileSync(new URL("../../../../crates/omz-meet/src/handlers.rs", import.meta.url), "utf8");
+const handlers = readFileSync(new URL("../../../../server/src/modules/meet/handlers.ts", import.meta.url), "utf8");
 
 describe("Meetings rules follow the server", () => {
-  it("uses the title limit of handlers.rs", () => {
-    expect(rust).toContain(`const MAX_TITLE: usize = ${MAX_TITLE};`);
-    expect(rust).toContain("trimmed.is_empty() || trimmed.chars().count() > MAX_TITLE");
+  it("uses the title limit of handlers.ts", () => {
+    expect(handlers).toContain(`const MAX_TITLE = ${MAX_TITLE};`);
+    expect(handlers).toContain(`trimmed === "" || [...trimmed].length > MAX_TITLE`);
   });
 
   it("asks for a title and a time it can read", () => {

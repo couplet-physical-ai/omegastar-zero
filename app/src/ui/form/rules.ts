@@ -1,7 +1,7 @@
 // Field rules: what a value must be before a form sends it.
 // Each form's rules mirror the server's checks, so a person sees the problem on the field before the request goes out.
 // The server stays the source of truth, and its `error.fields` answer lands on the same fields.
-// A module keeps its rules in one file beside the form, with a comment naming the Rust function they mirror.
+// A module keeps its rules in one file beside the form, with a comment naming the server function they mirror.
 // For People, that file is `modules/people/rules.ts`.
 
 /** A form's values by field name. `any` rather than `unknown`, so an interface without an index signature fits. */
@@ -59,7 +59,7 @@ const chars = (text: string): number => [...text].length;
 
 /**
  * An email address the server takes: one `@`, no spaces, something before it and a dot in the part after it,
- * at most 320 characters (`validate_email` in `crates/omz-people/src/validation.rs`).
+ * at most 320 characters (`validateEmail` in `server/src/modules/people/validation.ts`).
  */
 export function isEmail(text: string): boolean {
   if (text.length > 320 || /\s/.test(text) || text.split("@").length !== 2) return false;

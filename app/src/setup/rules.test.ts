@@ -3,25 +3,25 @@ import { describe, expect, it } from "vitest";
 
 import { adminEmailOk, adminServerCodes, databaseServerCodes, databaseUrlProblem, domainServerCodes, MIN_ADMIN_PASSWORD, validDomain } from "./rules";
 
-const crate = (file: string) => readFileSync(new URL(`../../../crates/omz-setup/src/${file}`, import.meta.url), "utf8");
-const api = crate("api.rs");
-const database = crate("database.rs");
-const errors = crate("error.rs");
+const server = (file: string) => readFileSync(new URL(`../../../server/src/modules/setup/${file}`, import.meta.url), "utf8");
+const api = server("api.ts");
+const database = server("database.ts");
+const errors = server("error.ts");
 
 describe("setup rules follow the server", () => {
-  it("uses the limits and codes of api.rs", () => {
-    expect(api).toContain(`input.password.chars().count() < ${MIN_ADMIN_PASSWORD}`);
-    expect(api).toContain("(1..=63).contains(&label.len())");
-    expect(api).toContain("domain.len() <= 253");
+  it("uses the limits and codes of api.ts", () => {
+    expect(api).toContain(`[...input.password].length < ${MIN_ADMIN_PASSWORD}`);
+    expect(api).toContain("length >= 1 && length <= 63");
+    expect(api).toContain("byteLength(domain) <= 253");
     for (const code of [...Object.keys(adminServerCodes), ...Object.keys(domainServerCodes)]) expect(api).toContain(`"${code}"`);
   });
 
   it("places every database code the server sends", () => {
     for (const code of Object.keys(databaseServerCodes)) expect(`${database}${errors}`).toContain(`"${code}"`);
-    expect(database).toContain(`"postgres" | "postgresql"`);
+    expect(database).toContain(`scheme !== "postgres" && scheme !== "postgresql"`);
   });
 
-  it("takes the domains valid_domain takes", () => {
+  it("takes the domains validDomain takes", () => {
     for (const text of ["work.example.com", " Work.Example.COM. ", "xn--bcher-kva.example", "a-b.example.io", `${"a".repeat(63)}.example.com`]) {
       expect(validDomain(text), text).toBe(true);
     }
@@ -41,7 +41,7 @@ describe("setup rules follow the server", () => {
     expect(databaseUrlProblem("postgres://u:p@h/a/b")).toContain("no database");
   });
 
-  it("checks the admin's email as check_admin does", () => {
+  it("checks the admin's email as checkAdmin does", () => {
     expect(adminEmailOk("a@example.com")).toBe(true);
     expect(adminEmailOk("@example.com")).toBe(false);
     expect(adminEmailOk("a@localhost")).toBe(false);

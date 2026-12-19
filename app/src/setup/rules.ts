@@ -1,7 +1,7 @@
-// The setup wizard's field rules. They mirror the server in `crates/omz-setup/src`, which stays the source of truth.
-// - The connection string: `Dsn::parse` in `database.rs`.
-// - The domain and the first admin: `valid_domain` and `check_admin` in `api.rs`.
-// - Google sign-in: `sso` in `api.rs`.
+// The setup wizard's field rules. They mirror the server in `server/src/modules/setup`, which stays the source of truth.
+// - The connection string: `Dsn.parse` in `database.ts`.
+// - The domain and the first admin: `validDomain` and `checkAdmin` in `api.ts`.
+// - Google sign-in: `sso` in `api.ts`.
 // `rules.test.ts` reads those files and fails when a limit here drifts from them.
 // Pairing codes and server addresses are read on the page only (`pairing.ts`, contract/pairing.md).
 import type { FormRules } from "../ui";

@@ -1,6 +1,6 @@
 // The Proxmox forms' field rules. They mirror the server, which stays the source of truth:
-// `crates/omz-proxmox/src/pve.rs` (`normalize_url`, `normalize_fingerprint`, the `user@realm!name` of `Token`),
-// and `crates/omz-proxmox/src/admin.rs` (`check_settings`).
+// `server/src/modules/proxmox/pve.ts` (`normalizeUrl`, `normalizeFingerprint`, the `user@realm!name` of `Token`),
+// and `server/src/modules/proxmox/admin.ts` (`checkSettings`).
 // `rules.test.ts` reads those files and fails when a rule here drifts from them.
 import type { FieldRule, FormRules } from "../../ui";
 

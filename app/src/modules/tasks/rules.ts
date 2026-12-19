@@ -1,5 +1,5 @@
 // The Tasks forms' field rules. They mirror the server, which stays the source of truth:
-// `crates/omz-tasks/src/api.rs` (`KEYS` and `key_of`, `name_of`, `title_of`, `body_of`).
+// `server/src/modules/tasks/api.ts` (`KEYS_MIN`, `KEYS_MAX` and `keyOf`, `nameOf`, `titleOf`, `bodyOf`).
 // `rules.test.ts` reads that file and fails when a rule here drifts from it.
 // The length caps on names, titles and labels are the app's own.
 import type { FieldRule } from "../../ui";

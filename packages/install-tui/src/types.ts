@@ -1,4 +1,4 @@
-/** The setup progress object of `GET /api/setup/state` and `GET /api/setup/events` (crates/omz-setup/src/state.rs). */
+/** The setup progress object of `GET /api/setup/state` and `GET /api/setup/events` (server/src/modules/setup/state.ts). */
 
 export type StepStatus = "pending" | "running" | "done" | "failed";
 export type Need = "database" | "domain" | "sso" | "admin";

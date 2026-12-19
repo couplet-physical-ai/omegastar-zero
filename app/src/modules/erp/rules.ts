@@ -1,8 +1,8 @@
 // The ERP forms' field rules. They mirror the server, which stays the source of truth:
-// `crates/omz-erp/src/writes.rs` (`supplier`, `customer`, `item`, `purchase_order`, `bill`, `invoice`, `payment`,
-// `lines`, `Check::required`, `Check::date`, `Check::amount`), `links.rs` (`checked`) and `reports.rs` (`run_args`).
-// Date order (required by, due date) is the ERP's own check, which answers through `frappe.rs` `invalid`.
-// `rules.test.ts` reads writes.rs and fails when a check here drifts from it.
+// `server/src/modules/erp/writes.ts` (`supplier`, `customer`, `item`, `purchaseOrder`, `bill`, `invoice`, `payment`,
+// `lines`, `Check.required`, `Check.date`, `Check.amount`), `links.ts` (`checked`) and `reports.ts` (`runArgs`).
+// Date order (required by, due date) is the ERP's own check, which answers through `frappe.ts` `invalid`.
+// `rules.test.ts` reads writes.ts and fails when a check here drifts from it.
 import type { FieldErrors, FieldRule, FormValues } from "../../ui";
 import { parseDecimal } from "./format";
 import { type LookupOption, locale } from "./parts";
@@ -61,7 +61,7 @@ export const linesWhen = (needed: (values: FormValues) => boolean): FieldRule =>
   check: (value, values) => (needed(values) ? (lines.check?.(value, values) ?? null) : null),
 });
 
-/** Each used line's problems by cell, `lines.<row>.item`, `.qty` and `.rate`, as `lines` in writes.rs names them. */
+/** Each used line's problems by cell, `lines.<row>.item`, `.qty` and `.rate`, as `lines` in writes.ts names them. */
 export function lineProblems(rows: readonly LineDraft[]): FieldErrors {
   const found: FieldErrors = {};
   rows.forEach((line, index) => {

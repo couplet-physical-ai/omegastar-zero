@@ -1,5 +1,5 @@
 // "Add new …" for the ERP lookups: a supplier, a customer or an item, each created in its own small form and then
-// picked in the lookup that asked. The server checks `erp:write` before it creates any of them (`parties.rs`).
+// picked in the lookup that asked. The server checks `erp:write` before it creates any of them (`parties.ts`).
 import { type CreateFormProps, type Creator, FormDialog, formKey, TextField, useForm } from "../../ui";
 import { erpApi } from "./api";
 import { formatMoney, parseDecimal } from "./format";

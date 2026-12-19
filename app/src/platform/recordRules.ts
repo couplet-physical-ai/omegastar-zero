@@ -1,7 +1,7 @@
 // A record form's rules, built from its collection's field schemas, and where the server's answers land on it.
 // The server stays the source of truth.
-// `record`, `check` and `limits` in `crates/omz-platform/src/apis/values.rs` check every value.
-// `keep_rules`, `moves` and `unique_refusal` in `crates/omz-platform/src/apis/records.rs`
+// `record`, `check` and `limits` in `server/src/modules/platform/apis/values.ts` check every value.
+// `keepRules`, `moves` and `uniqueRefusal` in `server/src/modules/platform/apis/records.ts`
 // refuse a write by the API's rules.
 // A field the schema marks required shows "Required" and must be filled.
 // A boolean always goes as checked or not, so its checkbox stays "Optional".

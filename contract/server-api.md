@@ -190,7 +190,7 @@ Body `{"prefix": "erp", "upstream": "10.0.0.5:8080", "port": null}`.
 
 Answers `200` with the entry. Errors: `400 invalid_hostname` (`error.fields` names `service`, `prefix`, `upstream` or `port`), `409 hostname_taken` (prefix or port in use by another service).
 
-Rust code in the server registers hosts with `omz_setup::hostnames::register(&state, Hostname {…})` and `unregister(&state, service)`, which do the same.
+Server code registers hosts with `register(state, hostname)` and `unregister(state, service)` from `server/src/modules/setup/hostnames.ts`, which do the same.
 
 ### `DELETE /api/v1/server/hostnames/{service}` (`server.hostnames.remove`)
 
@@ -198,7 +198,7 @@ Stops serving the service at its host and port. Idempotent; answers `204`.
 
 ## Domain services
 
-Core services that need the domain, such as Meetings, plug into the domain flow by implementing `omz_setup::domain::DomainService` and calling `omz_setup::domain::add_service` at startup. Setting a domain calls their `check` for extra preflight advice and `enable` in the apply job; removing the domain calls `disable`. They appear in `services` of `GET /api/v1/server/domain`.
+Core services that need the domain, such as Meetings, plug into the domain flow by implementing `DomainService` and calling `addService` from `server/src/modules/setup/domain.ts` at startup. Setting a domain calls their `check` for extra preflight advice and `enable` in the apply job; removing the domain calls `disable`. They appear in `services` of `GET /api/v1/server/domain`.
 
 ## Updates
 

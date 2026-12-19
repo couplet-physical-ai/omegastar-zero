@@ -1,6 +1,6 @@
 # People: invite links and emails
 
-The `people.*` operations for invite links and a person's emails: what the app (`app/src/modules/people`, `app/src/auth/Join.tsx`), `omzero people …` and the MCP tools send and expect. The server is `crates/omz-people`; sign-in by any email is in `crates/omz-identity`.
+The `people.*` operations for invite links and a person's emails: what the app (`app/src/modules/people`, `app/src/auth/Join.tsx`), `omzero people …` and the MCP tools send and expect. The server is `server/src/modules/people`; sign-in by any email is in `server/src/modules/identity`.
 
 Status: v0.2.2. A change here changes `app/src/modules/people/types.ts`, `people-api.ts` and `app/src/auth/Join.tsx` with it.
 

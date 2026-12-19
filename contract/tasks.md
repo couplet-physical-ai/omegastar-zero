@@ -2,7 +2,7 @@
 
 The `tasks.*` operations: what the app's Tasks screens (`app/src/modules/tasks`) send and expect. The server answers them from its task engine; the engine itself, its own web UI and its ids never reach the app. People are always OMZ person ids (`omz.people.id`), never engine user ids.
 
-Status: pinned by the app (v0.2) and confirmed by the server (`crates/omz-tasks`), with the corrections marked *server*. A change here changes `app/src/modules/tasks/types.ts` and `api.ts` with it.
+Status: pinned by the app (v0.2) and confirmed by the server (`server/src/modules/tasks`), with the corrections marked *server*. A change here changes `app/src/modules/tasks/types.ts` and `api.ts` with it.
 
 ## When Tasks is not set up
 

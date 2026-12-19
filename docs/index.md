@@ -1,6 +1,6 @@
 # Omegastar Zero
 
-Omegastar Zero is a self-hosted work operating system that agents can use as fully as people do. One Rust daemon runs on a Linux VM and keeps all of its data in a PostgreSQL database that you own. People work in the desktop app or in a browser. Agents use the `omzero` CLI or the built-in MCP server, and both reach every operation the app can.
+Omegastar Zero is a self-hosted work operating system that agents can use as fully as people do. One daemon runs on a Linux VM and keeps all of its data in a PostgreSQL database that you own. People work in the desktop app or in a browser. Agents use the `omzero` CLI or the built-in MCP server, and both reach every operation the app can.
 
 It starts as a blank slate with a directory of people, sign-in and roles, a password vault, team chat and a broker for access to outside services. The builder lets you define your own records, APIs and pages without code. Every module can be turned off.
 

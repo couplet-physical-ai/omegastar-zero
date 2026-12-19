@@ -1,4 +1,0 @@
-# The ported omz-docmodel time budgets are measured on a debug build, so these two tests run with no other test beside them.
-[[profile.default.overrides]]
-filter = "(binary(merge_review) & test(=tests::finding10_write_back_of_60k_blocks_is_linear)) | (binary(markdown_budget) & test(=tests::hostile_markdown_stays_within_time_and_memory))"
-threads-required = "num-cpus"
