@@ -544,11 +544,31 @@ async function seed(db: Executor, id: string): Promise<void> {
   const json = text === null ? "null" : ((await ownedBytes([text]))[0] as Uint8Array);
   // The state comes back as `bytea` input text: the hex of a large state is made in the pool too.
   const state = await convert("seed", json.length, { json }, typeof json === "string" ? {} : { transfer: [json.buffer as ArrayBuffer] });
+  if (state.length <= 2 + 2 * SEED_PIECE_BYTES) {
+    await db.unsafe(
+      "INSERT INTO omz.docs_page_state (page_id, seq, state) VALUES ($1, 0, $2) ON CONFLICT (page_id) DO NOTHING",
+      [id, byteaParam(db, state)],
+    );
+    return;
+  }
+  // postgres.js builds a statement's message on the event loop: 26 MB of hex took 40 to 55 ms there.
+  // A large state goes in pieces to a table of this transaction, then into its row in one write.
+  await db.unsafe("CREATE TEMP TABLE omz_seed_pieces (n int NOT NULL, piece bytea NOT NULL) ON COMMIT DROP");
+  const hex = state.slice(2);
+  for (let n = 0, at = 0; at < hex.length; n += 1, at += 2 * SEED_PIECE_BYTES) {
+    const piece = `\\x${hex.slice(at, at + 2 * SEED_PIECE_BYTES)}`;
+    await db.unsafe("INSERT INTO omz_seed_pieces (n, piece) VALUES ($1, $2)", [n, byteaParam(db, piece)]);
+  }
   await db.unsafe(
-    "INSERT INTO omz.docs_page_state (page_id, seq, state) VALUES ($1, 0, $2) ON CONFLICT (page_id) DO NOTHING",
-    [id, byteaParam(db, state)],
+    "INSERT INTO omz.docs_page_state (page_id, seq, state) " +
+      "SELECT $1, 0, string_agg(piece, ''::bytea ORDER BY n) FROM omz_seed_pieces ON CONFLICT (page_id) DO NOTHING",
+    [id],
   );
+  await db.unsafe("DROP TABLE omz_seed_pieces");
 }
+
+/** The most state bytes one statement of [`seed`] sends (as twice as many hex digits). */
+const SEED_PIECE_BYTES = 1024 * 1024;
 
 async function compact(db: Sql, id: string, upto: number, state: postgres.Parameter<never>): Promise<number> {
   return onWriter(db, async (conn) => {

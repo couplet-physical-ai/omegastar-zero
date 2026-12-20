@@ -354,11 +354,13 @@ function varBig(n: bigint): number[] {
   return out;
 }
 
-/** The refused frame's status and error code (null when the frame decodes). */
+/** The refused frame's status, error code and message (null when the frame decodes). */
 function bad(bytes: number[]) {
   const d = decodeFrame(Uint8Array.from(bytes));
-  return d.ok ? null : [d.error.status(), d.error.code];
+  return d.ok ? null : [d.error.status(), d.error.code, d.error.message];
 }
+
+const UNDECODABLE = "undecodable message: ";
 
 interface ErrorJson {
   error: { code: string; message: string; hint: string };
@@ -406,26 +408,42 @@ describe("ws", () => {
     expect(ok([2, 0, 2, 0x68, 0x69])).toEqual([{ kind: "auth", reason: "hi" }]);
     expect(ok([102, 1, 0])).toEqual([{ kind: "custom", tag: 102, data: Uint8Array.of(0) }]);
     // An unknown sync step, a message type past a byte and a state that is not UTF-8 refuse the frame.
-    // release notes: the refusal texts are lib0's now.
-    expect(bad([0, 7, 0])).toEqual([400, "docs_bad_update"]);
-    expect(bad([0x80, 0x02])).toEqual([400, "docs_bad_update"]);
-    expect(bad([1, 5, 1, 1, 1, 1, 0xff])).toEqual([400, "docs_bad_update"]);
-    // release notes: a state vector that declares more entries than can be allocated ends the frame quietly (E2.1).
-    expect(ok([0, 0, 5, 0xff, 0xff, 0xff, 0xff, 0x0f])).toEqual([]);
-    // release notes: a client id at or above 2^53 is kept as the (rounded) number, not its low 53 bits (E2.2).
-    const big = varBig((1n << 53n) + 5n);
-    expect(ok([0, 0, 1 + big.length + 1, 1, ...big, 7])).toEqual([
-      { kind: "sync", step: "step1", sv: new Map([[2 ** 53 + 4, 7]]) },
+    const unexpected = `${UNDECODABLE}while reading, an unexpected value was found`;
+    expect(bad([0, 7, 0])).toEqual([400, "docs_bad_update", unexpected]);
+    expect(bad([0x80, 0x02])).toEqual([400, "docs_bad_update", `${UNDECODABLE}failed to decode variable length integer`]);
+    expect(bad([1, 5, 1, 1, 1, 1, 0xff])).toEqual([400, "docs_bad_update", unexpected]);
+    // A state vector that declares more entries than this machine can allocate refuses the frame.
+    const memory = `${UNDECODABLE}failed to allocate memory: memory allocation failed because`;
+    expect(bad([0, 0, 5, 0xff, 0xff, 0xff, 0xff, 0x0f])).toEqual([
+      400,
+      "docs_bad_update",
+      `${memory} the memory allocator returned an error`,
     ]);
+    // An awareness update whose length overflows the map's capacity refuses the frame.
+    const many = varBig(1n << 62n);
+    expect(bad([1, many.length, ...many])).toEqual([
+      400,
+      "docs_bad_update",
+      `${memory} the computed capacity exceeded the collection's maximum`,
+    ]);
+    // A client id keeps its low 53 bits, as yrs's `ClientID::new` does in a release build.
+    const big = varBig((1n << 53n) + 5n);
+    expect(ok([0, 0, 1 + big.length + 1, 1, ...big, 7])).toEqual([{ kind: "sync", step: "step1", sv: new Map([[5, 7]]) }]);
     const awareness = ok([1, 1 + big.length + 3, 1, ...big, 1, 1, 0x7b])[0];
-    expect(awareness?.kind === "awareness" ? [...awareness.update.clients.keys()] : null).toEqual([2 ** 53 + 4]);
-    // release notes: a client id whose var-int passes 2^53 before its last byte refuses the frame (E2.2).
+    expect(awareness?.kind === "awareness" ? [...awareness.update.clients.keys()] : null).toEqual([5]);
+    // A client id whose var-int passes 2^53 before its last byte is read, and keeps its low 53 bits.
     const huge = varBig((1n << 60n) - 1n);
-    expect(bad([0, 0, 1 + huge.length + 1, 1, ...huge, 7])).toEqual([400, "docs_bad_update"]);
-    // release notes: a clock at or above 2^32 is read as written, not wrapped at 32 bits.
+    expect(ok([0, 0, 1 + huge.length + 1, 1, ...huge, 7])).toEqual([
+      { kind: "sync", step: "step1", sv: new Map([[2 ** 53 - 1, 7]]) },
+    ]);
+    // A clock at or above 2^32 wraps at 32 bits, as yrs's `read_var_u32` does.
     const clock = varBig((1n << 32n) + 1n);
-    expect(ok([0, 0, 2 + clock.length, 1, 5, ...clock])).toEqual([
-      { kind: "sync", step: "step1", sv: new Map([[5, 2 ** 32 + 1]]) },
+    expect(ok([0, 0, 2 + clock.length, 1, 5, ...clock])).toEqual([{ kind: "sync", step: "step1", sv: new Map([[5, 1]]) }]);
+    // A var-int longer than 70 bits refuses the frame.
+    expect(bad([0, 0, 14, 1, ...Array<number>(11).fill(0x80), 1, 7])).toEqual([
+      400,
+      "docs_bad_update",
+      `${UNDECODABLE}failed to decode variable length integer`,
     ]);
   });
 

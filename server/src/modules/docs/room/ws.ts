@@ -10,12 +10,12 @@
  * So nothing it waits on is lost or leaked.
  */
 
+import { totalmem } from "node:os";
+
 import type { ServerWebSocket } from "bun";
 import type { WSContext, WSEvents, WSMessageEvent } from "hono/ws";
-import * as decoding from "lib0/decoding";
 import { messagePermissionDenied } from "y-protocols/auth";
 import { messageYjsSyncStep1, messageYjsSyncStep2, messageYjsUpdate } from "y-protocols/sync";
-import * as Y from "yjs";
 import { z } from "zod";
 
 import { OmzError, type PingEvents, logger, serde } from "../../../core/index.ts";
@@ -1275,60 +1275,183 @@ const MSG_AWARENESS = 1;
 const MSG_AUTH = 2;
 const MSG_QUERY_AWARENESS = 3;
 
-/** lib0's end-of-buffer error (one shared instance). The frame ends quietly there, as at yrs's `EndOfBuffer`. */
-const END_OF_BUFFER: unknown = (() => {
-  try {
-    decoding.readVarUint(decoding.createDecoder(new Uint8Array(0)));
-  } catch (e) {
-    return e;
-  }
-  return null;
-})();
+/** yrs `read::Error::EndOfBuffer`. The message reader stops at it without an error. */
+class EndOfBuffer extends Error {}
 
-// yrs reads a message type, sync step or auth reason as a var u8 and refuses one past 255.
-function varU8(d: decoding.Decoder): number {
-  const v = decoding.readVarUint(d);
-  if (v > 0xff) {
-    throw new Error("Integer out of Range");
+/** Any other yrs read error, with its Display text. */
+class ReadError extends Error {}
+
+const INVALID_VAR_INT = "failed to decode variable length integer";
+const UNEXPECTED_VALUE = "while reading, an unexpected value was found";
+const NO_MEMORY = "failed to allocate memory: memory allocation failed because";
+const MASK_64 = (1n << 64n) - 1n;
+const ISIZE_MAX = (1n << 63n) - 1n;
+const UTF8 = new TextDecoder("utf-8", { fatal: true });
+
+/** The y-protocol reader of yrs 0.28 (`DecoderV1` over the frame's bytes). */
+class Reader {
+  pos = 0;
+  constructor(readonly buf: Uint8Array) {}
+
+  u8(): number {
+    const b = this.buf[this.pos];
+    if (b === undefined) {
+      throw new EndOfBuffer();
+    }
+    this.pos += 1;
+    return b;
   }
-  return v;
+
+  exact(len: number): Uint8Array {
+    if (this.pos + len > this.buf.length) {
+      throw new EndOfBuffer();
+    }
+    const out = this.buf.subarray(this.pos, this.pos + len);
+    this.pos += len;
+    return out;
+  }
+
+  // `read_var_u64`: 7 bits a byte. Shifts wrap at 64 bits. More than 70 bits is an error.
+  varU64(): bigint {
+    let num = 0n;
+    let len = 0;
+    for (;;) {
+      const r = this.u8();
+      num = (num | (BigInt(r & 0x7f) << BigInt(len % 64))) & MASK_64;
+      len += 7;
+      if (r < 0x80) {
+        return num;
+      }
+      if (len > 70) {
+        throw new ReadError(INVALID_VAR_INT);
+      }
+    }
+  }
+
+  // `read_var_u32`: shifts wrap at 32 bits, as Yjs does. More than 70 bits is an error.
+  varU32(): number {
+    let num = 0;
+    let len = 0;
+    for (;;) {
+      const r = this.u8();
+      num = (num | ((r & 0x7f) << (len & 31))) >>> 0;
+      len += 7;
+      if (r < 0x80) {
+        return num;
+      }
+      if (len > 70) {
+        throw new ReadError(INVALID_VAR_INT);
+      }
+    }
+  }
+
+  // A message type, sync step or auth reason: a var u32 that must fit a byte.
+  varU8(): number {
+    const v = this.varU32();
+    if (v > 0xff) {
+      throw new ReadError(INVALID_VAR_INT);
+    }
+    return v;
+  }
+
+  buffer(): Uint8Array {
+    return this.exact(this.varU32());
+  }
+
+  string(): string {
+    const bytes = this.buffer();
+    try {
+      return UTF8.decode(bytes);
+    } catch {
+      throw new ReadError(UNEXPECTED_VALUE);
+    }
+  }
 }
 
-function decodeAwarenessUpdate(bytes: Uint8Array): AwarenessUpdate {
-  const d = decoding.createDecoder(bytes);
+// hashbrown's `try_reserve(len)` on an empty map of `size`-byte entries, which yrs runs before it reads the entries.
+// It fails on a capacity overflow. It fails on an allocation larger than this machine's memory, which Linux refuses.
+function reserve(len: bigint, size: number): void {
+  if (len < 15n) {
+    return;
+  }
+  if (len * 8n > MASK_64) {
+    throw new ReadError(`${NO_MEMORY} the computed capacity exceeded the collection's maximum`);
+  }
+  const adjusted = (len * 8n) / 7n;
+  let buckets = 1n;
+  while (buckets < adjusted) {
+    buckets <<= 1n;
+  }
+  const bytes = buckets * BigInt(size) + buckets + 16n;
+  if (bytes > ISIZE_MAX - 15n) {
+    throw new ReadError(`${NO_MEMORY} the computed capacity exceeded the collection's maximum`);
+  }
+  if (bytes > BigInt(totalmem())) {
+    throw new ReadError(`${NO_MEMORY} the memory allocator returned an error`);
+  }
+}
+
+// `ClientID::new(value)` in a release build keeps the id's low 53 bits; the debug-only assertion is off.
+// So ids that differ above bit 53 are the same client.
+const CLIENT_ID_BITS = (1n << 53n) - 1n;
+
+function clientId(value: bigint): ClientID {
+  return Number(value & CLIENT_ID_BITS);
+}
+
+// `StateVector::decode_v1`: a HashMap<ClientID, u32> of 16-byte entries.
+function decodeStateVector(buf: Uint8Array): StateVector {
+  const r = new Reader(buf);
+  const len = r.varU32();
+  reserve(BigInt(len), 16);
+  const sv: StateVector = new Map();
+  for (let i = 0; i < len; i += 1) {
+    const client = clientId(r.varU64());
+    const clock = r.varU32();
+    sv.set(client, clock);
+  }
+  return sv;
+}
+
+// `AwarenessUpdate::decode_v1`: a HashMap<ClientID, AwarenessUpdateEntry> of 32-byte entries.
+function decodeAwarenessUpdate(buf: Uint8Array): AwarenessUpdate {
+  const r = new Reader(buf);
+  const len = r.varU64();
+  reserve(len, 32);
   const clients = new Map<ClientID, AwarenessUpdateEntry>();
-  for (let n = decoding.readVarUint(d); n > 0; n -= 1) {
-    const client = decoding.readVarUint(d);
-    const clock = decoding.readVarUint(d);
-    clients.set(client, { clock, json: decoding.readVarString(d) });
+  for (let i = 0n; i < len; i += 1n) {
+    const client = clientId(r.varU64());
+    const clock = r.varU32();
+    const json = r.string();
+    clients.set(client, { clock, json });
   }
   return { clients };
 }
 
-function decodeMessage(d: decoding.Decoder): Message {
-  const tag = varU8(d);
+function decodeMessage(r: Reader): Message {
+  const tag = r.varU8();
   switch (tag) {
     case MSG_SYNC: {
-      const step = varU8(d);
+      const step = r.varU8();
       if (step === messageYjsSyncStep1) {
-        return { kind: "sync", step: "step1", sv: Y.decodeStateVector(decoding.readVarUint8Array(d)) };
+        return { kind: "sync", step: "step1", sv: decodeStateVector(r.buffer()) };
       }
       if (step === messageYjsSyncStep2) {
-        return { kind: "sync", step: "step2", update: decoding.readVarUint8Array(d) };
+        return { kind: "sync", step: "step2", update: r.buffer() };
       }
       if (step === messageYjsUpdate) {
-        return { kind: "sync", step: "update", update: decoding.readVarUint8Array(d) };
+        return { kind: "sync", step: "update", update: r.buffer() };
       }
-      throw new Error("Unknown message type");
+      throw new ReadError(UNEXPECTED_VALUE);
     }
     case MSG_AWARENESS:
-      return { kind: "awareness", update: decodeAwarenessUpdate(decoding.readVarUint8Array(d)) };
+      return { kind: "awareness", update: decodeAwarenessUpdate(r.buffer()) };
     case MSG_AUTH:
-      return { kind: "auth", reason: varU8(d) === messagePermissionDenied ? decoding.readVarString(d) : null };
+      return { kind: "auth", reason: r.varU8() === messagePermissionDenied ? r.string() : null };
     case MSG_QUERY_AWARENESS:
       return { kind: "awarenessQuery" };
     default:
-      return { kind: "custom", tag, data: decoding.readVarUint8Array(d) };
+      return { kind: "custom", tag, data: r.buffer() };
   }
 }
 
@@ -1338,17 +1461,17 @@ function decodeMessage(d: decoding.Decoder): Message {
  * Any other read error refuses the whole frame (400 `docs_bad_update`).
  */
 export function decodeFrame(bytes: Uint8Array): Decoded {
-  const d = decoding.createDecoder(bytes);
+  const r = new Reader(bytes);
   const messages: Message[] = [];
-  while (decoding.hasContent(d)) {
+  for (;;) {
     try {
-      messages.push(decodeMessage(d));
+      messages.push(decodeMessage(r));
     } catch (e) {
-      if (e === END_OF_BUFFER) {
-        break;
+      if (e instanceof EndOfBuffer) {
+        return { ok: true, messages };
       }
-      return { ok: false, error: badUpdate(`undecodable message: ${text(e)}`) };
+      const why = e instanceof ReadError ? e.message : text(e);
+      return { ok: false, error: badUpdate(`undecodable message: ${why}`) };
     }
   }
-  return { ok: true, messages };
 }
