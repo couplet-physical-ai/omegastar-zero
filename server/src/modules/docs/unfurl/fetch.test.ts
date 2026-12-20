@@ -568,9 +568,8 @@ describe("unfurl tls", () => {
     expect(tlsSeen).toEqual(["site.example.com"]);
   });
 
-  // rustls failed a read when the peer closed without `close_notify`.
-  // So hyper failed a body framed by the close. A page or probe kept what arrived, cut. A whole image was refused.
-  // release notes: Node's TLS reads that close as the body's end, like a clean close.
+  // rustls fails a read when the peer closes without `close_notify`, so a body framed by the close fails.
+  // A page or probe keeps what arrived, cut. A whole image is refused. A clean TLS close is a clean end.
   test("a tls close without close_notify breaks a body read to the close", async () => {
     const png = Buffer.from(PNG);
     const closer = tls.createServer(
@@ -583,7 +582,8 @@ describe("unfurl tls", () => {
           const path = /^GET (\S+)/.exec(head)?.[1] ?? "";
           const type = path.includes("image") ? "image/png" : "text/html";
           const body = path.includes("image") ? png : Buffer.from("<title>closed</title>");
-          socket.write(Buffer.concat([Buffer.from(`HTTP/1.1 200 OK\r\ncontent-type: ${type}\r\n\r\n`), body]));
+          const length = path.includes("length") ? `content-length: ${body.length}\r\n` : "";
+          socket.write(Buffer.concat([Buffer.from(`HTTP/1.1 200 OK\r\ncontent-type: ${type}\r\n${length}\r\n`), body]));
           // `end()` sends close_notify first; `destroy()` only closes the TCP connection.
           if (path.startsWith("/clean")) socket.end();
           else socket.destroy();
@@ -598,20 +598,22 @@ describe("unfurl tls", () => {
         "<title>closed</title>",
         false,
       ]);
-      // release notes: a TLS close without close_notify ends a close-delimited page cleanly (not marked cut).
       expect(text(await page(trusted, "https://site.example.com/cut", [], soon(10_000)))).toEqual([
         "<title>closed</title>",
-        false,
+        true,
       ]);
       expect((await image(trusted, "https://site.example.com/clean-image", [], soon(10_000))).bytes.length).toBe(
         PNG.length,
       );
-      // release notes: an image whose TLS connection closes without close_notify is accepted.
-      expect((await image(trusted, "https://site.example.com/cut-image", [], soon(10_000))).bytes.length).toBe(
-        PNG.length,
+      expect((await refusal(image(trusted, "https://site.example.com/cut-image", [], soon(10_000)))).kind).toBe(
+        "Protocol",
       );
       const probe = await fetch(trusted, "https://site.example.com/cut-image", [], Want.PROBE, soon(10_000));
-      expect([probe.body.length, probe.truncated]).toEqual([PNG.length, false]);
+      expect([probe.body.length, probe.truncated]).toEqual([PNG.length, true]);
+      // A body framed by its length ends before the close, so the close does not cut it.
+      expect((await image(trusted, "https://site.example.com/cut-length-image", [], soon(10_000))).bytes.length).toBe(
+        PNG.length,
+      );
     } finally {
       closer.close();
     }

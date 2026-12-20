@@ -12,7 +12,9 @@
 
 import * as http from "node:http";
 import * as https from "node:https";
+import * as net from "node:net";
 import { type LookupFunction, type TcpNetConnectOpts, isIP } from "node:net";
+import { Duplex } from "node:stream";
 import * as tls from "node:tls";
 
 import { sniff } from "../../../lib/docmodel/index.ts";
@@ -230,7 +232,7 @@ async function hop(policy: Policy, url: SafeUrl, want: Want, deadline: number, s
     if (status !== 200) throw FetchError.Status(status);
     const contentLength = declaredLength(headers);
     gate(headers, contentLength, want);
-    const read = await readBody(response, want, exchange);
+    const read = await readBody(response, want, exchange, closeFramed(headers));
     if (!read.ok) throw read.error;
     return {
       kind: "Done",
@@ -293,6 +295,13 @@ function declaredLength(headers: HeaderMap): number | null {
   if (headers.some(([n]) => n === "transfer-encoding")) return null;
   const length = Number(headers.find(([n]) => n === "content-length")?.[1] ?? Number.NaN);
   return Number.isSafeInteger(length) ? length : null;
+}
+
+// The body runs to the close: the last transfer coding is not chunked, or there is none and no `Content-Length`.
+function closeFramed(headers: HeaderMap): boolean {
+  const codings = headers.filter(([n]) => n === "transfer-encoding").flatMap(([, v]) => v.split(","));
+  if (codings.length > 0) return codings.at(-1)?.trim().toLowerCase() !== "chunked";
+  return !headers.some(([n]) => n === "content-length");
 }
 
 function location(headers: HeaderMap): string {
@@ -416,10 +425,67 @@ function trusted(policy: Policy): string[] | null {
   return policy.kind === "LoopbackForTests" && policy.ca !== undefined ? [policy.ca] : systemRoots();
 }
 
-/** The request options a hop sets: node:https passes the TLS and socket ones on to `tls.connect`/`net.connect`. */
-type RequestOptions = https.RequestOptions &
-  Pick<tls.ConnectionOptions, "ALPNProtocols"> &
-  Pick<TcpNetConnectOpts, "autoSelectFamily" | "autoSelectFamilyAttemptTimeout">;
+/** A TLS connection, and whether its TCP end came before a `close_notify`. */
+interface Link {
+  readonly socket: tls.TLSSocket;
+  /** rustls failed such a read with `UnexpectedEof` */
+  readonly unclean: () => boolean;
+}
+
+// Whether TLS ended its reading side. Node exposes no public flag for it.
+function readEnded(socket: tls.TLSSocket): boolean {
+  const state: unknown = Reflect.get(socket, "_readableState");
+  return typeof state === "object" && state !== null && Reflect.get(state, "ended") === true;
+}
+
+/**
+ * TLS over a pass-through stream on the TCP socket, so the TCP end is seen before TLS sees it. TLS decrypts each
+ * chunk as it is passed on, even while its reader is paused. A `close_notify` has ended TLS by the time every chunk
+ * before the TCP end is passed on. The TCP end goes to TLS after that check.
+ */
+function secureLink(dial: TcpNetConnectOpts, options: tls.ConnectionOptions): Link {
+  const tcp = net.connect(dial);
+  const wire = new Duplex({
+    read() {},
+    write(chunk: Buffer, _encoding, callback) {
+      tcp.write(chunk, (error) => callback(error ?? null));
+    },
+    final(callback) {
+      tcp.end();
+      callback();
+    },
+    destroy(error, callback) {
+      tcp.destroy();
+      callback(error);
+    },
+  });
+  const socket = tls.connect({ ...options, socket: wire });
+  let tcpEnded = false;
+  let settled = false;
+  let unclean = false;
+  // Runs after TLS took each chunk, so it sees what TLS made of every byte before the TCP end.
+  const settle = (): void => {
+    if (settled || !tcpEnded || wire.readableLength > 0) return;
+    settled = true;
+    unclean = !readEnded(socket);
+    wire.push(null);
+  };
+  tcp.on("data", (chunk: Buffer) => wire.push(chunk));
+  wire.on("data", settle);
+  tcp.once("end", () => {
+    tcpEnded = true;
+    settle();
+  });
+  tcp.once("error", (error) => socket.destroy(error));
+  tcp.once("close", () => {
+    if (!tcpEnded) socket.destroy();
+  });
+  socket.once("close", () => tcp.destroy());
+  return { socket, unclean: () => unclean };
+}
+
+/** The request options a hop sets: node:http passes the socket ones on to `net.connect`. */
+type RequestOptions = https.RequestOptions & Pick<TcpNetConnectOpts, "autoSelectFamily" | "autoSelectFamilyAttemptTimeout">;
 
 /** One GET on a connection of its own. `stop()` (the deadline or the caller) fails everything still in flight. */
 class Exchange {
@@ -429,6 +495,7 @@ class Exchange {
   private answer: http.IncomingMessage | null = null;
   private connected = false;
   private stopped = false;
+  private link: Link | null = null;
   // reqwest's connect timeout, over TCP and TLS together.
   private readonly connectTimer: ReturnType<typeof setTimeout>;
 
@@ -437,22 +504,31 @@ class Exchange {
     const headers: Record<string, string> = Object.fromEntries(requestHeaders(want));
     headers["user-agent"] = USER_AGENT;
     headers.host = url.url.host;
-    const options: RequestOptions = {
+    const dial: TcpNetConnectOpts = {
       host: url.host,
       // A port in the URL wins over the resolver's (hyper-util `set_port`); else the answer's.
       port: url.url.port === "" ? (addrs[0] as SocketAddr).port : Number(url.url.port),
-      path: `${url.url.pathname}${url.url.search}`,
-      headers,
-      agent: false,
       lookup: vetted(addrs),
       autoSelectFamily: true,
       autoSelectFamilyAttemptTimeout: HAPPY_EYEBALLS,
+    };
+    const options: RequestOptions = {
+      host: url.host,
+      port: dial.port,
+      path: `${url.url.pathname}${url.url.search}`,
+      headers,
       maxHeaderSize: MAX_HEAD_BYTES,
     };
     if (secure) {
-      options.servername = url.host;
-      options.ALPNProtocols = ["http/1.1"];
-      if (ca !== null) options.ca = ca;
+      const crypto: tls.ConnectionOptions = { servername: url.host, ALPNProtocols: ["http/1.1"] };
+      if (ca !== null) crypto.ca = ca;
+      // No agent: the request runs on this one connection.
+      options.createConnection = () => {
+        this.link = secureLink(dial, crypto);
+        return this.link.socket;
+      };
+    } else {
+      Object.assign(options, dial, { agent: false });
     }
     this.connectTimer = setTimeout(() => this.stop(), connectTimeout);
     this.request = (secure ? https : http).request(options);
@@ -483,6 +559,11 @@ class Exchange {
     return this.connected ? "Protocol" : "Connect";
   }
 
+  /** The TCP end came before a `close_notify`. */
+  uncleanEnd(): boolean {
+    return this.link?.unclean() === true;
+  }
+
   stop(): void {
     this.stopped = true;
     const error = new FetchError("Timeout");
@@ -499,7 +580,7 @@ class Exchange {
 
 // The body through the caps. A body cut short of its framing, a broken connection or the deadline ends the read
 // with what arrived (`cut`).
-async function readBody(answer: http.IncomingMessage, want: Want, exchange: Exchange): Promise<Body> {
+async function readBody(answer: http.IncomingMessage, want: Want, exchange: Exchange, toClose: boolean): Promise<Body> {
   const body = new ByteBuf();
   try {
     for await (const chunk of answer as AsyncIterable<Uint8Array>) {
@@ -509,6 +590,8 @@ async function readBody(answer: http.IncomingMessage, want: Want, exchange: Exch
   } catch {
     return cut(body.take(), want, new FetchError(exchange.failure()));
   }
+  // rustls failed the read that met a TCP end without `close_notify`, so a body framed by the close is cut.
+  if (toClose && exchange.uncleanEnd()) return cut(body.take(), want, new FetchError("Protocol"));
   return { ok: true, body: body.take(), truncated: false };
 }
 
