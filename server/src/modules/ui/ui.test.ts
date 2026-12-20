@@ -45,8 +45,8 @@ function hex(text: string): Uint8Array {
  * A Rust build recorded the results of these bodies for the server's `Json<Layout>`. It used axum 0.8.9, serde_json
  * 1.0.157 and serde_path_to_error 0.1.20. The tested type uses derived `Deserialize`.
  * Each result is the accepted layout or the refusal status. Rejection wording varies at runtime and is not compared.
- * Rows marked `v0.2.5: 422` are an unknown or mistyped member before a JSON syntax error.
- * They now answer 400, an accepted difference listed in the release notes.
+ * Rows marked `v0.2.5: 422` are a mistyped element, a stray byte after a number, or a key without its value,
+ * before a JSON syntax error. They now answer 400, an accepted difference listed in the release notes.
  */
 const RUST_LAYOUT_BODIES: [string | Uint8Array, string][] = [
   ["{\"pinned\":[\"chat\"]}", "OK {\"pinned\":[\"chat\"],\"more\":[]}"],
@@ -92,8 +92,8 @@ const RUST_LAYOUT_BODIES: [string | Uint8Array, string][] = [
   ["{\"pinned\":[],\"more\":[1]}", "422"],
   [" {\"pinned\":\n  [ \"a\",\n  2 ] }", "422"],
   ["{\"pinned\":[]} x", "400"],
-  ["{\"pinned\":[],\"x\":nul}", "400"], // v0.2.5: 422
-  ["{\"x\":nul,\"pinned\":[]}", "400"], // v0.2.5: 422
+  ["{\"pinned\":[],\"x\":nul}", "422"],
+  ["{\"x\":nul,\"pinned\":[]}", "422"],
   ["{\"pinned\":[], 5:1}", "400"],
   ["{\"pinned\":[\"a\"],\"more\":\"b\"}", "422"],
   ["{\"pinned\":[],\"more\":[],\"pinned\":[]}", "422"],
