@@ -2,6 +2,7 @@
 //! The state includes Access, People and Notify, with routes behind an authenticator.
 //! It starts a local server and seeds the user cache.
 
+import { afterEach, beforeEach } from "bun:test";
 import { Hono } from "hono";
 
 import {
@@ -20,6 +21,7 @@ import { spec as notifySpec } from "../notify/index.ts";
 import { authenticator, USERS } from "./auth.ts";
 import { spec } from "./index.ts";
 import { Enabled } from "./kc.ts";
+import { announce, announced, withdraw } from "./modules.ts";
 
 /// A database of its own for one test, created next to `OMZ_TEST_DATABASE_URL`.
 /// `drop()` removes it. When a test throws first, `await using` disposes of it,
@@ -197,4 +199,19 @@ export async function call(
     }
   }
   return [response.status, response.headers, value];
+}
+
+/// Runs every test of the calling file with no announced modules.
+/// The catalog is process-wide, so another test file in the same process may have announced some.
+/// They come back after each test.
+export function withoutAnnouncedModules(): void {
+  let saved: ReturnType<typeof announced> = [];
+  beforeEach(() => {
+    saved = announced();
+    for (const access of saved) withdraw(access.id);
+  });
+  afterEach(() => {
+    for (const access of announced()) withdraw(access.id);
+    for (const access of saved) announce(access);
+  });
 }

@@ -70,6 +70,11 @@ export function withdraw(id: string): void {
   ADDED.delete(id);
 }
 
+/// Copies of the announced modules, in id order.
+export function announced(): ModuleAccess[] {
+  return added().map(cloneAccess);
+}
+
 /// Permissions of the announced modules.
 export function addedCatalog(): string[] {
   return added().flatMap((access) => roles(access).map(([name]) => name));

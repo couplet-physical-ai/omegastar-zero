@@ -28,7 +28,9 @@ import { spec } from "./index.ts";
 import { Enabled } from "./kc.ts";
 import { announce, withdraw } from "./modules.ts";
 import { createApiKey, createSession } from "./store.ts";
-import { people, remember, stateWith, TempDb } from "./testing.ts";
+import { people, remember, stateWith, TempDb, withoutAnnouncedModules } from "./testing.ts";
+
+withoutAnnouncedModules();
 
 function peopleSpec(): ModuleSpec {
   return {

@@ -23,7 +23,9 @@ import { catalogOf } from "./auth.ts";
 import { createSession } from "./index.ts";
 import { Enabled } from "./kc.ts";
 import { announce, withdraw } from "./modules.ts";
-import { TempDb, app as moduleRoutes, remember, serve, state as stateFor } from "./testing.ts";
+import { TempDb, app as moduleRoutes, remember, serve, state as stateFor, withoutAnnouncedModules } from "./testing.ts";
+
+withoutAnnouncedModules();
 
 /// The error `run` throws, or a failure when it returns.
 function thrown(run: () => unknown): OmzError {

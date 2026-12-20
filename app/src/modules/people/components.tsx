@@ -1,6 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
-import { useAuthedSrc } from "../../api/useAuthedSrc";
 import { Avatar, Button, EmptyState as UiEmptyState, FormDialog, Icon, PageHeader as UiPageHeader, Spinner, StatusDot, useForm } from "../../ui";
 import { peopleApi } from "./people-api";
 import type { Person } from "./types";
@@ -73,28 +72,24 @@ function photoSrc(id: string, version: number): string {
 }
 
 /**
- * Whether the person has a photo: `true` once it loads, `false` when there is none, `undefined` while it loads.
- * It asks for the image `PersonAvatar` shows, so the browser answers from its cache.
+ * Whether the person has a photo of their own.
+ * It is `false` while the server shows generated initials, and `undefined` while it asks.
+ * `version` is the avatar's, so a new or removed photo is asked about again.
  */
 export function usePhotoShown(id: string, version = 0): boolean | undefined {
-  const src = useAuthedSrc(photoSrc(id, version));
-  const [result, setResult] = useState<{ src: string; shown: boolean } | null>(null);
+  const key = `${id}?v=${version}`;
+  const [result, setResult] = useState<{ key: string; shown: boolean } | null>(null);
   useEffect(() => {
-    if (!src) return undefined;
     let live = true;
-    const image = new Image();
-    image.addEventListener("load", () => {
-      if (live) setResult({ src, shown: true });
-    });
-    image.addEventListener("error", () => {
-      if (live) setResult({ src, shown: false });
-    });
-    image.src = src;
+    peopleApi.hasPhoto(id, version).then(
+      (shown) => live && setResult({ key, shown }),
+      () => live && setResult({ key, shown: false }),
+    );
     return () => {
       live = false;
     };
-  }, [src]);
-  return result !== null && result.src === src ? result.shown : undefined;
+  }, [id, version, key]);
+  return result !== null && result.key === key ? result.shown : undefined;
 }
 
 /** Asks before removing a person's photo (`people.photo_delete`); their initials show again. */

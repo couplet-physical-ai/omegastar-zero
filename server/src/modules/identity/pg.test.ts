@@ -40,7 +40,10 @@ import {
   state as stateFor,
   TempDb,
   type Value,
+  withoutAnnouncedModules,
 } from "./testing.ts";
+
+withoutAnnouncedModules();
 
 /// Whether `error` is the `OmzError` variant `kind` (with `code`, when given).
 function isError(error: unknown, kind: string, code?: string): boolean {

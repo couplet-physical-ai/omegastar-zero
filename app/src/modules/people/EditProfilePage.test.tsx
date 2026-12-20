@@ -2,10 +2,10 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { SessionProvider, type Me } from "../../shell/session";
-import { button, click, fakeApi, fieldError, invalid, render, settle, storedDrafts, submit, type, unmarkedFields, unmount } from "../../ui/form/testing";
+import { button, click, fieldError, invalid, render, settle, storedDrafts, submit, type, unmarkedFields, unmount } from "../../ui/form/testing";
 import { NavigationProvider } from "./components";
 import { EditProfilePage } from "./EditProfilePage";
-import { fakeImages, PHOTOS } from "./photo-testing";
+import { fakePeopleApi, PHOTOS } from "./photo-testing";
 
 const ME: Me = { id: "p1", email: "lin@example.org", name: "Lin Wu", roles: ["member"], permissions: ["people:read"], photo_url: null };
 
@@ -26,7 +26,7 @@ const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const field = (host: HTMLElement, name: string) => host.querySelector(`[name="${name}"]`) as HTMLInputElement;
 
 function profileApi(patch: (body: Record<string, unknown>) => ReturnType<typeof invalid> | { status: number; body: unknown }) {
-  return fakeApi(({ method, path, body }) => {
+  return fakePeopleApi(({ method, path, body }) => {
     if (path === "/api/modules") return { status: 200, body: { items: [] } };
     if (path === "/api/me") return { status: 200, body: { id: "p1" } };
     if (method === "GET" && path === "/api/v1/people/p1") return { status: 200, body: PERSON };
@@ -42,7 +42,7 @@ function profileApi(patch: (body: Record<string, unknown>) => ReturnType<typeof 
 
 beforeEach(() => {
   sessionStorage.clear();
-  fakeImages();
+  PHOTOS.clear();
 });
 afterEach(async () => {
   await unmount();

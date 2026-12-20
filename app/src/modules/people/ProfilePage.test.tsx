@@ -3,9 +3,9 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { SessionProvider, type Me } from "../../shell/session";
 import { ToastProvider } from "../../ui";
-import { button, click, fakeApi, render, settle, submit, unmount } from "../../ui/form/testing";
+import { button, click, render, settle, submit, unmount } from "../../ui/form/testing";
 import { NavigationProvider } from "./components";
-import { fakeImages, PHOTOS } from "./photo-testing";
+import { fakePeopleApi, PHOTOS } from "./photo-testing";
 import { ProfilePage } from "./ProfilePage";
 
 const ADMIN: Me = { id: "p0", email: "ada@example.org", name: "Ada", roles: ["admin"], permissions: ["people:read", "people:write", "people:admin"], photo_url: null };
@@ -25,8 +25,8 @@ function page(id: string) {
 }
 
 beforeEach(() => {
-  fakeImages();
-  fakeApi(({ method, path }) => {
+  PHOTOS.clear();
+  fakePeopleApi(({ method, path }) => {
     if (path === "/api/modules") return { status: 200, body: { items: [] } };
     if (method === "GET" && path === "/api/v1/people/p1") return { status: 200, body: person("p1", "Lin Wu") };
     if (method === "GET" && path === "/api/v1/people/p2") return { status: 200, body: person("p2", "Bo Chen") };

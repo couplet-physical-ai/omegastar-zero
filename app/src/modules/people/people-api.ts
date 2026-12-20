@@ -101,6 +101,15 @@ export const peopleApi = {
   deletePhoto(id: string): Promise<void> {
     return api.del<void>(`${personPath(id)}/photo`);
   },
+  /**
+   * Whether the person has a photo of their own.
+   * Without one the photo URL answers generated initials, an SVG.
+   * An upload is only ever PNG, JPEG or WebP.
+   */
+  async hasPhoto(id: string, version = 0): Promise<boolean> {
+    const body = await api.get<unknown>(`${personPath(id)}/photo`, version ? { v: version } : undefined);
+    return typeof body === "string" && body !== "" && !body.startsWith("<svg");
+  },
   photoUrl(id: string): string {
     return api.url(`${personPath(id)}/photo`);
   },

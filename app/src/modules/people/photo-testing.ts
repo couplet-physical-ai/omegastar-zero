@@ -1,17 +1,44 @@
-// Test helper: happy-dom never loads images, so this `Image` answers from a set of people who have a photo.
-import { vi } from "vitest";
+// Test helper: answers API calls as `fakeApi` does, and the photo URL as the server does.
+import { useTransport } from "../../api/client";
+import { webTransport } from "../../api/transport";
+import type { Call, Reply } from "../../ui/form/testing";
 
-/// Ids of the people whose photo loads; the rest answer as a missing photo.
+/// Ids of the people who uploaded a photo; the rest get generated initials. Tests clear it before each test.
 export const PHOTOS = new Set<string>();
 
-class FakeImage extends EventTarget {
-  set src(value: string) {
-    const id = /\/people\/([^/?]+)\/photo/.exec(value)?.[1] ?? "";
-    queueMicrotask(() => this.dispatchEvent(new Event(PHOTOS.has(id) ? "load" : "error")));
-  }
-}
+/// The server's generated initials picture (server/src/modules/people/photo.ts `initialsSvg`), status 200.
+const INITIALS =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128"><rect width="128" height="128" fill="#e5e7eb"/><text x="64" y="68" dominant-baseline="middle" text-anchor="middle" font-family="sans-serif" font-size="48" fill="#374151">LW</text></svg>';
 
-export function fakeImages(): void {
-  PHOTOS.clear();
-  vi.stubGlobal("Image", FakeImage);
+/// The start of a PNG upload: its signature and the IHDR chunk.
+const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52]);
+
+const encoder = new TextEncoder();
+const decoder = new TextDecoder();
+
+/// Like `fakeApi`; `GET /api/v1/people/{id}/photo` answers the stored PNG for people in `PHOTOS`, else the initials SVG.
+export function fakePeopleApi(handle: (call: Call) => Reply | undefined): Call[] {
+  const calls: Call[] = [];
+  useTransport({
+    ...webTransport,
+    request: (method, path, _headers, body) => {
+      const text = body ? decoder.decode(body) : "";
+      let parsed: unknown = text;
+      try {
+        parsed = text ? JSON.parse(text) : undefined;
+      } catch {
+        parsed = text;
+      }
+      const call = { method, path: path.split("?")[0] ?? path, body: parsed };
+      calls.push(call);
+      const photo = method === "GET" ? /^\/api\/v1\/people\/([^/]+)\/photo$/.exec(call.path) : null;
+      if (photo) {
+        const own = PHOTOS.has(photo[1] ?? "");
+        return Promise.resolve({ status: 200, contentType: own ? "image/png" : "image/svg+xml", body: own ? PNG : encoder.encode(INITIALS) });
+      }
+      const reply = handle(call) ?? { status: 404, body: { error: { code: "not_found", message: `${method} ${call.path} is not faked`, hint: "" } } };
+      return Promise.resolve({ status: reply.status, contentType: "application/json", body: encoder.encode(reply.body === undefined ? "" : JSON.stringify(reply.body)) });
+    },
+  });
+  return calls;
 }
