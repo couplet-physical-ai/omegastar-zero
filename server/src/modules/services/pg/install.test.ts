@@ -6,7 +6,17 @@ import { describe, expect, test } from "bun:test";
 import { Hono } from "hono";
 import postgres from "postgres";
 
-import { Actor, BadScheme, ModuleState, OmzError, type OmzEnv, USER_AGENT } from "../../../core/index.ts";
+import {
+  Actor,
+  AppState,
+  BadScheme,
+  Config,
+  ModuleState,
+  OmzError,
+  type OmzEnv,
+  USER_AGENT,
+} from "../../../core/index.ts";
+import { fixedAuthenticator } from "../../../core/testing.ts";
 import { me, withdraw } from "../../identity/index.ts";
 import { serverUrl, roleName, serviceUrl } from "../database.ts";
 import { announce, isService, type Listed, modules, setState } from "../index.ts";
@@ -31,6 +41,37 @@ import {
  * `request` is a GET of `path` on `127.0.0.1:<port>` with the client's `user-agent` and no body. The other header
  * lines and their order are the HTTP library's.
  */
+/**
+ * A server state with no database, for tests that never reach one.
+ * Creating and dropping a database forces a checkpoint of the whole PostgreSQL cluster.
+ * On a busy machine, that takes seconds.
+ */
+function withoutDatabase(): AppState {
+  return new AppState(Config.default(), [], fixedAuthenticator(Actor.anonymous()));
+}
+
+/** The row a finished install leaves for `made` on `port`, as `running` stores it. */
+function runningRow(made: Manifest, port: number): store.Row {
+  const now = new Date().toISOString();
+  return {
+    id: made.id,
+    manifest: made,
+    source: store.Source.Inline,
+    port,
+    enabled: true,
+    status: "running",
+    detail: "",
+    openapi: null,
+    db_role: null,
+    service_user: null,
+    token_key: null,
+    events_cursor: null,
+    events_position: null,
+    installed_at: now,
+    updated_at: now,
+  };
+}
+
 function expectGet(request: string | undefined, path: string, port: number): void {
   const text = request ?? "";
   const cut = text.indexOf("\r\n\r\n");
@@ -391,9 +432,8 @@ describe("services install (PostgreSQL)", () => {
   // A 4xx/5xx response or reset after connection yields 502 `upstream_error`.
   // A refused connection yields 503 `service_starting`.
   test("manifest_urls_are_fetched_with_a_get", async () => {
-    const h = await harness();
-    if (h === null) return;
-    await using temp = h.temp;
+    // Reading the manifest comes before any database work, so the test needs no database of its own.
+    const h = { state: withoutDatabase() };
     const raw = rawServer((request) =>
       request.startsWith("GET /reset ") ? null : "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\n\r\n",
     );
@@ -412,7 +452,6 @@ describe("services install (PostgreSQL)", () => {
     } finally {
       raw.stop();
     }
-    await temp.drop();
   });
 
   // The service's `OpenAPI` document and plugin manifest are fetched with GET requests to their paths.
@@ -420,17 +459,15 @@ describe("services install (PostgreSQL)", () => {
   // Otherwise, the note is the client's message: core's `BadScheme` for a redirect to another scheme, a JSON read
   // error, or a manifest parse error.
   test("service_documents_are_read_with_a_get", async () => {
-    const h = await harness();
-    if (h === null) return;
-    await using temp = h.temp;
+    // Both readers take the module's row and only fetch, so the row is built here and no database is needed.
+    const h = { state: withoutDatabase() };
     const replies = new Map<string, string | null>();
     const raw = rawServer((request) => {
       const path = request.slice("GET ".length, request.indexOf(" HTTP/1.1"));
       return replies.has(path) ? (replies.get(path) ?? null) : "HTTP/1.1 404 Not Found\r\ncontent-length: 0\r\n\r\n";
     });
     try {
-      await running(h.state, manifest("hello", {}), raw.port);
-      const row = await store.get(h.state.db().pool(), "hello");
+      const row = runningRow(manifest("hello", {}), raw.port);
       replies.set("/openapi.json", "HTTP/1.1 404 Gone Fishing\r\ncontent-length: 0\r\n\r\n");
       expect(await install.refreshOpenapi(h.state, row)).toEqual(["/openapi.json answered HTTP 404 Not Found"]);
       expectGet(raw.requests[0], "/openapi.json", raw.port);
@@ -456,6 +493,5 @@ describe("services install (PostgreSQL)", () => {
     } finally {
       raw.stop();
     }
-    await temp.drop();
   });
 });
