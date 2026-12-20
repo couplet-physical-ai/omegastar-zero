@@ -1,6 +1,6 @@
 import { type ReactNode, useEffect, useMemo, useState } from "react";
 
-import { Button, Field, Form, formKey, PersonSearch, PickerField, SubmitButton, TextAreaField, TextField, useForm } from "../../ui";
+import { Button, Field, Form, FormDialog, formKey, PersonSearch, PickerField, SubmitButton, TextAreaField, TextField, useForm } from "../../ui";
 import type { PersonRef } from "../../ui/peopleSearch";
 import { useSession } from "../../shell/session";
 import { canAdminPeople, canWritePeople } from "./access";
@@ -30,6 +30,7 @@ export function GroupsPage({ kind }: { kind: Kind }) {
   const [loading, setLoading] = useState(true);
   const [membersLoading, setMembersLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const selected = groups.find((group) => group.id === selectedId) ?? null;
   const memberIds = useMemo(() => new Set(members.map((member) => member.id)), [members]);
   const title = kind === "teams" ? "Teams" : "Departments";
@@ -121,16 +122,10 @@ export function GroupsPage({ kind }: { kind: Kind }) {
     }
   };
 
-  const deleteGroup = async () => {
-    if (!selected || !window.confirm(`Delete ${title.slice(0, -1).toLowerCase()} “${selected.name}”?`)) return;
-    setError(null);
-    try {
-      await peopleApi.deleteGroup(kind, selected.id);
-      setGroups((current) => current.filter((group) => group.id !== selected.id));
-      setSelectedId("");
-    } catch (reason) {
-      setError(messageFor(reason, `${title.slice(0, -1)} could not be deleted.`));
-    }
+  const groupDeleted = (id: string) => {
+    setDeleting(false);
+    setGroups((current) => current.filter((group) => group.id !== id));
+    setSelectedId("");
   };
 
   if (loading) return <Loading label={`Loading ${title.toLowerCase()}…`} />;
@@ -155,7 +150,7 @@ export function GroupsPage({ kind }: { kind: Kind }) {
               group={selected}
               canWrite={canWrite}
               onSaved={saved}
-              deleteAction={selected && canAdmin ? <Button variant="danger" className="people-text-button people-deactivate" type="button" onClick={() => void deleteGroup()}>Delete {kind === "teams" ? "team" : "department"}</Button> : null}
+              deleteAction={selected && canAdmin ? <Button variant="danger" className="people-text-button people-deactivate" type="button" onClick={() => setDeleting(true)}>Delete {kind === "teams" ? "team" : "department"}</Button> : null}
             />
           ) : <p className="people-muted">Choose a {kind === "teams" ? "team" : "department"} to view its details.</p>}
           {selected ? (
@@ -175,6 +170,7 @@ export function GroupsPage({ kind }: { kind: Kind }) {
           ) : null}
         </div>
       </div>
+      {deleting && selected ? <DeleteGroupDialog kind={kind} group={selected} onClose={() => setDeleting(false)} onDeleted={() => groupDeleted(selected.id)} /> : null}
     </div>
   );
 }
@@ -212,4 +208,20 @@ function GroupForm({ kind, group, canWrite, onSaved, deleteAction }: { kind: Kin
 
 function messageFor(reason: unknown, fallback: string): string {
   return reason instanceof Error ? reason.message : fallback;
+}
+
+/** Asks in the app's own dialog before deleting a team or department; a refusal shows in the dialog. */
+function DeleteGroupDialog({ kind, group, onClose, onDeleted }: { kind: Kind; group: Group; onClose: () => void; onDeleted: () => void }) {
+  const noun = kind === "teams" ? "team" : "department";
+  const form = useForm({ formKey: null, initial: {}, onSubmit: () => peopleApi.deleteGroup(kind, group.id), onSuccess: onDeleted });
+  return (
+    <FormDialog
+      danger
+      form={form}
+      title={`Delete ${noun} “${group.name}”?`}
+      description="The people in it stay in the directory."
+      submit={`Delete ${noun}`}
+      onClose={onClose}
+    />
+  );
 }
