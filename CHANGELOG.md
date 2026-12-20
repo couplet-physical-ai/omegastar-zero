@@ -37,6 +37,7 @@ Update from Settings > Server > Updates or with `omzero server update apply`. Th
 - Chat: a service module removed with its data and installed again gets its chat account back, and a person invited again gets a new account. v0.2.5 failed with "Email is already in use".
 - Chat: on phones, a channel opened from the list shows all its messages and scrolls. Long channel names end in an ellipsis.
 - Chat: with a topic open on a narrow window or a small laptop screen, the topic panel lies over the conversation instead of squeezing it. The composer tools wrap, and search says "1 result".
+- Chat: a channel's name shows in full in its header; the description gives way first.
 - Mentions: searching for pages works. v0.2.5 answered 500.
 - Passwords: several server starts within a few minutes no longer make the password vault unavailable. The Vaultwarden admin session is kept across starts.
 - Passwords: after you delete an item, the next item no longer opens with the delete question, a revealed password or the move form still showing.
@@ -44,6 +45,8 @@ Update from Settings > Server > Updates or with `omzero server update apply`. Th
 - People: after you save your profile, leaving the page within half a second no longer sends you back to your profile.
 - People: "Remove photo" shows only for people who have a photo.
 - People: the org chart fits a phone screen.
+- People: a profile's direct reports no longer show 0 when they load before the person. A long name in a phone's profile header no longer runs under "Back to directory". Deleting a team or department asks in the app's own dialog.
+- Passwords: on a phone, an item without a website or username shows no empty label.
 - Docs: in the share dialog, a person or group picked after choosing a level such as "Can edit" is added at that level. It used to go back to "Can view" on every pick.
 - Docs: leaving Docs gives the browser tab its previous title back.
 - Docs: the Info panel opens for a page that has no labels.
