@@ -67,4 +67,23 @@ describe("a profile", () => {
     await settle();
     expect(button(host, "Remove photo")).toBeNull();
   });
+
+  it("shows the direct reports when they answer before the person", async () => {
+    const bo = { ...person("p2", "Bo Chen"), manager_id: "p1" };
+    fakePeopleApi(({ method, path }) => {
+      if (path === "/api/modules") return { status: 200, body: { items: [] } };
+      // The person answers last.
+      if (method === "GET" && path === "/api/v1/people/p1") {
+        return new Promise((resolve) => setTimeout(() => resolve({ status: 200, body: person("p1", "Lin Wu") }), 30));
+      }
+      if (method === "GET" && path === "/api/v1/people/p1/reports") return { status: 200, body: { items: [bo] } };
+      if (method === "GET" && (path === "/api/v1/people/teams" || path === "/api/v1/people/departments")) return { status: 200, body: { items: [] } };
+      return undefined;
+    });
+    const host = await render(page("p1"));
+    await settle(60);
+    expect(host.textContent).toContain("Lin Wu");
+    expect(host.querySelector(".people-report-list")?.textContent).toContain("Bo Chen");
+    expect(host.textContent).not.toContain("No direct reports");
+  });
 });

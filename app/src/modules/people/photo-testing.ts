@@ -17,11 +17,12 @@ const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 
 /// Like `fakeApi`; `GET /api/v1/people/{id}/photo` answers the stored PNG for people in `PHOTOS`, else the initials SVG.
-export function fakePeopleApi(handle: (call: Call) => Reply | undefined): Call[] {
+/// `handle` may answer later through a promise, so a test can choose which answer arrives first.
+export function fakePeopleApi(handle: (call: Call) => Reply | Promise<Reply | undefined> | undefined): Call[] {
   const calls: Call[] = [];
   useTransport({
     ...webTransport,
-    request: (method, path, _headers, body) => {
+    request: async (method, path, _headers, body) => {
       const text = body ? decoder.decode(body) : "";
       let parsed: unknown = text;
       try {
@@ -34,10 +35,10 @@ export function fakePeopleApi(handle: (call: Call) => Reply | undefined): Call[]
       const photo = method === "GET" ? /^\/api\/v1\/people\/([^/]+)\/photo$/.exec(call.path) : null;
       if (photo) {
         const own = PHOTOS.has(photo[1] ?? "");
-        return Promise.resolve({ status: 200, contentType: own ? "image/png" : "image/svg+xml", body: own ? PNG : encoder.encode(INITIALS) });
+        return { status: 200, contentType: own ? "image/png" : "image/svg+xml", body: own ? PNG : encoder.encode(INITIALS) };
       }
-      const reply = handle(call) ?? { status: 404, body: { error: { code: "not_found", message: `${method} ${call.path} is not faked`, hint: "" } } };
-      return Promise.resolve({ status: reply.status, contentType: "application/json", body: encoder.encode(reply.body === undefined ? "" : JSON.stringify(reply.body)) });
+      const reply = (await handle(call)) ?? { status: 404, body: { error: { code: "not_found", message: `${method} ${call.path} is not faked`, hint: "" } } };
+      return { status: reply.status, contentType: "application/json", body: encoder.encode(reply.body === undefined ? "" : JSON.stringify(reply.body)) };
     },
   });
   return calls;

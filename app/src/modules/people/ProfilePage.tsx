@@ -18,11 +18,13 @@ export function ProfilePage({ id }: { id: string }) {
   const navigate = usePeopleNavigate();
   const [person, setPerson] = useState<Person | null>(null);
   const [manager, setManager] = useState<Person | null>(null);
-  const [reports, setReports] = useState<Person[]>([]);
+  // Keyed by the person they belong to: the person and their reports load at the same time, in either order.
+  const [reportsOf, setReportsOf] = useState<{ id: string; items: Person[]; error: string | null } | null>(null);
+  const reports = reportsOf?.id === id ? reportsOf.items : [];
+  const reportError = reportsOf?.id === id ? reportsOf.error : null;
   const [teams, setTeams] = useState<Team[]>([]);
   const [departments, setDepartments] = useState<Department[]>([]);
   const [loadState, setLoadState] = useState<{ id: string; loading: boolean; error: string | null }>({ id: "", loading: true, error: null });
-  const [reportError, setReportError] = useState<string | null>(null);
   const [now, setNow] = useState(() => new Date());
   const [notice, setNotice] = useState<string | null>(null);
   const [removingPhoto, setRemovingPhoto] = useState(false);
@@ -43,7 +45,6 @@ export function ProfilePage({ id }: { id: string }) {
         if (cancelled) return;
         setPerson(record);
         setManager(null);
-        setReports([]);
         setLoadState({ id, loading: false, error: null });
         if (record.manager_id) {
           void peopleApi.get(record.manager_id).then(
@@ -65,8 +66,8 @@ export function ProfilePage({ id }: { id: string }) {
       () => undefined,
     );
     void peopleApi.reports(id).then(
-      (items) => { if (!cancelled) { setReports(items); setReportError(null); } },
-      (reason: unknown) => { if (!cancelled) setReportError(messageFor(reason, "Reports could not be loaded.")); },
+      (items) => { if (!cancelled) setReportsOf({ id, items, error: null }); },
+      (reason: unknown) => { if (!cancelled) setReportsOf({ id, items: [], error: messageFor(reason, "Reports could not be loaded.") }); },
     );
     return () => { cancelled = true; };
   }, [id]);
