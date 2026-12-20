@@ -4,6 +4,8 @@
 import { errors, type JWTPayload, jwtVerify, SignJWT } from "jose";
 import { z } from "zod";
 
+import { decodeBase64UrlNoPad, deserializeJson } from "../../core/index.ts";
+
 /** `iss`, which Prosody checks against `JWT_ACCEPTED_ISSUERS` and `JWT_APP_ID`. */
 export const ISSUER = "omz";
 /** `aud`, which Prosody checks against `JWT_ACCEPTED_AUDIENCES`. */
@@ -169,6 +171,38 @@ const ClaimsSchema = z.object({
   }),
 });
 
+/** `URL_SAFE_NO_PAD.decode` of one token part: unused low bits of the last symbol must be zero. */
+function decodePart(part: string): Uint8Array {
+  try {
+    // The `=` padding jose accepts stays accepted; the symbols before it are read strictly.
+    return decodeBase64UrlNoPad(part.replace(/=+$/, ""));
+  } catch (error) {
+    throw new TokenError("Encoding", asError(error));
+  }
+}
+
+/** The signature part as v0.2.5 decoded it, before the HMAC: a `Malformed` token is left to jose. */
+function checkSignature(token: string): void {
+  const dot = token.lastIndexOf(".");
+  if (dot >= 0 && token.slice(0, dot).includes(".")) {
+    decodePart(token.slice(dot + 1));
+  }
+}
+
+/**
+ * `serde_json::from_slice::<Claims>` of the payload part, once the HMAC matched.
+ * A time written as a float (`1000.0`, `2e3`) is a `Json` error.
+ * So is a number out of `f64` range anywhere, even in an ignored claim.
+ */
+function readClaims(token: string): void {
+  const bytes = decodePart(token.split(".")[1] ?? "");
+  try {
+    deserializeJson(bytes, ClaimsSchema, { paths: false });
+  } catch (error) {
+    throw new TokenError("Json", asError(error));
+  }
+}
+
 function parseClaims(payload: unknown): Claims {
   const parsed = ClaimsSchema.safeParse(payload);
   if (!parsed.success) {
@@ -181,6 +215,7 @@ function parseClaims(payload: unknown): Claims {
 function tokenError(error: unknown, token: string): TokenError {
   const code = (error as { code?: unknown }).code;
   if (error instanceof errors.JWTExpired || error instanceof errors.JWTClaimValidationFailed) {
+    readClaims(token);
     parseClaims(error.payload);
     return new TokenError(error.reason === "check_failed" ? "Expired" : "Json", error);
   }
@@ -199,6 +234,7 @@ function tokenError(error: unknown, token: string): TokenError {
 
 /** The claims of `token` when its signature matches `secret` and it is valid at `now`. */
 export async function verifyToken(token: string, secret: string | Uint8Array, now: number): Promise<Claims> {
+  checkSignature(token);
   let payload: JWTPayload;
   try {
     ({ payload } = await jwtVerify(token, keyBytes(secret), {
@@ -208,6 +244,7 @@ export async function verifyToken(token: string, secret: string | Uint8Array, no
   } catch (error) {
     throw tokenError(error, token);
   }
+  readClaims(token);
   return parseClaims(payload);
 }
 

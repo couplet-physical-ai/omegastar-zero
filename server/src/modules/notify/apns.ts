@@ -1,5 +1,6 @@
 // Apple push delivery over HTTP/2 with an ES256 provider token.
 
+import { createECDH } from "node:crypto";
 import { validateHeaderValue } from "node:http";
 import {
   type ClientHttp2Session,
@@ -10,7 +11,9 @@ import {
 } from "node:http2";
 
 import { BadScheme, compareUtf8, decodeBase64, logger, OmzError, parseJson, serde, settings, type Sql, string } from "../../core/index.ts";
+import * as asn1js from "asn1js";
 import { exportJWK, importPKCS8, SignJWT } from "jose";
+import * as pkijs from "pkijs";
 import { z } from "zod";
 
 import * as crypto from "./crypto.ts";
@@ -115,7 +118,7 @@ export class Signer {
     const lines = pem.split(/\r?\n/).map((line) => line.trim());
     const body = lines.filter((line) => line !== "" && !line.startsWith("-----")).join("");
     try {
-      decodeBase64(body);
+      requireRingKeyParts(decodeBase64(body));
       const key = await importPKCS8(`-----BEGIN PRIVATE KEY-----\n${body}\n-----END PRIVATE KEY-----`, "ES256", {
         extractable: true,
       });
@@ -137,6 +140,30 @@ export class Signer {
     } catch (error) {
       throw badKey(error);
     }
+  }
+}
+
+/**
+ * The `ECPrivateKey` rules ring's `EcdsaKeyPair::from_pkcs8` added to what the import checks: a 32-byte scalar
+ * (`InvalidComponent`), the public point present (`InvalidEncoding`) and equal to the one the scalar gives
+ * (`InconsistentComponents`).
+ */
+export function requireRingKeyParts(der: Uint8Array): void {
+  const info = pkijs.PrivateKeyInfo.fromBER(der);
+  const inner = info.privateKey.valueBlock.valueHexView;
+  const parsed = asn1js.fromBER(inner);
+  if (parsed.offset !== inner.byteLength) throw new Error("the ECPrivateKey has trailing bytes");
+  const names = { names: { privateKey: "scalar", publicKey: "point" } };
+  const ec = asn1js.compareSchema(parsed.result, parsed.result, pkijs.ECPrivateKey.schema(names));
+  if (!ec.verified) throw new Error("not an ECPrivateKey");
+  const scalar = (ec.result.scalar as asn1js.OctetString).valueBlock.valueHexView;
+  if (scalar.byteLength !== 32) throw new Error("the private scalar is not 32 bytes");
+  const point = ec.result.point as asn1js.BitString | undefined;
+  if (point === undefined) throw new Error("the public point is missing");
+  const ecdh = createECDH("prime256v1");
+  ecdh.setPrivateKey(scalar);
+  if (point.valueBlock.unusedBits !== 0 || !Buffer.from(point.valueBlock.valueHexView).equals(ecdh.getPublicKey())) {
+    throw new Error("the public point does not match the private key");
   }
 }
 

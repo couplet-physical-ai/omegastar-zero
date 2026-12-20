@@ -124,8 +124,21 @@ describe("tests", () => {
     // 32 bytes end in a symbol whose low 4 bits are padding.
     const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     const stray = ALPHABET[ALPHABET.indexOf(signature.slice(-1)) | 1];
-    // Documented difference: jose ignores set trailing bits, so the same HMAC bytes match (v0.2.5: Encoding).
-    expect(await kind(() => verifyToken(`${signedBody}.${signature.slice(0, -1)}${stray}`, SECRET, NOW))).toBeUndefined();
+    expect(await kind(() => verifyToken(`${signedBody}.${signature.slice(0, -1)}${stray}`, SECRET, NOW))).toBe("Encoding");
+    expect(await kind(() => verifyToken(`${signedBody}.${signature.slice(0, -1)}${stray}=`, SECRET, NOW))).toBe("Encoding");
+    // The signature was decoded before the HMAC: set trailing bits on a wrong signature are still `Encoding`.
+    expect(await kind(() => verifyToken(`${swapped.slice(0, swapped.lastIndexOf("."))}.${signature.slice(0, -1)}${stray}`, SECRET, NOW))).toBe(
+      "Encoding",
+    );
+    // The payload was decoded after the HMAC: set trailing bits there are `Encoding`, even on an expired token.
+    const json = ["", " ", "  "].map((space) => `${JSON.stringify(Claims.new(ada(), "r", Role.Member, NOW))}${space}`).find((text) => text.length % 3 === 2) ?? "";
+    const payload = b64(json);
+    const strayPayload = `${payload.slice(0, -1)}${ALPHABET[ALPHABET.indexOf(payload.slice(-1)) | 1]}`;
+    const strayBody = `${header}.${strayPayload}`;
+    expect(await kind(() => verifyToken(`${header}.${payload}.${hmacSign(SECRET, `${header}.${payload}`)}`, SECRET, NOW))).toBeUndefined();
+    expect(await kind(() => verifyToken(`${strayBody}.${hmacSign(SECRET, strayBody)}`, SECRET, NOW))).toBe("Encoding");
+    expect(await kind(() => verifyToken(`${strayBody}.${hmacSign(SECRET, strayBody)}`, SECRET, NOW + LIFETIME))).toBe("Encoding");
+    expect(await kind(() => verifyToken(`${strayBody}.${signature}`, SECRET, NOW))).toBe("Signature");
     const text = `${header}.${b64("[]")}`;
     const signedText = hmacSign(SECRET, text);
     expect(await kind(() => verifyToken(`${text}.${signedText}`, SECRET, NOW))).toBe("Json");

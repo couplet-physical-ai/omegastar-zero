@@ -59,14 +59,16 @@ describe("json numbers", () => {
 
   test("token_times_are_i64_as_serde_reads_them", async () => {
     expect(await outcome(claims('"iat":1000,"nbf":1000,"exp":2000'))).toBe("ok 1000 1000 2000");
-    // Documented difference: jose reads the claims with JSON.parse, so `1000.0` and `2e3` are integers (serde: Json).
-    expect(await outcome(claims('"iat":1000.0,"nbf":1000,"exp":2000'))).toBe("ok 1000 1000 2000");
-    expect(await outcome(claims('"iat":1000,"nbf":1000,"exp":2e3'))).toBe("ok 1000 1000 2000");
+    expect(await outcome(claims('"iat":1000.0,"nbf":1000,"exp":2000'))).toBe("Json");
+    expect(await outcome(claims('"iat":1000,"nbf":1000,"exp":2e3'))).toBe("Json");
+    expect(await outcome(claims('"iat":1000,"nbf":1000.0,"exp":2000'))).toBe("Json");
+    // serde read the claims before the times: an expired token with a float time is a `Json` error.
+    expect(await outcome(claims('"iat":1000.0,"nbf":1000,"exp":2000'), 3000)).toBe("Json");
     expect(await outcome(claims(`"iat":1000,"nbf":1000,"exp":${BIG}`))).toBe("Json");
     // Documented difference: JSON.parse rounds an `exp` past 2^53, which the i64 schema refuses (serde read it exactly).
     expect(await outcome(claims('"iat":1000,"nbf":1000,"exp":9007199254740993'))).toBe("Json");
-    // Documented difference: JSON.parse reads `1e400` as Infinity in an ignored claim (serde: Json).
-    expect(await outcome(claims('"iat":1000,"nbf":1000,"exp":2000,"extra":1e400'))).toBe("ok 1000 1000 2000");
+    expect(await outcome(claims('"iat":1000,"nbf":1000,"exp":2000,"extra":1e400'))).toBe("Json");
+    expect(await outcome(claims('"iat":1000,"nbf":1000,"exp":2000,"extra":[1e400]'), 3000)).toBe("Json");
     expect(await outcome('{"iss":1.0}')).toBe("Json");
   });
 
@@ -77,6 +79,8 @@ describe("json numbers", () => {
       const path = join(dir(root), "secrets.json");
       writeFileSync(path, '{"jwt":"a","jicofo":"b","jvb":"c","turn":"d","version":1.0}', { mode: 0o600 });
       expect(Secrets.loadOrCreate(root).jwt).toBe("a");
+      writeFileSync(path, '{"jwt":"a","jicofo":"b","jvb":"c","turn":"d","version":1e400}', { mode: 0o600 });
+      expect(() => Secrets.loadOrCreate(root)).toThrow(MeetError);
       writeFileSync(path, "1.0", { mode: 0o600 });
       expect(() => Secrets.loadOrCreate(root)).toThrow(MeetError);
     } finally {

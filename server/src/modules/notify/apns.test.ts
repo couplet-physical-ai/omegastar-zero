@@ -14,6 +14,7 @@ import {
   type Outcome,
   outcome,
   makeProviderToken,
+  requireRingKeyParts,
   send,
   serdeJson,
   Signer,
@@ -113,20 +114,30 @@ describe("apns", () => {
     // ring's own layout, with the curve in `[0] parameters`, and the common one without it.
     expect(await accepted(pkcs8({ secret, point, parameters: true }))).toBe(true);
     expect(await accepted(pkcs8({ secret, point }))).toBe(true);
-    // RFC 5915 makes the public point optional; ring required it.
-    // Documented difference: a key without the public point is accepted (v0.2.5: 400); the point is derived from it.
-    expect(await accepted(pkcs8({ secret }))).toBe(true);
-    // Documented difference: the same, with the curve in `[0] parameters`.
-    expect(await accepted(pkcs8({ secret, parameters: true }))).toBe(true);
-    // The public point, when present, must match the private key.
+    // ring required the public point (RFC 5915 makes it optional).
+    await expectRefused(pkcs8({ secret }));
+    await expectRefused(pkcs8({ secret, parameters: true }));
+    // The public point must be the one of the private key: not off the curve, not another key's.
     const wrong = Buffer.from(point);
     wrong[64] = (wrong[64] as number) ^ 1;
-    expect(await accepted(pkcs8({ secret, point: wrong }))).toBe(false);
-    // Documented difference: a 31-byte scalar (its leading zero byte dropped) is accepted (ring: InvalidComponent).
+    await expectRefused(pkcs8({ secret, point: wrong }));
+    await expectRefused(pkcs8({ secret, point: p256().point, parameters: true }));
+    await expectRefused(pkcs8({ secret, point: p256().point }));
+    // The scalar is exactly 32 bytes: one with its leading zero byte dropped, or a zero byte added, is refused.
     let zero = p256();
     while (zero.secret[0] !== 0) zero = p256();
-    expect(await accepted(pkcs8({ secret: zero.secret.subarray(1), point: zero.point, parameters: true }))).toBe(true);
+    await expectRefused(pkcs8({ secret: zero.secret.subarray(1), point: zero.point, parameters: true }));
+    await expectRefused(pkcs8({ secret: zero.secret.subarray(1), point: zero.point }));
+    await expectRefused(pkcs8({ secret: Buffer.concat([Buffer.from([0]), secret]), point, parameters: true }));
     expect(await accepted(pkcs8({ secret: zero.secret, point: zero.point, parameters: true }))).toBe(true);
+    // Each of ring's rules on its own, as the import alone takes a key without its point.
+    expect(() => requireRingKeyParts(pkcs8({ secret, point, parameters: true }))).not.toThrow();
+    expect(() => requireRingKeyParts(pkcs8({ secret }))).toThrow("the public point is missing");
+    expect(() => requireRingKeyParts(pkcs8({ secret, point: p256().point }))).toThrow("does not match the private key");
+    expect(() => requireRingKeyParts(pkcs8({ secret: secret.subarray(1), point }))).toThrow("is not 32 bytes");
+    expect(() => requireRingKeyParts(pkcs8({ secret: Buffer.concat([Buffer.from([0]), secret]), point }))).toThrow(
+      "is not 32 bytes",
+    );
     // A scalar of 0 or of the group order is refused.
     expect(await accepted(pkcs8({ secret: Buffer.alloc(32), point }))).toBe(false);
     const order = Buffer.from("ffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551", "hex");
@@ -428,4 +439,14 @@ async function loads(text: string): Promise<boolean> {
 /** Whether `Signer` takes the PKCS#8 document `der`. */
 function accepted(der: Buffer): Promise<boolean> {
   return loads(pemOf(der));
+}
+
+/** `Signer` refuses the PKCS#8 document `der` as v0.2.5 did: 400 `invalid_apns_key`. */
+async function expectRefused(der: Buffer): Promise<void> {
+  await expect(Signer.load("T", "K", pemOf(der))).rejects.toMatchObject({
+    kind: "domain",
+    code: "invalid_apns_key",
+    domainStatus: 400,
+    message: "the key is not an Apple push .p8 key",
+  });
 }
