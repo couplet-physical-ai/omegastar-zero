@@ -942,7 +942,35 @@
         "reason": "Every page answer carries the page's labels. The fixture page has none.",
         "ref": "v032 docs labels"
       }
-    ]
+    ],
+    "readback": [
+      {
+        "command": [
+          "--json",
+          "tasks",
+          "list"
+        ],
+        "readback_key": "tasks-list-2",
+        "at": "/items/*",
+        "names": [
+          "assignee_ids"
+        ],
+        "reason": "Tasks carry assignee_ids in order (assignee_id is the first). With --json the CLI shows fields added since v0.2.5; the human table keeps v0.2.5's columns (parity CLI 1071/1071).",
+        "changelog": [
+          "Tasks: ... Tasks carry `assignee_ids` in order, and `assignee_id` is the first.",
+          "CLI: human tables and field views keep v0.2.5's columns. Fields added since v0.2.5, such as `assignee_ids`, `labels` and the key fields, show with `--json` and in MCP."
+        ],
+        "ref": "overseer ruling (RC4): coverage gap of the list, not a product red; evidence/upgrade-a25.md tasks-list-2",
+        "match": {
+          "source": "cli readback",
+          "command": "omzero --json tasks list",
+          "path": "body.items[*].assignee_ids",
+          "change": "field added",
+          "value": "list of person ids whose first is the item's assignee_id"
+        }
+      }
+    ],
+    "readback_about": "CLI read-backs of upgrade checks (`omzero --json …` run before and after the update): a field named here may appear on each item at `at`; anything else stays a difference."
   },
   "openapi": {
     "about": "OpenAPI additions of 0.3.0 on top of v0.2.5, generated from ADDED_SINCE_V025 and MODULES_ADDED_SINCE_V025 (server/src/core/openapi-testing.ts) and the served document; server/src/core/openapi-added.test.ts keeps it equal. The checker removes exactly these from the actual document after checking each one is there, in its place (map keys in key order; tags, parameters and required entries right after the named one), and compares the rest with the golden.",
