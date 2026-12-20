@@ -36,6 +36,11 @@ const render = (check: DomainCheck) =>
     </ToastProvider>,
   );
 
+/** Each service host of a domain answer as its state and the label the list shows. */
+function hostStates(hostnames: unknown[]): string[][] {
+  return asDomainState({ hostnames }).hostnames.map((host) => [host.status, hostLine(host).label]);
+}
+
 describe("preflight lines", () => {
   it("is all green when DNS points here and port 443 is open", () => {
     const lines = preflightLines(base);
@@ -156,7 +161,15 @@ describe("reading the domain answers", () => {
       public_ip: "203.0.113.7",
       error: null,
       google: { enabled: true, redirect_uri: "https://work.example.com/kc/realms/omz/broker/google/endpoint" },
-      hostnames: [{ service: "chat", prefix: "chat", upstream: "chat.omz.svc:9991", url: "https://chat.work.example.com", status: "active" }],
+      hostnames: [
+        {
+          service: "chat",
+          prefix: "chat",
+          upstream: "chat.omz.svc:9991",
+          url: "https://chat.work.example.com",
+          certificate: { status: "active", not_after: null },
+        },
+      ],
       apply: { status: "running", detail: "turning on Meetings" },
       services: [{ id: "meet", label: "Meetings", enabled: true }, { label: "No id" }, { id: "x", enabled: "yes" }],
     });
@@ -168,20 +181,6 @@ describe("reading the domain answers", () => {
     ]);
     expect(asDomainState({ apply: { status: "later" } }).apply.status).toBe("idle");
     expect(state.hostnames[0]).toEqual({ service: "chat", prefix: "chat", upstream: "chat.omz.svc:9991", url: "https://chat.work.example.com", port: null, status: "active" });
-  });
-
-  it("reads a service address's state from its certificate, or its own port without a domain", () => {
-    const entry = { service: "erp", prefix: "erp", upstream: "erp.omz.svc:8080", port: 7446 };
-    const hosts = asDomainState({
-      hostnames: [
-        { ...entry, host: null, url: "https://203.0.113.7:7446", certificate: null },
-        { ...entry, service: "sign", host: "sign.work.example.com", url: "https://sign.work.example.com", certificate: { status: "issuing", not_after: null } },
-        { ...entry, service: "chat", host: "chat.work.example.com", url: "https://chat.work.example.com", certificate: { status: "active", not_after: "2027-03-01T00:00:00Z" } },
-        { ...entry, service: "odd", url: "https://odd.work.example.com" },
-      ],
-    }).hostnames;
-    expect(hosts.map((host) => host.status)).toEqual(["port", "issuing", "active", "unknown"]);
-    expect(hosts.map((host) => hostLine(host).label)).toEqual(["On its own port", "Getting a certificate", "Active", "unknown"]);
   });
 
   it("reads a check answer and keeps unknown port states unknown", () => {
@@ -226,6 +225,23 @@ describe("certificates, hosts and Google", () => {
     expect(expiryTone(60)).toBe("ok");
     expect(expiryTone(-1)).toBe("error");
     expect(daysLeft(null)).toBeNull();
+  });
+
+  it("reads a service host's state from its certificate, or its own port without a domain", () => {
+    const entry = { service: "erp", prefix: "erp", upstream: "10.0.0.5:8080", port: 7446 };
+    expect(
+      hostStates([
+        { ...entry, host: "erp.work.example.com", url: "https://erp.work.example.com", certificate: { status: "active", not_after: null } },
+        { ...entry, host: "erp.work.example.com", url: "https://erp.work.example.com", certificate: { status: "issuing", not_after: null } },
+        { ...entry, host: "erp.work.example.com", url: "https://erp.work.example.com", certificate: { status: "error", not_after: null } },
+        { ...entry, host: null, url: "https://203.0.113.7:7446", certificate: null },
+      ]),
+    ).toEqual([
+      ["active", "Active"],
+      ["issuing", "Getting a certificate"],
+      ["error", "Needs attention"],
+      ["port", "On its own port"],
+    ]);
   });
 
   it("shows a service host name or its port", () => {
