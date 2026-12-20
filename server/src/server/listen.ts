@@ -11,6 +11,7 @@
 //! HTTP/1.1 connections pass to a loopback TLS server. The listener decrypts HTTP/2 itself for a loopback HTTP/2 server.
 //! Listener context supplies the real peer and protocol, so requests never appear to come from loopback.
 
+import { closeSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
 import net from "node:net";
 import { createSecureContext, type SecureContext, TLSSocket } from "node:tls";
 
@@ -21,7 +22,8 @@ import { logger, onError, type OmzEnv, parseIpAddr, SocketAddr, websocket } from
 import { HTTP_1_1, HTTP_2, type HttpVersion } from "../core/ws.ts";
 import { HEAD_ANSWERS } from "./compose.ts";
 import { changesTo, isNone, isSome, joined, stopped, type Unsubscribe, Watch, type Watchable } from "../core/watch.ts";
-import { FieldTrimmer } from "./h2fields.ts";
+import { FieldTrimmer, goawayFrame, MAX_STREAM_ID, ServerFrames } from "./h2fields.ts";
+import { LISTEN_FDNAME } from "../lib/update/systemd.ts";
 
 const log = logger("omz_server");
 
@@ -67,7 +69,256 @@ export interface ServeOptions {
   tls?: Tls;
   handle?: Handle;
   upgradeHeaders?: UpgradeHeaders;
+  /// A listening socket to serve on instead of binding `addr`. Without it, a TLS listener takes the socket systemd
+  /// kept for the port, when there is one ([`takeInherited`]).
+  fd?: number;
 }
+
+/// How long the `systemd-notify` child that stores the sockets may run.
+const NOTIFY_TIMEOUT_MS = 5_000;
+
+/// How long a drain waits for connections passed on just before it to send their first request.
+/// Bun's `stop(false)` closes a connection with no request in flight at once.
+/// A client that just connected sees that as a failure.
+export const FIRST_REQUEST_GRACE_MS = 2_000;
+
+/// How long a drain waits, after its first GOAWAY, for HTTP/2 clients to close their connections before the servers stop.
+/// A client closes once its open streams end, so this only runs out for one that keeps an idle connection.
+export const H2_GOAWAY_WAIT_MS = 1_000;
+
+/// The listening sockets systemd passed to this process from its file descriptor store (`LISTEN_PID`, `LISTEN_FDS`,
+/// `LISTEN_FDNAMES`; fds from 3), by the port each listens on. Read once; the variables are removed so child
+/// processes do not take them for theirs.
+let inherited: Map<number, number> | undefined;
+const claimed = new Set<number>();
+/// The sockets this process keeps in the store, by port.
+const stored = new Map<number, number>();
+/// systemd's notification socket, kept for the store's messages and removed from the environment so children do not
+/// send to it.
+let notifySocket: string | undefined;
+
+export function inheritedSockets(env: NodeJS.ProcessEnv = process.env, pid = process.pid): Map<number, number> {
+  if (inherited !== undefined) return inherited;
+  inherited = new Map();
+  notifySocket = env["NOTIFY_SOCKET"];
+  delete env["NOTIFY_SOCKET"];
+  const count = Number(env["LISTEN_FDS"] ?? "0");
+  if (env["LISTEN_PID"] === String(pid) && Number.isInteger(count) && count > 0) {
+    const names = (env["LISTEN_FDNAMES"] ?? "").split(":");
+    const ports = listeningPorts();
+    for (let i = 0; i < count; i += 1) {
+      const fd = 3 + i;
+      if (names[i] !== LISTEN_FDNAME) continue;
+      const port = ports.get(socketInode(fd) ?? "");
+      if (port === undefined) {
+        log.warn("a stored socket is no TCP listener; dropped", { fd });
+        closeFd(fd);
+        continue;
+      }
+      inherited.set(port, fd);
+      stored.set(port, fd);
+    }
+  }
+  delete env["LISTEN_PID"];
+  delete env["LISTEN_FDS"];
+  delete env["LISTEN_FDNAMES"];
+  return inherited;
+}
+
+/// The stored listening socket for `port`, once: the listener that serves the port takes it.
+export function takeInherited(port: number): number | undefined {
+  const fd = inheritedSockets().get(port);
+  if (fd === undefined || claimed.has(fd)) return undefined;
+  claimed.add(fd);
+  return fd;
+}
+
+/// Closes the stored sockets no listener took.
+/// Their service host or domain went away, or the configured port changed.
+/// They leave the store, so their port refuses connections as a closed port does.
+/// Otherwise the port would queue connections for nobody.
+export async function closeUnclaimedSockets(): Promise<void> {
+  let dropped = false;
+  for (const [port, fd] of inheritedSockets()) {
+    if (claimed.has(fd)) continue;
+    claimed.add(fd);
+    stored.delete(port);
+    closeFd(fd);
+    dropped = true;
+    log.info("no listener serves a stored port any more; it closes", { port });
+  }
+  if (dropped) await restore();
+}
+
+/// Hands `fd`, listening on `port`, to systemd's file descriptor store (when the server runs under systemd).
+async function store(port: number, fd: number): Promise<void> {
+  stored.set(port, fd);
+  await notify(["FDSTORE=1", `FDNAME=${LISTEN_FDNAME}`], [fd]);
+}
+
+/// Takes `port` out of the store: every stored socket leaves it and the others come back.
+async function unstore(port: number): Promise<void> {
+  if (!stored.delete(port)) return;
+  await restore();
+}
+
+/// Replaces the store's sockets with the ones this process serves now.
+async function restore(): Promise<void> {
+  await notify(["FDSTOREREMOVE=1", `FDNAME=${LISTEN_FDNAME}`], []);
+  if (stored.size > 0) await notify(["FDSTORE=1", `FDNAME=${LISTEN_FDNAME}`], [...stored.values()]);
+}
+
+/// Stores every socket this process serves again, once the drop-in that allows the store is in place.
+/// That is the first start after an update from a release that did not write it.
+/// systemd skips sockets it holds already.
+export async function storeListeners(): Promise<void> {
+  if (stored.size > 0) await notify(["FDSTORE=1", `FDNAME=${LISTEN_FDNAME}`], [...stored.values()]);
+}
+
+let notifyWarned = false;
+
+/// `systemd-notify` with `fds` passed along (as its fds 3, 4, …). Only under systemd; a failure is logged once.
+// KEEP(H1: sd_notify FDSTORE needs SCM_RIGHTS, which Bun cannot send, and every npm package is a native addon; evidence server/src/server/listen.test.ts)
+async function notify(fields: string[], fds: number[]): Promise<void> {
+  inheritedSockets();
+  if (!underSystemd()) return;
+  try {
+    const child = Bun.spawn(
+      ["systemd-notify", ...fds.map((_, i) => `--fd=${3 + i}`), ...fields],
+      {
+        stdio: ["ignore", "ignore", "pipe", ...fds],
+        env: { ...process.env, NOTIFY_SOCKET: notifySocket ?? "/run/systemd/notify" },
+        timeout: NOTIFY_TIMEOUT_MS,
+      },
+    );
+    const [code, err] = await Promise.all([child.exited, new Response(child.stderr).text()]);
+    if (code !== 0) throw new Error(`systemd-notify exited ${code}: ${err.trim()}`);
+  } catch (error) {
+    if (!notifyWarned) log.warn("cannot hand the listening sockets to systemd", { error: errorText(error) });
+    notifyWarned = true;
+  }
+}
+
+function closeFd(fd: number): void {
+  try {
+    closeSync(fd);
+  } catch {
+    // Closed already.
+  }
+}
+
+/// The fd of this process that is the listening socket on `port`, from `/proc/self/fd`.
+function fdOfPort(port: number): number | undefined {
+  const inodes = new Map([...listeningPorts()].filter(([, p]) => p === port));
+  if (inodes.size === 0) return undefined;
+  let entries: string[];
+  try {
+    entries = readdirSync("/proc/self/fd");
+  } catch {
+    return undefined;
+  }
+  for (const entry of entries) {
+    const fd = Number(entry);
+    const inode = socketInode(fd);
+    if (inode !== undefined && inodes.has(inode)) return fd;
+  }
+  return undefined;
+}
+
+/// After `server` bound a socket of its own on `port`: stores it.
+function storeBound(port: number): void {
+  if (!underSystemd() || stored.has(port)) return;
+  const fd = fdOfPort(port);
+  if (fd !== undefined) void store(port, fd);
+}
+
+/// Whether this process is the server's systemd service (systemd sets `INVOCATION_ID`; the service runs as root),
+/// the only case where it hands its sockets to systemd.
+function underSystemd(env: NodeJS.ProcessEnv = process.env): boolean {
+  return env["INVOCATION_ID"] !== undefined && env["INVOCATION_ID"] !== "" && process.getuid?.() === 0;
+}
+
+/// The socket inode behind `fd` (`/proc/self/fd/<fd>` → `socket:[<inode>]`).
+function socketInode(fd: number): string | undefined {
+  try {
+    return /^socket:\[(\d+)\]$/.exec(readlinkSync(`/proc/self/fd/${fd}`))?.[1];
+  } catch {
+    return undefined;
+  }
+}
+
+/// The local port of every listening TCP socket on this machine, by inode (`/proc/net/tcp` and `tcp6`, state 0A).
+function listeningPorts(): Map<string, number> {
+  const ports = new Map<string, number>();
+  for (const file of ["/proc/net/tcp", "/proc/net/tcp6"]) {
+    let text = "";
+    try {
+      text = readFileSync(file, "utf8");
+    } catch {
+      continue;
+    }
+    for (const line of text.split("\n").slice(1)) {
+      const cols = line.trim().split(/\s+/);
+      if (cols.length < 10 || cols[3] !== "0A") continue;
+      const port = Number.parseInt(cols[1]?.split(":")[1] ?? "", 16);
+      if (Number.isInteger(port)) ports.set(cols[9] ?? "", port);
+    }
+  }
+  return ports;
+}
+
+/// A port bound as soon as the process starts, before the database and setup.
+/// Connections that arrive while the server boots wait in it, with their bytes kept in the socket.
+/// The listener serves them when it takes the port over.
+interface Early {
+  server: net.Server;
+  waiting: net.Socket[];
+  inherited: boolean;
+}
+const early = new Map<number, Early>();
+
+/// Binds `addr` now, for [`serveOn`] to take over later.
+/// It takes the socket systemd passed for the port, or binds a socket of its own.
+/// A restart then refuses connections only while the process starts, not while it boots.
+/// Otherwise the listener binds the port and reports why it could not.
+export async function listenEarly(addr: SocketAddr): Promise<void> {
+  if (addr.port === 0 || early.has(addr.port)) return;
+  const fd = takeInherited(addr.port);
+  const waiting: net.Socket[] = [];
+  const server = net.createServer((socket) => {
+    socket.on("error", () => socket.destroy());
+    waiting.push(socket);
+  });
+  try {
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(fd === undefined ? { host: addr.ip, port: addr.port } : { fd }, () => {
+        server.off("error", reject);
+        resolve();
+      });
+    });
+  } catch (error) {
+    if (fd !== undefined) claimed.delete(fd);
+    // The listener binds the port later and fails as it always did, with the same error.
+    log.debug("cannot bind the port early; the listener binds it", { addr: addr.toString(), error: errorText(error) });
+    return;
+  }
+  early.set(addr.port, { server, waiting, inherited: fd !== undefined });
+  if (fd === undefined) storeBound(addr.port);
+}
+
+/// Closes the ports bound early that no listener took, with the connections waiting in them.
+/// The server did not start: it frees the port as a failed start always did.
+export function closeEarly(): void {
+  for (const [port, pre] of early) {
+    early.delete(port);
+    for (const socket of pre.waiting.splice(0)) socket.destroy();
+    pre.server.close();
+  }
+}
+
+/// The process ends, after a SIGTERM or SIGINT. Its listening sockets then stay in systemd's store for the next one.
+let ending = false;
 
 /// What a listener serves: a Hono app or anything with the same `fetch`.
 export interface App {
@@ -256,7 +507,9 @@ export async function serveOn(addr: SocketAddr, app: App, options: ServeOptions 
   const listener =
     options.tls === undefined
       ? PlainListener.bind(addr, app, options.upgradeHeaders)
-      : await TlsListener.bind(addr, app, options.tls, options.upgradeHeaders);
+      : await TlsListener.bind(addr, app, options.tls, options.upgradeHeaders, {
+          fd: options.fd ?? takeInherited(addr.port),
+        });
   handle.attach(listener);
   try {
     await listener.ended;
@@ -436,6 +689,10 @@ export function shutdownSignals(): { received: Promise<void>; remove(): void } {
 export function drainOn(trigger: Promise<void>): { handle: Handle; stopping: Watch<boolean> } {
   const handle = new Handle();
   const stopping = new Watch(false);
+  // The process ends: its listening sockets stay in systemd's store for the next one.
+  void trigger.then(() => {
+    ending = true;
+  });
   void drainAfter(trigger, handle, stopping);
   return { handle, stopping };
 }
@@ -722,6 +979,16 @@ class TlsListener implements Listener {
   readonly #pending = new Set<net.Socket>();
   readonly #open = new Set<net.Socket>();
   readonly #idle: Array<() => void> = [];
+  /// The loopback servers are stopping: nothing more is passed on to them.
+  #stopped = false;
+  readonly #helloWaiters: Array<() => void> = [];
+  /// Connections passed on whose connection to the loopback server is not open yet.
+  #connecting = 0;
+  /// Connections passed on that have not sent a request yet, by their loopback key.
+  readonly #unrequested = new Set<string>();
+  /// The decrypted HTTP/2 connections: each sends a GOAWAY of the listener's own, and resolves once closed.
+  readonly #h2 = new Set<{ goaway(): void; closed: Promise<void> }>();
+  readonly #requestWaiters: Array<() => void> = [];
   readonly #front: net.Server;
   readonly #unsubscribe: Unsubscribe;
 
@@ -730,6 +997,7 @@ class TlsListener implements Listener {
     private readonly app: App,
     private readonly tls: Tls,
     private readonly upgradeHeaders: UpgradeHeaders | undefined,
+    front?: net.Server,
   ) {
     this.#addr = addr;
     this.ended = new Promise((resolve) => {
@@ -737,7 +1005,9 @@ class TlsListener implements Listener {
     });
     // The pinned certificate's server starts at once, so a certificate Bun cannot load fails the bind.
     this.#serverFor(tls.resolver.sniTable().fallback);
-    this.#front = net.createServer((socket) => this.#accept(socket));
+    this.#front = front ?? net.createServer();
+    this.#front.removeAllListeners("connection");
+    this.#front.on("connection", (socket: net.Socket) => this.#accept(socket));
     this.#unsubscribe = tls.resolver.onChange(() => this.#prune());
   }
 
@@ -745,13 +1015,34 @@ class TlsListener implements Listener {
     return this.#addr;
   }
 
-  static async bind(addr: SocketAddr, app: App, tls: Tls, upgradeHeaders?: UpgradeHeaders): Promise<TlsListener> {
+  static async bind(
+    addr: SocketAddr,
+    app: App,
+    tls: Tls,
+    upgradeHeaders?: UpgradeHeaders,
+    how: { fd?: number | undefined } = {},
+  ): Promise<TlsListener> {
+    const pre = how.fd === undefined ? early.get(addr.port) : undefined;
+    if (pre !== undefined) {
+      // Bound at start-up: take it over and serve the connections that waited.
+      early.delete(addr.port);
+      const listener = new TlsListener(addr, app, tls, upgradeHeaders, pre.server);
+      pre.server.removeAllListeners("error");
+      pre.server.on("error", (error) => log.warn("a listener failed", { error: errorText(error) }));
+      const waited = pre.waiting.splice(0).filter((socket) => !socket.destroyed);
+      for (const socket of waited) {
+        socket.removeAllListeners("error");
+        listener.#accept(socket);
+      }
+      log.info("serving on the port bound at start-up", { addr: addr.toString(), inherited: pre.inherited, waited: waited.length });
+      return listener;
+    }
     const listener = new TlsListener(addr, app, tls, upgradeHeaders);
     try {
       await new Promise<void>((resolve, reject) => {
         const failed = (error: Error): void => reject(error);
         listener.#front.once("error", failed);
-        listener.#front.listen({ host: addr.ip, port: addr.port }, () => {
+        listener.#front.listen(how.fd === undefined ? { host: addr.ip, port: addr.port } : { fd: how.fd }, () => {
           listener.#front.off("error", failed);
           resolve();
         });
@@ -761,8 +1052,10 @@ class TlsListener implements Listener {
       for (const server of listener.#allServers()) void server.stop(true).catch(() => undefined);
       throw error;
     }
-    listener.#front.on("error", (error) => log.warn("a listener failed", { error: errorText(error) }));
     const bound = listener.#front.address();
+    listener.#front.on("error", (error) => log.warn("a listener failed", { error: errorText(error) }));
+    if (how.fd !== undefined) log.info("serving on the socket systemd kept", { addr: addr.toString(), fd: how.fd });
+    else if (bound !== null && typeof bound === "object") storeBound(bound.port);
     if (bound !== null && typeof bound === "object") listener.#addr = SocketAddr.of(addr.ip, bound.port);
     return listener;
   }
@@ -786,25 +1079,60 @@ class TlsListener implements Listener {
     if (this.#closing) return;
     this.#stopAccepting();
     this.#long.endStreams();
-    // This closes idle connections and sends GOAWAY. Its promise also waits for the WebSockets.
-    for (const server of this.#allServers()) void server.stop(false).catch(() => undefined);
     this.#finish(deadline, sockets);
   }
 
   #stopAccepting(): void {
     this.#closing = true;
     this.#unsubscribe();
+    // When the server drains, systemd keeps the socket, and connections wait in it for the next process.
+    // When the port goes away while the server keeps running, it leaves the store first, so the port closes.
+    // That happens when a service host or the domain is removed.
+    if (!ending) void unstore(this.#addr.port);
     this.#front.close();
-    for (const socket of this.#pending) socket.destroy();
-    this.#pending.clear();
   }
 
-  /// Closes the WebSockets once `sockets` resolves, when given.
+  /// Serves the connections accepted before the front closed, so none is dropped.
+  /// Some may still be sending their ClientHello, and those are passed on first.
+  /// Each HTTP/1.1 connection then gets to send its first request before the servers stop,
+  /// since Bun's `stop(false)` closes a connection with nothing in flight.
+  /// HTTP/2 clients hear of the shutdown first ([`#goawayFirst`]).
+  async #passOnAccepted(deadline: number): Promise<void> {
+    // A ClientHello comes right after the connection opens. One silent connection must not hold the drain.
+    await within(this.#hellosDone(), Math.min(FIRST_REQUEST_GRACE_MS, deadline - Date.now()));
+    for (const socket of this.#pending) socket.destroy();
+    this.#pending.clear();
+    this.#stopped = true;
+    await within(this.#hellosDone(), Math.min(FIRST_REQUEST_GRACE_MS, deadline - Date.now()));
+    const h2Closed = this.#goawayFirst();
+    await Promise.all([
+      within(this.#firstRequests(), Math.min(FIRST_REQUEST_GRACE_MS, deadline - Date.now())),
+      within(h2Closed, Math.min(H2_GOAWAY_WAIT_MS, deadline - Date.now())),
+    ]);
+  }
+
+  /// Tells every HTTP/2 client to open no more streams (RFC 9113 §6.8, graceful shutdown).
+  /// The GOAWAY names the highest stream id, so streams already on their way are still served.
+  /// Bun's own GOAWAY on `stop(false)` names the last stream it took, and a client fails every stream it sent after that one
+  /// but before the GOAWAY reached it.
+  /// Resolves once every HTTP/2 client has closed its connection, as clients do when their streams end.
+  #goawayFirst(): Promise<void> {
+    const closed = Array.from(this.#h2, (connection) => {
+      connection.goaway();
+      return connection.closed;
+    });
+    return Promise.all(closed).then(() => undefined);
+  }
+
+  /// Closes the WebSockets once `sockets` resolves, when given (the server's drain).
   /// Then the servers stop and the passed-on connections deliver what is left, all by `deadline`.
   #finish(deadline: number, sockets?: Promise<void>): void {
     void (async () => {
       try {
+        await this.#passOnAccepted(deadline);
         if (sockets !== undefined) {
+          // This closes idle connections and sends GOAWAY. Its promise also waits for the WebSockets.
+          for (const server of this.#allServers()) void server.stop(false).catch(() => undefined);
           await sockets;
           this.#long.closeSockets();
         }
@@ -818,6 +1146,47 @@ class TlsListener implements Listener {
         this.#end();
       }
     })();
+  }
+
+  /// Resolves once no accepted connection is still sending its ClientHello.
+  #hellosDone(): Promise<void> {
+    if (this.#pending.size === 0 && this.#connecting === 0) return Promise.resolve();
+    return new Promise((resolve) => {
+      this.#helloWaiters.push(resolve);
+    });
+  }
+
+  /// Resolves once every connection passed on has sent a request (or closed).
+  #firstRequests(): Promise<void> {
+    if (this.#unrequested.size === 0) return Promise.resolve();
+    return new Promise((resolve) => {
+      this.#requestWaiters.push(resolve);
+    });
+  }
+
+  /// The connection with loopback key `key` sent a request (or closed).
+  #requested(key: string): void {
+    if (this.#unrequested.delete(key) && this.#unrequested.size === 0) {
+      for (const wake of this.#requestWaiters.splice(0)) wake();
+    }
+  }
+
+  #wakeIfSettled(): void {
+    if (this.#pending.size === 0 && this.#connecting === 0) for (const wake of this.#helloWaiters.splice(0)) wake();
+  }
+
+  /// Counts `upstream` in [`#connecting`] until it connects or fails.
+  #connectingTo(upstream: net.Socket): void {
+    this.#connecting += 1;
+    let done = false;
+    const settle = (): void => {
+      if (done) return;
+      done = true;
+      this.#connecting -= 1;
+      this.#wakeIfSettled();
+    };
+    upstream.once("connect", settle);
+    upstream.once("close", settle);
   }
 
   #allServers(): Server<unknown>[] {
@@ -863,8 +1232,10 @@ class TlsListener implements Listener {
     const passedOn = (server: Server<unknown>, request: Request, version: HttpVersion): Passed | undefined => {
       const ip = server.requestIP(request);
       if (ip === null) return undefined;
+      const key = `${ip.address}|${ip.port}`;
+      this.#requested(key);
       // A connection that did not come through the listener is a local process on the loopback.
-      return this.#peers.get(`${ip.address}|${ip.port}`) ?? { peer: peerOf(ip.address, ip.port), httpVersion: version };
+      return this.#peers.get(key) ?? { peer: peerOf(ip.address, ip.port), httpVersion: version };
     };
     const app = this.app;
     const upgradeHeaders = this.upgradeHeaders;
@@ -929,7 +1300,7 @@ class TlsListener implements Listener {
   }
 
   #accept(socket: net.Socket): void {
-    if (this.#closing) {
+    if (this.#stopped) {
       socket.destroy();
       return;
     }
@@ -941,6 +1312,7 @@ class TlsListener implements Listener {
     const forget = (): void => {
       clearTimeout(timer);
       this.#pending.delete(socket);
+      this.#wakeIfSettled();
     };
     socket.on("error", () => socket.destroy());
     socket.once("close", forget);
@@ -1013,13 +1385,14 @@ class TlsListener implements Listener {
   // KEEP(H2: Bun 1.4.3 resets HTTP/2 streams whose header values start or end with a space or tab, and hyper did not;
   // evidence server/src/server/http2.test.ts)
   #decrypt(socket: net.Socket, first: Buffer, entry: Passed, loopback: Loopback): void {
-    if (this.#closing || socket.destroyed) {
+    if (this.#stopped || socket.destroyed) {
       socket.destroy();
       return;
     }
     socket.unshift(first);
     const clear = new TLSSocket(socket, { isServer: true, secureContext: loopback.context, ALPNProtocols: ["h2"] });
     const upstream = net.connect({ host: "127.0.0.1", port: loopback.h2.port ?? 0 });
+    this.#connectingTo(upstream);
     this.#open.add(socket);
     let key: string | undefined;
     const close = (): void => {
@@ -1028,14 +1401,26 @@ class TlsListener implements Listener {
       upstream.destroy();
     };
     for (const stream of [socket, clear, upstream]) stream.on("error", close);
+    const frames = new ServerFrames();
+    const send = (parts: Uint8Array[]): boolean => {
+      let room = true;
+      for (const part of parts) if (!clear.writableEnded) room = clear.write(part) && room;
+      return room;
+    };
+    const { promise: closed, resolve: wasClosed } = Promise.withResolvers<void>();
+    const h2 = { goaway: () => void send(frames.insert(goawayFrame(MAX_STREAM_ID))), closed };
+    this.#h2.add(h2);
     socket.once("close", () => {
       this.#open.delete(socket);
+      this.#h2.delete(h2);
+      wasClosed();
       clear.destroy();
       upstream.destroy();
       if (this.#open.size === 0) for (const wake of this.#idle.splice(0)) wake();
     });
     clear.once("close", () => socket.destroy());
     upstream.once("close", () => {
+      if (key !== undefined) this.#requested(key);
       if (key !== undefined && this.#peers.get(key) === entry) this.#peers.delete(key);
       // Nothing more comes from the server: deliver what is buffered, then close.
       if (clear.writableFinished) {
@@ -1058,17 +1443,21 @@ class TlsListener implements Listener {
       });
       upstream.on("drain", () => clear.resume());
       clear.once("end", () => upstream.end());
-      upstream.pipe(clear, { end: false });
+      upstream.on("data", (chunk: Buffer) => {
+        if (!send(frames.push(chunk))) upstream.pause();
+      });
+      clear.on("drain", () => upstream.resume());
     });
   }
 
   /// Passes `socket`, whose first bytes were `first`, on to the loopback `server`.
   #pass(socket: net.Socket, first: Buffer, entry: Passed, server: Server<unknown>): void {
-    if (this.#closing || socket.destroyed) {
+    if (this.#stopped || socket.destroyed) {
       socket.destroy();
       return;
     }
     const upstream = net.connect({ host: "127.0.0.1", port: server.port ?? 0 });
+    this.#connectingTo(upstream);
     this.#open.add(socket);
     let key: string | undefined;
     const close = (): void => {
@@ -1083,6 +1472,7 @@ class TlsListener implements Listener {
       if (this.#open.size === 0) for (const wake of this.#idle.splice(0)) wake();
     });
     upstream.once("close", () => {
+      if (key !== undefined) this.#requested(key);
       if (key !== undefined && this.#peers.get(key) === entry) this.#peers.delete(key);
       // Nothing more comes from the server: deliver what is buffered, then close.
       if (socket.writableFinished) {
@@ -1095,6 +1485,7 @@ class TlsListener implements Listener {
     upstream.once("connect", () => {
       key = `${upstream.localAddress ?? "127.0.0.1"}|${upstream.localPort ?? 0}`;
       this.#peers.set(key, entry);
+      this.#unrequested.add(key);
       socket.setNoDelay(true);
       upstream.setNoDelay(true);
       upstream.write(first);

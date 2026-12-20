@@ -20,6 +20,7 @@ const FRAME_HEADER = 9;
 const HEADERS = 0x1;
 const PUSH_PROMISE = 0x5;
 const CONTINUATION = 0x9;
+const GOAWAY = 0x7;
 const END_STREAM = 0x1;
 const END_HEADERS = 0x4;
 const PADDED = 0x8;
@@ -491,4 +492,88 @@ function concat(parts: Uint8Array[]): Uint8Array {
 function startsWith(data: Uint8Array, prefix: Uint8Array): boolean {
   for (let i = 0; i < prefix.length; i += 1) if (data[i] !== prefix[i]) return false;
   return true;
+}
+
+/// The highest HTTP/2 stream id.
+export const MAX_STREAM_ID = 0x7fff_ffff;
+
+/// A GOAWAY frame with NO_ERROR naming `lastStream` (RFC 9113 §6.8).
+export function goawayFrame(lastStream: number): Uint8Array {
+  const frame = new Uint8Array(FRAME_HEADER + 8);
+  const view = new DataView(frame.buffer);
+  view.setUint32(0, (8 << 8) | GOAWAY);
+  view.setUint32(FRAME_HEADER, lastStream & MAX_STREAM_ID);
+  return frame;
+}
+
+/// What an HTTP/2 server sends its client, frame by frame, so the listener can send frames of its own in between.
+/// The server's first frame (its SETTINGS, RFC 9113 §3.4) always goes out first.
+/// Nothing goes inside a header block: a HEADERS or PUSH_PROMISE without END_HEADERS and its CONTINUATION frames
+/// stay together (RFC 9113 §6.10).
+export class ServerFrames {
+  /// Header bytes of the current frame read so far, and the length they give.
+  #head = 0;
+  #length = 0;
+  #type = 0;
+  /// Payload bytes of the current frame still to pass.
+  #left = 0;
+  #frames = 0;
+  /// A header block has begun and its END_HEADERS has not come yet.
+  #inBlock = false;
+  #queued: Uint8Array[] = [];
+
+  /// The bytes to send the client for `chunk`, in order.
+  push(chunk: Uint8Array): Uint8Array[] {
+    const out: Uint8Array[] = [];
+    // The bytes from `run` to `at` pass as they came, in one piece.
+    let run = 0;
+    let at = 0;
+    while (at < chunk.length) {
+      if (this.#left > 0) {
+        const end = Math.min(chunk.length, at + this.#left);
+        this.#left -= end - at;
+        at = end;
+        continue;
+      }
+      if (this.#head === 0 && this.#frames > 0 && !this.#inBlock && this.#queued.length > 0) {
+        if (at > run) out.push(chunk.subarray(run, at));
+        out.push(...this.#queued.splice(0));
+        run = at;
+      }
+      const byte = chunk[at] as number;
+      if (this.#head < 3) this.#length = (this.#length << 8) | byte;
+      else if (this.#head === 3) this.#type = byte;
+      else if (this.#head === 4) this.#headerFlags(byte);
+      this.#head += 1;
+      at += 1;
+      if (this.#head === FRAME_HEADER) {
+        this.#left = this.#length;
+        this.#length = 0;
+        this.#head = 0;
+        this.#frames += 1;
+      }
+    }
+    if (run < chunk.length) out.push(chunk.subarray(run));
+    if (this.#between() && this.#queued.length > 0) out.push(...this.#queued.splice(0));
+    return out;
+  }
+
+  /// `frame` to send now when the server is between two frames.
+  /// Otherwise nothing, and `push` sends it at the next boundary.
+  insert(frame: Uint8Array): Uint8Array[] {
+    if (this.#between() && this.#queued.length === 0) return [frame];
+    this.#queued.push(frame);
+    return [];
+  }
+
+  /// Follows the header blocks by the frame's type and `flags`.
+  #headerFlags(flags: number): void {
+    if (this.#type === HEADERS || this.#type === PUSH_PROMISE || this.#type === CONTINUATION) {
+      this.#inBlock = (flags & END_HEADERS) === 0;
+    }
+  }
+
+  #between(): boolean {
+    return this.#frames > 0 && this.#head === 0 && this.#left === 0 && !this.#inBlock;
+  }
 }

@@ -1,6 +1,15 @@
 import { describe, expect, test } from "bun:test";
 
-import { Decoder, encode, type Field, FieldTrimmer, huffmanDecode } from "./h2fields.ts";
+import {
+  Decoder,
+  encode,
+  type Field,
+  FieldTrimmer,
+  goawayFrame,
+  huffmanDecode,
+  MAX_STREAM_ID,
+  ServerFrames,
+} from "./h2fields.ts";
 
 const text = new TextEncoder();
 const PREFACE = text.encode("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n");
@@ -221,5 +230,84 @@ describe("the field trimmer", () => {
     // A CONTINUATION for another stream.
     const split = joined([PREFACE, frame(0x1, 0x0, 1, hex("82")), frame(0x9, 0x4, 3, hex("87")), later]);
     expect(joined(new FieldTrimmer().push(split))).toEqual(split);
+  });
+});
+
+describe("the server's frames", () => {
+  // The server's SETTINGS, a HEADERS, a DATA of 40 000 bytes (longer than any chunk below) and an empty SETTINGS ack.
+  const settings = frame(0x4, 0x0, 0, hex("000300000064"));
+  const headers = frame(0x1, 0x4, 1, hex("88"));
+  const data = frame(0x0, 0x1, 1, new Uint8Array(40_000).fill(7));
+  const ack = frame(0x4, 0x1, 0, new Uint8Array(0));
+  const wire = joined([settings, headers, data, ack]);
+  const goaway = goawayFrame(MAX_STREAM_ID);
+
+  test("a GOAWAY names the stream with NO_ERROR on stream 0", () => {
+    expect(frames(goaway)).toEqual([{ type: 0x7, flags: 0, stream: 0, payload: hex("7fffffff 00000000") }]);
+    expect(frames(goawayFrame(5))[0]?.payload).toEqual(hex("00000005 00000000"));
+  });
+
+  test("pass byte for byte in any pieces, and a frame of the listener's own goes in between two of the server's", () => {
+    for (const size of [1, 2, 9, 10, 1000, 65_536]) {
+      // Inserted before any byte has come, after a few pieces, and in the middle of the DATA frame.
+      const count = Math.ceil(wire.length / size);
+      const middle = Math.floor((settings.length + headers.length + 20_000) / size);
+      for (const after of [0, 1, 3, middle].map((piece) => Math.min(piece, count - 1))) {
+        const out = new ServerFrames();
+        const sent: Uint8Array[] = [];
+        let pieces = 0;
+        for (let at = 0; at < wire.length; at += size) {
+          if (pieces === after) sent.push(...out.insert(goaway));
+          sent.push(...out.push(wire.subarray(at, at + size)));
+          pieces += 1;
+        }
+        const got = frames(joined(sent));
+        // The server's frames all came, in order, with the GOAWAY once between two of them and never first.
+        expect(got.filter((f) => f.type !== 0x7)).toEqual(frames(wire));
+        const at = got.findIndex((f) => f.type === 0x7);
+        expect(at).toBeGreaterThan(0);
+        expect(got.filter((f) => f.type === 0x7)).toHaveLength(1);
+      }
+    }
+  });
+
+  test("a frame of the listener's own never goes inside a header block that goes on in CONTINUATION frames", () => {
+    const block = [
+      frame(0x1, 0x0, 1, new Uint8Array(30).fill(0x88)),
+      frame(0x9, 0x0, 1, new Uint8Array(30).fill(0x88)),
+      frame(0x9, 0x4, 1, new Uint8Array(30).fill(0x88)),
+    ];
+    const push = [frame(0x5, 0x0, 1, new Uint8Array(30).fill(0x88)), frame(0x9, 0x4, 1, new Uint8Array(30).fill(0x88))];
+    // A short DATA frame: every insertion point is tried, so the stream stays small.
+    const end = frame(0x0, 0x1, 1, new Uint8Array(30).fill(7));
+    const split = joined([settings, ...block, ...push, end]);
+    for (const size of [1, 9, 10, 39, 40, 41]) {
+      for (let after = 0; after * size < split.length; after += 1) {
+        const out = new ServerFrames();
+        const sent: Uint8Array[] = [];
+        let pieces = 0;
+        for (let at = 0; at < split.length; at += size) {
+          if (pieces === after) sent.push(...out.insert(goaway));
+          sent.push(...out.push(split.subarray(at, at + size)));
+          pieces += 1;
+        }
+        const types = frames(joined(sent)).map((f) => f.type);
+        const at = types.indexOf(0x7);
+        expect(types.filter((type) => type !== 0x7)).toEqual(frames(split).map((f) => f.type));
+        // Right after the GOAWAY comes a frame that starts something: never a CONTINUATION.
+        expect(types[at + 1]).not.toBe(0x9);
+        expect(at).toBeGreaterThan(0);
+      }
+    }
+  });
+
+  test("nothing comes before the server's first frame; at a boundary the frame goes at once", () => {
+    const out = new ServerFrames();
+    expect(out.insert(goaway)).toEqual([]);
+    expect(joined(out.push(settings))).toEqual(joined([settings, goaway]));
+    expect(out.insert(goaway)).toEqual([goaway]);
+    expect(out.push(headers.subarray(0, 4))).toEqual([headers.subarray(0, 4)]);
+    expect(out.insert(goaway)).toEqual([]);
+    expect(joined(out.push(headers.subarray(4)))).toEqual(joined([headers.subarray(4), goaway]));
   });
 });

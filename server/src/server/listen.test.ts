@@ -20,10 +20,13 @@ import {
   chooseAlpn,
   type ClientHelloInfo,
   drainOn,
+  closeEarly,
+  H2_GOAWAY_WAIT_MS,
   Handle,
   type HostEntry,
   ILLEGAL_PARAMETER_ALERT,
   layered,
+  listenEarly,
   type Listeners,
   NO_APPLICATION_PROTOCOL_ALERT,
   type PemPair,
@@ -33,9 +36,11 @@ import {
   type ServeEnv,
   type SniTable,
   syncPorts,
+  takeInherited,
   type Tls,
 } from "./listen.ts";
 import { compose, routeTree } from "./compose.ts";
+import { MAX_STREAM_ID } from "./h2fields.ts";
 import { bounded, goaway, h2Connect, h2Events, h2Request, makeCert, parseClientHello } from "./listen-testing.ts";
 import { Watch } from "../core/watch.ts";
 
@@ -1418,6 +1423,54 @@ describe("HTTP/2 on the TLS listeners", () => {
     session.destroy();
   });
 
+  test("a drain first sends GOAWAY naming the highest stream id, so streams opened before the client reads it are served", async () => {
+    const { port, handle, served } = await start(peerApp(), tlsOf(tableOf([])));
+    const session = await h2Connect(port);
+    const lastStreams: number[] = [];
+    session.on("goaway", (_code: number, lastStream: number) => lastStreams.push(lastStream));
+    expect((await h2Request(session, "/peer")).status).toBe(200);
+    handle.drain(5000);
+    // The client opens these before it has read any GOAWAY. RFC 9113 §6.8: a server that names the last stream it
+    // took at once refuses them, and Node's and Bun's clients report them as failed.
+    const answers = await Promise.allSettled(Array.from({ length: 8 }, () => h2Request(session, "/peer")));
+    const got = answers.map((answer) => (answer.status === "fulfilled" ? answer.value.status : String(answer.reason)));
+    expect(got).toEqual(Array.from({ length: 8 }, () => 200));
+    // The client closes the connection once its streams have ended, and the drain goes on at once.
+    const answered = Date.now();
+    await bounded(served, "the drain");
+    expect(Date.now() - answered).toBeLessThan(H2_GOAWAY_WAIT_MS / 2);
+    expect(lastStreams[0]).toBe(MAX_STREAM_ID);
+    session.destroy();
+  });
+
+  test("the first GOAWAY goes between two of the server's frames; a client that keeps its connection open waits no longer than the bound", async () => {
+    const { port, handle, served } = await start(peerApp(), tlsOf(tableOf([])));
+    // Test helper only: the listener under test serves a self-signed certificate, so the client takes any.
+    const client = tls.connect({ host: "127.0.0.1", port, rejectUnauthorized: false, ALPNProtocols: ["h2"] });
+    client.on("error", () => {});
+    await bounded(new Promise((resolve) => client.once("secureConnect", resolve)), "the TLS handshake");
+    // The preface and empty SETTINGS, then nothing: an idle client that never closes.
+    client.write(Buffer.concat([Buffer.from("PRI * HTTP/2.0\r\n\r\nSM\r\n\r\n"), Buffer.from("000000040000000000", "hex")]));
+    let wire = Buffer.alloc(0);
+    client.on("data", (chunk: Buffer) => {
+      wire = Buffer.concat([wire, chunk]);
+    });
+    await Bun.sleep(100);
+    const before = wire.length;
+    const started = Date.now();
+    handle.drain(5000);
+    await bounded(served, "the drain");
+    const took = Date.now() - started;
+    expect(took).toBeGreaterThanOrEqual(H2_GOAWAY_WAIT_MS - 50);
+    expect(took).toBeLessThan(H2_GOAWAY_WAIT_MS + 500);
+    // What came after the drain began starts with the listener's GOAWAY naming the highest stream, at a frame boundary.
+    const after = wire.subarray(before);
+    expect(after.subarray(0, 9).toString("hex")).toBe("000008070000000000");
+    expect(after.readUInt32BE(9)).toBe(MAX_STREAM_ID);
+    expect(after.readUInt32BE(13)).toBe(0);
+    client.destroy();
+  });
+
   test("an event stream that never ends is cut once the grace has passed", async () => {
     const { port, handle, served } = await start(peerApp(), tlsOf(tableOf([])));
     const session = await h2Connect(port);
@@ -1701,5 +1754,95 @@ describe("HEAD answers", () => {
       handle.gracefulShutdown(1000);
       await bounded(served, "shutdown");
     }
+  });
+});
+
+describe("restart handover", () => {
+  test("a connection accepted while its ClientHello is in flight is still answered when the drain starts", async () => {
+    const resolver = tableOf([]);
+    const { port, handle, served } = await start(peerApp(), tlsOf(resolver));
+    // A relay that holds back the rest of the ClientHello until the drain has started.
+    const { promise: draining, resolve: drainStarted } = Promise.withResolvers<void>();
+    const { promise: split, resolve: helloSplit } = Promise.withResolvers<void>();
+    const relay = net.createServer((client) => {
+      const upstream = net.connect({ host: "127.0.0.1", port });
+      upstream.pipe(client);
+      let first = true;
+      client.on("data", (chunk: Buffer) => {
+        if (!first) {
+          upstream.write(chunk);
+          return;
+        }
+        first = false;
+        client.pause();
+        upstream.write(chunk.subarray(0, 20));
+        helloSplit();
+        void draining.then(async () => {
+          await Bun.sleep(50);
+          upstream.write(chunk.subarray(20));
+          client.resume();
+        });
+      });
+      client.on("error", () => upstream.destroy());
+      upstream.on("error", () => client.destroy());
+    });
+    await new Promise<void>((resolve) => relay.listen(0, "127.0.0.1", () => resolve()));
+    try {
+      const answer = httpsGet((relay.address() as net.AddressInfo).port, "/slow");
+      await bounded(split, "the first part of the hello");
+      await Bun.sleep(50);
+      handle.gracefulShutdown(5000);
+      drainStarted();
+      const got = await bounded(answer, "the answer");
+      expect(got.status).toBe(200);
+      expect(got.body).toBe("done");
+      await served;
+    } finally {
+      relay.close();
+    }
+  });
+
+  test("a port bound early keeps the connections that arrive before the listener starts, and serves them", async () => {
+    const port = await freePort();
+    const addr = SocketAddr.of("127.0.0.1", port);
+    await listenEarly(addr);
+    // The server boots; a client connects and sends its request meanwhile.
+    const early = httpsGet(port, "/slow");
+    await Bun.sleep(200);
+    const resolver = tableOf([]);
+    const handle = new Handle();
+    const served = serveOn(addr, peerApp(), { handle, tls: tlsOf(resolver) });
+    expect((await bounded(early, "the early request")).body).toBe("done");
+    handle.gracefulShutdown(1000);
+    await served;
+  });
+
+  test("a start that fails after the port was bound early frees the port; a busy port still fails the listener", async () => {
+    const port = await freePort();
+    const addr = SocketAddr.of("127.0.0.1", port);
+    await listenEarly(addr);
+    const waiting = net.connect({ host: "127.0.0.1", port });
+    const reset = new Promise<void>((resolve) => waiting.once("close", () => resolve()));
+    waiting.on("error", () => {});
+    await Bun.sleep(50);
+    closeEarly();
+    await bounded(reset, "the waiting connection to close");
+    // The port is free again: another server binds it, and the early bind then leaves it to the listener.
+    const other = net.createServer();
+    await new Promise<void>((resolve) => other.listen(port, "127.0.0.1", () => resolve()));
+    try {
+      await listenEarly(addr);
+      const failed = await serveOn(addr, peerApp(), { tls: tlsOf(tableOf([])) }).then(
+        () => "served",
+        (error: unknown) => String(error),
+      );
+      expect(failed).toContain("EADDRINUSE");
+    } finally {
+      other.close();
+    }
+  });
+
+  test("no socket is taken from systemd when it passed none for this process", () => {
+    expect(takeInherited(7443)).toBeUndefined();
   });
 });

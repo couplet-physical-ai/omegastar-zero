@@ -11,6 +11,7 @@ import { start as startPlatform } from "../modules/platform/index.ts";
 import { start as startProxmox } from "../modules/proxmox/index.ts";
 import { internalAddrs, start as startServices } from "../modules/services/index.ts";
 import {
+  adoptListenStore,
   hostnames,
   localAdmin,
   parseClientHello,
@@ -23,13 +24,17 @@ import { start as startSign } from "../modules/sign/index.ts";
 import { start as startTasks } from "../modules/tasks/index.ts";
 import { boot } from "./index.ts";
 import {
+  closeEarly,
+  closeUnclaimedSockets,
   drainOn,
   layered,
+  listenEarly,
   serveDomain,
   serveHostnames,
   serveInternal,
   serveOn,
   shutdownSignals,
+  storeListeners,
   type Tls,
 } from "./listen.ts";
 import { router } from "./router.ts";
@@ -112,6 +117,8 @@ export interface ServeOptions {
 /// on 443; each service host has its own port too.
 export async function serve(config: Config, configPath: string, options: ServeOptions = {}): Promise<void> {
   const listen = config.listen;
+  // The port first: while the server boots, connections wait instead of being refused.
+  await listenEarly(listen);
   let prepared: Prepared;
   let tls: Tls;
   try {
@@ -119,6 +126,7 @@ export async function serve(config: Config, configPath: string, options: ServeOp
     localAdmin.rotate(config.dataDir);
     tls = { resolver: prepared.serverConfig().resolver, parseClientHello };
   } catch (error) {
+    closeEarly();
     throw ServeError.setup(error);
   }
   const fingerprint = prepared.fingerprint();
@@ -128,6 +136,7 @@ export async function serve(config: Config, configPath: string, options: ServeOp
     try {
       signals = shutdownSignals();
     } catch (error) {
+      closeEarly();
       throw ServeError.signals(error);
     }
     trigger = signals.received;
@@ -148,6 +157,10 @@ export async function serve(config: Config, configPath: string, options: ServeOp
     } catch (error) {
       throw ServeError.setup(error);
     }
+    // systemd keeps the listening sockets across restarts once its drop-in is in place.
+    void adoptListenStore()
+      .then((ready) => (ready ? storeListeners() : undefined))
+      .catch((error: unknown) => log.warn("cannot keep the listening sockets", { error: errorChain(error) }));
     void Promise.resolve()
       .then(() => serveBouncer(state))
       .catch((error: unknown) => log.warn("the push bouncer failed", { error: errorChain(error) }));
@@ -173,6 +186,8 @@ export async function serve(config: Config, configPath: string, options: ServeOp
     void serveHostnames(setup.hostnames(), (service) => hostnames.portApp(setup, service), tls, stopping, { main: handle });
     let served: ServeError | undefined;
     try {
+      // Inherited sockets no listener took by now are for ports that went away.
+      setTimeout(() => void closeUnclaimedSockets(), 5_000).unref();
       await serveOn(listen, front, { tls, handle, upgradeHeaders });
     } catch (error) {
       served = ServeError.listen(listen, error);
@@ -184,6 +199,8 @@ export async function serve(config: Config, configPath: string, options: ServeOp
     signals?.remove();
     stopping.send(true);
     handle.shutdown();
+    // A start that failed before the listener took the port frees it.
+    closeEarly();
   }
 }
 
