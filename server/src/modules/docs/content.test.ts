@@ -172,9 +172,7 @@ const RUST: [path: string, body: string, status: number][] = [
   ["content", '{"content":1,"format":{}}', 400],
   ["content", '["markdown","x",3]', 422],
   ["content", '["markdown","x",3,true,"v",1]', 400],
-  // release notes: a body both malformed and mistyped answers 400 (not JSON) where Rust answered 422 (the type,
-  // seen before the syntax error).
-  ["content", '{"overwrite":1,"content": tru}', 400],
+  ["content", '{"overwrite":1,"content": tru}', 422],
   ["content", '{"content":1,"base_rev":18446744073709551616}', 422],
   ["content", '{"content":1,"base_rev":-0}', 422],
 ];
