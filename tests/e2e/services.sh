@@ -93,9 +93,21 @@ check "omzero modules remove keeps the data" modules remove hello
 expect "a removed module answers 404" 'tostring == "404"' "$(status_of "$ADMIN_KEY" GET /api/v1/hello/greetings)"
 check "install it again" modules install "$SERVICE_MANIFEST"
 expect "the greetings are still there" "[.items[] | select(.message | test(\"run $RUN\"))] | length == 1" "$(omz e2e-admin hello greetings-list)"
+# The module's chat account (hello@service.invalid), read as the admin through chat.request.
+service_chat_user() {
+  omz e2e-admin chat request --data '{"method": "GET", "path": "/api/v1/users/hello@service.invalid", "body": null}' 2>/dev/null || true
+}
+chat_on=$(omz e2e-admin chat info 2>/dev/null | jq -r '(.zulip_user_id // 0) > 0' 2>/dev/null || echo false)
+if [[ "$chat_on" == true ]]; then
+  expect "the module has a chat account" '.status == 200 and .body.user.is_active' "$(service_chat_user)"
+fi
 check "omzero modules remove --purge" modules remove hello --purge
 check "install it once more" modules install "$SERVICE_MANIFEST"
 expect "after a purge it starts empty" '.items == []' "$(omz e2e-admin hello greetings-list)"
+if [[ "$chat_on" == true ]]; then
+  # v0.2.5 left the purged module's Zulip account deactivated and could not make a new one ("Email is already in use").
+  expect "installed again after a purge, it has its chat account back" '.status == 200 and .body.user.is_active' "$(service_chat_user)"
+fi
 if [[ -z "${OMZ_E2E_KEEP_SERVICE:-}" ]]; then
   check "remove it for good" modules remove hello --purge
 fi
