@@ -299,7 +299,7 @@ async function priced(session: Session, doc: Doc): Promise<Doc> {
 async function create<T>(state: AppState, actor: Actor, shape: Shape<T>, doc: Doc): Promise<T> {
   const { kind, convert } = shape;
   return withSession(state, actor, async (session: Session) => {
-    const body = await priced(session, structuredClone(doc));
+    const body = await priced(session, doc);
     const made = await session.frappe.insert(kindDoctype(kind), json(body));
     return api.one(state, session, kind, made, convert);
   });
@@ -317,7 +317,7 @@ async function update<T>(
   return withSession(state, actor, async (session: Session) => {
     const current = await session.frappe.get(kindDoctype(kind), id);
     api.draft(kind, current);
-    const body = await priced(session, structuredClone(doc));
+    const body = await priced(session, doc);
     const changed = await session.frappe.update(kindDoctype(kind), id, json(body));
     return api.one(state, session, kind, changed, convert);
   });

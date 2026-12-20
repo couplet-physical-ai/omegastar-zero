@@ -415,7 +415,7 @@ export function activity(value: unknown, directory: Directory): Activity {
     kind: text(value, "type"),
     actor_id: directory.personAt(value, "userId"),
     body: body === null ? null : directory.toOmz(body),
-    data: data === undefined || data === null ? {} : structuredClone(data),
+    data: data === undefined || data === null ? {} : data,
     created_at: text(value, "createdAt"),
   };
 }
