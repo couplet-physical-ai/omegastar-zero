@@ -45,8 +45,6 @@ function hex(text: string): Uint8Array {
  * A Rust build recorded the results of these bodies for the server's `Json<Layout>`. It used axum 0.8.9, serde_json
  * 1.0.157 and serde_path_to_error 0.1.20. The tested type uses derived `Deserialize`.
  * Each result is the accepted layout or the refusal status. Rejection wording varies at runtime and is not compared.
- * Rows marked `v0.2.5: 422` are a mistyped element, a stray byte after a number, or a key without its value,
- * before a JSON syntax error. They now answer 400, an accepted difference listed in the release notes.
  */
 const RUST_LAYOUT_BODIES: [string | Uint8Array, string][] = [
   ["{\"pinned\":[\"chat\"]}", "OK {\"pinned\":[\"chat\"],\"more\":[]}"],
@@ -99,7 +97,7 @@ const RUST_LAYOUT_BODIES: [string | Uint8Array, string][] = [
   ["{\"pinned\":[],\"more\":[],\"pinned\":[]}", "422"],
   ["{\"more\":5}", "422"],
   ["{\"\\u0070inned\":[]}", "OK {\"pinned\":[],\"more\":[]}"],
-  ["{\"pinned\":[1,}", "400"], // v0.2.5: 422
+  ["{\"pinned\":[1,}", "422"],
   [hex("7b2270696e6e6564223a5b2261ff225d7d"), "400"],
   [hex("7b2270696e6e6564223a5b22eda080225d7d"), "400"],
   [hex("7b2270696e6e6564223a5bff5d7d"), "400"],
@@ -107,7 +105,7 @@ const RUST_LAYOUT_BODIES: [string | Uint8Array, string][] = [
   [hex("7b2278ff223a317d"), "400"],
   [hex("7b2270696e6e6564223a22c3227d"), "400"],
   [hex("7b2270696e6e6564223a5b5d2c226d6f7265223a5b22e282225d7d"), "400"],
-  [hex("35ff"), "400"], // v0.2.5: 422
+  [hex("35ff"), "422"],
   [hex("7b2270696e6e6564223a5b2261225d7dff"), "400"],
   ["{\"pinned\":[]}\u0000", "400"],
   ["", "400"],
@@ -119,7 +117,7 @@ const RUST_LAYOUT_BODIES: [string | Uint8Array, string][] = [
   [hex("22ff22"), "400"],
   ["{\"pinned\":[],\"more\":null}", "422"],
   ["{\"x\" :1}", "422"],
-  ["{\"x\"}", "400"], // v0.2.5: 422
+  ["{\"x\"}", "422"],
   ["{\"pinned\" []}", "400"],
   ["{\"pinned\":[\"a\"", "400"],
   ["{\"pinned\":[\"a\",}", "400"],
