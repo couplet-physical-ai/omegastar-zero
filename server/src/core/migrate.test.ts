@@ -290,9 +290,10 @@ describe("running migrations", () => {
         ["checksum", "bytea", "NO", null],
         ["execution_time", "bigint", "NO", null],
       ]);
+      // PostgreSQL 18 also lists each NOT NULL as a constraint (contype 'n'); the columns above already show them.
       const constraints = await sql.unsafe(
         `SELECT conname, pg_get_constraintdef(oid) AS def FROM pg_constraint
-         WHERE conrelid = 'omz._sqlx_migrations'::regclass ORDER BY conname`,
+         WHERE conrelid = 'omz._sqlx_migrations'::regclass AND contype <> 'n' ORDER BY conname`,
       );
       expect(constraints.map((c) => [c["conname"], c["def"]])).toEqual([
         ["_sqlx_migrations_pkey", "PRIMARY KEY (version)"],
