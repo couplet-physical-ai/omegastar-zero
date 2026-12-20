@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildNarrow, dmPeers, messageInView, parseSearch, viewKey, viewOfMessage } from "./narrow";
+import { SEARCH_PAGE, buildNarrow, dmPeers, messageInView, parseSearch, resultCount, viewKey, viewOfMessage } from "./narrow";
 import type { Message } from "./zulip";
 
 const lookup = {
@@ -117,5 +117,19 @@ describe("views", () => {
   it("finds the view of a message", () => {
     expect(viewOfMessage(msg({}), 8)).toEqual({ kind: "channel", streamId: 4 });
     expect(viewOfMessage(dm([8, 12]), 8)).toEqual({ kind: "dm", userIds: [12] });
+  });
+});
+
+describe("resultCount", () => {
+  it("says result for one and results for any other count", () => {
+    expect(resultCount(0)).toBe("0 results");
+    expect(resultCount(1)).toBe("1 result");
+    expect(resultCount(2)).toBe("2 results");
+    expect(resultCount(SEARCH_PAGE - 1)).toBe("99 results");
+  });
+
+  it("adds a plus when a full page came back", () => {
+    expect(resultCount(SEARCH_PAGE)).toBe("100+ results");
+    expect(resultCount(SEARCH_PAGE + 1)).toBe("100+ results");
   });
 });

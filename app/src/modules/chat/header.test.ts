@@ -28,3 +28,69 @@ describe("conversation header", () => {
     expect(rule(".chat-head-actions")).toMatch(/flex: none;/);
   });
 });
+
+/** The body of the top-level at-rule whose prelude is exactly `prelude`, nested rules included. */
+function block(prelude: string): string {
+  const start = css.indexOf(`\n${prelude} {`);
+  if (start < 0) throw new Error(`no block for ${prelude}`);
+  let depth = 0;
+  for (let i = css.indexOf("{", start); i < css.length; i += 1) {
+    if (css[i] === "{") depth += 1;
+    if (css[i] === "}") depth -= 1;
+    if (depth === 0) return css.slice(css.indexOf("{", start) + 1, i);
+  }
+  throw new Error(`unclosed block for ${prelude}`);
+}
+
+/** The declarations of `selector` inside `body`. */
+function inner(body: string, selector: string): string {
+  const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const match = new RegExp(`(?:^|\\n)\\s*${escaped}\\s*\\{([^}]*)\\}`).exec(body);
+  if (!match?.[1]) throw new Error(`no rule for ${selector}`);
+  return match[1];
+}
+
+// Measured at a 1014 px page: the chat is 764 px beside the app's sidebar,
+// and three columns (252 + 400 for the topic) left the conversation 112 px.
+// The layout switches on the chat's width, not the window's.
+describe("chat columns", () => {
+  it("makes the chat's box a size container named chat", () => {
+    expect(rule(".content:has(> .chat)")).toMatch(/container: chat \/ inline-size;/);
+  });
+
+  it("lays the topic over the conversation when list, conversation and topic do not fit", () => {
+    const narrow = block("@container chat (max-width: 1011px)");
+    expect(inner(narrow, ".chat.with-thread")).toMatch(/grid-template-columns: 252px minmax\(0, 1fr\);/);
+    const thread = inner(narrow, ".chat-thread");
+    expect(thread).toMatch(/position: absolute;/);
+    expect(thread).toMatch(/inset: 0 0 0 auto;/);
+    expect(thread).toMatch(/width: min\(400px, 100%\);/);
+    expect(thread).toMatch(/background: var\(--surface\);/);
+  });
+
+  it("keeps the three columns only while the conversation gets 360 px", () => {
+    const at = Number(/@container chat \(max-width: (\d+)px\) \{\n {2}\.chat\.with-thread/.exec(css)?.[1]);
+    expect(at + 1).toBe(252 + 360 + 400);
+    expect(rule(".chat.with-thread")).toMatch(/grid-template-columns: 252px minmax\(0, 1fr\) minmax\(320px, 400px\);/);
+  });
+
+  it("uses the narrow-window layout by the chat's width, a 764 px chat included", () => {
+    const narrow = block("@container chat (max-width: 900px)");
+    expect(inner(narrow, ".chat,\n  .chat.with-thread")).toMatch(/grid-template-columns: 200px minmax\(0, 1fr\);/);
+    expect(inner(narrow, ".chat-hint")).toMatch(/display: none;/);
+  });
+
+  it("keeps the window rule for phones as it was", () => {
+    const phone = block("@media (max-width: 900px)");
+    expect(inner(phone, ".chat-thread")).toMatch(/position: absolute;/);
+    expect(inner(phone, ".chat,\n  .chat.with-thread")).toMatch(/grid-template-columns: 200px minmax\(0, 1fr\);/);
+  });
+});
+
+describe("composer toolbar", () => {
+  it("wraps its tools inside the conversation instead of painting them over the topic", () => {
+    expect(rule(".chat-composer-bar")).toMatch(/flex-wrap: wrap;/);
+    expect(rule(".chat-composer-tools")).toMatch(/flex-wrap: wrap;/);
+    expect(rule(".chat-composer-tools")).toMatch(/min-width: 0;/);
+  });
+});

@@ -18,6 +18,15 @@ export interface SearchLookup {
   userId(name: string): number | undefined;
 }
 
+/** How many messages one search asks for; a full page means there may be more. */
+export const SEARCH_PAGE = 100;
+
+/** The search header's count: "1 result", "12 results", "100+ results" when a full page came back. */
+export function resultCount(count: number): string {
+  if (count >= SEARCH_PAGE) return `${SEARCH_PAGE}+ results`;
+  return count === 1 ? "1 result" : `${count} results`;
+}
+
 const unquote = (text: string) => text.replace(/^"|"$/g, "");
 
 const HAS = new Set(["link", "image", "attachment", "reaction"]);

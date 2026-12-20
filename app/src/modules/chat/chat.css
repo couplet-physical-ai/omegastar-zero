@@ -3,6 +3,8 @@
 .content:has(> .chat) {
   padding: 0;
   overflow: hidden;
+  /* the chat lays out by its own width, which the app's sidebar keeps well under the window's */
+  container: chat / inline-size;
 }
 
 .chat {
@@ -1130,15 +1132,19 @@
 
 .chat-composer-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   padding: 2px var(--s-1) var(--s-1);
 }
 
+/* a narrow conversation wraps its tools onto a second line instead of painting them past its edge */
 .chat-composer-tools {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 1px;
+  min-width: 0;
 }
 
 .chat-sep {
@@ -1553,6 +1559,33 @@ span.chat-browse-main {
   .chat-head-title .chat-head-desc,
   .chat-head-label,
   .chat-members {
+    display: none;
+  }
+}
+
+/* list (252) + a readable conversation (360) + the topic panel (400) need 1012 px of chat; below that the topic lies over the conversation */
+@container chat (max-width: 1011px) {
+  .chat.with-thread {
+    grid-template-columns: 252px minmax(0, 1fr);
+  }
+
+  .chat-thread {
+    position: absolute;
+    inset: 0 0 0 auto;
+    z-index: 5;
+    width: min(400px, 100%);
+    background: var(--surface);
+  }
+}
+
+/* the narrow-window layout below, switched on the chat's own width */
+@container chat (max-width: 900px) {
+  .chat,
+  .chat.with-thread {
+    grid-template-columns: 200px minmax(0, 1fr);
+  }
+
+  .chat-hint {
     display: none;
   }
 }

@@ -6,7 +6,7 @@ import { ArchiveChannel, ArchivedChannels, ChannelBrowser, ConfirmDelete, NewCha
 import { type EmojiCatalog, QUICK, loadCatalog } from "./emoji";
 import type { MessageActions } from "./MessageItem";
 import { MessageList } from "./MessageList";
-import { type View, buildNarrow, viewKey, viewOfMessage } from "./narrow";
+import { SEARCH_PAGE, type View, buildNarrow, resultCount, viewKey, viewOfMessage } from "./narrow";
 import { Avatar, EmojiGlyph, Icon, formatDay, formatTime, usePhone } from "./parts";
 import { EditProfile, ProfilePopover } from "./Profile";
 import { RenderedHtml } from "./Rendered";
@@ -523,7 +523,7 @@ function SearchPane({
     zulip
       .get<{ messages: Message[] }>("/messages", {
         anchor: "newest",
-        num_before: 100,
+        num_before: SEARCH_PAGE,
         num_after: 0,
         narrow: buildNarrow({ kind: "search", query }, lookup),
         apply_markdown: true,
@@ -543,7 +543,7 @@ function SearchPane({
           <h2>
             <Icon name="search" /> Search
           </h2>
-          <span className="chat-head-desc chat-muted">“{query}”{results ? ` · ${results.length}${results.length === 100 ? "+" : ""} results` : ""}</span>
+          <span className="chat-head-desc chat-muted">“{query}”{results ? ` · ${resultCount(results.length)}` : ""}</span>
         </div>
       </header>
       <div className="chat-search-results">
