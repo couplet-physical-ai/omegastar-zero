@@ -52,15 +52,13 @@ describe("pairing", () => {
 });
 
 // Captured Rust results for `PairingCode::from_str` (base64 0.22 `URL_SAFE_NO_PAD`, serde_json 1.0.157).
-// Accepted EDGE: serde_json skipped an ignored field without checking it. Core's reader refuses a lone surrogate,
-// invalid UTF-8, `1e999` or deep nesting inside one, so those codes are `pairing_json` now.
 // Each input maps to a decoded code with `urls()` and `encode()`, or to an error variant.
 type Decoded = { version: number; hosts: string[]; port: number; token: string; fingerprint: string; urls: string[]; encode: string };
 const GOLDEN: [string, Decoded | string][] = [
-  ["OMZ1-eyJ2IjoxLCJoIjpbImEiXSwicCI6MSwidCI6IngiLCJmIjoieSIsInoiOiJcdWQ4MDAifQ", "pairing_json"],
+  ["OMZ1-eyJ2IjoxLCJoIjpbImEiXSwicCI6MSwidCI6IngiLCJmIjoieSIsInoiOiJcdWQ4MDAifQ", {"version": 1, "hosts": ["a"], "port": 1, "token": "x", "fingerprint": "y", "urls": ["https://a:1"], "encode": "OMZ1-eyJ2IjoxLCJoIjpbImEiXSwicCI6MSwidCI6IngiLCJmIjoieSJ9"}],
   ["OMZ1-eyJ2IjoxLCJoIjpbImEiXSwicCI6MSwidCI6Ilx1ZDgwMCIsImYiOiJ5In0", "pairing_json"],
   ["OMZ1-eyJ2IjoxLCJoIjpbImEiXSwicCI6MSwidCI6IngiLCJmIjoieSIsIlx1ZDgwMCI6MX0", "pairing_json"],
-  ["OMZ1-eyJ2IjoxLCJoIjpbImEiXSwicCI6MSwidCI6IngiLCJmIjoieSIsInoiOlsiXHVkODAwIix7Ilx1ZGMwMCI6Mn1dfQ", "pairing_json"],
+  ["OMZ1-eyJ2IjoxLCJoIjpbImEiXSwicCI6MSwidCI6IngiLCJmIjoieSIsInoiOlsiXHVkODAwIix7Ilx1ZGMwMCI6Mn1dfQ", {"version": 1, "hosts": ["a"], "port": 1, "token": "x", "fingerprint": "y", "urls": ["https://a:1"], "encode": "OMZ1-eyJ2IjoxLCJoIjpbImEiXSwicCI6MSwidCI6IngiLCJmIjoieSJ9"}],
   ["OMZ1-eyJ2IjoxLCJoIjpbImEiXSwicCI6MSwidCI6IngiLCJmIjoieSIsInoiOiJhCWIifQ", "pairing_json"],
   ["OMZ1-WzEsWyJhIl0sNzQ0MywieCIsInkiXQ", {"version": 1, "hosts": ["a"], "port": 7443, "token": "x", "fingerprint": "y", "urls": ["https://a:7443"], "encode": "OMZ1-eyJ2IjoxLCJoIjpbImEiXSwicCI6NzQ0MywidCI6IngiLCJmIjoieSJ9"}],
   ["OMZ1-WzEsWyJhIl0sNzQ0MywieCIsInkiLDVd", "pairing_json"],
@@ -71,7 +69,7 @@ const GOLDEN: [string, Decoded | string][] = [
   ["OMZ1-eyJ2IjoxLCJoIjpbImEiXSwicCI6NjU1MzYsInQiOiJ4IiwiZiI6InkifQ", "pairing_json"],
   ["OMZ1-eyJ2Ijo0Mjk0OTY3Mjk1LCJoIjpbImEiXSwicCI6MCwidCI6IngiLCJmIjoieSJ9", "pairing_version"],
   ["OMZ1-eyJ2Ijo0Mjk0OTY3Mjk2LCJoIjpbImEiXSwicCI6MCwidCI6IngiLCJmIjoieSJ9", "pairing_json"],
-  ["OMZ1-eyJ2IjoxLCJoIjpbImEiXSwicCI6MSwidCI6IngiLCJmIjoieSIsInoiOjFlOTk5fQ", "pairing_json"],
+  ["OMZ1-eyJ2IjoxLCJoIjpbImEiXSwicCI6MSwidCI6IngiLCJmIjoieSIsInoiOjFlOTk5fQ", {"version": 1, "hosts": ["a"], "port": 1, "token": "x", "fingerprint": "y", "urls": ["https://a:1"], "encode": "OMZ1-eyJ2IjoxLCJoIjpbImEiXSwicCI6MSwidCI6IngiLCJmIjoieSJ9"}],
   ["OMZ1-eyJ2IjoxLCJoIjpbImEiXSwicCI6MSwidCI6IngiLCJmIjoieSIsInoiOjAxfQ", "pairing_json"],
   ["OMZ1-eyJ2IjoxLCJoIjpbImEiXSwicCI6MCwidCI6IngiLCJmIjoieSJ9eA", "pairing_json"],
   ["OMZ1-eyJ2IjoxLCJoIjpbImEiXSwicCI6MSwidCI6IngifQ", "pairing_json"],
@@ -187,11 +185,11 @@ const JSON_TABLE: [string | Buffer, { ok: [number, string[], number, string, str
   ["{\"h\":[\"a\"],\"p\":1,\"t\":\"x\",\"f\":\"y\"}", "pairing_json"],
   ["{\"v\":1,\"v\":1,\"h\":[\"a\"],\"p\":1,\"t\":\"x\",\"f\":\"y\"}", "pairing_json"],
   ["{\"v\":\"x\",\"v\":1,\"h\":[\"a\"],\"p\":1,\"t\":\"x\",\"f\":\"y\"}", "pairing_json"],
-  ["{\"v\":1,\"h\":[\"a\"],\"p\":1,\"t\":\"x\",\"f\":\"y\",\"z\":\"\\ud800\"}", "pairing_json"],
-  ["{\"v\":1,\"h\":[\"a\"],\"p\":1,\"t\":\"x\",\"f\":\"y\",\"z\":1e999}", "pairing_json"],
+  ["{\"v\":1,\"h\":[\"a\"],\"p\":1,\"t\":\"x\",\"f\":\"y\",\"z\":\"\\ud800\"}", { ok: [1,["a"],1,"x","y"] }],
+  ["{\"v\":1,\"h\":[\"a\"],\"p\":1,\"t\":\"x\",\"f\":\"y\",\"z\":1e999}", { ok: [1,["a"],1,"x","y"] }],
   ["{\"v\":1,\"h\":[\"a\"],\"p\":1,\"t\":\"x\",\"f\":\"y\",\"z\":01}", "pairing_json"],
-  ["{\"v\":1,\"h\":[\"a\"],\"p\":1,\"t\":\"x\",\"f\":\"y\",\"z\":" + NEST + "}", "pairing_json"],
-  ["{\"v\":1,\"h\":[\"a\"],\"p\":1,\"t\":\"x\",\"f\":\"y\",\"z\":{\"\\ud800\":1}}", "pairing_json"],
+  ["{\"v\":1,\"h\":[\"a\"],\"p\":1,\"t\":\"x\",\"f\":\"y\",\"z\":" + NEST + "}", { ok: [1,["a"],1,"x","y"] }],
+  ["{\"v\":1,\"h\":[\"a\"],\"p\":1,\"t\":\"x\",\"f\":\"y\",\"z\":{\"\\ud800\":1}}", { ok: [1,["a"],1,"x","y"] }],
   ["{\"v\":1,\"h\":[\"a\"],\"p\":1,\"t\":\"x\",\"f\":\"y\",\"\\ud800\":1}", "pairing_json"],
   ["{\"v\":1,\"h\":[\"a\"],\"p\":1,\"t\":\"x\",\"f\":\"y\"} x", "pairing_json"],
   ["{\"v\":1,\"h\":[\"a\"],\"p\":1,\"t\":\"x\",\"f\":\"y\"},", "pairing_json"],
@@ -199,7 +197,7 @@ const JSON_TABLE: [string | Buffer, { ok: [number, string[], number, string, str
   ["{\"v\":1,\"h\":[\"a\"],\"p\":1,\"t\":\"x\",\"f\":\"y\"", "pairing_json"],
   [hex("efbbbf7b2276223a312c2268223a5b2261225d2c2270223a312c2274223a2278222c2266223a2279227d"), "pairing_json"],
   [hex("7b2276223a312c2268223a5b2261225d2c2270223a312c2274223a22ff222c2266223a2279227d"), "pairing_json"],
-  [hex("7b2276223a312c2268223a5b2261225d2c2270223a312c2274223a2278222c2266223a2279222c227a223a22ff227d"), "pairing_json"],
+  [hex("7b2276223a312c2268223a5b2261225d2c2270223a312c2274223a2278222c2266223a2279222c227a223a22ff227d"), { ok: [1,["a"],1,"x","y"] }],
   [hex("7b2276223a312c2268223a5b22c3225d2c2270223a312c2274223a2278222c2266223a2279227d"), "pairing_json"],
   ["{\"v\":1,\"h\":[\"a\"],\"p\":1,\"t\":\"x\",\"f\":\"y\",\"z\":tru}", "pairing_json"],
   ["{\"v\":1,\"h\":[\"a\"],\"p\":1,\"t\":\"x\",\"f\":\"y\",\"z\":nul}", "pairing_json"],

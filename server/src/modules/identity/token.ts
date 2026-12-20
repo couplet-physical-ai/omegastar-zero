@@ -2,12 +2,12 @@
 
 import { createHash } from "node:crypto";
 
-import { decodeJwt } from "jose";
+import { base64url, decodeJwt } from "jose";
 
 import { z } from "zod";
 
 import {
-  deserializeValue,
+  deserializeJson,
   logger,
   OmzError,
   serde,
@@ -144,16 +144,19 @@ function invalid(message: string): OmzError {
 }
 
 /// The claims of a JWT, without checking the signature: only for tokens fetched from Keycloak itself.
-/// jose's `decodeJwt` splits and decodes the token; the payload must hold `sub` as a UUID (`Claims`).
+/// jose's `decodeJwt` splits and decodes the token, and refuses a payload that is not a UTF-8 JSON object.
+/// Core's reader then reads the payload bytes as serde_json did (`Claims`, with `sub` a UUID).
+/// It refuses a byte order mark, a second `sub` and a lone surrogate in a key, as v0.2.5 did.
 export function claims(jwt: string): Claims {
-  let payload: unknown;
+  let payload: Uint8Array;
   try {
-    payload = decodeJwt(jwt);
+    decodeJwt(jwt);
+    payload = base64url.decode(jwt.split(".")[1] ?? "");
   } catch (error) {
     throw invalid(`Keycloak returned a malformed token: ${error instanceof Error ? error.message : String(error)}`);
   }
   try {
-    return { sub: deserializeValue(payload, ClaimsSchema).sub };
+    return { sub: deserializeJson(payload, ClaimsSchema).sub };
   } catch (error) {
     if (error instanceof SerdeError) throw invalid(`Keycloak token claims are unreadable: ${error.message}`);
     throw error;

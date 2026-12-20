@@ -280,12 +280,12 @@ function pathOf(target: string): string {
 
 // Upstream
 
-/// WHATWG `URL` parses the base URL; Rust used `http::Uri`.
-/// U-1..U-3 cover their differences: `http:///vault` becomes host `vault`, host case is lowered, and user info is dropped.
-/// A port above 65535 becomes a `Uri` error here.
+/// WHATWG `URL` parses the base URL; the authority stays as `vault.url` wrote it, as with Rust's `http::Uri`.
+/// `http:///vault` is refused as an invalid URI.
+/// A user name or a port above 65535 stays in the authority, and connecting to it fails.
 export class Upstream {
   constructor(
-    /// `host` or `host:port` as `vault.url` wrote the port (kept when it is the default): `Host` and the messages.
+    /// The authority as `vault.url` wrote it, port and case kept: `Host` and the messages.
     readonly authority: string,
     /// Where to connect (an IPv6 address without brackets).
     readonly host: string,
@@ -293,6 +293,8 @@ export class Upstream {
     /// Rust's `TcpStream::connect(authority)` uses no default port, so the connection fails.
     readonly port: number | undefined,
     readonly basePath: string,
+    /// A user name or a port above 65535: Rust's `TcpStream::connect(authority)` could not use the authority.
+    readonly unconnectable = false,
   ) {}
 
   /// An unset `vault.url` is `NotConfigured`. An unparsable value is `Uri`.
@@ -300,9 +302,15 @@ export class Upstream {
   /// The query is ignored, and trailing slashes are removed from the URL path.
   static parse(url: string | undefined): Upstream {
     if (url === undefined) throw ProxyError.notConfigured();
+    // The authority as written, between `://` and the path. `http::Uri` refused an empty one.
+    const written = /^[A-Za-z][A-Za-z0-9+.-]*:\/\/([^/?#]*)/.exec(url)?.[1];
+    if (written === "") throw ProxyError.uri(new Error("invalid uri"));
+    const writtenPort = written === undefined ? undefined : /:([0-9]+)$/.exec(written)?.[1];
+    const bigPort = writtenPort !== undefined && Number(writtenPort) > 65535;
     let parsed: URL;
     try {
-      parsed = new URL(url);
+      // `URL` refuses a port above 65535, so it reads the host without it.
+      parsed = new URL(bigPort ? url.replace(`${written}`, (written as string).slice(0, -writtenPort.length - 1)) : url);
     } catch (error) {
       // `http::Uri` took a bare path or `host:port` (not `http://` then: `BadUpstream`) and refused the rest.
       if (url !== "" && !url.includes("://")) throw ProxyError.badUpstream(url);
@@ -310,10 +318,11 @@ export class Upstream {
     }
     if (parsed.protocol !== "http:" || parsed.host === "") throw ProxyError.badUpstream(url);
     // `URL` drops a default port; `http::Uri` kept the one written, and none when none was.
-    const port = parsed.port || /^[^:]*:\/\/[^/?#]*:([0-9]+)(?:[/?#]|$)/.exec(url)?.[1];
-    const authority = port === undefined ? parsed.hostname : `${parsed.hostname}:${port}`;
+    const port = bigPort ? undefined : parsed.port || writtenPort;
     const host = parsed.hostname.replace(/^\[(.*)\]$/, "$1");
-    return new Upstream(authority, host, port === undefined ? undefined : Number(port), parsed.pathname.replace(/\/+$/, ""));
+    const unconnectable = bigPort || (written ?? "").includes("@");
+    const basePath = parsed.pathname.replace(/\/+$/, "");
+    return new Upstream(written ?? parsed.host, host, port === undefined ? undefined : Number(port), basePath, unconnectable);
   }
 
   /// Builds the upstream target from the `/vault` request path and its query.
@@ -689,7 +698,7 @@ export async function forward(state: AppState, c: Context<OmzEnv>, uri: string, 
   const headers = upstreamHeaders(request.headers, publicHost(request), caller, upstream.authority);
   const target = upstream.target(uri);
   const { authority, host, port } = upstream;
-  if (port === undefined) throw ProxyError.connect(authority, new Error("invalid socket address"));
+  if (port === undefined || upstream.unconnectable) throw ProxyError.connect(authority, new Error("invalid socket address"));
   const downstream = isUpgrade(request.headers);
   // Bun negotiates the caller's extensions itself and the tunnel relays plain frames, so Vaultwarden is offered
   // none (hyper spliced bytes and left that negotiation to the two ends).

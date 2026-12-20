@@ -215,17 +215,13 @@ const CLAIMS_TABLE: [string | Buffer, string][] = [
 ];
 
 /// The Rust oracle (`serde_json` 1.0.157, `uuid` 1.29.3) read or refused each payload.
-/// jose's `decodeJwt` with core serde matches those results, except for the cases below.
-/// Keycloak never writes these unusual payloads; record the differences in release notes.
-/// `JSON.parse` accepts duplicate `sub` keys, a BOM, and a lone surrogate in a key.
-/// jose rejects a top-level array and invalid UTF-8 in another string because it expects a UTF-8 JSON object.
+/// jose's `decodeJwt` and core's reader give the same results, except for the cases below.
+/// jose refuses a top-level array and invalid UTF-8 in another string, because it expects a UTF-8 JSON object.
+/// v0.2.5 read both; v0.3.0 keeps refusing them.
 /// Byte payloads use their hexadecimal encoding as keys.
 const JOSE_DIFFERS = new Map<string, string>([
-  [`{"sub":"${SUB}","sub":"${SUB}"}`, SUB],
   [`["${SUB}"]`, REFUSED],
-  ["efbbbf7b22737562223a2231323365343536372d653839622d313264332d613435362d343236363134313734303030227d", SUB],
   ["7b2278223a22fffe222c22737562223a2231323365343536372d653839622d313264332d613435362d343236363134313734303030227d", REFUSED],
-  [`{"\\ud800":1,"sub":"${SUB}"}`, SUB],
 ]);
 
 test("claims_read_payloads_as_serde_json", () => {

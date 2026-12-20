@@ -84,8 +84,7 @@ describe("port", () => {
       [decoded(utf8('{"id":"u","email":"u@example.com"}')), "err data"],
       [decoded(utf8('["u","u@example.com","x",1]')), "[1,true,[]]"],
       [decoded(new Uint8Array([0xef, 0xbb, 0xbf, ...utf8('{"id":"u","email":"u","_status":0}')])), "err syntax"],
-      // Invalid UTF-8 inside an ignored field: serde_json skipped it; core's reader refuses it (accepted EDGE).
-      [decoded(new Uint8Array([...utf8('{"id":"u","email":"u","x":"'), 0xff, ...utf8('","_status":0}')])), "err syntax"],
+      [decoded(new Uint8Array([...utf8('{"id":"u","email":"u","x":"'), 0xff, ...utf8('","_status":0}')])), "[0,true,[]]"],
       [decoded(new Uint8Array([...utf8('{"id":"u","email":"u'), 0xff, ...utf8('","_status":0}')])), "err syntax"],
     ];
     for (const [user, expected] of cases) expect(shown(user)).toBe(expected);

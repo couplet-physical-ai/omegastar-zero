@@ -644,6 +644,10 @@ describe("tests", () => {
       [undefined, 503, "vault_not_configured"],
       ["https://vault.example.com/vault", 503, "vault_not_configured"],
       [`http://127.0.0.1:${closed}/vault`, 502, "vault_unreachable"],
+      // `TcpStream::connect` could not use an authority with a user name or a port above 65535.
+      [`http://user@127.0.0.1:${closed}/vault`, 502, "vault_unreachable"],
+      ["http://127.0.0.1:99999/vault", 502, "vault_unreachable"],
+      ["http:///vault", 400, "bad_vault_request"],
     ];
     for (const [url, status, code] of cases) {
       const proxied = await serve(state(url), false);
@@ -1080,15 +1084,14 @@ describe("port", () => {
     expect(parsedUpstream("https://vault.example.com/vault")).toBe("BadUpstream");
     expect(parsedUpstream("localhost:8080")).toBe("BadUpstream");
     expect(parsedUpstream("/vault")).toBe("BadUpstream");
-    // EDGE U-1: `URL` reads `http:///vault` as host `vault` (`http::Uri` refused it: `Uri`).
-    expect(parsedUpstream("http:///vault")).toEqual(["vault", ""]);
+    expect(parsedUpstream("http:///vault")).toBe("Uri");
     expect(parsedUpstream("http://a b/vault")).toBe("Uri");
     expect(parsedUpstream("")).toBe("Uri");
-    // EDGE U-2: the host in lower case (`http::Uri` kept `Vault:8080`); the scheme's case never mattered.
-    expect(parsedUpstream("HTTP://Vault:8080")).toEqual(["vault:8080", ""]);
-    // EDGE U-3: a user name is dropped and a port above 65535 refused (Rust kept both and could not connect).
-    expect(parsedUpstream("http://user@h:1/")).toEqual(["h:1", ""]);
-    expect(parsedUpstream("http://h:99999/")).toBe("Uri");
+    // The authority as written; the scheme's case never mattered.
+    expect(parsedUpstream("HTTP://Vault:8080")).toEqual(["Vault:8080", ""]);
+    // A user name and a port above 65535 stay; connecting to them fails (`vault_unreachable`).
+    expect(parsedUpstream("http://user@h:1/")).toEqual(["user@h:1", ""]);
+    expect(parsedUpstream("http://h:99999/")).toEqual(["h:99999", ""]);
     expect(parsedUpstream("http://127.0.0.1:8222/vault/?x=1")).toEqual(["127.0.0.1:8222", "/vault"]);
     // The port as written, the default one too, and none when none was written.
     expect(parsedUpstream("http://[::1]:80//")).toEqual(["[::1]:80", ""]);
@@ -1143,20 +1146,19 @@ describe("port", () => {
     const accented = Actor.user({ id: NIL_UUID, email: "\u00e0da@example.com", roles: [] });
     expect(mayRegister(accented, utf8('{"email":"\u00c0da@example.com"}'))).toBe(false);
     expect(mayRegister(accented, utf8('{"email":"\u00e0DA@example.com"}'))).toBe(true);
-    // Based on a probe of `serde_json::from_slice::<RegisterBody>` on serde_json 1.0.157.
+    // A probe of `serde_json::from_slice::<RegisterBody>` on serde_json 1.0.157.
+    // Ignored fields are skipped without validation, including bad UTF-8 or lone surrogates at any depth.
     // The email field must be valid. Trailing whitespace is accepted.
     // A second top-level value and a byte order mark are rejected.
-    // serde_json skipped ignored fields without checking them. Core's reader now refuses bad UTF-8, a lone
-    // surrogate or nesting of 128 or more inside an ignored field (accepted EDGE); the registration is refused.
     const bytes = (...parts: (string | number)[]) =>
       new Uint8Array(parts.flatMap((part) => (typeof part === "number" ? [part] : [...utf8(part)])));
     const deep = `${"[".repeat(200)}${"]".repeat(200)}`;
     const register: [Uint8Array, boolean][] = [
-      [bytes('{"email":"ada@example.com","x":"', 0xff, '"}'), false],
+      [bytes('{"email":"ada@example.com","x":"', 0xff, '"}'), true],
       [bytes('{"email":"ada@example.com', 0xff, '"}'), false],
-      [utf8('{"email":"ada@example.com","x":"\\ud800"}'), false],
+      [utf8('{"email":"ada@example.com","x":"\\ud800"}'), true],
       [utf8('{"email":"ada@example.com\\ud800"}'), false],
-      [utf8(`{"email":"ada@example.com","x":${deep}}`), false],
+      [utf8(`{"email":"ada@example.com","x":${deep}}`), true],
       [utf8('{"email":"ada@example.com"} \n'), true],
       [utf8('{"x":[{"email":"b"}],"email":"ada@example.com"}'), true],
       [utf8('{"Email":"ada@example.com"}'), false],
@@ -1613,8 +1615,7 @@ describe("port", () => {
   });
 
   test("a_vault_frame_that_breaks_the_protocol_fails_the_tunnel", async () => {
-    // EDGE W-1: ws's Receiver reads Vaultwarden's frames, so a masked one (a server never masks) fails the tunnel
-    // with 1002 to both ends. The Rust splice passed it on, and the caller's own WebSocket failed on it.
+    // A masked frame from Vaultwarden (a server never masks) is refused: the tunnel fails with 1002 to both ends.
     let after = Buffer.alloc(0);
     let closed = false;
     const listener = net.createServer((socket) => {
