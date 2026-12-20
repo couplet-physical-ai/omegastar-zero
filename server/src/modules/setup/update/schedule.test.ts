@@ -118,7 +118,7 @@ describe("update schedule", () => {
   test("a job whose update unit stopped is ended, recorded and frees apply", async () => {
     const made = await fixtureWithDb([]);
     if (made === undefined) return;
-    const [fx] = made;
+    const [fx, db] = made;
     const bin = mkdtempSync(join(tmpdir(), "omz-systemctl-"));
     const path = process.env["PATH"];
     try {
@@ -153,6 +153,7 @@ describe("update schedule", () => {
       process.env["PATH"] = path;
       rmSync(bin, { recursive: true, force: true });
       await fx.cleanup();
+      await db.drop();
     }
   }, 20_000);
 });

@@ -232,6 +232,12 @@ export async function fixtureWithDb(done: readonly StepId[]): Promise<[Fixture, 
     return undefined;
   }
   const fx = fixture(done);
-  await fx.setup.app().attachDb(await db.connect());
+  try {
+    await fx.setup.app().attachDb(await db.connect());
+  } catch (error) {
+    await fx.cleanup();
+    await db.drop();
+    throw error;
+  }
   return [fx, db];
 }

@@ -514,32 +514,35 @@ describe("hostnames", () => {
     const found = await fixtureWithDb([]);
     if (found === undefined) return;
     const [fx, db] = found;
-    const app = fx.setup.app();
-    expect(await list(app)).toEqual([]);
-    const [wiki] = await put(app, hostname("wiki", "wiki", undefined));
-    const [erp, all] = await put(app, hostname("erp", "erp", undefined));
-    expect([wiki.port, erp.port]).toEqual([7446, 7447]);
-    expect(all.map((e) => e.service)).toEqual(["erp", "wiki"]);
-    const [moved] = await put(app, hostname("erp", "books", undefined));
-    expect([moved.port, moved.prefix]).toEqual([7447, "books"]);
-    const taken = await rejected(() => put(app, hostname("crm", "books", undefined)));
-    expect(code(taken)).toBe("hostname_taken");
-    expect((await list(app)).length).toBe(2);
-    const [removed, rest] = await del(app, "erp");
-    expect(removed).toBe(true);
-    expect(rest).toEqual([wiki]);
-    const [again] = await del(app, "erp");
-    expect(again).toBe(false);
-    expect(await list(app)).toEqual([wiki]);
-    const crm = await register(app, hostname("crm", "crm", 1024));
-    expect(crm.port).toBe(1024);
-    expect(await unregister(app, "crm")).toBe(true);
-    expect(await unregister(app, "crm")).toBe(false);
-    expect(fx.setup.hostnames().entries()).toEqual([]);
-    await loadHostnames(fx.setup);
-    expect(fx.setup.hostnames().entries()).toEqual([wiki]);
-    await app.db().close();
-    await db.drop();
+    try {
+      const app = fx.setup.app();
+      expect(await list(app)).toEqual([]);
+      const [wiki] = await put(app, hostname("wiki", "wiki", undefined));
+      const [erp, all] = await put(app, hostname("erp", "erp", undefined));
+      expect([wiki.port, erp.port]).toEqual([7446, 7447]);
+      expect(all.map((e) => e.service)).toEqual(["erp", "wiki"]);
+      const [moved] = await put(app, hostname("erp", "books", undefined));
+      expect([moved.port, moved.prefix]).toEqual([7447, "books"]);
+      const taken = await rejected(() => put(app, hostname("crm", "books", undefined)));
+      expect(code(taken)).toBe("hostname_taken");
+      expect((await list(app)).length).toBe(2);
+      const [removed, rest] = await del(app, "erp");
+      expect(removed).toBe(true);
+      expect(rest).toEqual([wiki]);
+      const [again] = await del(app, "erp");
+      expect(again).toBe(false);
+      expect(await list(app)).toEqual([wiki]);
+      const crm = await register(app, hostname("crm", "crm", 1024));
+      expect(crm.port).toBe(1024);
+      expect(await unregister(app, "crm")).toBe(true);
+      expect(await unregister(app, "crm")).toBe(false);
+      expect(fx.setup.hostnames().entries()).toEqual([]);
+      await loadHostnames(fx.setup);
+      expect(fx.setup.hostnames().entries()).toEqual([wiki]);
+    } finally {
+      await fx.cleanup();
+      await db.drop();
+    }
   });
 
   // `settings::get::<Vec<Entry>>` reads with `serde_json::from_value`.
@@ -577,37 +580,40 @@ describe("hostnames", () => {
     const found = await fixtureWithDb([]);
     if (found === undefined) return;
     const [fx, db] = found;
-    const app = fx.setup.app();
-    const store = (text: string) =>
-      app
-        .db()
-        .sql.unsafe(
-          "INSERT INTO omz.settings (key, value) VALUES ($1, $2::text::jsonb) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
-          [SETTING, text],
-        );
-    await store('[{"service":"erp","prefix":"erp","upstream":"10.0.0.5:8080","port":7446}]');
-    expect(await list(app)).toEqual([entry("erp", "erp", 7446)]);
-    await store('[{"service":"erp","prefix":"erp","upstream":"10.0.0.5:8080","port":7446.0}]');
-    let error: unknown;
     try {
-      await list(app);
-    } catch (caught) {
-      error = caught;
+      const app = fx.setup.app();
+      const store = (text: string) =>
+        app
+          .db()
+          .sql.unsafe(
+            "INSERT INTO omz.settings (key, value) VALUES ($1, $2::text::jsonb) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+            [SETTING, text],
+          );
+      await store('[{"service":"erp","prefix":"erp","upstream":"10.0.0.5:8080","port":7446}]');
+      expect(await list(app)).toEqual([entry("erp", "erp", 7446)]);
+      await store('[{"service":"erp","prefix":"erp","upstream":"10.0.0.5:8080","port":7446.0}]');
+      let error: unknown;
+      try {
+        await list(app);
+      } catch (caught) {
+        error = caught;
+      }
+      expect(error).toBeInstanceOf(OmzError);
+      expect((error as OmzError).status()).toBe(500);
+      expect((error as OmzError).body().error.code).toBe("internal_error");
+      expect((error as OmzError).cause).toBeInstanceOf(Error);
+      // A write goes through the same read first, so it fails the same way and stores nothing.
+      let refusedPut: unknown;
+      try {
+        await put(app, hostname("wiki", "wiki", undefined));
+      } catch (caught) {
+        refusedPut = caught;
+      }
+      expect(refusedPut).toBeInstanceOf(SetupError);
+      expect((refusedPut as SetupError).toOmzError().body().error.code).toBe("internal_error");
+    } finally {
+      await fx.cleanup();
+      await db.drop();
     }
-    expect(error).toBeInstanceOf(OmzError);
-    expect((error as OmzError).status()).toBe(500);
-    expect((error as OmzError).body().error.code).toBe("internal_error");
-    expect((error as OmzError).cause).toBeInstanceOf(Error);
-    // A write goes through the same read first, so it fails the same way and stores nothing.
-    let refusedPut: unknown;
-    try {
-      await put(app, hostname("wiki", "wiki", undefined));
-    } catch (caught) {
-      refusedPut = caught;
-    }
-    expect(refusedPut).toBeInstanceOf(SetupError);
-    expect((refusedPut as SetupError).toOmzError().body().error.code).toBe("internal_error");
-    await app.db().close();
-    await db.drop();
   });
 });
