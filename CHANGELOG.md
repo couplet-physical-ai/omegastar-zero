@@ -47,6 +47,8 @@ Update from Settings > Server > Updates or with `omzero server update apply`. Th
 - Docs: in the share dialog, a person or group picked after choosing a level such as "Can edit" is added at that level. It used to go back to "Can view" on every pick.
 - Docs: leaving Docs gives the browser tab its previous title back.
 - Docs: the Info panel opens for a page that has no labels.
+- Docs: the home page's "Edited by you" list shows the pages you edited. It stayed empty in v0.2.5.
+- Docs: the share dialog's access levels show in full, such as "Can comment".
 - Sign: file names with `"` or non-ASCII characters reach the signing engine whole. v0.2.5 refused names with `"` and kept only the ASCII fallback of a name sent as `filename*`.
 - Tasks: the board's assignee filter is labeled "Filter by assignee".
 - Tasks: the board fits four columns on a 1280-wide screen; more columns wrap onto the next row.
