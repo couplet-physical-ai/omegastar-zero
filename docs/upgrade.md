@@ -4,6 +4,42 @@
 
 The installer below is for getting to v0.2.4, for a new major version, and for a release marked for a manual upgrade.
 
+## v0.2.5 to v0.3.0
+
+v0.3.0 rewrites the server, the `omzero` CLI and the MCP server in TypeScript on Bun. The API, the database, the files, the configuration and the pinned certificate stay, and v0.2.5 apps, CLIs and MCP clients work with a v0.3.0 server. See the [changelog](changelog.md) for what changed.
+
+The update is not marked manual, so a v0.2.5 server installs v0.3.0 itself. Back up first, then use Settings → Server → Updates → **Update now**, or run:
+
+```sh
+omzero server update check
+omzero server update apply    # follows the update through the restart; exits non-zero if it rolled back
+```
+
+The new server answers about 1.5 seconds after the install starts. During the switch from v0.2.5, new connections are refused for about half a second (427 to 515 ms in our tests), because v0.2.5 does not hand its listening sockets over. Later restarts and updates of v0.3.0 keep the sockets, so no connection is refused. The first start runs migrations 1001 (audit log commit order) and 11001 (services event cursor).
+
+After the update:
+
+```sh
+omzero --version                  # omzero 0.3.0
+omzero server update status       # current 0.3.0, last run 0.2.5 to 0.3.0: done
+sudo omzero status                # mode: ready, the same fingerprint as before
+systemctl show omegastar-zero -p FileDescriptorStoreMax   # FileDescriptorStoreMax=64
+```
+
+`/healthz` answers 200 with `"version":"0.3.0"`. Sign in once and open a document, a chat and a task from before the update.
+
+### Rollback
+
+If v0.3.0 does not answer within 120 seconds, the update unit switches back to v0.2.5 by itself. To go back by hand:
+
+```sh
+sudo ln -sfn "$(readlink /usr/local/lib/omegastar-zero/previous)" /usr/local/lib/omegastar-zero/current.new
+sudo mv -T /usr/local/lib/omegastar-zero/current.new /usr/local/lib/omegastar-zero/current
+sudo systemctl restart omegastar-zero
+```
+
+v0.2.5 runs on the upgraded database and reads everything written on v0.3.0, and updating to v0.3.0 again works. Service modules get each people and group event once across the rollback and the update back. After a rollback and an update back within a few minutes, Passwords and adding people can fail for up to about 5 minutes, then recover by themselves.
+
 ## v0.2.3 to v0.2.4
 
 v0.2.4 brings updates from the app and deletes for everything people create. The configuration, the data and the pinned certificate stay. This is the last upgrade that needs the installer: from v0.2.4 on, **Settings → Server → Updates** does it.
