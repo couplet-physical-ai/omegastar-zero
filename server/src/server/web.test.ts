@@ -134,10 +134,17 @@ describe("web app", () => {
       ["bytes=5-2", 416, "", "bytes */10"],
       ["bytes=12-", 416, "", "bytes */10"],
       ["bytes=-0", 416, "", "bytes */10"],
-      // range-parser reads these as RFC 9110 does; v0.2.5 (tower-http) answered 416 to all three (release notes).
-      ["bytes=-11", 206, "0123456789", "bytes 0-9/10"],
-      ["bytes=01-2", 206, "12", "bytes 1-2/10"],
-      ["bytes= 0-2", 206, "012", "bytes 0-2/10"],
+      // http-range-header 0.4.2: a suffix past the file, a leading zero and a blank after `=` are refused.
+      ["bytes=-11", 416, "", "bytes */10"],
+      ["bytes=01-2", 416, "", "bytes */10"],
+      ["bytes= 0-2", 416, "", "bytes */10"],
+      ["bytes=-10", 206, "0123456789", "bytes 0-9/10"],
+      ["bytes=0-2, 5-6", 416, "", "bytes */10"],
+      ["bytes=+1-2", 416, "", "bytes */10"],
+      ["bytes=0-0", 206, "0", "bytes 0-0/10"],
+      ["bytes=0-18446744073709551616", 416, "", "bytes */10"],
+      ["bytes=0-18446744073709551615", 206, "0123456789", "bytes 0-9/10"],
+      ["Bytes=0-2", 416, "", "bytes */10"],
       ["items=0-2", 416, "", "bytes */10"],
     ];
     for (const [range, status, body, contentRange] of cases) {
@@ -170,29 +177,32 @@ describe("web app", () => {
     expect((await get(app, "/ten.txt")).headers.get("last-modified")).toBe(new Date(seconds * 1000).toUTCString());
   });
 
-  test("content types from mime-types", async () => {
+  test("content types as mime_guess 2.0.5 gave them", async () => {
     const { dir, app } = site();
-    // The six names that differ from v0.2.5's mime_guess are listed in the release notes.
     const types: [string, string][] = [
       ["index.html", "text/html"],
       ["app.js", "text/javascript"],
-      ["app.mjs", "text/javascript"],
+      ["app.mjs", "application/javascript"],
       ["style.css", "text/css"],
       ["data.json", "application/json"],
-      ["app.js.map", "application/json"],
-      ["font.woff", "font/woff"],
+      ["app.js.map", "text/plain"],
+      ["font.woff", "application/font-woff"],
       ["font.woff2", "font/woff2"],
-      ["font.otf", "font/otf"],
+      ["font.otf", "application/font-sfnt"],
       ["site.webmanifest", "application/manifest+json"],
-      ["favicon.ico", "image/vnd.microsoft.icon"],
-      ["feed.xml", "application/xml"],
+      ["favicon.ico", "image/x-icon"],
+      ["feed.xml", "text/xml"],
       ["mod.wasm", "application/wasm"],
       ["LOGO.PNG", "image/png"],
       ["readme.md", "text/markdown"],
       ["noext", "application/octet-stream"],
       ["file.", "application/octet-stream"],
       ["x.nope", "application/octet-stream"],
-      ["x.323", "application/octet-stream"],
+      ["x.323", "text/h323"],
+      ["json", "application/octet-stream"],
+      [".css", "application/octet-stream"],
+      ["a.Svg", "image/svg+xml"],
+      ["x.210", "application/octet-stream"],
     ];
     for (const [name] of types) writeFileSync(join(dir, "assets", name), "x");
     for (const [name, type] of types) {

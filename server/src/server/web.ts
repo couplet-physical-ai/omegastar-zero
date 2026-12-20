@@ -2,7 +2,7 @@
 //!
 //! v0.2.5 used tower-http 0.6's `ServeDir::new(dir)`.
 //! The fallback used `ServeFile::new(dir.join("index.html"))`.
-//! Bun supplies file bytes. mime-types supplies content types.
+//! Bun supplies file bytes. mime-types supplies content types, with mime_guess 2.0.5's answer where the two differ.
 //! fresh handles `If-Modified-Since` and `If-Unmodified-Since`.
 //!
 //! The web app handles GET and HEAD, `Last-Modified`, single byte ranges and trailing-slash directory redirects.
@@ -15,10 +15,23 @@ import { join } from "node:path";
 import { fresh, preconditionFailed } from "fresh";
 import type { Context } from "hono";
 import { lookup } from "mime-types";
-import { parse as parseRange } from "range-parser";
 
 import { logger } from "../core/index.ts";
+import MIME_GUESS from "./mime-guess.json" with { type: "json" };
 import { uriPath, uriQuery } from "./rejections.ts";
+
+/// mime_guess 2.0.5's first type for each extension where mime-types answers otherwise.
+/// It is generated from mime_guess's `src/mime_types.rs`. An extension mime_guess does not know is `application/octet-stream`.
+const GUESS_DIFFERS = new Map<string, string>(Object.entries(MIME_GUESS));
+
+/// The Content-Type `ServeDir` sent: mime_guess on the extension of the file name (Rust's `Path::extension`).
+function contentType(path: string): string {
+  const name = path.slice(path.lastIndexOf("/") + 1);
+  const dot = name.lastIndexOf(".");
+  if (dot <= 0 || name === "..") return "application/octet-stream";
+  const ext = name.slice(dot + 1).toLowerCase();
+  return GUESS_DIFFERS.get(ext) ?? (lookup(`x.${ext}`) || "application/octet-stream");
+}
 
 const log = logger("tower_http::services::fs::serve_dir");
 
@@ -117,11 +130,13 @@ async function serve(path: string, request: Request): Promise<Response | null> {
   if (fresh({ "if-modified-since": modifiedSince }, validators)) return answer(304);
 
   const headers: Record<string, string> = {
-    "content-type": lookup(path) || "application/octet-stream",
+    "content-type": contentType(path),
     "accept-ranges": "bytes",
     "last-modified": lastModified,
   };
-  const range = request.headers.get("range");
+  const raw = request.headers.get("range");
+  // `ServeDir` ignored a Range header `HeaderValue::to_str` refuses.
+  const range = raw !== null && /^[\t\x20-\x7e]*$/.test(raw) ? raw : null;
   if (range === null) {
     headers["content-length"] = String(size);
     return new Response(head ? null : file, { status: 200, headers });
@@ -137,12 +152,52 @@ async function serve(path: string, request: Request): Promise<Response | null> {
   return new Response(head ? null : file.slice(start, end + 1), { status: 206, headers });
 }
 
-/// The first and last byte of a single-range `Range: bytes=…` request, clamped to the file size by range-parser.
-/// Returns `null` for malformed, unsatisfiable or multi-range requests. `ServeDir` answers all three with 416.
-/// Bun.serve's range handling returns 200 for several multi-range cases and applies only behind a listener.
+/// A `u64` as http-range-header 0.4.2's `strict_parse_u64` reads it: digits only, no leading zero, no overflow.
+function strictU64(s: string): bigint | null {
+  if (!/^[0-9]+$/.test(s) || (s.length > 1 && s.startsWith("0"))) return null;
+  const value = BigInt(s);
+  return value > 0xffff_ffff_ffff_ffffn ? null : value;
+}
+
+/// One range of the list, as `parse_inner` reads it: `[start, end]`.
+/// A suffix range has a negative start; a range to the last byte has a `null` end.
+function rangeSpec(text: string): [bigint, bigint | null] | null {
+  const dash = text.indexOf("-");
+  if (dash === -1) return null;
+  const [first, last] = [text.slice(0, dash), text.slice(dash + 1)];
+  if (first === "") {
+    const suffix = strictU64(last);
+    return suffix === null || suffix === 0n ? null : [-suffix, null];
+  }
+  const start = strictU64(first);
+  if (start === null) return null;
+  if (last === "") return [start, null];
+  const end = strictU64(last);
+  return end === null ? null : [start, end];
+}
+
+/// The first and last byte of a `Range` header, as tower-http 0.6.11's `ServeDir` reads it.
+/// It used http-range-header 0.4.2: `parse_range_header`, then `validate`.
+/// Returns `null` where `ServeDir` answered 416: a malformed or unsatisfiable header, or more than one range. A header that is not visible ASCII is no range at all.
 function byteRange(header: string, size: number): [number, number] | null {
-  const parsed = parseRange(size, header);
-  const only = parsed.ranges[0];
-  if (parsed.type !== "bytes" || parsed.code !== 0 || parsed.ranges.length !== 1 || only === undefined) return null;
-  return [only.start, only.end];
+  const at = header.indexOf("bytes=");
+  if (at !== 0) return null;
+  const list = header.slice("bytes=".length);
+  if (/^[ \t]/.test(list)) return null;
+  const ranges: [bigint, bigint | null][] = [];
+  let failed = false;
+  for (const item of list.split(",")) {
+    // `trim`: no trailing blank and at most one blank in all.
+    const spec = /[ \t]$/.test(item) || (item.match(/[ \t]/g)?.length ?? 0) > 1 ? null : rangeSpec(item.trim());
+    if (spec === null) failed = true;
+    else ranges.push(spec);
+  }
+  if (failed || ranges.length !== 1) return null;
+  const [[first, last]] = ranges as [[bigint, bigint | null]];
+  const total = BigInt(size);
+  if (first < 0n && -first > total) return null;
+  const lastByte = total === 0n ? 0n : total - 1n;
+  const start = first < 0n ? total + first : first;
+  const end = last === null || last > lastByte ? lastByte : last;
+  return start > end ? null : [Number(start), Number(end)];
 }
