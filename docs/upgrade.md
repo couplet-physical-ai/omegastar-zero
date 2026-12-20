@@ -4,6 +4,21 @@
 
 The installer below is for getting to v0.2.4, for a new major version, and for a release marked for a manual upgrade.
 
+## v0.3.0 to v0.3.1
+
+v0.3.1 fixes the problems found in v0.3.0; the [changelog](../CHANGELOG.md#v031) lists each one. The update is not marked manual, so a v0.3.0 server installs it itself. Back up first, then update from Settings → Server → Updates → Update now, or run:
+
+```sh
+omzero server update check
+omzero server update apply
+```
+
+There is no manual step, and no data or setting changes shape. Update the desktop and iPhone apps along with the server.
+
+## v0.2.5 to v0.3.1
+
+A v0.2.5 server updates straight to v0.3.1 from Settings → Server → Updates or with `omzero server update apply`. Read [v0.2.5 to v0.3.0](#v025-to-v030) first: everything in it applies, and v0.3.1 adds only the fixes above.
+
 ## v0.2.5 to v0.3.0
 
 v0.3.0 is the first release after v0.2.5. The server, the `omzero` CLI and the MCP server now run in TypeScript on Bun. The release adds Drive, Expenses, a CRM, several assignees per task, NDA and MNDA in Sign, an audit log for admins and an optional Google-only sign-in lock. The [changelog](changelog.md) has the details. The API, the database, the files, the configuration and the pinned certificate stay, and v0.2.5 apps, CLIs and MCP clients keep working.
