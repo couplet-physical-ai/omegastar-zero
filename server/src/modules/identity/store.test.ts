@@ -110,12 +110,12 @@ describe("store", () => {
     );
     expect(stored).toEqual({ same: true, last_used_at: null } as never);
 
-    expect(await useKey(sql, first.token)).toEqual({ id: first.id, owner, scopes: odd, later: [] });
+    expect(await useKey(sql, first.token)).toEqual({ id: first.id, owner, scopes: odd });
     // Another module reads a key's scopes by its id, as services does for a module's own key.
     expect(await keyScopes(state, kept.id)).toEqual(["people:read"]);
     expect(await keyScopes(state, second.id)).toEqual([]);
     expect(await keyScopes(state, newId())).toBeUndefined();
-    expect(await useKey(sql, second.token)).toEqual({ id: second.id, owner, scopes: [], later: [] });
+    expect(await useKey(sql, second.token)).toEqual({ id: second.id, owner, scopes: [] });
     expect(await useKey(sql, "omz_k_unknown")).toBeUndefined();
 
     const lastUsed = async (id: string) =>
@@ -143,10 +143,10 @@ describe("store", () => {
         "VALUES ($1, sha256(convert_to('omz_k_legacy', 'UTF8')), $2, 'old', ARRAY['chat:read'])",
       [legacy, other],
     );
-    expect(await useKey(sql, "omz_k_legacy")).toEqual({ id: legacy, owner: other, scopes: ["chat:read"], later: [] });
+    expect(await useKey(sql, "omz_k_legacy")).toEqual({ id: legacy, owner: other, scopes: ["chat:read"] });
 
     const listed = await listKeys(sql, owner);
-    const fields = ["id", "name", "scopes", "created_at", "last_used_at", "follows_owner", "later"];
+    const fields = ["id", "name", "scopes", "created_at", "last_used_at", "follows_owner", "later", "role_grants"];
     expect(listed.map((key) => Object.keys(key))).toEqual([fields, fields]);
     expect(listed.map((key) => [key.id, key.name, key.scopes, key.follows_owner, key.later])).toEqual([
       [first.id, "ci", odd, false, []],
@@ -180,7 +180,7 @@ describe("store", () => {
     await deleteKey(sql, second.id);
     expect(await revokeKeys(state, owner)).toBe(2);
     expect(await revokeKeys(state, owner)).toBe(0);
-    expect(await useKey(sql, kept.token)).toEqual({ id: kept.id, owner: other, scopes: ["people:read"], later: [spec().id] });
+    expect(await useKey(sql, kept.token)).toEqual({ id: kept.id, owner: other, scopes: ["people:read"] });
     await state.db().close();
   });
 

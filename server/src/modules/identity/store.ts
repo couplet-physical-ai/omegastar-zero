@@ -29,16 +29,17 @@ export interface KeyView {
 
 /// A stored key as [`listKeys`] reads it: [`KeyView`] without `cannot_reach` and `current`.
 /// `later` holds the modules whose `omz.modules` row was written after the key was made.
+/// It feeds the hint about modules a key cannot reach, never what a key holds.
+/// `role_grants` says the key was made on v0.3.0 and its Member or Guest scope stands for the role's permissions.
 export interface ListedKey extends Omit<KeyView, "cannot_reach" | "current"> {
   later: string[];
+  role_grants: boolean;
 }
 
 export interface KeyRow {
   id: string;
   owner: string;
   scopes: string[];
-  /// The modules that came after the key was made, as [`listKeys`] counts them.
-  later: string[];
 }
 
 /// Starts a 30-day session for the Keycloak user `user` and returns its `omz_s_…` token.
@@ -103,23 +104,17 @@ export async function deleteSession(sql: Sql, token: string): Promise<void> {
 export async function useKey(sql: Sql, token: string): Promise<KeyRow | undefined> {
   const rows = await query(() =>
     sql.unsafe(
-      "WITH key AS (SELECT id, owner, scopes, created_at FROM omz.access_api_keys WHERE token_hash = $1), " +
+      "WITH key AS (SELECT id, owner, scopes FROM omz.access_api_keys WHERE token_hash = $1), " +
         "touched AS (UPDATE omz.access_api_keys SET last_used_at = now() " +
         "WHERE id IN (SELECT id FROM key) " +
         "AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')) " +
-        "SELECT id, owner, scopes, " +
-        "ARRAY(SELECT m.id FROM omz.modules m WHERE m.updated_at > key.created_at ORDER BY m.id) AS later FROM key",
+        "SELECT id, owner, scopes FROM key",
       [hash(token)],
     ),
   );
   const row = optional(rows);
   if (row === undefined) return undefined;
-  return {
-    id: row["id"] as string,
-    owner: row["owner"] as string,
-    scopes: row["scopes"] as string[],
-    later: row["later"] as string[],
-  };
+  return { id: row["id"] as string, owner: row["owner"] as string, scopes: row["scopes"] as string[] };
 }
 
 export async function listKeys(sql: Sql, owner: string): Promise<ListedKey[]> {
@@ -141,6 +136,7 @@ export async function listKeys(sql: Sql, owner: string): Promise<ListedKey[]> {
       last_used_at: (row["last_used_at"] as string | null) ?? null,
       follows_owner: scopes.includes(FOLLOWS_OWNER),
       later: row["later"] as string[],
+      role_grants: scopes.includes(ROLE_GRANTS),
     };
   });
 }

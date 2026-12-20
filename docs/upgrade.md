@@ -136,6 +136,8 @@ v0.2.5 runs on a database with v0.3.0's migrations, since it skips migrations it
 
 API keys after a rollback: keys from before the update work as they did. Keys made on v0.3.0 and scoped to Member or Guest open nothing on v0.2.5. Keys made on v0.3.0 by Connect an agent or `omzero login` hold only what their owner held when they were made, and stop following the owner. Make keys again on v0.2.5 if you stay on it.
 
+After a rollback to v0.2.5 and an update back, members no longer have Drive, Expenses and CRM. An admin grants them again in Access, with a role that holds them, given to the people or groups who need it.
+
 ## v0.2.3 to v0.2.4
 
 v0.2.4 brings updates from the app and deletes for everything people create. The configuration, the data and the pinned certificate stay. This is the last upgrade that needs the installer: from v0.2.4 on, **Settings → Server → Updates** does it.

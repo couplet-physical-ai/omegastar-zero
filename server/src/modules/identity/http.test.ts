@@ -80,6 +80,7 @@ describe("http", () => {
       last_used_at: null,
       follows_owner: follows,
       later,
+      role_grants: false,
     });
     // Not People (there before the key), not Audit (off), not Meetings (the owner holds none of it); sorted by name.
     expect(cannotReach(key(["member", "people:read"]), owner, modules)).toEqual(["CRM", "Drive", "Expenses"]);
@@ -329,14 +330,11 @@ describe("http handlers", () => {
     [status, , body] = await call(routes, "GET", "/api/me", key);
     expect([status, at(body, "roles"), at(body, "permissions")]).toEqual([200, ["member", "people:read"], ["people:read"]]);
 
-    // People came, or changed, after the key was made: the role adds none of its permissions.
+    // People's row is written after the key was made (an update, a rollback, turning it off and on).
+    // The key still holds what the role grants.
     const sql = st.db().sql;
     await sql.unsafe("UPDATE omz.access_api_keys SET created_at = now() - interval '1 hour'");
     await sql.unsafe("UPDATE omz.modules SET updated_at = now() WHERE id = 'people'");
-    [status, , body] = await call(routes, "GET", "/api/me", key);
-    expect([status, at(body, "roles"), at(body, "permissions")]).toEqual([200, ["member"], []]);
-
-    await sql.unsafe("UPDATE omz.modules SET updated_at = now() - interval '1 day' WHERE id = 'people'");
     [status, , body] = await call(routes, "GET", "/api/me", key);
     expect([status, at(body, "roles"), at(body, "permissions")]).toEqual([200, ["member", "people:read"], ["people:read"]]);
     // The key is stored with the mark; the answer shows the scopes as given.

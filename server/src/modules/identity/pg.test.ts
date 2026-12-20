@@ -32,6 +32,7 @@ import {
   spec,
 } from "./index.ts";
 import { Enabled } from "./kc.ts";
+import { rememberRoleGrants } from "./key-roles.ts";
 import {
   app,
   at,
@@ -279,6 +280,9 @@ test("listed_keys_say_whether_they_follow_their_owner_which_later_modules_they_c
   const stuck = await createApiKey(st, owner, "laptop", ["member", "people:read"]);
   await createApiKey(st, owner, "drive", ["member", "drive:read"]);
   await call(routes, "POST", "/api/keys", auth, { name: "agent" });
+  // A key made on v0.3.0 with the Member scope reaches what the role grants: here People and Drive.
+  rememberRoleGrants("member", ["people:read", "drive:read"]);
+  await call(routes, "POST", "/api/keys", auth, { name: "member key", scopes: ["member"] });
   await createApiKey(st, admin, "root", ["admin"]);
   await createApiKey(st, admin, "ci", ["people:read"]);
   // Access and People were there before the keys; Drive, Expenses, CRM and Audit came with an upgrade after them.
@@ -297,6 +301,7 @@ test("listed_keys_say_whether_they_follow_their_owner_which_later_modules_they_c
     ["laptop", false, ["CRM", "Drive", "Expenses"], false],
     ["drive", false, ["CRM", "Expenses"], false],
     ["agent", true, [], false],
+    ["member key", false, ["CRM", "Expenses"], false],
   ]);
   // A key with `admin` reaches every module; behind an admin owner every later module counts.
   expect(await listed(adminAuth)).toEqual([
@@ -308,11 +313,108 @@ test("listed_keys_say_whether_they_follow_their_owner_which_later_modules_they_c
     ["laptop", false, ["CRM", "Drive", "Expenses"], true],
     ["drive", false, ["CRM", "Expenses"], false],
     ["agent", true, [], false],
+    ["member key", false, ["CRM", "Expenses"], false],
   ]);
 
   // A module switched on now counts too.
   await setState(st, "audit", "enabled");
   expect((await listed(auth))[0]).toEqual(["laptop", false, ["Audit", "CRM", "Drive", "Expenses"], false]);
+  await close(st, db);
+});
+
+/// The permissions the key behind `token` holds on its next request.
+async function keyHolds(st: AppState, token: string, permissions: readonly string[]): Promise<string[]> {
+  const actor = await authenticator()(st, header("authorization", `Bearer ${token}`));
+  return permissions.filter((permission) => actor.can(permission));
+}
+
+const DOCS_AND_MORE = ["people:read", "docs:read", "docs:write", "drive:read", "crm:read", "expenses:read"];
+
+test("a_member_key_made_on_v0_3_0_keeps_a_module_turned_off_and_on_or_whose_row_is_rewritten", async () => {
+  await using db = await TempDb.create();
+  if (db === null) return;
+  const modules = [named("people", "People"), named("docs", "Docs"), named("drive", "Drive")];
+  const st = await stateWith(Config.default(), db, [spec(), ...modules]);
+  const routes = app(st);
+  const sql = st.db().sql;
+  const owner = newId();
+  remember(owner, ["member", "people:read", "docs:read", "docs:write", "drive:read"], Enabled.Yes);
+  rememberRoleGrants("member", ["people:read", "docs:read", "docs:write", "drive:read"]);
+  const auth: [string, string][] = [["authorization", `Bearer ${await createSession(st, owner)}`]];
+  const [, , made] = await call(routes, "POST", "/api/keys", auth, { name: "member key", scopes: ["member"] });
+  const token = made["token"] as string;
+  const all = ["people:read", "docs:read", "docs:write", "drive:read"];
+  expect(await keyHolds(st, token, DOCS_AND_MORE)).toEqual(all);
+
+  // Docs turned off and on after the key was made.
+  await sql.unsafe("UPDATE omz.access_api_keys SET created_at = now() - interval '1 hour'");
+  await setState(st, "docs", "disabled");
+  await setState(st, "docs", "enabled");
+  expect(await keyHolds(st, token, DOCS_AND_MORE)).toEqual(all);
+  // Every module row rewritten, as a rollback to v0.2.5 and the update back do.
+  await sql.unsafe("UPDATE omz.modules SET updated_at = now() + interval '1 minute'");
+  expect(await keyHolds(st, token, DOCS_AND_MORE)).toEqual(all);
+  // Nor does the list say it cannot reach Docs.
+  const [, , listed] = await call(routes, "GET", "/api/keys", auth);
+  expect((listed["items"] as Value[]).map((item) => item["cannot_reach"])).toEqual([[]]);
+  await close(st, db);
+});
+
+test("a_module_toggle_changes_no_key_made_on_v0_2_5_and_no_key_that_follows_its_owner", async () => {
+  await using db = await TempDb.create();
+  if (db === null) return;
+  const modules = [named("people", "People"), named("docs", "Docs"), named("drive", "Drive"), named("crm", "CRM")];
+  const st = await stateWith(Config.default(), db, [spec(), ...modules, named("expenses", "Expenses")]);
+  const routes = app(st);
+  const sql = st.db().sql;
+  const owner = newId();
+  const held = ["member", "people:read", "docs:read", "docs:write", "drive:read", "crm:read", "expenses:read"];
+  remember(owner, held, Enabled.Yes);
+  rememberRoleGrants("member", held.slice(1));
+  const auth: [string, string][] = [["authorization", `Bearer ${await createSession(st, owner)}`]];
+  // Keys as v0.2.5 made them: one scope-less (the owner's roles of the day), one scoped to the Member role.
+  const laptop = await createApiKey(st, owner, "laptop", ["member", "people:read", "docs:read", "docs:write"]);
+  const role = await createApiKey(st, owner, "role", ["member"]);
+  // A key made on v0.3.0 by Connect an agent or omzero login: it follows its owner.
+  const [, , agent] = await call(routes, "POST", "/api/keys", auth, { name: "agent" });
+  const before = {
+    laptop: await keyHolds(st, laptop.token, DOCS_AND_MORE),
+    role: await keyHolds(st, role.token, DOCS_AND_MORE),
+    agent: await keyHolds(st, agent["token"] as string, DOCS_AND_MORE),
+  };
+  // As on v0.2.5: the stored set its owner still holds, so no Drive, CRM or Expenses; a role's name opens nothing.
+  expect(before).toEqual({ laptop: ["people:read", "docs:read", "docs:write"], role: [], agent: DOCS_AND_MORE });
+
+  await sql.unsafe("UPDATE omz.access_api_keys SET created_at = now() - interval '1 hour'");
+  await setState(st, "docs", "disabled");
+  await setState(st, "docs", "enabled");
+  await sql.unsafe("UPDATE omz.modules SET updated_at = now() + interval '1 minute'");
+  expect({
+    laptop: await keyHolds(st, laptop.token, DOCS_AND_MORE),
+    role: await keyHolds(st, role.token, DOCS_AND_MORE),
+    agent: await keyHolds(st, agent["token"] as string, DOCS_AND_MORE),
+  }).toEqual(before);
+  await close(st, db);
+});
+
+test("a_member_key_never_holds_more_than_the_role_grants_and_its_owner_holds", async () => {
+  await using db = await TempDb.create();
+  if (db === null) return;
+  const st = await stateWith(Config.default(), db, [spec(), named("people", "People"), named("docs", "Docs")]);
+  const routes = app(st);
+  const owner = newId();
+  // The owner also holds people:write and docs:admin through other roles; the member role grants neither.
+  remember(owner, ["member", "people:read", "people:write", "docs:read", "docs:write", "docs:admin"], Enabled.Yes);
+  rememberRoleGrants("member", ["people:read", "docs:read", "docs:write"]);
+  const auth: [string, string][] = [["authorization", `Bearer ${await createSession(st, owner)}`]];
+  const [, , made] = await call(routes, "POST", "/api/keys", auth, { name: "member key", scopes: ["member"] });
+  const token = made["token"] as string;
+  const asked = ["people:read", "people:write", "docs:read", "docs:write", "docs:admin", "access:read"];
+  // Only what the role grants; the owner's other permissions stay out.
+  expect(await keyHolds(st, token, asked)).toEqual(["people:read", "docs:read", "docs:write"]);
+  // The role loses docs:read and docs:write: the key's next request is refused them.
+  rememberRoleGrants("member", ["people:read"]);
+  expect(await keyHolds(st, token, asked)).toEqual(["people:read"]);
   await close(st, db);
 });
 

@@ -42,6 +42,7 @@ import {
 import { CLIENT_ID, Keycloak, PasswordKind, SECRET_SETTING, baseUrl, realmName, token } from "./kc.ts";
 import { readLock, refusalPage, unfinishedPage } from "./lock.ts";
 import { clearLockCookie, lockedReturn, withLockCookie } from "./lock-cookie.ts";
+import { withRoleGrants } from "./key-roles.ts";
 import { finishLockTest, idClaims, lockAllows, takeLockTest } from "./lock-api.ts";
 import { googleClaims } from "./lock-google.ts";
 import { endSignIn, undoRefusedSignIn } from "./lock-refusal.ts";
@@ -450,16 +451,21 @@ export const keys =
     const owner = personOf(actor);
     const found = await listKeys(state.db().sql, owner);
     const roles = await ownerRoles(state, actor, owner);
-    const items: KeyView[] = found.map((key) => ({
-      id: key.id,
-      name: key.name,
-      scopes: key.scopes,
-      created_at: key.created_at,
-      last_used_at: key.last_used_at,
-      follows_owner: key.follows_owner,
-      cannot_reach: cannotReach(key, roles, state.modules()),
-      current: actor.data.kind === "api_key" && actor.data.key_id === key.id,
-    }));
+    const items: KeyView[] = [];
+    for (const key of found) {
+      // A key whose Member or Guest scope stands for the role reaches what the role grants.
+      const reach = key.role_grants ? { ...key, scopes: await withRoleGrants(state, key.scopes) } : key;
+      items.push({
+        id: key.id,
+        name: key.name,
+        scopes: key.scopes,
+        created_at: key.created_at,
+        last_used_at: key.last_used_at,
+        follows_owner: key.follows_owner,
+        cannot_reach: cannotReach(reach, roles, state.modules()),
+        current: actor.data.kind === "api_key" && actor.data.key_id === key.id,
+      });
+    }
     return jsonResponse(Items.all(items), 200);
   };
 
