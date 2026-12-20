@@ -170,6 +170,20 @@ describe("reading the domain answers", () => {
     expect(state.hostnames[0]).toEqual({ service: "chat", prefix: "chat", upstream: "chat.omz.svc:9991", url: "https://chat.work.example.com", port: null, status: "active" });
   });
 
+  it("reads a service address's state from its certificate, or its own port without a domain", () => {
+    const entry = { service: "erp", prefix: "erp", upstream: "erp.omz.svc:8080", port: 7446 };
+    const hosts = asDomainState({
+      hostnames: [
+        { ...entry, host: null, url: "https://203.0.113.7:7446", certificate: null },
+        { ...entry, service: "sign", host: "sign.work.example.com", url: "https://sign.work.example.com", certificate: { status: "issuing", not_after: null } },
+        { ...entry, service: "chat", host: "chat.work.example.com", url: "https://chat.work.example.com", certificate: { status: "active", not_after: "2027-03-01T00:00:00Z" } },
+        { ...entry, service: "odd", url: "https://odd.work.example.com" },
+      ],
+    }).hostnames;
+    expect(hosts.map((host) => host.status)).toEqual(["port", "issuing", "active", "unknown"]);
+    expect(hosts.map((host) => hostLine(host).label)).toEqual(["On its own port", "Getting a certificate", "Active", "unknown"]);
+  });
+
   it("reads a check answer and keeps unknown port states unknown", () => {
     expect(asDomainCheck({ domain: "a.example.com", port_443: "maybe" }).port_443).toBe("unknown");
     expect(asDomainCheck({ names: [{ name: "chat.a.example.com", resolves_to: ["1.2.3.4"], matches: true }, {}] }).names).toHaveLength(1);

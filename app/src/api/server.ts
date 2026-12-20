@@ -100,9 +100,21 @@ function asHost(value: unknown): ServiceHost[] {
       upstream: text(raw.upstream),
       url: text(raw.url),
       port: typeof raw.port === "number" ? raw.port : null,
-      status: text(raw.status) ?? "unknown",
+      status: hostStatus(raw),
     },
   ];
+}
+
+/**
+ * A service address's state. The server sends no `status` on an address.
+ * With a domain, the state is the address's own certificate state (issuing, active or error).
+ * Without a domain, `certificate` is null and the service answers on its own port.
+ */
+function hostStatus(raw: Record<string, unknown>): string {
+  const own = text(raw.status);
+  if (own) return own;
+  if (raw.certificate === null) return "port";
+  return text(record(raw.certificate).status) ?? "unknown";
 }
 
 /** Reads the domain answer; fields a server leaves out fall back to "nothing set". */
