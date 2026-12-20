@@ -177,6 +177,8 @@ export class FakeDocsServer implements DocsTransport {
   roomWideAcks = true;
   /** Stores wait for flushStores() (a slow store); otherwise each write is stored at once (a microtask later). */
   holdStores = false;
+  /** False: GET /pages/{id} leaves out `labels`, as v0.2.5 and v0.3.0 servers do. */
+  pageLabels = true;
   spaces = new Map<string, T.DocSpace>();
   pages = new Map<string, FakePage>();
   comments: T.Comment[] = [];
@@ -536,7 +538,7 @@ export class FakeDocsServer implements DocsTransport {
     }
     return {
       ...this.summary(m), space: this.spaceRef(m.space_key), ancestors, cover: null, width: m.width, verified: m.verified, owner: this.me, created_by: this.me,
-      created_at: m.created_at, updated_at: m.edited_at, content_rev: p.rev ?? 1, version: 0, labels: m.labels, reactions: [], outline: [], inherited_restriction: null,
+      created_at: m.created_at, updated_at: m.edited_at, content_rev: p.rev ?? 1, version: 0, ...(this.pageLabels ? { labels: m.labels } : {}), reactions: [], outline: [], inherited_restriction: null,
       deleted_at: m.deleted_at, imported_from: null, my_level: m.my_level, starred: this.stars.has(id), watching: m.watching, view_count: 0, viewer_count: 0,
       ...(m.cut ? { cut: true } : {}), ...(p.epoch ? { doc_epoch: p.epoch } : {}), format: "json", content: p.content, schema_version: p.meta.schema_version ?? 1, created_by_agent: null, images: {}, damaged_elements: 0,
     };

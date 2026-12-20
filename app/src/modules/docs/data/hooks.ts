@@ -76,7 +76,14 @@ export const routeMissing = (q: { data?: unknown; error?: unknown }) => q.data =
 export const useMe = () => useDocsQuery<T.Me>(paths.me(), undefined, { persist: true, maxAgeMs: 60_000 });
 export const useSpaces = () => useDocsQuery<T.ListOut<T.DocSpace>>(paths.spaces(), undefined, { persist: true });
 export const useSpace = (key: string | null) => useDocsQuery<T.DocSpace>(key ? paths.space(key) : null, undefined, { persist: true });
-export const usePage = (id: string | null) => useDocsQuery<T.Page>(id ? paths.page(id) : null, undefined, { persist: true, maxAgeMs: 10_000 });
+export const usePage = (id: string | null) => useDocsQuery<T.Page>(id ? paths.page(id) : null, id ? () => readPage(id) : undefined, { persist: true, maxAgeMs: 10_000 });
+
+/** GET /pages/{id}. A server that leaves out `labels` would otherwise drop the labels a write just answered with. */
+async function readPage(id: string): Promise<T.Page> {
+  const page = await docs().get<T.Page>(paths.page(id));
+  const known = cache.peek<T.Page>(paths.page(id))?.labels;
+  return page.labels === undefined && known !== undefined ? { ...page, labels: known } : page;
+}
 export const useRecent = () => useDocsQuery<T.ListOut<T.Visit>>(paths.recent(), undefined, { persist: true });
 export const useStarred = () => useDocsQuery<T.ListOut<T.StarredItem>>(paths.starred(), undefined, { persist: true });
 

@@ -436,6 +436,28 @@ describe("Info", () => {
     expect(screen.getByRole("alert").textContent).toContain("one word");
   });
 
+  it("a page read without labels (v0.2.5 and v0.3.0 servers) opens Info, and the labels a write answers with stay", async () => {
+    s.pageLabels = false;
+    const p = s.addPage("ENG", "Runbook", null, { labels: ["ops"] });
+    const view = render(<Rail id={p.id} tab="info" />);
+    const input = await screen.findByRole("combobox", { name: "Add a label" });
+    expect(screen.queryByRole("list", { name: "Labels" })).toBeNull();
+    fireEvent.change(input, { target: { value: "design" } });
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(chips()).toEqual(["ops", "design"]));
+    // The page is read again (an edit's event): the answer has no labels, and the ones known stay.
+    const reads = s.calls.filter((c) => c === `GET /pages/${p.id}`).length;
+    act(() => cache.invalidate(paths.page(p.id)));
+    await waitFor(() => expect(s.calls.filter((c) => c === `GET /pages/${p.id}`).length).toBe(reads + 1));
+    await waitFor(() => expect(cache.entry(paths.page(p.id))?.inflight).toBeUndefined());
+    expect(chips()).toEqual(["ops", "design"]);
+    view.unmount();
+
+    const read = s.addPage("ENG", "Notes", null, { labels: ["ops"], my_level: "view" });
+    render(<Rail id={read.id} tab="info" />);
+    expect(await screen.findByText("No labels.")).toBeTruthy();
+  });
+
   it("suggests labels already in use", async () => {
     s.addPage("ENG", "Other", null, { labels: ["power", "pump"] });
     const p = s.addPage("ENG", "Runbook");

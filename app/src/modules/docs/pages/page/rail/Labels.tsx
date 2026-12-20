@@ -37,16 +37,18 @@ export function Labels({ page }: { page: Page }) {
     setError(null);
     void removeLabel(page.id, name).catch(fail(`remove “${name}”`));
   };
+  // A page read without `labels` showed a blank Info panel: no labels to show then, and adding one still works.
+  const labels = page.labels ?? [];
   return (
     <div className="dx-labels-box">
-      {page.labels.length > 0 ? (
+      {labels.length > 0 ? (
         <ul className="dx-labels" aria-label="Labels">
-          {page.labels.map((l) => <Chip key={l} name={l} onRemove={canEdit ? remove : undefined} />)}
+          {labels.map((l) => <Chip key={l} name={l} onRemove={canEdit ? remove : undefined} />)}
         </ul>
       ) : (
         !canEdit && <p className="dx-rail-empty">No labels.</p>
       )}
-      {canEdit && <AddLabel have={page.labels} onAdd={add} onInvalid={setError} />}
+      {canEdit && <AddLabel have={labels} onAdd={add} onInvalid={setError} />}
       {error && <p className="dx-rail-note dx-bad" role="alert">{error}</p>}
     </div>
   );

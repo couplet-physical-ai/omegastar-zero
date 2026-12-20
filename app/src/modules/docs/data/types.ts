@@ -182,7 +182,8 @@ export interface Page extends PageSummary {
   updated_at: string;
   content_rev: number;
   version: number;
-  labels: string[];
+  /** Not in GET /pages/{id} from v0.2.5 and v0.3.0 servers; the label writes answer with it. */
+  labels?: string[];
   reactions: Reaction[];
   outline: Heading[];
   inherited_restriction: PageRef | null;
