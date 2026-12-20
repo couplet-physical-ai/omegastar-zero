@@ -28,7 +28,8 @@ const log = logger("omz_setup::domain");
 export const GOOGLE_SETTING = "access.google";
 const REALM_SETTING = "access.realm";
 const DEFAULT_REALM = "omz";
-const PROBE_TIMEOUT_MS = 3_000;
+/// How long a DNS lookup or the port probe may take before its answer is given up.
+export const PROBE_TIMEOUT_MS = 3_000;
 
 /// Whether port 443 answers on the server's public address.
 /// `open`: something answered on it, seen from this server. `closed`: the address refused the connection.
@@ -341,29 +342,63 @@ export async function probe443(target: IpAddr, signal?: AbortSignal): Promise<Po
   }
 }
 
+/// The lookups and the port probe `preflight` runs: `NETWORK`, or a test's stand-ins.
+export interface Probes {
+  resolve(name: string, signal?: AbortSignal): Promise<IpAddr[]>;
+  probe443(target: IpAddr, signal?: AbortSignal): Promise<Port>;
+}
+
+export const NETWORK: Probes = { resolve, probe443 };
+
 /// Runs the DNS and port checks for `domain` and the service hosts under it.
+/// The domain lookup, the port probe and the service host lookups run at once, so a resolver that drops queries
+/// costs one probe's time, not one per name. Then the wanted domain services check, all at once too.
 /// An aborted request stops these checks at their current await and throws [`Dropped`].
 /// Rust also stopped the checks when it dropped the handler future.
-export async function preflight(setup: Setup, domain: string, wanted: Wanted, signal?: AbortSignal): Promise<Check> {
+export async function preflight(
+  setup: Setup,
+  domain: string,
+  wanted: Wanted,
+  signal?: AbortSignal,
+  probes: Probes = NETWORK,
+): Promise<Check> {
   const expected = [...setup.hosts()];
-  const resolved = await resolve(domain, signal);
-  const target = resolved.find((ip) => expected.includes(ip)) ?? expected[0];
-  const port: Port = target === undefined ? "unknown" : await probe443(target, signal);
-  const hostnames: [string, IpAddr[]][] = [];
-  for (const entry of setup.hostnames().entries()) {
-    const name = `${entry.prefix}.${domain}`;
-    const ips = await resolve(name, signal);
-    hostnames.push([name, ips]);
-  }
+  const names = setup.hostnames().entries().map((entry) => `${entry.prefix}.${domain}`);
+  const looking = probes.resolve(domain, signal);
+  const [resolved, port, found] = await Promise.all([
+    looking,
+    probePort(probes, expected, looking, signal),
+    Promise.all(names.map((name) => probes.resolve(name, signal))),
+  ]);
+  const hostnames = names.map((name, i): [string, IpAddr[]] => [name, found[i] ?? []]);
   const check = judge({ domain, expected, resolved, port, hostnames });
-  for (const service of services()) {
-    if (wanted.on.some((on) => on === service.id())) {
-      const advice = await service.check(setup, domain);
-      stopIfDropped(signal);
-      check.advice.push(...advice);
-    }
-  }
+  const checking = services().filter((service) => wanted.on.some((on) => on === service.id()));
+  const advice = await Promise.all(checking.map((service) => service.check(setup, domain)));
+  stopIfDropped(signal);
+  check.advice.push(...advice.flat());
   return check;
+}
+
+/// Probes port 443 on the address among `expected` the domain points to, or else on the main address.
+/// The main one is probed while the domain is looked up: it nearly always is the one.
+/// Any other is probed once that first probe has ended.
+/// Each probe holds the port's listener while it runs, and two at once would see each other's.
+async function probePort(
+  probes: Probes,
+  expected: readonly IpAddr[],
+  looking: Promise<IpAddr[]>,
+  signal: AbortSignal | undefined,
+): Promise<Port> {
+  const main = expected[0];
+  if (main === undefined) return "unknown";
+  const first = probes.probe443(main, signal);
+  // Handled here as well, for a lookup that fails before this probe's answer is used.
+  first.catch(() => undefined);
+  const resolved = await looking;
+  const target = resolved.find((ip) => expected.includes(ip)) ?? main;
+  if (target === main) return await first;
+  await first.catch(() => undefined);
+  return await probes.probe443(target, signal);
 }
 
 /// Certificate status for the domain.

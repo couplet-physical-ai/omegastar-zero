@@ -4,7 +4,8 @@ import { AdminPage } from "./AdminPage";
 import { DirectoryPage } from "./DirectoryPage";
 import { EditProfilePage } from "./EditProfilePage";
 import { GroupsPage } from "./GroupsPage";
-import { NavigationProvider, PeopleLink } from "./components";
+import { NavigationProvider } from "./components";
+import { PeopleTabs } from "./nav";
 import { OrgChartPage } from "./OrgChartPage";
 import { ProfilePage } from "./ProfilePage";
 import "./people.css";
@@ -29,13 +30,7 @@ export default function PeopleModule() {
   return (
     <NavigationProvider navigate={navigate}>
       <section className="people-module">
-        <nav className="people-subnav" aria-label="People">
-          <PeopleLink to="/people" aria-current={!current || !["teams", "departments", "org-chart", "me", "new"].includes(current) ? "page" : undefined}>Directory</PeopleLink>
-          <PeopleLink to="/people/teams" aria-current={current === "teams" ? "page" : undefined}>Teams</PeopleLink>
-          <PeopleLink to="/people/departments" aria-current={current === "departments" ? "page" : undefined}>Departments</PeopleLink>
-          <PeopleLink to="/people/org-chart" aria-current={current === "org-chart" ? "page" : undefined}>Org chart</PeopleLink>
-          <PeopleLink to="/people/me/edit" aria-current={current === "me" ? "page" : undefined}>Edit my profile</PeopleLink>
-        </nav>
+        <PeopleTabs current={current} path={path} navigate={navigate} />
         <div className="people-route-content">{page}</div>
       </section>
     </NavigationProvider>

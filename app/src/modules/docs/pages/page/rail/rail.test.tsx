@@ -72,6 +72,20 @@ afterEach(() => {
   editor.diff = false;
 });
 
+describe("the panel's tabs", () => {
+  it("are tabs (the shared strip): the open one is selected, another opens its part, the comment count rides on Comments", async () => {
+    const p = s.addPage("ENG", "Runbook");
+    render(<Rail id={p.id} tab="outline" commentCount={3} />);
+    const strip = await screen.findByRole("tablist", { name: "Show in the side panel" });
+    const tabs = within(strip).getAllByRole("tab");
+    expect(tabs.map((t) => t.textContent)).toEqual(["Outline", "Comments 3", "History", "Info"]);
+    expect(within(strip).getByRole("tab", { name: "Outline" }).getAttribute("aria-selected")).toBe("true");
+    fireEvent.click(within(strip).getByRole("tab", { name: "History" }));
+    expect(screen.getByTestId("page").dataset.rail).toBe("history");
+    expect(within(strip).getByRole("tab", { name: "History" }).getAttribute("aria-selected")).toBe("true");
+  });
+});
+
 describe("remembering the panel", () => {
   // oxlint-disable-next-line unicorn/consistent-function-scoping -- kept beside its one use, as in the Folio source
   function Remembering({ id }: { id: string }) {
@@ -436,7 +450,14 @@ describe("Info", () => {
     expect(screen.getByRole("alert").textContent).toContain("one word");
   });
 
-  it("a page read without labels (v0.2.5 and v0.3.0 servers) opens Info, and the labels a write answers with stay", async () => {
+  it("a page read without labels (GET /pages/{id} carries none) shows the panel with none and the field to add one", async () => {
+    const p = s.addPage("ENG", "Runbook", null, { labels: undefined as unknown as string[] });
+    render(<Rail id={p.id} tab="info" />);
+    expect(await screen.findByRole("combobox", { name: "Add a label" })).toBeTruthy();
+    expect(screen.queryByRole("list", { name: "Labels" })).toBeNull();
+  });
+
+  it("a page read without labels (v0.2.5 servers) opens Info, and the labels a write answers with stay", async () => {
     s.pageLabels = false;
     const p = s.addPage("ENG", "Runbook", null, { labels: ["ops"] });
     const view = render(<Rail id={p.id} tab="info" />);

@@ -12,6 +12,7 @@ import {
 import { Icon, type IconName } from "./Icon";
 import { Spinner } from "./feedback";
 import { type Creator, useCreateEntry } from "./form/create";
+import { FieldMark } from "./form/mark";
 
 export const cx = (...names: Array<string | false | null | undefined>): string =>
   names.filter(Boolean).join(" ");
@@ -187,24 +188,34 @@ export interface FieldProps {
   label: ReactNode;
   hint?: ReactNode;
   error?: ReactNode;
+  /**
+   * A form field says Required or Optional beside its label, as the shared form's fields do.
+   * Leave it out on a filter or a tool, which says neither. Put `required` on a required control too.
+   */
+  required?: boolean;
   /** The control, wrapped by the label; or a render function given the id to put on the control. */
   children: ReactNode | ((id: string) => ReactNode);
 }
 
-export function Field({ label, hint, error, children }: FieldProps) {
+export function Field({ label, hint, error, required, children }: FieldProps) {
   const id = useId();
+  const mark = required === undefined ? null : <FieldMark required={required} />;
   return (
     <div className="ui-field">
       {typeof children === "function" ? (
         <>
           <label className="ui-field__label" htmlFor={id}>
             {label}
+            {mark}
           </label>
           {children(id)}
         </>
       ) : (
         <label className="ui-field">
-          <span className="ui-field__label">{label}</span>
+          <span className="ui-field__label">
+            {label}
+            {mark}
+          </span>
           {children}
         </label>
       )}

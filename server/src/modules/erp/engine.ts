@@ -25,6 +25,7 @@ import * as sso from "./sso.ts";
 import type { Sso } from "./sso.ts";
 import * as store from "./store.ts";
 import type { Company, Engine, Secrets } from "./store.ts";
+import { forgetWorkflows } from "./workflows.ts";
 
 /** The service host registry's name for the ERP, and its host prefix. */
 export const HOST = "erp";
@@ -331,6 +332,15 @@ async function hookUrl(state: AppState): Promise<string | null> {
  * in the backend container that also issues the service account's key; else through the service account.
  */
 export async function configure(state: AppState, place: Place, key: ServiceKey): Promise<void> {
+  try {
+    await configureSite(state, place, key);
+  } finally {
+    // The site may cover other document types with workflows now, so the kept answer goes.
+    forgetWorkflows(state);
+  }
+}
+
+async function configureSite(state: AppState, place: Place, key: ServiceKey): Promise<void> {
   const engine = await store.load(state);
   const secrets = await store.secrets(state, engine);
   const url = await publicUrl(state);
@@ -454,6 +464,7 @@ export async function remove(state: AppState): Promise<Engine> {
       await new Place(state.config()).remove(secrets);
     }
     await forget(state);
+    forgetWorkflows(state);
     return await store.update(state, (saved) => {
       saved.phase = "absent";
       saved.enabled = false;

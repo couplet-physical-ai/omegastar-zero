@@ -122,4 +122,12 @@ a.tab.docs-row { text-decoration: none; cursor: default; }
 .docs-create-space .osui-req { color: var(--ink-3); }
 .docs-form-error { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: var(--fs-sm); line-height: var(--lh); color: var(--bad); }
 .docs-form-error svg { flex: none; margin-top: 2px; }
+
+/* Phones: the switcher and its list take 44px rows. */
+@media (max-width: 640px) {
+  .docs-switch { height: 48px; }
+  .docs-picker-find { height: 48px; }
+  .docs-opt { height: 44px; }
+  .docs-pop { max-width: calc(100vw - 16px); }
+}
 /* nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written */

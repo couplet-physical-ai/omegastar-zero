@@ -23,6 +23,8 @@
 //   ctype           answers initialize as an event stream.
 //   notify-200      answers notifications with status 200 and a JSON body.
 //   session         includes an Mcp-Session-Id header in replies.
+//
+// The tool `echo` is not listed. It answers its arguments as its result, for the fixture tests.
 
 import { isLosslessNumber, parse, stringify } from "lossless-json";
 
@@ -86,6 +88,10 @@ export class Fake {
       case "tools/list":
         return ok({ tools: this.has("tools-change") ? TOOLS.slice(0, 1) : TOOLS });
       case "tools/call": {
+        if (params.name === "echo") {
+          const args = isObj(params.arguments) ? params.arguments : {};
+          return ok({ content: [{ type: "text", text: this.write(args) }], structuredContent: args, isError: false });
+        }
         if (params.name === "list_modules") {
           const modules = this.has("result-change") ? { ...MODULES, items: [{ ...MODULES.items[0], enabled: false }] } : MODULES;
           const moduleText = this.has("embedded-order") ? JSON.stringify({ next_cursor: null, items: [{ name: "People", kind: "built_in", id: "people", enabled: true }] }) : JSON.stringify(modules);

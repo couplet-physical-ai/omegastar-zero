@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, spyOn, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import net from "node:net";
@@ -16,6 +16,8 @@ import {
   rawPairs,
   Receiver,
   receiverCloseCode,
+  RETRY_WAIT_MS,
+  sendAgain,
   Sender,
   setLength,
 } from "./proxykit.ts";
@@ -844,6 +846,44 @@ describe("answers", () => {
     expect(await until(() => up.conns[0]?.closed === true, 1000)).toBe(true);
   });
 
+  test("a refused connection is tried once more after the wait, then a connect error", async () => {
+    const port = await closedPort();
+    const connect = spyOn(net, "connect");
+    cleanups.push(() => connect.mockRestore());
+    const started = performance.now();
+    const error = await failure(() => dial(["127.0.0.1"], port, CONNECT_MS, undefined, 200));
+    expect(kindOf(error)).toBe("connect");
+    expect(connect).toHaveBeenCalledTimes(2);
+    expect(performance.now() - started).toBeGreaterThanOrEqual(200);
+    expect(RETRY_WAIT_MS).toBe(500);
+  });
+
+  test("a service that takes connections again after the wait gets the connection", async () => {
+    const closed = await closedPort();
+    const up = await upstream((socket) => socket.write("HTTP/1.1 204 No Content\r\n\r\n"));
+    // The first try reaches the closed port; the second the port that listens, as a new pod behind the same address.
+    const real = net.connect.bind(net) as (options: net.NetConnectOpts) => net.Socket;
+    let tries = 0;
+    const connect = spyOn(net, "connect").mockImplementation(((options: net.TcpNetConnectOpts) => {
+      tries += 1;
+      return real({ ...options, port: tries === 1 ? closed : up.port });
+    }) as unknown as typeof net.connect);
+    cleanups.push(() => connect.mockRestore());
+    const socket = await dial(["127.0.0.1"], closed, CONNECT_MS, undefined, 50);
+    expect(tries).toBe(2);
+    expect(socket.remotePort).toBe(up.port);
+    socket.destroy();
+  });
+
+  test("the wait ends the dial when the caller goes away or the connect time runs out", async () => {
+    const port = await closedPort();
+    const gone = new AbortController();
+    const dialing = failure(() => dial(["127.0.0.1"], port, CONNECT_MS, gone.signal, 60_000));
+    setTimeout(() => gone.abort(), 50);
+    expect(kindOf(await dialing)).toBe("gone");
+    expect(kindOf(await failure(() => dial(["127.0.0.1"], port, 100, undefined, 60_000)))).toBe("timeout");
+  });
+
   test("dial tries each address in turn", async () => {
     const up = await upstream((socket) => socket.write("HTTP/1.1 204 No Content\r\n\r\n"));
     // Only 127.0.0.1 listens; 127.0.0.2 (loopback too) refuses.
@@ -853,5 +893,64 @@ describe("answers", () => {
     expect(kindOf(await failure(() => dial([], up.port, CONNECT_MS)))).toBe("connect");
     const aborted = AbortSignal.abort();
     expect(kindOf(await failure(() => dial(["127.0.0.1"], up.port, CONNECT_MS, aborted)))).toBe("gone");
+  });
+});
+
+/// A connection that broke before the answer, with or without request bytes written.
+function broken(unsent: boolean): ExchangeError {
+  return new ExchangeError("http", Object.assign(new Error("socket hang up"), { code: "ECONNRESET" }), unsent);
+}
+
+describe("sending again after a broken connection", () => {
+  const bytes: OutBody = { kind: "bytes", bytes: new Uint8Array([1]) };
+  const none: OutBody = { kind: "none" };
+  const streamed: OutBody = { kind: "stream", stream: new ReadableStream() };
+
+  test("a request nothing of which was written goes again, whatever its method", () => {
+    for (const method of ["GET", "POST", "PATCH", "PUT"]) {
+      expect(sendAgain(broken(true), method, none)).toBe(true);
+      expect(sendAgain(broken(true), method, bytes)).toBe(true);
+    }
+  });
+
+  test("a written request goes again only when its method is idempotent", () => {
+    for (const method of ["GET", "HEAD", "OPTIONS", "TRACE", "PUT", "DELETE", "get"]) expect(sendAgain(broken(false), method, bytes)).toBe(true);
+    for (const method of ["POST", "PATCH", "CONNECT", "PROPFIND"]) expect(sendAgain(broken(false), method, bytes)).toBe(false);
+  });
+
+  test("a streamed body never goes again, and only a broken connection counts", () => {
+    expect(sendAgain(broken(true), "GET", streamed)).toBe(false);
+    expect(sendAgain(new ExchangeError("timeout", "no answer in time"), "GET", none)).toBe(false);
+    expect(sendAgain(new ExchangeError("connect", "refused"), "GET", none)).toBe(false);
+    expect(sendAgain(new Error("other"), "GET", none)).toBe(false);
+    // An answer that cannot be read came from the service: it got the request.
+    const unreadable = new ExchangeError("http", Object.assign(new Error("Parse Error"), { code: "HPE_INVALID_CONSTANT" }));
+    expect(sendAgain(unreadable, "GET", none)).toBe(false);
+  });
+
+  test("an exchange on a connection the service already closed fails as unsent", async () => {
+    const server = net.createServer((socket) => socket.destroy());
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    cleanups.push(() => server.close());
+    const socket = await dial(["127.0.0.1"], (server.address() as net.AddressInfo).port, CONNECT_MS);
+    await new Promise<void>((resolve) => {
+      if (socket.destroyed || socket.readableEnded) resolve();
+      else socket.once("close", () => resolve()).once("end", () => resolve());
+    });
+    socket.destroy();
+    const closed = new Exchange({ socket, method: "POST", target: "/", headers: [], body: none, responseMs: ANSWER_MS });
+    const error = await failure(() => closed.answer);
+    expect(kindOf(error)).toBe("http");
+    expect((error as ExchangeError).unsent).toBe(true);
+  });
+
+  test("an exchange whose request the service read and then dropped fails as sent", async () => {
+    const up = await upstream((socket) => socket.destroy());
+    const dropped = await exchange(up.port, { method: "POST", body: bytes, headers: [["content-length", "1"]] });
+    const error = await failure(() => dropped.answer);
+    expect(kindOf(error)).toBe("http");
+    expect((error as ExchangeError).unsent).toBe(false);
+    expect(sendAgain(error, "PUT", bytes)).toBe(true);
+    expect(sendAgain(error, "POST", bytes)).toBe(false);
   });
 });

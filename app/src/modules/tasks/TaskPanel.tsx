@@ -36,7 +36,7 @@ import { LabelManager } from "./LabelManager";
 import { bound } from "./parts";
 import { projectPath } from "./Projects";
 import { commentBody, taskTitle } from "./rules";
-import { orderStatuses, PRIORITIES, timeAgo } from "./state";
+import { assigneesOf, orderStatuses, PRIORITIES, timeAgo } from "./state";
 import type { Comment, Label, Link, Priority, Status, Task, TaskPatch } from "./types";
 
 const isSubmitKey = (event: KeyboardEvent) => event.key === "Enter" && (event.metaKey || event.ctrlKey);
@@ -251,6 +251,22 @@ function RemoveLink({ task, link, onClose, onRemoved }: { task: Task; link: Link
   );
 }
 
+function RemoveComment({ comment, onClose, onRemoved }: { comment: Comment; onClose: () => void; onRemoved: (comment: Comment) => void }) {
+  const form = useForm({
+    formKey: null,
+    initial: {},
+    onSubmit: () => tasksApi.removeComment(comment.id),
+    onSuccess: () => {
+      onRemoved(comment);
+      onClose();
+    },
+  });
+  return createPortal(
+    <FormDialog danger form={form} title="Delete this comment?" description="It goes away for everyone. This cannot be undone." submit="Delete comment" onClose={onClose} />,
+    document.body,
+  );
+}
+
 /** The web pages a task links to; people who may edit the task can remove one. */
 function Links({ task, onRemoved }: { task: Task; onRemoved: (link: Link) => void }) {
   const mayEdit = useMayWrite();
@@ -279,7 +295,6 @@ function Links({ task, onRemoved }: { task: Task; onRemoved: (link: Link) => voi
 function Comments({ task }: { task: Task }) {
   const { me } = useTasks();
   const { navigate } = useRouter();
-  const toast = useToast();
   const loaded = useLoad(() => tasksApi.comments(task.ref), task.ref);
   const [comments, setComments] = useState<Comment[] | null>(null);
   const [source, setSource] = useState(loaded.data);
@@ -302,14 +317,7 @@ function Comments({ task }: { task: Task }) {
     onSuccess: (comment) => setComments((all) => [...(all ?? []), comment]),
   });
   const body = form.field("body");
-  const remove = async (comment: Comment) => {
-    try {
-      await tasksApi.removeComment(comment.id);
-      setComments((all) => (all ?? []).filter((other) => other.id !== comment.id));
-    } catch (error) {
-      toast({ tone: "error", message: "The comment was not deleted", hint: error instanceof ApiError ? error.message : undefined });
-    }
-  };
+  const [removing, setRemoving] = useState<Comment | null>(null);
   return (
     <section className="tasks-comments" aria-labelledby="tasks-comments-title">
       <h3 className="tasks-section-title" id="tasks-comments-title">
@@ -332,7 +340,7 @@ function Comments({ task }: { task: Task }) {
                       {timeAgo(comment.created_at, now)}
                     </time>
                     {comment.author_id === me ? (
-                      <IconButton icon="trash" size="sm" label="Delete comment" onClick={() => void remove(comment)} />
+                      <IconButton icon="trash" size="sm" label="Delete comment" onClick={() => setRemoving(comment)} />
                     ) : null}
                   </div>
                   <div className="tasks-comment__body">
@@ -373,6 +381,13 @@ function Comments({ task }: { task: Task }) {
           </SubmitButton>
         </div>
       </form>
+      {removing ? (
+        <RemoveComment
+          comment={removing}
+          onClose={() => setRemoving(null)}
+          onRemoved={(gone) => setComments((all) => (all ?? []).filter((other) => other.id !== gone.id))}
+        />
+      ) : null}
     </section>
   );
 }
@@ -404,6 +419,11 @@ function Details({ task: initial, onClose, swallowEscape }: { task: Task; onClos
   }, [statusesOf, task.project_id]);
   const owner = project(task.project_id);
   const patch = (change: TaskPatch, message?: string) => save(task, change, message);
+  const assignees = assigneesOf(task);
+  // A server before 0.3.0 sends no `assignee_ids` and takes one assignee.
+  const several = task.assignee_ids !== undefined;
+  const assign = (ids: string[], message?: string) =>
+    void patch(several ? { assignee_ids: ids } : { assignee_id: ids.at(-1) ?? null }, message);
   const remove = async () => {
     setDeleting(true);
     try {
@@ -464,20 +484,20 @@ function Details({ task: initial, onClose, swallowEscape }: { task: Task; onClos
               />
             )}
           </Property>
-          <Property label="Assignee">
+          <Property label={several ? "Assignees" : "Assignee"}>
             {(id) => (
               <div className="tasks-assign">
                 <PeoplePicker
                   id={id}
-                  label="Assignee"
-                  multiple={false}
-                  value={task.assignee_id ? [task.assignee_id] : []}
-                  placeholder="Assign someone"
+                  label={several ? "Assignees" : "Assignee"}
+                  multiple={several}
+                  value={assignees}
+                  placeholder={several ? "Assign people" : "Assign someone"}
                   create={personCreator}
-                  onChange={(ids) => void patch({ assignee_id: ids.at(-1) ?? null })}
+                  onChange={(ids) => assign(ids)}
                 />
-                {task.assignee_id !== me ? (
-                  <Button size="sm" variant="ghost" onClick={() => void patch({ assignee_id: me }, `${task.ref} assigned to you`)}>
+                {!assignees.includes(me) ? (
+                  <Button size="sm" variant="ghost" onClick={() => assign([...assignees, me], `${task.ref} assigned to you`)}>
                     Assign to me
                   </Button>
                 ) : null}
@@ -487,16 +507,16 @@ function Details({ task: initial, onClose, swallowEscape }: { task: Task; onClos
           <Property label="Start date">
             {(id) => (
               <div className="tasks-due-field">
-                <Input id={id} type="date" value={task.start_date ?? ""} onChange={(event) => void patch({ start_date: event.target.value || null })} />
-                {task.start_date ? <IconButton icon="close" size="sm" label="Clear start date" onClick={() => void patch({ start_date: null })} /> : null}
+                <Input id={id} type="date" value={task.start_date ?? ""} data-empty={task.start_date ? undefined : ""} onChange={(event) => void patch({ start_date: event.target.value || null })} />
+                {task.start_date ? <IconButton icon="close" size="sm" label="Clear start date" onClick={() => void patch({ start_date: null })} /> : <span className="tasks-due-field__empty" aria-hidden="true">No date</span>}
               </div>
             )}
           </Property>
           <Property label="Due date">
             {(id) => (
               <div className="tasks-due-field">
-                <Input id={id} type="date" value={task.due_date ?? ""} onChange={(event) => void patch({ due_date: event.target.value || null })} />
-                {task.due_date ? <IconButton icon="close" size="sm" label="Clear due date" onClick={() => void patch({ due_date: null })} /> : null}
+                <Input id={id} type="date" value={task.due_date ?? ""} data-empty={task.due_date ? undefined : ""} onChange={(event) => void patch({ due_date: event.target.value || null })} />
+                {task.due_date ? <IconButton icon="close" size="sm" label="Clear due date" onClick={() => void patch({ due_date: null })} /> : <span className="tasks-due-field__empty" aria-hidden="true">No date</span>}
               </div>
             )}
           </Property>

@@ -73,7 +73,10 @@ describe("help, version and usage errors behave as in the Rust omzero", () => {
     const helped = new Set(
       golden.cases.filter((c) => c.argv.at(-1) === "--help" && Object.keys(c.env).length === 0).map((c) => c.argv.join(" ")),
     );
-    for (const path of commandPaths(CLI)) expect(helped.has([...path, "--help"].join(" "))).toBe(true);
+    for (const path of commandPaths(CLI)) {
+      if (ADDED_SINCE_V025.has(path.join(" "))) continue;
+      expect(helped.has([...path, "--help"].join(" "))).toBe(true);
+    }
   });
 
   for (const c of golden.cases) {
@@ -100,6 +103,9 @@ describe("help, version and usage errors behave as in the Rust omzero", () => {
 });
 
 /** Every command path of the tree (the root is `[]`), hidden ones included. */
+/// Commands v0.2.5 did not have, so its recording has no help for them.
+const ADDED_SINCE_V025 = new Set(["server google-lock-off", "logout", "setup retry", "uninstall"]);
+
 function commandPaths(def: CommandDef, prefix: string[] = []): string[][] {
   const out = [prefix];
   for (const sub of def.subcommands ?? []) out.push(...commandPaths(sub, [...prefix, sub.name]));
@@ -122,7 +128,8 @@ describe("install.rs: the environment file carries the public IP and the K3s set
   const parse = (line: string[]) => installArgs(tryParse(def, line, {}));
 
   test("parses", async () => {
-    expect(parse([])).toEqual({ yes: false, watch: false, plain: false });
+    expect(parse([])).toEqual({ yes: false, watch: false, plain: false, noFollow: false });
+    expect(parse(["--yes", "--no-follow"]).noFollow).toBe(true);
     expect(parse(["--public-ip", "203.0.113.7"]).publicIp).toBe("203.0.113.7");
     const all = parse(["--public-ip", "203.0.113.7", "--k3s-config", "/srv/k3s.yaml", "--namespace", "team"]);
     expect(all).toEqual({
@@ -132,6 +139,7 @@ describe("install.rs: the environment file carries the public IP and the K3s set
       yes: false,
       watch: false,
       plain: false,
+      noFollow: false,
     });
     expect(parse(["--namespace", "team"]).namespace).toBe("team");
     expect(() => parse(["--runtime", "k3s"])).toThrow(ParseError);
@@ -347,6 +355,7 @@ describe("the whole command line", () => {
         { kind: "Admin", command: { kind: "ResetPassword", email: "a@b", password: undefined, permanent: true } },
       ],
       [["setup", "status"], { kind: "Setup", command: { kind: "Status", wait: false, timeout: 1800 } }],
+      [["setup", "retry", "zulip"], { kind: "Setup", command: { kind: "Retry", step: "zulip" } }],
       [
         ["setup", "domain", "--skip"],
         { kind: "Setup", command: { kind: "Domain", value: { domain: undefined, skip: true, noMeetings: false } } },
@@ -376,6 +385,7 @@ describe("the whole command line", () => {
     expect(
       parseCli(["setup", "sso", "--google-client-id", "i"], { OMZ_GOOGLE_CLIENT_SECRET: "s" }).command,
     ).toMatchObject({ command: { value: { googleClientSecret: "s" } } });
+    expect(refused(["setup", "retry"]).code).toBe("commander.missingArgument");
   });
 });
 
@@ -422,5 +432,42 @@ describe("the glue around commander keeps clap's behaviour", () => {
     expect([missing.code, missing.stdout, screen(missing.stderr)]).toEqual([2, "", "omzero account"]);
     const version = await run(["-V"], {}, false);
     expect([version.code, version.stdout, version.stderr]).toEqual([0, `omzero ${VERSION}\n`, ""]);
+  });
+});
+
+describe("options people expect point to the environment", () => {
+  test("--profile and --url are refused with a hint at OMZ_PROFILE and OMZ_URL", () => {
+    for (const line of [["--profile", "work", "status"], ["status", "--profile", "work"]]) {
+      const error = refused(line);
+      expect(error.exitCode).toBe(2);
+      expect(error.stderr).toContain("OMZ_PROFILE=<name>");
+    }
+    expect(refused(["--url", "https://x.example.com", "status"]).stderr).toContain("OMZ_URL=<url>");
+    expect(refused(["--nope", "status"]).stderr).not.toContain("hint:");
+  });
+});
+
+describe("help says what each command takes", () => {
+  test("every option and argument of a built-in command has a description", () => {
+    const missing: string[] = [];
+    const walk = (def: CommandDef, path: string[]): void => {
+      for (const a of def.args ?? []) {
+        if ((a.help ?? "") === "") missing.push(`${[...path, def.name].join(" ")} ${a.long === undefined ? a.id : `--${a.long}`}`);
+      }
+      for (const s of def.subcommands ?? []) walk(s, [...path, def.name]);
+    };
+    walk(CLI, []);
+    expect(missing).toEqual([]);
+  });
+
+  test("root help ends with where module commands come from", async () => {
+    const root = await run(["--help"], {}, false);
+    expect([root.code, root.stderr]).toEqual([0, ""]);
+    const commands = root.stdout.indexOf("Commands:");
+    expect(commands).toBeGreaterThan(0);
+    expect(root.stdout.indexOf("omzero people list")).toBeGreaterThan(commands);
+    expect(root.stdout.indexOf("omzero <module> --help")).toBeGreaterThan(commands);
+    // Only the root help has it.
+    expect((await run(["account", "--help"], {}, false)).stdout).not.toContain("omzero <module> --help");
   });
 });

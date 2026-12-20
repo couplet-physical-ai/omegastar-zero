@@ -144,6 +144,21 @@ export function formatDate(date: string | null | undefined, locale?: string, tod
   return new Intl.DateTimeFormat(locale, { month: "short", day: "numeric", year: sameYear ? undefined : "numeric", timeZone: "UTC" }).format(value);
 }
 
+/** A moment with its time where the person is, as `Dec 1, 3:04 PM`, with the year when it is not `now`'s year. */
+export function formatDateTime(time: string | null | undefined, locale?: string, now = new Date()): string {
+  if (!time) return "";
+  const value = new Date(time);
+  if (Number.isNaN(value.getTime())) return time;
+  const sameYear = value.getFullYear() === now.getFullYear();
+  return new Intl.DateTimeFormat(locale, {
+    month: "short",
+    day: "numeric",
+    year: sameYear ? undefined : "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+  }).format(value);
+}
+
 /** A calendar date in full, as `Jan 15, 2027`. */
 export function formatLongDate(date: string | null | undefined, locale?: string): string {
   if (!date) return "";
@@ -152,18 +167,29 @@ export function formatLongDate(date: string | null | undefined, locale?: string)
   return new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).format(value);
 }
 
-/** A moment as `today`, `yesterday` or a date. */
-export function formatWhen(time: string | null | undefined, locale?: string, now = new Date()): string {
+/**
+ * When something happened, the same words in every module: `just now`, `5 min ago`, `3 h ago`,
+ * `yesterday`, else the date as `formatDate` writes it.
+ */
+export function formatAgo(time: string | null | undefined, locale?: string, now = new Date()): string {
   if (!time) return "";
   const value = new Date(time);
   if (Number.isNaN(value.getTime())) return time;
+  const elapsed = now.getTime() - value.getTime();
+  if (Math.abs(elapsed) < 60_000) return "just now";
+  const minutes = Math.floor(elapsed / 60_000);
+  if (minutes > 0 && minutes < 60) return `${minutes} min ago`;
+  if (minutes > 0 && minutes < 24 * 60) return `${Math.floor(minutes / 60)} h ago`;
   const day = localDate(value);
-  const today = localDate(now);
-  if (day === today) return "today";
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
   if (day === localDate(yesterday)) return "yesterday";
-  return formatDate(day, locale, today);
+  return formatDate(day, locale, localDate(now));
+}
+
+/** A moment as `formatAgo` writes it. */
+export function formatWhen(time: string | null | undefined, locale?: string, now = new Date()): string {
+  return formatAgo(time, locale, now);
 }
 
 const pad = (n: number) => String(n).padStart(2, "0");

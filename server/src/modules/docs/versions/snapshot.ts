@@ -9,7 +9,8 @@ import { mergeUpdatesV1 } from "../blocking.ts";
 
 import { type Caller, Level } from "../caller.ts";
 import { convert } from "../convert.ts";
-import { byteaParam, ownedBytes } from "../offload.ts";
+import { byteaParam } from "../offload.ts";
+import { byRow, fetched, pieceBytes, piecesSql, staged } from "../db/pieces.ts";
 import * as acl from "../db/acl.ts";
 import { audit, begin, type Tx } from "../db/index.ts";
 import { publishPage } from "../events.ts";
@@ -100,19 +101,22 @@ export { mergeUpdatesV1 };
 /** Inserts the snapshot of `page`'s head as it is in `tx` (whose caller holds the row lock). */
 export async function takeIn(tx: Tx, caller: Caller, page: string, s: Snap): Promise<Version> {
   // The rows as the database sends them (`.raw()`): postgres.js would decode the hex on the event loop. The blocking
-  // pool decodes and merges them (here when small).
-  const rows = (await tx
-    .unsafe(
-      "SELECT x.bytes FROM (SELECT 0 AS o, 0::bigint AS seq, state AS bytes FROM omz.docs_page_state WHERE page_id = $1 " +
+  // pool decodes and merges them (here when small). Each row comes in pieces of [`pieceBytes`] (`db/pieces.ts`).
+  const [pieces, raw] = await fetched(
+    tx,
+    piecesSql(
+      "SELECT row_number() OVER (ORDER BY x.o, x.seq) AS n, x.bytes FROM (" +
+        "SELECT 0 AS o, 0::bigint AS seq, state AS bytes FROM omz.docs_page_state WHERE page_id = $1 " +
         'UNION ALL SELECT 1, u.seq, u."update" FROM omz.docs_page_updates u ' +
-        "WHERE u.page_id = $1 AND u.seq > coalesce((SELECT seq FROM omz.docs_page_state WHERE page_id = $1), 0)) x " +
-        "ORDER BY x.o, x.seq",
-      [page],
-    )
-    .raw()) as unknown as Uint8Array[][];
-  const raw = await ownedBytes(rows.map((row) => row[0] as Uint8Array));
+        "WHERE u.page_id = $1 AND u.seq > coalesce((SELECT seq FROM omz.docs_page_state WHERE page_id = $1), 0)) x",
+      [],
+      2,
+    ),
+    [page, pieceBytes()],
+  );
+  const rows = byRow(pieces, raw).map((r) => r.pieces);
   const size = raw.reduce((n, r) => n + r.byteLength, 0);
-  const merged = await convert("mergeV1", size, { rows: raw }, { transfer: raw.map((r) => r.buffer as ArrayBuffer) });
+  const merged = await convert("mergeV1", size, { rows }, { transfer: raw.map((r) => r.buffer as ArrayBuffer) });
   if (!merged.ok) {
     throw OmzError.domain(
       409,
@@ -122,26 +126,28 @@ export async function takeIn(tx: Tx, caller: Caller, page: string, s: Snap): Pro
     );
   }
   // The state as `bytea` input text made in the pool: postgres.js would hex-encode a large state on the event loop.
-  const yjs = byteaParam(tx, merged.bytea);
+  // A large one goes ahead in pieces (`db/pieces.ts`).
+  const params: unknown[] = [
+    page,
+    s.kind,
+    s.label,
+    byteaParam(tx, merged.bytea),
+    caller.personId(),
+    caller.apiKeyId(),
+    caller.viaAgent(),
+    s.restored_from,
+  ];
+  const a = await staged(tx, params, { 4: merged.bytea });
   const inserted = await tx.unsafe(
     "WITH n AS (INSERT INTO omz.docs_page_version_counters AS c (page_id, counter) " +
       "VALUES ($1, coalesce((SELECT max(number) FROM omz.docs_page_versions WHERE page_id = $1), 0) + 1) " +
       "ON CONFLICT (page_id) DO UPDATE SET counter = c.counter + 1 RETURNING counter), " +
       "v AS (INSERT INTO omz.docs_page_versions AS v (page_id, number, kind, label, title, content_json, state, " +
       "content_rev, author_id, api_key_id, via_agent, restored_from) " +
-      "SELECT p.id, n.counter, $2, $3, p.title, p.content_json, $4, p.content_rev, $5, $6, $7, $8 " +
+      `SELECT p.id, n.counter, $2, $3, p.title, p.content_json, ${a(4, "bytea")}, p.content_rev, $5, $6, $7, $8 ` +
       "FROM omz.docs_pages p, n WHERE p.id = $1 RETURNING v.*) " +
       `SELECT ${VERSION_COLUMNS} FROM v`,
-    [
-      page,
-      s.kind,
-      s.label,
-      yjs,
-      caller.personId(),
-      caller.apiKeyId(),
-      caller.viaAgent(),
-      s.restored_from,
-    ],
+    params as never,
   );
   return versionOf(one(inserted) as Record<string, unknown>);
 }

@@ -448,3 +448,52 @@ describe("presence, users and status", () => {
     expect(run(s, events({ type: "heartbeat" }))).toBe(s);
   });
 });
+
+describe("a channel you just created", () => {
+  const random = { stream_id: 7, name: "random", description: "", is_muted: false, invite_only: false };
+
+  it("counts you as a member though Zulip's add event says 0", () => {
+    const s = run(init(), events({ type: "subscription", op: "add", subscriptions: [{ ...random, subscriber_count: 0 }] }));
+    expect(s.subscriptions[7]?.subscriber_count).toBe(1);
+    expect(s.streams[7]?.subscriber_count).toBe(1);
+  });
+
+  it("counts everyone the event lists, without keeping the list", () => {
+    const s = run(init(), events({ type: "subscription", op: "add", subscriptions: [{ ...random, subscriber_count: 1, subscribers: [8, 11, 12] }] }));
+    expect(s.subscriptions[7]?.subscriber_count).toBe(3);
+    expect(s.subscriptions[7]).not.toHaveProperty("subscribers");
+  });
+
+  it("keeps a larger count and leaves an unknown count unknown", () => {
+    let s = run(init(), events({ type: "subscription", op: "add", subscriptions: [{ ...random, subscriber_count: 40 }] }));
+    expect(s.subscriptions[7]?.subscriber_count).toBe(40);
+    s = run(s, events({ type: "subscription", op: "add", subscriptions: [{ ...random, stream_id: 9 }] }));
+    expect(s.subscriptions[9]?.subscriber_count).toBeUndefined();
+  });
+
+  it("then adds the people who join", () => {
+    let s = run(init(), events({ type: "subscription", op: "add", subscriptions: [{ ...random, subscriber_count: 0 }] }));
+    s = run(s, events({ type: "subscription", op: "peer_add", stream_ids: [7], user_ids: [11] }));
+    expect(s.subscriptions[7]?.subscriber_count).toBe(2);
+  });
+});
+
+describe("message edit policy", () => {
+  it("reads the realm's edit settings from register, with no limit when Zulip gives none", () => {
+    expect(init().editPolicy).toEqual({ allowed: true, limitSeconds: null });
+    expect(init({ realm_message_content_edit_limit_seconds: 600 }).editPolicy).toEqual({ allowed: true, limitSeconds: 600 });
+    expect(init({ realm_message_content_edit_limit_seconds: null }).editPolicy).toEqual({ allowed: true, limitSeconds: null });
+    expect(init({ realm_allow_message_editing: false }).editPolicy.allowed).toBe(false);
+  });
+
+  it("follows realm updates", () => {
+    let s = init({ realm_message_content_edit_limit_seconds: 600 });
+    s = run(s, events({ type: "realm", op: "update_dict", property: "default", data: { message_content_edit_limit_seconds: null } }));
+    expect(s.editPolicy).toEqual({ allowed: true, limitSeconds: null });
+    s = run(s, events({ type: "realm", op: "update_dict", property: "default", data: { allow_message_editing: false, message_content_edit_limit_seconds: 3600 } }));
+    expect(s.editPolicy).toEqual({ allowed: false, limitSeconds: 3600 });
+    s = run(s, events({ type: "realm", op: "update", property: "allow_message_editing", value: true }));
+    expect(s.editPolicy.allowed).toBe(true);
+    expect(run(s, events({ type: "realm", op: "update", property: "name", value: "x" }))).toBe(s);
+  });
+});

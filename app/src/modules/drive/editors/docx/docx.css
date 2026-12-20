@@ -1,0 +1,156 @@
+/* Folio inside OMZ: the page area on the app's neutral background, OMZ type and colours for Folio's own chrome
+   (comment cards, menus, dialogs). The page itself stays paper white in both themes. */
+.omz-docx {
+  /* OMZ's tokens under names Folio does not use (Folio's --muted and --accent mean something else). */
+  --omz-docx-bg: var(--bg);
+  --omz-docx-surface: var(--surface);
+  --omz-docx-raised: var(--raised);
+  --omz-docx-text: var(--text);
+  --omz-docx-text-2: var(--muted);
+  --omz-docx-hover: var(--hover);
+  --omz-docx-hairline: var(--hairline);
+  --omz-docx-hairline-strong: var(--hairline-strong);
+  --omz-docx-accent: var(--accent);
+  --omz-docx-accent-text: var(--accent-text);
+  --omz-docx-focus: var(--focus);
+  --omz-docx-error: var(--error);
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+}
+
+.omz-docx-waiting {
+  align-items: center;
+  justify-content: center;
+}
+
+.omz-docx-notice {
+  margin: 0;
+  padding: 8px var(--content-px, 16px);
+  border-bottom: var(--hair) solid var(--hairline);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+.omz-docx .folio-root {
+  --background: var(--omz-docx-surface);
+  --foreground: var(--omz-docx-text);
+  --card: var(--omz-docx-raised);
+  --card-foreground: var(--omz-docx-text);
+  --popover: var(--omz-docx-raised);
+  --popover-foreground: var(--omz-docx-text);
+  --primary: var(--omz-docx-accent);
+  --primary-foreground: var(--omz-docx-accent-text);
+  --secondary: var(--omz-docx-hover);
+  --secondary-foreground: var(--omz-docx-text);
+  --muted: var(--omz-docx-hover);
+  --muted-foreground: var(--omz-docx-text-2);
+  --accent: var(--omz-docx-hover);
+  --accent-foreground: var(--omz-docx-text);
+  --destructive: var(--omz-docx-error);
+  --destructive-foreground: var(--omz-docx-error);
+  --border: var(--omz-docx-hairline);
+  --input: var(--omz-docx-hairline-strong);
+  --ring: var(--omz-docx-focus);
+  /* The page is paper: white with dark text whatever the app's theme, like a printed sheet. */
+  --doc-page: #ffffff;
+  --doc-canvas: #ffffff;
+  --doc-canvas-text: #1d1c1a;
+  --doc-bg: var(--omz-docx-bg);
+  --doc-canvas-surface: var(--omz-docx-bg);
+  --doc-text: var(--omz-docx-text);
+  flex: 1;
+  min-height: 0;
+  font-family: var(--font);
+  background: var(--omz-docx-bg);
+}
+
+/* Folio paints its outer frame with its muted tint; the whole page area is the app's background instead. */
+.omz-docx .folio-root.folio-editor,
+.omz-docx .folio-root .folio-root {
+  background: var(--omz-docx-bg);
+}
+
+/* Every layer of the page area, down to below a small zoomed-out page, is the one background (Folio sets some inline). */
+.omz-docx .folio-root.folio-editor,
+.omz-docx .folio-root .folio-root,
+.omz-docx .folio-panels-row {
+  background: var(--omz-docx-bg) !important;
+}
+
+/* Page text keeps the document's own colours on the white page in the dark theme too. */
+.omz-docx .folio-root .layout-page,
+.omz-docx .folio-root .prosemirror-editor .ProseMirror {
+  color: #1d1c1a;
+}
+
+/* The document's own comment cards and their menus sit beside the paper and read like it: light card, dark text,
+   in the dark theme too. */
+.omz-docx .docx-comments-sidebar {
+  --card: #ffffff;
+  --card-foreground: #1d1c1a;
+  --popover: #ffffff;
+  --popover-foreground: #1d1c1a;
+  --foreground: #1d1c1a;
+  --background: #ffffff;
+  --muted: #f1efec;
+  --muted-foreground: #5f5b55;
+  --secondary: #f1efec;
+  --secondary-foreground: #1d1c1a;
+  --accent: #f1efec;
+  --accent-foreground: #1d1c1a;
+  --border: #dedad4;
+  --input: #cfcac2;
+  --doc-text: #1d1c1a;
+  /* The open card is marked by a neutral ring, never an accent colour. */
+  --doc-primary: #8a857d;
+  color: #1d1c1a;
+}
+
+.omz-docx .docx-comment-card,
+.omz-docx .docx-comment-card textarea,
+.omz-docx .docx-comment-card input,
+.omz-docx .docx-comments-sidebar textarea,
+.omz-docx .docx-comments-sidebar input {
+  background-color: #ffffff;
+  color: #1d1c1a;
+}
+
+.omz-docx .docx-comment-card button {
+  color: inherit;
+}
+
+/* Folio's menus open in a portal outside the editor: inside a comments surface they read like the card. */
+.omz-docx .docx-comments-sidebar .folio-default-menu-popup,
+body .folio-default-menu-popup:has(.folio-default-menu-item) {
+  background: #ffffff;
+  color: #1d1c1a;
+}
+
+/* Desktop: an open comments drawer never greys the page; the page stays readable beside it. */
+.omz-docx:not(.omz-docx-compact) .folio-panel-scrim {
+  background: transparent;
+}
+
+/* Phones: the page is fitted to the width. Zoomed in, the page scrolls inside its own pane; the app never scrolls
+   sideways. */
+.omz-docx-compact,
+.omz-docx-compact .folio-root {
+  overflow-x: hidden;
+  max-width: 100%;
+}
+
+.omz-docx-compact [data-folio-scroll] {
+  overflow-x: auto !important;
+  overscroll-behavior-x: contain;
+}
+
+/* Phones: while the comments drawer is open, the page's floating Add comment button would sit on a card's menu. */
+.omz-docx-compact:has(.docx-comments-sidebar[data-folio-comments-surface="drawer"])
+  button[aria-label="Add comment"]:not(.docx-comments-sidebar button) {
+  display: none;
+}

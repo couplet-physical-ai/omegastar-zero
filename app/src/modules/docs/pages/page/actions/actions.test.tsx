@@ -27,14 +27,14 @@ import { PageActions } from "./PageActions";
 
 let s: FakeDocsServer;
 
-function Row({ id, open = () => {} }: { id: string; open?(ref: unknown): void }) {
+function Row({ id, open = () => {}, onFind }: { id: string; open?(ref: unknown): void; onFind?(): void }) {
   const page = usePage(id).data;
   const [rail, setRail] = useState<RailTab | null>(null);
   if (!page) return null;
   return (
     <div className={`dx-page w-${page.width}`} data-testid="page" data-rail={rail ?? ""}>
       <div className="dx-page-main">
-        <PageActions page={page} me={s.me} rail={rail} setRail={setRail} onShare={() => {}} open={open} />
+        <PageActions page={page} me={s.me} rail={rail} setRail={setRail} onShare={() => {}} open={open} onFind={onFind} />
       </div>
     </div>
   );
@@ -250,6 +250,22 @@ describe("More actions", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Move to trash" }));
     expect(open).toHaveBeenCalledWith(docsRef.space("ENG"));
     await waitFor(() => expect(s.calls).toContain(`DELETE /pages/${p.id}`));
+  });
+
+  it("Find in page… opens the editor's find bar (phones have no Ctrl-F); not offered without an editor", async () => {
+    s.addSpace("ENG", "Engineering", "view");
+    const p = s.addPage("ENG", "Runbook");
+    const onFind = vi.fn();
+    const first = render(<Row id={p.id} onFind={onFind} />);
+    await screen.findByRole("button", { name: "More actions" });
+    more();
+    fireEvent.click(item(/^Find in page…/));
+    expect(onFind).toHaveBeenCalledOnce();
+    first.unmount();
+    render(<Row id={p.id} />);
+    await screen.findByRole("button", { name: "More actions" });
+    more();
+    expect(screen.queryByRole("menuitem", { name: /^Find in page/ })).toBeNull();
   });
 
   it("opens the side panel on History and Info from the menu", async () => {

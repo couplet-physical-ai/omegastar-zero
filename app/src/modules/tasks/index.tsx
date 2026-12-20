@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 
-import { Link, useRouter } from "../../shell/router";
+import { useRouter } from "../../shell/router";
 import { isEnabled } from "../../shell/nav";
+import { startEarly } from "../../shell/early";
+import { useGate } from "../../shell/gate";
 import { useSession } from "../../shell/session";
-import { useLoad } from "../../shell/useLoad";
-import { Button, EmptyState, Spinner } from "../../ui";
+import { Button, EmptyState, NoAccess, PageHeader, Skeleton, Spinner, Tabs } from "../../ui";
 import { isNotSetUp, tasksApi } from "./api";
 import { TasksProvider } from "./data";
 import { focusSearch } from "./Filters";
@@ -57,7 +58,12 @@ function TasksApp({ me, isAdmin }: { me: string; isAdmin: boolean }) {
   const [message, setMessage] = useState("");
   const returnFocus = useRef<{ element: Element | null; ref: string } | null>(null);
   const openedHere = useRef(false);
-  const boot = useLoad(async () => {
+  // The workspace, projects and labels are asked on every visit. When they last answered, the Tasks frame
+  // (title, tabs, skeleton rows) paints at once; the screens wait for this visit's answer.
+  // My tasks is asked for beside the workspaces instead of after them.
+  const mineFirst = route.screen === "mine" || route.screen === "task";
+  const boot = useGate(TASKS_MODULE, async () => {
+    if (mineFirst) startEarly("tasks/mine", () => tasksApi.mine());
     const workspaces = await tasksApi.workspaces();
     const workspace = workspaces.items[0];
     if (!workspace) return null;
@@ -117,12 +123,41 @@ function TasksApp({ me, isAdmin }: { me: string; isAdmin: boolean }) {
     return () => document.removeEventListener("keydown", onKey);
   }, []);
 
+  const current = route.screen === "mine" || route.screen === "task" ? "mine" : "projects";
+  // The screens put these tabs under their page header, which has to come first in the page.
+  const nav = (
+    <Tabs
+      label="Tasks"
+      value={current}
+      onChange={(next) => navigate(next === "mine" ? "/tasks" : "/tasks/projects")}
+      tabs={[
+        { id: "mine", label: "My tasks" },
+        { id: "projects", label: "Projects" },
+      ]}
+    />
+  );
   if (boot.error && !boot.data) {
     if (isNotSetUp(boot.error)) return <NotSetUp state="engine" isAdmin={isAdmin} retry={boot.reload} />;
+    if (boot.error.status === 403) return <NoAccess title="Tasks" permission="Tasks access" />;
     return (
       <section className="tasks-screen">
-        <h1 className="tasks-title">Tasks</h1>
+        <PageHeader title="Tasks" />
         <LoadError error={boot.error} retry={boot.reload} what="Tasks" />
+      </section>
+    );
+  }
+  if (boot.data === undefined && boot.kept) {
+    return (
+      <section className="tasks-module" aria-busy="true">
+        <div className="tasks-screen">
+          <PageHeader title={route.screen === "projects" ? "Projects" : current === "mine" ? "My tasks" : "Tasks"} />
+          {nav}
+          <div className="tasks-skeleton" aria-label="Loading Tasks">
+            <Skeleton height={36} />
+            <Skeleton height={36} />
+            <Skeleton height={36} />
+          </div>
+        </div>
       </section>
     );
   }
@@ -138,24 +173,21 @@ function TasksApp({ me, isAdmin }: { me: string; isAdmin: boolean }) {
   }
 
   let screen;
-  if (route.screen === "projects") screen = <Projects />;
-  else if (route.screen === "project") screen = <ProjectView key={route.id} projectId={route.id} />;
+  if (route.screen === "projects") screen = <Projects nav={nav} />;
+  else if (route.screen === "project") screen = <ProjectView key={route.id} projectId={route.id} nav={nav} />;
   else if (route.screen === "unknown")
-    screen = <EmptyState title="Page not found" body="This Tasks address does not match a screen." action={<Button onClick={() => navigate("/tasks")}>My tasks</Button>} />;
-  else screen = <MyTasks />;
-  const current = route.screen === "mine" || route.screen === "task" ? "mine" : "projects";
+    screen = (
+      <div className="tasks-screen">
+        <PageHeader title="Tasks" />
+        {nav}
+        <EmptyState title="Page not found" body="This Tasks address does not match a screen." action={<Button onClick={() => navigate("/tasks")}>My tasks</Button>} />
+      </div>
+    );
+  else screen = <MyTasks nav={nav} />;
 
   return (
     <TasksProvider me={me} workspace={boot.data.workspace} projects={boot.data.projects} labels={boot.data.labels} openTask={openTask} announce={announce}>
       <section className="tasks-module">
-        <nav className="tasks-nav" aria-label="Tasks">
-          <Link to="/tasks" className="tasks-nav__link" aria-current={current === "mine" ? "page" : undefined}>
-            My tasks
-          </Link>
-          <Link to="/tasks/projects" className="tasks-nav__link" aria-current={current === "projects" ? "page" : undefined}>
-            Projects
-          </Link>
-        </nav>
         {screen}
         <div className="ui-visually-hidden" role="status" aria-live="polite">
           {message}

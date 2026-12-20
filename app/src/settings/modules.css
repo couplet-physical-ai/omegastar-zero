@@ -1,0 +1,56 @@
+/* Settings, Modules: a module's engine state and its Open link, beside its On or Off */
+.settings__state {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: var(--s-5);
+}
+
+.settings__engine {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  white-space: nowrap;
+}
+
+.settings__open {
+  font-size: var(--fs-sm);
+}
+
+/* phones: the engine state takes a line of its own above On or Off, so the module's name keeps its room */
+@media (max-width: 640px) {
+  .settings__state {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+  }
+}
+
+/* a service module's lines under its name: `id · version · status`, then what it does */
+.settings__svc-line {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.settings__svc-line .ui-status {
+  display: inline-flex;
+  vertical-align: baseline;
+}
+
+.settings__svc-id {
+  font-family: var(--font-mono);
+  font-size: 0.95em;
+}
+
+/* a failed or unhealthy service module: what happened and what to do, read in full, then its Update button */
+.settings__svc-trouble {
+  display: block;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.settings__svc-actions {
+  display: block;
+  margin-block: var(--s-2) 2px;
+}

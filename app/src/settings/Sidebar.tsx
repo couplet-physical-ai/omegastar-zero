@@ -2,7 +2,8 @@ import { type DragEvent, useMemo, useState } from "react";
 
 import { api } from "../api/client";
 import { modules as registry } from "../modules/registry";
-import { BUILT_IN_LAYOUT, moduleIcon, navEntries } from "../shell/nav";
+import { usePlatform, usePlatformNav } from "../platform";
+import { BUILT_IN_LAYOUT, moduleIcon, navEntries, navGroups, type NavItem, spaceIcon } from "../shell/nav";
 import { useSession } from "../shell/session";
 import {
   DEFAULT_PATH,
@@ -21,7 +22,7 @@ import {
   togglePinned,
 } from "../shell/sidebar";
 import { useLoad } from "../shell/useLoad";
-import { Button, cx, EmptyState, formKey, FormStatus, GroupHeader, Icon, IconButton, Spinner, SubmitButton, useForm, useToast } from "../ui";
+import { Button, cx, EmptyState, formKey, FormStatus, GroupHeader, Icon, IconButton, type IconName, Spinner, SubmitButton, useForm, useToast } from "../ui";
 import "./sidebar.css";
 
 /** `personal` edits the signed-in person's own sidebar, `default` the server's default (admins). */
@@ -38,13 +39,19 @@ function focusLater(id: string, action: string) {
   });
 }
 
-interface EditorProps {
-  draft: Draft;
+/** How the editor shows an id: its name, its icon, and whether it is a group. */
+interface Names {
   name: (id: string) => string;
+  icon: (id: string) => IconName;
+  group: (id: string) => boolean;
+}
+
+interface EditorProps extends Names {
+  draft: Draft;
   onChange: (next: Draft, said: string) => void;
 }
 
-function Lists({ draft, name, onChange }: EditorProps) {
+function Lists({ draft, name, icon, group, onChange }: EditorProps) {
   const [dragging, setDragging] = useState<string | null>(null);
   const [over, setOver] = useState<string | null>(null);
   const position = (next: Draft, id: string) => {
@@ -104,10 +111,11 @@ function Lists({ draft, name, onChange }: EditorProps) {
                 <Icon name="grip" />
               </span>
               <span className="settings__module-icon">
-                <Icon name={moduleIcon(id)} size={15} />
+                <Icon name={icon(id)} size={15} />
               </span>
               <div className="ui-list-item__main">
                 <div className="ui-list-item__title">{name(id)}</div>
+                {group(id) ? <div className="ui-list-item__meta">Group</div> : null}
               </div>
               <span className="sidebar-edit__actions">
                 <IconButton icon="arrowUp" label={`Move ${name(id)} up`} size="sm" data-action="up" disabled={index === 0} onClick={() => act(moveBy(draft, id, -1), id, "up")} />
@@ -141,13 +149,14 @@ function Lists({ draft, name, onChange }: EditorProps) {
   );
 }
 
-/** The sidebar and the phone's tab bar as the draft lays them out, with More open. */
-function Preview({ draft, name }: { draft: Draft; name: (id: string) => string }) {
-  const phone = phoneTabs(draft.pinned, draft.more);
+/** The sidebar and the phone's tab bar as the draft lays them out, with More open and the groups closed. */
+function Preview({ draft, name, icon, group }: Names & { draft: Draft }) {
+  const phone = phoneTabs(draft.pinned, draft.more, (id) => !group(id));
   const row = (id: string) => (
-    <li key={id} className="sidebar-preview__link">
-      <Icon name={moduleIcon(id)} />
+    <li key={id} className={cx("sidebar-preview__link", group(id) && "sidebar-preview__group")}>
+      <Icon name={icon(id)} />
       <span>{name(id)}</span>
+      {group(id) ? <Icon name="chevronRight" size={14} /> : null}
     </li>
   );
   return (
@@ -174,7 +183,7 @@ function Preview({ draft, name }: { draft: Draft; name: (id: string) => string }
       <ul className="sidebar-preview__phone" aria-label="Phone tab bar">
         {phone.bar.map((id) => (
           <li key={id}>
-            <Icon name={moduleIcon(id)} />
+            <Icon name={icon(id)} />
             <span>{name(id)}</span>
           </li>
         ))}
@@ -190,12 +199,19 @@ function Preview({ draft, name }: { draft: Draft; name: (id: string) => string }
 /** One screen for a sidebar layout: two lists to arrange, a live preview, Save and Reset. */
 export function SidebarSettings({ scope }: { scope: SidebarScope }) {
   const { modules, isAdmin } = useSession();
-  const entries = useMemo(() => navEntries(registry, modules, isAdmin ? "admin" : "member"), [modules, isAdmin]);
+  const platform = usePlatform();
+  const spaces = usePlatformNav();
+  const entries = useMemo<NavItem[]>(() => {
+    const pages = navEntries(registry, modules, isAdmin ? "admin" : "member");
+    return [...pages, ...navGroups(spaces, pages).groups];
+  }, [modules, isAdmin, spaces]);
   const loaded = useLoad<EffectiveSidebar | SavedSidebar>(
     () => (scope === "personal" ? api.get<EffectiveSidebar>(SIDEBAR_PATH) : api.get<SavedSidebar>(DEFAULT_PATH)),
     scope,
   );
-  if (!modules || (loaded.loading && !loaded.data)) {
+  // The groups come with the platform layout; until it answers (or fails) the lists would miss them.
+  const platformLoading = platform.status === "idle" || platform.status === "loading";
+  if (!modules || platformLoading || (loaded.loading && !loaded.data)) {
     return <EmptyState icon="menu" title="Loading the sidebar" body={<Spinner />} />;
   }
   if (!loaded.data) {
@@ -208,7 +224,7 @@ export function SidebarSettings({ scope }: { scope: SidebarScope }) {
 
 interface SidebarEditorProps {
   scope: SidebarScope;
-  entries: ReturnType<typeof navEntries>;
+  entries: NavItem[];
   data: EffectiveSidebar | SavedSidebar;
   base: Draft;
   reload: () => void;
@@ -231,8 +247,16 @@ function SidebarEditor({ scope, entries, data, base, reload }: SidebarEditorProp
     },
   });
   const shown = draftFor(entries, form.values);
-  const names = new Map(entries.map((entry) => [entry.id, entry.name]));
-  const name = (id: string) => names.get(id) ?? id;
+  const byId = new Map(entries.map((entry) => [entry.id, entry]));
+  const name = (id: string) => byId.get(id)?.name ?? id;
+  const icon = (id: string): IconName => {
+    const entry = byId.get(id);
+    return entry && "space" in entry ? spaceIcon(entry.space.icon) : moduleIcon(id);
+  };
+  const group = (id: string) => {
+    const entry = byId.get(id);
+    return entry !== undefined && "space" in entry;
+  };
   const own = "source" in data && data.source === "personal";
   const builtIn = draftFor(entries, BUILT_IN_LAYOUT);
 
@@ -271,10 +295,12 @@ function SidebarEditor({ scope, entries, data, base, reload }: SidebarEditorProp
     <div className="sidebar-edit">
       <form {...form.formProps} className="sidebar-edit__main" aria-label={scope === "personal" ? "Your sidebar" : "Default sidebar"}>
         <FormStatus form={form} summary="never" />
-        <p className="settings__note">{note} Drag a module, or use its arrows and its Pin or Move to More button.</p>
+        <p className="settings__note">{note} Drag a module or group, or use its arrows and its Pin or Move to More button.</p>
         <Lists
           draft={shown}
           name={name}
+          icon={icon}
+          group={group}
           onChange={(next, message) => {
             form.patch(next);
             setSaid(message);
@@ -293,7 +319,7 @@ function SidebarEditor({ scope, entries, data, base, reload }: SidebarEditorProp
           {said}
         </p>
       </form>
-      <Preview draft={shown} name={name} />
+      <Preview draft={shown} name={name} icon={icon} group={group} />
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { Config, settings, setupAuthenticator } from "../../../../core/index.ts";
+import { skipOrFail } from "../../../../core/testing.ts";
 
 import { Embedder, type Endpoint, embedPending, fake, SETTING, schema } from "./embed.ts";
 import { ANA, person, RW, TestDb } from "./fixture.ts";
@@ -57,7 +58,7 @@ describe("embed pg", () => {
     if (db === null) return;
     try {
       if ((await schema(db.pool())) === null) {
-        console.warn("skipped: the test server has no pgvector");
+        skipOrFail("the test server has no pgvector");
         return;
       }
       const eng = await db.space("ENG", [[person(ANA), 3]]);
@@ -90,7 +91,7 @@ describe("embed pg", () => {
     if (db === null) return;
     try {
       if ((await schema(db.pool())) === null) {
-        console.warn("skipped: the test server has no pgvector");
+        skipOrFail("the test server has no pgvector");
         return;
       }
       const eng = await db.space("ENG", [[person(ANA), 3]]);
@@ -162,7 +163,7 @@ describe("embed pg", () => {
     if (db === null) return;
     try {
       if ((await schema(db.pool())) === null) {
-        console.warn("skipped: the test server has no pgvector");
+        skipOrFail("the test server has no pgvector");
         return;
       }
       const eng = await db.space("ENG", [[person(ANA), 3]]);

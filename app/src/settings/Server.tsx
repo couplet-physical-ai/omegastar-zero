@@ -19,6 +19,7 @@ import {
 import { DomainDialog, RemoveDomainDialog } from "./DomainDialogs";
 import { DomainSwitch } from "./DomainSwitch";
 import { formatDate } from "./format";
+import { GoogleLock } from "./GoogleLock";
 import { CertificateDialog, GoogleDialog, HostnameDialog, RemoveCertificateDialog, RemoveGoogleDialog, RemoveHostnameDialog } from "./ServerDialogs";
 import { ServerUpdates } from "./ServerUpdates";
 import "./server.css";
@@ -229,6 +230,7 @@ function GoogleGroup({ state, onOpen }: { state: DomainState; onOpen: (open: Ope
           <CopyField text={redirect} label="Redirect URI" />
         </div>
       ) : null}
+      <GoogleLock />
     </section>
   );
 }

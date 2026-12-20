@@ -76,7 +76,12 @@ export const routeMissing = (q: { data?: unknown; error?: unknown }) => q.data =
 export const useMe = () => useDocsQuery<T.Me>(paths.me(), undefined, { persist: true, maxAgeMs: 60_000 });
 export const useSpaces = () => useDocsQuery<T.ListOut<T.DocSpace>>(paths.spaces(), undefined, { persist: true });
 export const useSpace = (key: string | null) => useDocsQuery<T.DocSpace>(key ? paths.space(key) : null, undefined, { persist: true });
-export const usePage = (id: string | null) => useDocsQuery<T.Page>(id ? paths.page(id) : null, id ? () => readPage(id) : undefined, { persist: true, maxAgeMs: 10_000 });
+/** How long a page read stays fresh. An open within this reads nothing more and counts no visit, as in v0.2.5. */
+export const PAGE_MAX_AGE = 10_000;
+export const usePage = (id: string | null) => useDocsQuery<T.Page>(id ? paths.page(id) : null, id ? () => readPage(id) : undefined, { persist: true, maxAgeMs: PAGE_MAX_AGE });
+
+/** The page read usePage makes (it counts a visit), started before the page view is in. */
+export const loadPage = (id: string): Promise<T.Page> => cache.fetch(paths.page(id), () => readPage(id), { persist: true });
 
 /** GET /pages/{id}. A server that leaves out `labels` would otherwise drop the labels a write just answered with. */
 async function readPage(id: string): Promise<T.Page> {

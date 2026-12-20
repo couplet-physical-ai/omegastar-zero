@@ -1,0 +1,27 @@
+{
+  "id": "common-paper-one-way-nda",
+  "kind": "nda",
+  "title": "One-Way NDA",
+  "work": "Common Paper One-Way Non-Disclosure Agreement (Cover Page and NDA Terms)",
+  "publisher": "Common Paper, Inc.",
+  "license": "CC BY 4.0",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "attribution": "Common Paper One-Way Non-Disclosure Agreement free to use under CC BY 4.0.",
+  "attribution_links": [{ "text": "CC BY 4.0", "url": "https://creativecommons.org/licenses/by/4.0/" }],
+  "source_url": "https://commonpaper.com/documents/one-way-nda/",
+  "retrieved": "2026-12-20",
+  "files": [
+    {
+      "name": "nda-one-way.docx",
+      "role": "original",
+      "url": "https://commonpaper.com/documents/common-paper-one-way-nda-docx",
+      "sha256": "992a5faa94e07c632b97c6e77a632435796f5cae1d0c131e4d7a3a8ab2a604ff"
+    }
+  ],
+  "body": "nda-one-way.html",
+  "fields": [
+    { "text": "[ company name and address of Discloser ]", "field": "our_company" },
+    { "text": "[Fill in: today’s date]", "field": "effective_date" }
+  ],
+  "signatures": ["RECIPIENT"]
+}

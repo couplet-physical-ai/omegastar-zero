@@ -60,9 +60,6 @@ export const peopleApi = {
   async reports(id: string): Promise<Person[]> {
     return (await api.get<Page<Person>>(`${personPath(id)}/reports`)).items;
   },
-  currentPersonId(): Promise<{ id: string; roles?: string[] }> {
-    return api.get<{ id: string; roles?: string[] }>("/api/me");
-  },
   create(input: NewPerson): Promise<CreatedPerson> {
     return api.post<CreatedPerson>(ROOT, input);
   },

@@ -177,7 +177,7 @@ export class FakeDocsServer implements DocsTransport {
   roomWideAcks = true;
   /** Stores wait for flushStores() (a slow store); otherwise each write is stored at once (a microtask later). */
   holdStores = false;
-  /** False: GET /pages/{id} leaves out `labels`, as v0.2.5 and v0.3.0 servers do. */
+  /** False: GET /pages/{id} leaves out `labels`, as v0.2.5 servers do. */
   pageLabels = true;
   spaces = new Map<string, T.DocSpace>();
   pages = new Map<string, FakePage>();

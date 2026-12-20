@@ -10,7 +10,7 @@ The documentation lives in [`docs/`](docs/index.md): install, modules, agents, b
 
 ## Quickstart
 
-You need an Ubuntu 24.04 x86_64 VM with at least 8 GB of memory and 20 GB of free disk, and a PostgreSQL 14+ database the VM can reach. Open port 7443 on the VM.
+You need an Ubuntu 24.04 x86_64 VM with at least 8 GB of memory and 20 GB of free disk. You also need a PostgreSQL 14+ database that the VM and its K3s pods can reach, so not `localhost` ([K3s](docs/k3s.md#requirements) says why). Open port 7443 on the VM.
 
 1. On the VM, install Node.js for `npx` and run the installer as root:
 
@@ -29,16 +29,7 @@ The full guide, with the Google setup, upgrades, uninstalling and troubleshootin
 
 ## Modules
 
-| Module | What it does |
-|--------|--------------|
-| People | Directory of people, teams, departments and the org chart. |
-| Connections | Broker for outside services: requests, approvals, grants and a credential-injecting proxy. |
-| Access | Sign-in, sessions, API keys, roles and groups, backed by Keycloak. |
-| Passwords | A password vault for the team, backed by Vaultwarden. |
-| Chat | Team chat, backed by Zulip. |
-| Docs | Pages with revisions, comments, templates and search. Off by default. |
-| Builder | Your own record types with generated APIs, the layout, and plugins. |
-| MCP | Every API operation as a tool for agents, at `/mcp`. |
+People, Connections, Access, Passwords, Chat, Meetings, Docs, Tasks, Notifications, ERP, Sign, Drive, Expenses, CRM, Proxmox, Builder, the sidebar, the audit log and MCP. Each one can be turned off. [docs/modules](docs/modules/index.md) lists what each does, its path and whether it is on by default.
 
 ## For agents
 
@@ -53,11 +44,14 @@ See [CLI](docs/agents/cli.md) and [MCP](docs/agents/mcp.md).
 
 ## Extending it
 
+There are four ways to add to Omegastar Zero. [docs/build](docs/build/index.md) helps you pick one.
+
 - [Config API](docs/build/config-api.md): a JSON spec becomes a table and a REST API, with no code.
 - [Frontend plugin](docs/build/plugin.md): a Module Federation remote using [`@omegastar-zero/sdk`](packages/sdk).
 - [Server module](docs/build/server.md): a TypeScript module built into the server, with its own routes, tables and permissions.
+- [Service module](docs/build/service.md): a program in any language that runs next to the server, as a K3s image or a binary.
 
-`packages/create-module` scaffolds each kind, and [`examples/`](examples) has a plugin and a config API.
+`packages/create-module` scaffolds each kind. [`examples/`](examples) has a plugin over a config API (`tasks-board`) and a service module (`hello-service`).
 
 ## Repository
 
@@ -69,7 +63,7 @@ See [CLI](docs/agents/cli.md) and [MCP](docs/agents/mcp.md).
 | `packages/` | The npm installer, the install TUI, the plugin SDK and the module scaffolder. |
 | `contract/` | Wire contracts shared by the app, the CLI and the server. |
 | `docs/` | The documentation site. |
-| `examples/` | Example plugin and config API. |
+| `examples/` | An example plugin with its config API, and an example service module. |
 
 Read [AGENTS.md](AGENTS.md) before changing code, and [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request.
 
@@ -79,6 +73,7 @@ Read [AGENTS.md](AGENTS.md) before changing code, and [CONTRIBUTING.md](CONTRIBU
 cd server && bun install
 bun src/main.ts serve --config ./server.toml           # the server, from source
 bun run build                                          # omzero for every target, in ../dist/bin-<target>/
+../scripts/dev-release.sh /tmp/omz-dev                 # or one Linux machine's release, to try a change in a server
 cd ../app && bun install && bun run build
 cd .. && uvx --with mkdocs-material mkdocs build --strict   # the docs site
 ```

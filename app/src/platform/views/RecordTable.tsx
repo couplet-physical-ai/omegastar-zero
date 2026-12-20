@@ -27,6 +27,28 @@ export interface RecordTableProps {
 
 const errorText = (e: unknown) => (e instanceof ApiError ? [e.message, e.hint].filter(Boolean).join(" — ") : String(e));
 
+/** The choices of the phone's sort menu: the server's order, then each column up and down. */
+export function sortOptions(spec: ApiSpec, cols: readonly string[]): { value: string; label: string }[] {
+  return [
+    { value: "", label: "Default order" },
+    ...cols.flatMap((c) => {
+      const label = fieldLabel(c, spec.fields[c]);
+      return [
+        { value: `${c}:asc`, label: `${label}, ascending` },
+        { value: `${c}:desc`, label: `${label}, descending` },
+      ];
+    }),
+  ];
+}
+
+/** The sort a choice of the phone's sort menu names, or null for the server's order. */
+export function sortFrom(value: string): Sort | null {
+  const at = value.lastIndexOf(":");
+  if (at <= 0) return null;
+  const dir = value.slice(at + 1);
+  return dir === "asc" || dir === "desc" ? { field: value.slice(0, at), dir } : null;
+}
+
 function FilterRow({ spec, filter, onChange, onRemove }: { spec: ApiSpec; filter: Filter; onChange: (f: Filter) => void; onRemove: () => void }) {
   const fields = filterFields(spec);
   const type: FieldType = spec.fields[filter.field]?.type ?? META_FIELDS[filter.field] ?? "string";
@@ -174,6 +196,16 @@ export function RecordTable({ slug, spec, columns, formFields, pageSize = DEFAUL
         <Button size="sm" variant="ghost" icon="plus" onClick={() => addFilter(undefined)}>
           Filter
         </Button>
+        {cols.length > 0 ? (
+          // Phones show the rows as cards without column headers, so sorting moves into this menu there (platform.css).
+          <Select
+            aria-label="Sort by"
+            className="pf-sort-select"
+            value={sort ? `${sort.field}:${sort.dir}` : ""}
+            onChange={(value) => restart(setSort)(sortFrom(value))}
+            options={sortOptions(spec, cols)}
+          />
+        ) : null}
         <Toolbar.Spacer />
         {canDelete && selected.size > 0 ? (
           <Button variant="danger" icon="trash" busy={busy} onClick={deleteSelected}>

@@ -91,6 +91,8 @@ describe("layout", () => {
     expect(readFileSync(join(one, "omzero"), "utf8")).toBe("old binary");
     expect(readFileSync(join(one, "web/index.html"), "utf8")).toBe("old web");
     expect(existsSync(join(one, "omzero-tui"))).toBe(false);
+    // The installer lays out the release it runs, which takes its sockets from the store: the drop-in's mark.
+    expect(existsSync(join(one, "omz-listen-store"))).toBe(true);
     const mode = statSync(join(one, "omzero")).mode;
     expect(mode & 0o777).toBe(0o755);
     layout.switch(one);

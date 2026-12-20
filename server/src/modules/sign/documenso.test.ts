@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { type AddressInfo, createServer, type Socket } from "node:net";
 
 import { F64, HttpClient, OmzError, f64, jsonText } from "../../core/index.ts";
-import { Documenso, refused } from "./documenso.ts";
+import { Documenso, refused, refusedConnection } from "./documenso.ts";
 import { idText } from "./model.ts";
 import { asF64, asI64, asU64, get } from "./value.ts";
 
@@ -157,6 +157,30 @@ describe("documenso", () => {
     const error = failure as OmzError;
     expect([error.status(), error.body().error.code, error.kind]).toEqual([502, "sign_engine", "domain"]);
     expect(error.body().error.message.startsWith("the signing engine does not answer: ")).toBe(true);
+  });
+
+  test("a connection refused while a new engine pod takes over is asked again, and answers", async () => {
+    const first = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("{}") });
+    const port = first.port;
+    await first.stop(true);
+    let back: ReturnType<typeof Bun.serve> | undefined;
+    const reopen = setTimeout(() => {
+      back = Bun.serve({ port, hostname: "127.0.0.1", fetch: () => Response.json({ ok: true }) });
+    }, 700);
+    try {
+      const client = new Documenso(new HttpClient({}), `http://127.0.0.1:${port}`, "tok");
+      expect(await client.get<unknown>("/envelope", [])).toEqual({ ok: true });
+    } finally {
+      clearTimeout(reopen);
+      await back?.stop(true);
+    }
+  });
+
+  test("only a refused connection is asked again", () => {
+    expect(refusedConnection(Object.assign(new Error("connect ECONNREFUSED 127.0.0.1:1"), { code: "ECONNREFUSED" }))).toBe(true);
+    expect(refusedConnection(new Error("wrapped", { cause: { code: "ConnectionRefused" } }))).toBe(true);
+    expect(refusedConnection(Object.assign(new Error("socket hang up"), { code: "ECONNRESET" }))).toBe(false);
+    expect(refusedConnection(new Error("timed out"))).toBe(false);
   });
 
   // Engine answers are serde_json `Value`s. Fractional and exponent values stay `f64`.

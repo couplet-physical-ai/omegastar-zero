@@ -21,8 +21,11 @@ const SETTINGS = "/api/v1/server/update/settings";
 /** How often `apply` looks at the update, in milliseconds. */
 const POLL_MS = 2000;
 const BEST: Auth = "Best";
+/** The latest release run with npx, as docs/install.md writes it: the release archive, since npm has no package of that name. */
+const NPX_LATEST = `\`npx -y https://github.com/${update.release.REPO}/releases/latest/download/omegastar-zero.tgz\``;
 
 /** `#[derive(Subcommand)] enum UpdateCommand`. */
+
 export type UpdateCommand =
   /** Show the version the server runs, the latest release, the last update and the settings */
   | { kind: "Status" }
@@ -224,6 +227,22 @@ export async function run(command: UpdateCommand, output: Output): Promise<void>
     shown = statusSummary(answer);
   }
   process.stdout.write(`${shown}\n`);
+  const note = output === "Json" || command.kind === "Settings" ? undefined : rolledBackNote(answer);
+  if (note !== undefined) process.stderr.write(`${note}\n`);
+}
+
+/**
+ * A note when the last update ended but the server runs another version, as after a rollback by hand.
+ * It goes to standard error, so the status lines stay as they were.
+ */
+export function rolledBackNote(view: unknown): string | undefined {
+  const updateRun = present(view, "run");
+  // Only an update that says it finished with the new version; the other outcomes already say the old one runs.
+  if (updateRun === undefined || text(updateRun, "/outcome") !== "done") return undefined;
+  const current = text(view, "/current");
+  const to = text(updateRun, "/to");
+  if (to === "" || current === "" || to === current) return undefined;
+  return `note: the server runs ${current}, not ${to}: it went back to ${current} after this update (a rollback)`;
 }
 
 /**
@@ -290,7 +309,7 @@ type HttpFetch = ReturnType<typeof setupClient.pinnedClient>;
 const HEALTH_TIMEOUT_MS = 20_000;
 
 /** The daemon on this machine, asked over the loopback with its pinned certificate. */
-class Loopback implements update.finish.Probe {
+export class Loopback implements update.finish.Probe {
   constructor(
     private readonly client: HttpFetch,
     private readonly base: string,
@@ -344,7 +363,7 @@ export function selfUpdateRefusal(exe: string): string | undefined {
     );
   }
   if (exe.includes("/omegastar-zero/bin/")) {
-    return "this omzero runs from the npm installer's cache: `npx omegastar-zero@latest` runs the latest release";
+    return `this omzero runs from the npm installer's cache: ${NPX_LATEST} runs the latest release`;
   }
   return undefined;
 }
@@ -492,11 +511,11 @@ export function olderHint(exe: string, current: string, server: string): string 
   }
   let how: string;
   if (selfUpdateRefusal(exe) !== undefined) {
-    how = "`npx omegastar-zero@latest`";
+    how = NPX_LATEST;
   } else if (process.env[update.release.BASE_ENV] !== undefined) {
     how = "`omzero self-update`";
   } else {
-    how = "`omzero self-update` (or `npx omegastar-zero@latest`)";
+    how = `\`omzero self-update\` (or ${NPX_LATEST})`;
   }
   return `note: the server runs ${theirs.toString()} and this omzero is ${mine.toString()}; update it with ${how}`;
 }

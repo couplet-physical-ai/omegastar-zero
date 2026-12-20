@@ -1,6 +1,8 @@
 import { describe, expect, test } from "bun:test";
 
 import "./test-support.ts";
+// The module loads from its index, as the server loads it, since info.ts and parties.ts import each other.
+import "./index.ts";
 
 import { Actor } from "../../core/index.ts";
 import type { OmzError } from "../../core/index.ts";

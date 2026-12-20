@@ -22,6 +22,7 @@ import { Documenso } from "./documenso.ts";
 import { HOOK_SECRET, engineDatabaseUrl, hookUrl, load, notReady, stateBase } from "./engine.ts";
 import { ID } from "./perms.ts";
 import { type Person, asciiLowercase } from "./model.ts";
+import { forgetWaiting } from "./waiting.ts";
 
 type Sql = postgres.Sql;
 
@@ -206,7 +207,7 @@ export async function ensure(app: AppState, personId: string, signal: AbortSigna
   });
 }
 
-async function known(app: AppState, personId: string): Promise<Account | null> {
+export async function known(app: AppState, personId: string): Promise<Account | null> {
   const rows = await app.db().sql.unsafe(
       "SELECT s.engine_team, p.name, p.email FROM omz.sign_people s JOIN omz.people p ON p.id = s.person_id " +
         "WHERE s.person_id = $1 AND s.active AND p.active",
@@ -388,6 +389,7 @@ export async function retire(app: AppState): Promise<void> {
     await lockOut(engineDb, person, Number(row.engine_user));
     await putSecret(app, ID, secretName(person), "");
     await app.db().sql.unsafe("UPDATE omz.sign_people SET active = false, updated_at = now() WHERE person_id = $1", [person]);
+    forgetWaiting();
     log.info("retired the person's signing account", { person });
   }
 }
@@ -412,6 +414,15 @@ export async function sync(app: AppState): Promise<number> {
     }
   }
   return ready;
+}
+
+/** The people with an active signing account, who may have sent documents. */
+export async function senders(app: AppState): Promise<string[]> {
+  const rows = await app.db().sql.unsafe(
+    "SELECT s.person_id FROM omz.sign_people s JOIN omz.people p ON p.id = s.person_id " +
+      "WHERE s.active AND p.active ORDER BY s.person_id",
+  );
+  return rows.map((row) => row.person_id as string);
 }
 
 /** How many people have an account. */

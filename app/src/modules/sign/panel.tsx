@@ -1,7 +1,7 @@
 // The editor's side panel: recipients, the field palette and the selected field's properties.
-import { useId } from "react";
+import { useId, useState } from "react";
 
-import { Button, Checkbox, IconButton, Input, Select, Textarea, cx } from "../../ui";
+import { Button, Checkbox, Icon, IconButton, Input, Select, Textarea, cx } from "../../ui";
 import { type DraftField, type DraftRecipient, type Problem, reorder } from "./draft";
 import { PALETTE_DRAG } from "./fields";
 import { FIELD_LABEL, FIELD_TYPES, ROLES, ROLE_LABEL, colorClass, fillsFields, hasOptions } from "./format";
@@ -165,7 +165,17 @@ export function Palette({ recipients, owner, armed, onOwner, onArm, onAdd }: Pal
             </div>
           </div>
           <p className="sign-muted sign-small" id={hintId}>
-            {armed ? `Click the page where the ${FIELD_LABEL[armed].toLowerCase()} goes, or press Escape.` : "Pick a field, then click the page, or drag it onto a page. From the keyboard, Enter adds it to the page and the arrow keys move it."}
+            {armed ? (
+              <>
+                Choose the spot on the page for the {FIELD_LABEL[armed].toLowerCase()}. Pick it again to stop.
+                <span className="sign-keyhint"> Escape also stops.</span>
+              </>
+            ) : (
+              <>
+                Pick a field, then choose the spot on the page, or drag it onto a page.
+                <span className="sign-keyhint"> From the keyboard, Enter adds it to the page and the arrow keys move it.</span>
+              </>
+            )}
           </p>
           <div className={cx("sign-palette", current && colorClass(current.index))} role="group" aria-label="Field types" aria-describedby={hintId}>
             {FIELD_TYPES.map((type) => (
@@ -197,11 +207,13 @@ export interface PropertiesProps {
   field: DraftField;
   recipients: readonly DraftRecipient[];
   pageCount: number;
+  /** Docked over the pages (one column): the settings start folded under the title, and Done puts them away. */
+  onDone?: () => void;
   onChange: (field: DraftField) => void;
   onDelete: () => void;
 }
 
-export function Properties({ field, recipients, pageCount, onChange, onDelete }: PropertiesProps) {
+export function Properties({ field, recipients, pageCount, onChange, onDelete, onDone }: PropertiesProps) {
   const ownerId = useId();
   const pageId = useId();
   const labelId = useId();
@@ -210,17 +222,39 @@ export function Properties({ field, recipients, pageCount, onChange, onDelete }:
   const optionsHint = useId();
   const fillers = recipients.filter((person) => fillsFields(person.role));
   const owners = fillers.some((person) => person.key === field.recipient) ? fillers : [...fillers, { key: field.recipient, name: "Nobody (removed)" } as DraftRecipient];
+  const docked = Boolean(onDone);
+  const [unfolded, setUnfolded] = useState(false);
+  const settingsId = useId();
+  const open = !docked || unfolded;
   return (
     <section className="sign-panel__block" aria-labelledby="sign-panel-props">
       <div className="sign-panel__head">
         <h2 className="sign-panel__title" id="sign-panel-props">
-          {FIELD_LABEL[field.type]} field
+          {docked ? (
+            <button type="button" className="sign-fold" aria-expanded={open} aria-controls={settingsId} onClick={() => setUnfolded(!unfolded)}>
+              {FIELD_LABEL[field.type]} field
+              <Icon name={open ? "chevronDown" : "chevronRight"} size={14} />
+            </button>
+          ) : (
+            <>{FIELD_LABEL[field.type]} field</>
+          )}
         </h2>
-        <Button size="sm" variant="ghost" icon="trash" onClick={onDelete}>
-          Delete field
-        </Button>
+        <div className="sign-panel__head-actions">
+          {docked ? (
+            <IconButton icon="trash" size="sm" label="Delete field" onClick={onDelete} />
+          ) : (
+            <Button size="sm" variant="ghost" icon="trash" onClick={onDelete}>
+              Delete field
+            </Button>
+          )}
+          {onDone ? (
+            <Button size="sm" onClick={onDone}>
+              Done
+            </Button>
+          ) : null}
+        </div>
       </div>
-      <div className="sign-props">
+      <div className="sign-props" id={settingsId} hidden={!open}>
         <div className="ui-field">
           <label className="ui-field__label" htmlFor={ownerId}>
             Filled in by
@@ -271,7 +305,8 @@ export function Properties({ field, recipients, pageCount, onChange, onDelete }:
           </div>
         ) : null}
         <p className="sign-muted sign-small">
-          At {Math.round(field.x)}%, {Math.round(field.y)}% · {Math.round(field.width)} × {Math.round(field.height)}%. Arrow keys move it, Shift with an arrow resizes it, Alt makes the steps finer.
+          At {Math.round(field.x)}%, {Math.round(field.y)}% · {Math.round(field.width)} × {Math.round(field.height)}%.
+          <span className="sign-keyhint"> Arrow keys move it, Shift with an arrow resizes it, Alt makes the steps finer.</span>
         </p>
       </div>
     </section>

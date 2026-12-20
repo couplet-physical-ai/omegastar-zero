@@ -28,6 +28,7 @@ import {
   u32,
 } from "../../core/index.ts";
 import { entries, type CatalogEntry } from "./catalog.ts";
+import { recordChange, storedVersion } from "./changes.ts";
 import * as engines from "./engines.ts";
 import {
   install as installModule,
@@ -260,19 +261,40 @@ export async function get(c: Context<OmzEnv>, state: AppState): Promise<Response
 /** POST /api/v1/services (`services.install`): from a manifest, a manifest URL or an image (admin). */
 export async function install(c: Context<OmzEnv>, state: AppState): Promise<Response> {
   const bytes = await bodyBytes(c);
-  actorOf(c).require(ADMIN);
+  const actor = actorOf(c);
+  actor.require(ADMIN);
   const wanted = installBodyOf(bodyOf(bytes, INSTALL_BODY, () => ({})));
-  const row = await toTheEnd(() => installModule(state, wanted));
+  const target = { kind: "service" as const, id: wantedId(wanted), before: null };
+  const work = (): Promise<Row> => toTheEnd(() => installModule(state, wanted));
+  const row = await recordChange(state, actor, "install", target, work, versionOf);
   return json(c, view(row), 201);
+}
+
+/** A removed module has no version after the change. */
+function noVersion(): null {
+  return null;
+}
+
+/** The module and the version a change left it at. */
+function versionOf(row: Row): { id: string; version: string } {
+  return { id: row.id, version: row.manifest.version };
+}
+
+/** The module an install body names before the install reads it: its manifest's id, else its source. */
+function wantedId(wanted: InstallBody): string {
+  return wanted.manifest?.id ?? wanted.source ?? "";
 }
 
 /** PUT /api/v1/services/{id} (`services.update`): a new manifest, or its source read again, then a redeploy. */
 export async function update(c: Context<OmzEnv>, state: AppState): Promise<Response> {
   const id = pathParam(c, "id");
   const bytes = await bodyBytes(c);
-  actorOf(c).require(ADMIN);
+  const actor = actorOf(c);
+  actor.require(ADMIN);
   const wanted = installBodyOf(bodyOf(bytes, INSTALL_BODY, () => ({})));
-  const row = await toTheEnd(() => updateModule(state, id, wanted));
+  const target = { kind: "service" as const, id, before: await storedVersion(state, id) };
+  const work = (): Promise<Row> => toTheEnd(() => updateModule(state, id, wanted));
+  const row = await recordChange(state, actor, "update", target, work, versionOf);
   return json(c, view(row));
 }
 
@@ -280,13 +302,17 @@ export async function update(c: Context<OmzEnv>, state: AppState): Promise<Respo
 export async function setEnabled(c: Context<OmzEnv>, state: AppState): Promise<Response> {
   const id = pathParam(c, "id");
   const bytes = await bodyBytes(c);
-  actorOf(c).require(ADMIN);
+  const actor = actorOf(c);
+  actor.require(ADMIN);
   if (bytes.length === 0) {
     throw OmzError.badRequest("invalid_body", 'send {"enabled": true|false}');
   }
   const parsed = bodyOf(bytes, SET_STATE, () => ({ enabled: false }));
   const wanted = ModuleState.from(parsed.enabled);
-  const row = await toTheEnd(() => setModuleEnabled(state, id, wanted));
+  const change = parsed.enabled ? "enable" : "disable";
+  const target = { kind: "service" as const, id, before: await storedVersion(state, id) };
+  const work = (): Promise<Row> => toTheEnd(() => setModuleEnabled(state, id, wanted));
+  const row = await recordChange(state, actor, change, target, work, versionOf);
   return json(c, view(row));
 }
 
@@ -294,9 +320,12 @@ export async function setEnabled(c: Context<OmzEnv>, state: AppState): Promise<R
 export async function remove(c: Context<OmzEnv>, state: AppState): Promise<Response> {
   const id = pathParam(c, "id");
   const query = queryParams(c, REMOVE_QUERY);
-  actorOf(c).require(ADMIN);
+  const actor = actorOf(c);
+  actor.require(ADMIN);
   const purge = query.purge ? Purge.Data : Purge.Keep;
-  await toTheEnd(() => removeModule(state, id, purge));
+  const target = { kind: "service" as const, id, before: await storedVersion(state, id) };
+  const change = query.purge ? "purge" : "remove";
+  await recordChange(state, actor, change, target, () => toTheEnd(() => removeModule(state, id, purge)), noVersion);
   return c.body(null, 204);
 }
 
@@ -305,9 +334,10 @@ export async function secretSet(c: Context<OmzEnv>, state: AppState): Promise<Re
   const id = pathParam(c, "id");
   const name = pathParam(c, "name");
   const bytes = await bodyBytes(c);
-  actorOf(c).require(ADMIN);
+  const actor = actorOf(c);
+  actor.require(ADMIN);
   const wanted = bodyOf(bytes, SECRET_VALUE, () => ({ value: "" }));
-  const row = await toTheEnd(() => setSecret(state, id, name, wanted.value));
+  const row = await toTheEnd(() => setSecret(state, actor, id, name, wanted.value));
   return json(c, view(row));
 }
 

@@ -72,9 +72,11 @@ import {
   type Sql,
 } from "../../core/index.ts";
 import {
+  Applied,
   type Backend,
   type Endpoint,
   type Policy,
+  type Rollout,
   RuntimeError,
   type ServiceSpec,
 } from "../../lib/runtime/index.ts";
@@ -126,6 +128,8 @@ export interface Engine {
  * of another kind inside the engine's own service.
  */
 export interface OwnBackup {
+  /** The directory for this engine's backups when it is not `<data_dir>/backups/<id>`, such as a data disk. */
+  dir?(state: AppState): Promise<string | null>;
   /** Writes a backup of every piece of the engine's data to the new file `file`; the engine keeps running. */
   backup(state: AppState, file: string): EngineFuture<void>;
   /**
@@ -149,6 +153,11 @@ export function register(engine: Engine): void {
     if (ENGINES[i]?.id() === id) ENGINES.splice(i, 1);
   }
   ENGINES.push(engine);
+}
+
+/** Every registered engine. */
+export function all(): readonly Engine[] {
+  return ENGINES;
 }
 
 /** The engine of module `id`, when one is registered. */
@@ -202,8 +211,43 @@ export async function serve(
   policy: Policy,
   options: { signal?: AbortSignal | undefined } = {},
 ): Promise<SocketAddr> {
-  await runtime.ensure(spec, policy, options);
+  const applied = await runtime.ensure(spec, policy, options);
+  // A changed spec that replaces the pod: until the new one alone runs, the old one still answers the engine's health
+  // check, then goes away. So the caller's check waits for the new pod.
+  // A surge rollout keeps the old pod serving until the new one is ready, so the address is good at once.
+  if (applied === Applied.Created && spec.rollout !== "surge" && hasRollout(runtime)) {
+    await rolledOut(runtime, spec.name, options.signal);
+  }
   return await address(runtime, spec, options);
+}
+
+/// A runtime that can tell where a rollout stands: K3s.
+interface WithRollout {
+  rollout(name: string, options?: { signal?: AbortSignal | undefined }): Promise<Rollout>;
+}
+
+function hasRollout(runtime: Backend): runtime is Backend & WithRollout {
+  return typeof (runtime as Partial<WithRollout>).rollout === "function";
+}
+
+/// How long [`serve`] waits for a rollout, and how often it looks.
+export const ROLLOUT_WAIT = { limitMs: 15 * 60_000, everyMs: 1000 };
+
+/// Waits until `name`'s rollout stops waiting (its new pods alone run, or they cannot start) or the limit passes.
+/// The caller's health check then has the last word.
+async function rolledOut(runtime: WithRollout, name: string, signal: AbortSignal | undefined): Promise<void> {
+  const deadline = Date.now() + ROLLOUT_WAIT.limitMs;
+  while (Date.now() < deadline) {
+    signal?.throwIfAborted();
+    let settled = false;
+    try {
+      settled = (await runtime.rollout(name, { signal })).kind !== "Waiting";
+    } catch (error) {
+      if (signal?.aborted === true) throw error;
+    }
+    if (settled) return;
+    await Bun.sleep(ROLLOUT_WAIT.everyMs);
+  }
 }
 
 /** Where the daemon reaches `spec`'s port named `http`; on K3s this creates or updates its Service. */
@@ -531,6 +575,76 @@ export async function provisionDatabase(state: AppState, id: string): Promise<En
     );
   }
   return db;
+}
+
+/**
+ * Drops what `provisionDatabase` made for `id`'s engine.
+ * That is the database `<server database>_<id>`, its role, and the role's kept password.
+ * Stop the engine first; the role's sessions still open on the database are ended.
+ * Only a database the role owns goes.
+ * One of that name that another role owns stays, and the call fails with 409 `engine_database_foreign`.
+ * Runs again safely: what is gone stays gone.
+ */
+export async function dropDatabase(state: AppState, id: string): Promise<void> {
+  if (!isModuleId(id)) {
+    throw OmzError.badRequest("invalid_module_id", `${id} is not a module id`);
+  }
+  const sql = state.db().sql;
+  const server = await currentDatabase(sql);
+  const name = databaseName(server, id);
+  const role = roleName(id, server);
+  const found = await query(
+    async () => await sql.unsafe("SELECT pg_get_userbyid(datdba)::text AS owner FROM pg_database WHERE datname = $1", [name]),
+  );
+  const owner = (found[0] as { owner?: string } | undefined)?.owner;
+  if (owner !== undefined) {
+    if (owner !== role) {
+      throw OmzError.domain(
+        409,
+        "engine_database_foreign",
+        `the database ${name} belongs to ${owner}, not to the engine's role ${role}, so it stays`,
+        "Drop that database yourself if nothing needs it, then try again.",
+      );
+    }
+    await dropOwnDatabase(sql, name);
+  }
+  const exists = scalar<boolean>(
+    await query(async () => await sql.unsafe("SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1)", [role])),
+  );
+  if (exists) {
+    await run(sql, `DROP OWNED BY ${role}`);
+    await run(sql, `DROP ROLE ${role}`);
+  }
+  await store.deleteSecret(sql, id, DATABASE_PASSWORD);
+}
+
+/** How many times `dropOwnDatabase` ends the sessions and tries again while they close. */
+const DROP_TRIES = 10;
+
+/**
+ * Ends the sessions on `name` that the server's user may end (the engine's role is one of its roles), then drops it.
+ * Sessions that were ending, or that a stopping engine opened again, make PostgreSQL answer `55006 object_in_use`;
+ * it tries again for a few seconds. Plain `DROP DATABASE`, since `WITH (FORCE)` refuses when an autovacuum worker
+ * runs there.
+ */
+async function dropOwnDatabase(sql: Sql, name: string): Promise<void> {
+  for (let attempt = 1; ; attempt += 1) {
+    await query(
+      async () =>
+        await sql.unsafe(
+          "SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity " +
+            "WHERE datname = $1 AND pid <> pg_backend_pid() AND pg_has_role(current_user, usesysid, 'USAGE')",
+          [name],
+        ),
+    );
+    try {
+      await sql.unsafe(`DROP DATABASE IF EXISTS ${quoted(name)}`);
+      return;
+    } catch (error) {
+      if ((error as { code?: unknown }).code !== "55006" || attempt >= DROP_TRIES) throw OmzError.from(error);
+      await new Promise((resolve) => setTimeout(resolve, 500));
+    }
+  }
 }
 
 /** The server's connection string, which engine connection strings are made from. */

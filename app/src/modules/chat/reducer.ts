@@ -45,6 +45,13 @@ export interface ChatState {
   /** View key → user id → expiry in ms since epoch. */
   typing: Record<string, Record<number, number>>;
   realmEmoji: Record<string, string>;
+  editPolicy: EditPolicy;
+}
+
+/** What the realm lets people do to their own messages: edit at all, and for how long after sending (null is no limit). */
+export interface EditPolicy {
+  allowed: boolean;
+  limitSeconds: number | null;
 }
 
 export const initialState: ChatState = {
@@ -62,6 +69,7 @@ export const initialState: ChatState = {
   statuses: {},
   typing: {},
   realmEmoji: {},
+  editPolicy: { allowed: true, limitSeconds: null },
 };
 
 export type ChatEvent = { type: string; [key: string]: unknown };
@@ -172,6 +180,7 @@ function initState(data: Extract<Action, { type: "init" }>["data"]): ChatState {
     serverNow: data.server_timestamp,
     statuses,
     realmEmoji,
+    editPolicy: { allowed: data.realm_allow_message_editing !== false, limitSeconds: data.realm_message_content_edit_limit_seconds ?? null },
   };
 }
 
@@ -332,7 +341,13 @@ function applySubscription(state: ChatState, event: ChatEvent): ChatState {
   const subscriptions = { ...state.subscriptions };
   const streams = { ...state.streams };
   if (event.op === "add") {
-    for (const sub of (event.subscriptions as Subscription[]) ?? []) {
+    for (const added of (event.subscriptions as (Subscription & { subscribers?: number[] })[]) ?? []) {
+      const { subscribers, ...sub } = added;
+      // Zulip counts a channel's subscribers before adding this one, so a channel just created reads 0.
+      // The person this event is for is a subscriber now, and so is everyone the event lists.
+      if (sub.subscriber_count !== undefined || subscribers !== undefined) {
+        sub.subscriber_count = Math.max(sub.subscriber_count ?? 0, subscribers?.length ?? 0, 1);
+      }
       subscriptions[sub.stream_id] = sub;
       streams[sub.stream_id] = sub;
     }
@@ -447,6 +462,21 @@ function applyStatus(state: ChatState, event: ChatEvent): ChatState {
   return { ...state, statuses: { ...state.statuses, [id]: next } };
 }
 
+/** Keeps the edit policy current when an admin changes the realm's message-editing settings. */
+function applyRealm(state: ChatState, event: ChatEvent): ChatState {
+  let changes: Record<string, unknown> = {};
+  if (event.op === "update") changes = { [String(event.property)]: event.value };
+  else if (event.op === "update_dict") changes = (event.data as Record<string, unknown> | undefined) ?? {};
+  const policy = { ...state.editPolicy };
+  if ("allow_message_editing" in changes) policy.allowed = changes.allow_message_editing !== false;
+  if ("message_content_edit_limit_seconds" in changes) {
+    const limit = changes.message_content_edit_limit_seconds;
+    policy.limitSeconds = typeof limit === "number" ? limit : null;
+  }
+  if (policy.allowed === state.editPolicy.allowed && policy.limitSeconds === state.editPolicy.limitSeconds) return state;
+  return { ...state, editPolicy: policy };
+}
+
 export function applyEvent(state: ChatState, event: ChatEvent, now: number): ChatState {
   switch (event.type) {
     case "message":
@@ -471,6 +501,8 @@ export function applyEvent(state: ChatState, event: ChatEvent, now: number): Cha
       return applyRealmUser(state, event);
     case "user_status":
       return applyStatus(state, event);
+    case "realm":
+      return applyRealm(state, event);
     case "realm_emoji": {
       const realmEmoji: Record<string, string> = {};
       for (const e of Object.values((event.realm_emoji as Record<string, { name: string; source_url: string; deactivated?: boolean }>) ?? {})) {

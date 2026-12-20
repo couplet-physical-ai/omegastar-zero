@@ -1,0 +1,368 @@
+# What the server applies on K3s for Drive, in the namespace omz, rendered from the engine's service spec.
+# The server applies it itself when an admin installs Drive; K3s pulls the images then. See docs/modules/drive.md.
+# Values in angle brackets stand for the secrets the server makes, which it sends base64-encoded under `data`.
+# After changing the spec or an image: OMZ_WRITE_MANIFESTS=1 bun test src/modules/drive/engine.test.ts (from server/)
+---
+{
+  "apiVersion": "v1",
+  "kind": "Secret",
+  "metadata": {
+    "labels": {
+      "omzero.io/managed-by": "omzero",
+      "omzero.io/service": "omz-drive"
+    },
+    "name": "omz-drive-env",
+    "namespace": "omz"
+  },
+  "stringData": {
+    "drive.OC_ADMIN_PASSWORD": "<engine-admin-password>"
+  },
+  "type": "Opaque"
+}
+---
+{
+  "apiVersion": "v1",
+  "kind": "PersistentVolumeClaim",
+  "metadata": {
+    "labels": {
+      "omzero.io/managed-by": "omzero",
+      "omzero.io/service": "omz-drive-data"
+    },
+    "name": "omz-drive-data",
+    "namespace": "omz"
+  },
+  "spec": {
+    "accessModes": [
+      "ReadWriteOnce"
+    ],
+    "resources": {
+      "requests": {
+        "storage": "20Gi"
+      }
+    }
+  }
+}
+---
+{
+  "apiVersion": "v1",
+  "kind": "PersistentVolumeClaim",
+  "metadata": {
+    "labels": {
+      "omzero.io/managed-by": "omzero",
+      "omzero.io/service": "omz-drive-config"
+    },
+    "name": "omz-drive-config",
+    "namespace": "omz"
+  },
+  "spec": {
+    "accessModes": [
+      "ReadWriteOnce"
+    ],
+    "resources": {
+      "requests": {
+        "storage": "1Gi"
+      }
+    }
+  }
+}
+---
+{
+  "apiVersion": "v1",
+  "kind": "Service",
+  "metadata": {
+    "labels": {
+      "omzero.io/managed-by": "omzero",
+      "omzero.io/service": "omz-drive"
+    },
+    "name": "omz-drive",
+    "namespace": "omz"
+  },
+  "spec": {
+    "ports": [
+      {
+        "name": "http",
+        "port": 9200,
+        "protocol": "TCP",
+        "targetPort": 9200
+      }
+    ],
+    "selector": {
+      "omzero.io/service": "omz-drive"
+    },
+    "type": "ClusterIP"
+  }
+}
+---
+{
+  "apiVersion": "apps/v1",
+  "kind": "Deployment",
+  "metadata": {
+    "annotations": {
+      "omzero.io/spec": "1394a4484fdafb2440c19c5b6a43510a85cdf3ea33a310d0256cde38024855cc"
+    },
+    "labels": {
+      "omzero.io/managed-by": "omzero",
+      "omzero.io/service": "omz-drive"
+    },
+    "name": "omz-drive",
+    "namespace": "omz"
+  },
+  "spec": {
+    "replicas": 1,
+    "selector": {
+      "matchLabels": {
+        "omzero.io/service": "omz-drive"
+      }
+    },
+    "strategy": {
+      "type": "Recreate"
+    },
+    "template": {
+      "metadata": {
+        "annotations": {
+          "omzero.io/spec": "1394a4484fdafb2440c19c5b6a43510a85cdf3ea33a310d0256cde38024855cc"
+        },
+        "labels": {
+          "omzero.io/managed-by": "omzero",
+          "omzero.io/service": "omz-drive"
+        }
+      },
+      "spec": {
+        "containers": [
+          {
+            "command": [
+              "/bin/sh",
+              "-c",
+              "opencloud init --insecure false --admin-password \"$OC_ADMIN_PASSWORD\" >/dev/null 2>&1 || true; printf \"%s\" \"$DRIVE_PROXY_YAML\" > /etc/opencloud/proxy.yaml; exec opencloud server"
+            ],
+            "env": [
+              {
+                "name": "OC_URL",
+                "value": "https://drive.example.com"
+              },
+              {
+                "name": "OC_INSECURE",
+                "value": "false"
+              },
+              {
+                "name": "PROXY_TLS",
+                "value": "false"
+              },
+              {
+                "name": "PROXY_HTTP_ADDR",
+                "value": "0.0.0.0:9200"
+              },
+              {
+                "name": "OC_LOG_LEVEL",
+                "value": "info"
+              },
+              {
+                "name": "OC_EXCLUDE_RUN_SERVICES",
+                "value": "idp"
+              },
+              {
+                "name": "OC_OIDC_ISSUER",
+                "value": "https://work.example.com/kc/realms/omz"
+              },
+              {
+                "name": "PROXY_OIDC_REWRITE_WELLKNOWN",
+                "value": "true"
+              },
+              {
+                "name": "PROXY_OIDC_ACCESS_TOKEN_VERIFY_METHOD",
+                "value": "jwt"
+              },
+              {
+                "name": "PROXY_AUTOPROVISION_ACCOUNTS",
+                "value": "true"
+              },
+              {
+                "name": "PROXY_USER_OIDC_CLAIM",
+                "value": "sub"
+              },
+              {
+                "name": "PROXY_AUTOPROVISION_CLAIM_USERNAME",
+                "value": "sub"
+              },
+              {
+                "name": "PROXY_AUTOPROVISION_CLAIM_EMAIL",
+                "value": "email"
+              },
+              {
+                "name": "PROXY_AUTOPROVISION_CLAIM_DISPLAYNAME",
+                "value": "name"
+              },
+              {
+                "name": "PROXY_AUTOPROVISION_CLAIM_GROUPS",
+                "value": "groups"
+              },
+              {
+                "name": "PROXY_USER_CS3_CLAIM",
+                "value": "username"
+              },
+              {
+                "name": "PROXY_ROLE_ASSIGNMENT_DRIVER",
+                "value": "oidc"
+              },
+              {
+                "name": "PROXY_ROLE_ASSIGNMENT_OIDC_CLAIM",
+                "value": "roles"
+              },
+              {
+                "name": "DRIVE_PROXY_YAML",
+                "value": "role_assignment:\n  driver: oidc\n  oidc_role_mapper:\n    role_claim: roles\n    role_mapping:\n      - role_name: admin\n        claim_value: \"drive:admin\"\n      - role_name: user\n        claim_value: \"drive:write\"\n      - role_name: user-light\n        claim_value: \"drive:read\"\n"
+              },
+              {
+                "name": "OC_ADMIN_USER_ID",
+                "value": ""
+              },
+              {
+                "name": "SETTINGS_SETUP_DEFAULT_ASSIGNMENTS",
+                "value": "false"
+              },
+              {
+                "name": "GRAPH_ASSIGN_DEFAULT_USER_ROLE",
+                "value": "false"
+              },
+              {
+                "name": "GRAPH_USERNAME_MATCH",
+                "value": "none"
+              },
+              {
+                "name": "GRAPH_AVAILABLE_ROLES",
+                "value": "b1e2218d-eef8-4d4c-b82d-0f1a1b48f3b5,a8d5fe5e-96e3-418d-825b-534dbdf22b99,fb6c3e19-e378-47e5-b277-9732f9de6e21,58c63c02-1d89-4572-916a-870abc5a1b7d,2d00ce52-1fc2-4dbc-8b95-a73b73395f5a,1c996275-f1c9-4e71-abdf-a42f6495e960,312c0871-5ef7-4b3a-85b6-0e4074c64049,d1e2218d-eef8-4d4c-b82d-0f1a1b48f3b5,3de465fc-6e17-4839-8b8a-a77cc497878b,b8c6e1c9-5d2a-4f0e-9c3b-1a2b3c4d5e6f,3d00ce52-1fc2-4dbc-8b95-a73b73395f5a"
+              },
+              {
+                "name": "WEBFINGER_ANDROID_OIDC_CLIENT_ID",
+                "value": "OpenCloudAndroid"
+              },
+              {
+                "name": "WEBFINGER_ANDROID_OIDC_CLIENT_SCOPES",
+                "value": "openid profile email offline_access"
+              },
+              {
+                "name": "WEBFINGER_IOS_OIDC_CLIENT_ID",
+                "value": "OpenCloudIOS"
+              },
+              {
+                "name": "WEBFINGER_IOS_OIDC_CLIENT_SCOPES",
+                "value": "openid profile email offline_access"
+              },
+              {
+                "name": "WEBFINGER_DESKTOP_OIDC_CLIENT_ID",
+                "value": "OpenCloudDesktop"
+              },
+              {
+                "name": "WEBFINGER_DESKTOP_OIDC_CLIENT_SCOPES",
+                "value": "openid profile email offline_access"
+              },
+              {
+                "name": "SEARCH_EXTRACTOR_TYPE",
+                "value": "tika"
+              },
+              {
+                "name": "SEARCH_EXTRACTOR_TIKA_TIKA_URL",
+                "value": "http://127.0.0.1:9998"
+              },
+              {
+                "name": "FRONTEND_FULL_TEXT_SEARCH_ENABLED",
+                "value": "true"
+              },
+              {
+                "name": "OC_SHARING_PUBLIC_SHARE_MUST_HAVE_PASSWORD",
+                "value": "false"
+              },
+              {
+                "name": "FRONTEND_ARCHIVER_MAX_SIZE",
+                "value": "10000000000"
+              },
+              {
+                "name": "FRONTEND_CHECK_FOR_UPDATES",
+                "value": "false"
+              },
+              {
+                "name": "OC_ADMIN_PASSWORD",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "key": "drive.OC_ADMIN_PASSWORD",
+                    "name": "omz-drive-env"
+                  }
+                }
+              }
+            ],
+            "image": "docker.io/opencloudeu/opencloud:9.1.2",
+            "imagePullPolicy": "IfNotPresent",
+            "name": "drive",
+            "readinessProbe": {
+              "failureThreshold": 3,
+              "httpGet": {
+                "path": "/status.php",
+                "port": 9200
+              },
+              "periodSeconds": 5,
+              "timeoutSeconds": 3
+            },
+            "resources": {
+              "limits": {
+                "memory": "2048Mi"
+              },
+              "requests": {
+                "memory": "512Mi"
+              }
+            },
+            "volumeMounts": [
+              {
+                "mountPath": "/var/lib/opencloud",
+                "name": "omz-drive-data"
+              },
+              {
+                "mountPath": "/etc/opencloud",
+                "name": "omz-drive-config"
+              }
+            ]
+          }
+        ],
+        "enableServiceLinks": false,
+        "initContainers": [
+          {
+            "image": "docker.io/apache/tika:4.2.0",
+            "imagePullPolicy": "IfNotPresent",
+            "name": "tika",
+            "resources": {
+              "limits": {
+                "memory": "1024Mi"
+              },
+              "requests": {
+                "memory": "256Mi"
+              }
+            },
+            "restartPolicy": "Always",
+            "startupProbe": {
+              "failureThreshold": 120,
+              "httpGet": {
+                "path": "/tika",
+                "port": 9998
+              },
+              "periodSeconds": 5,
+              "timeoutSeconds": 3
+            }
+          }
+        ],
+        "volumes": [
+          {
+            "name": "omz-drive-data",
+            "persistentVolumeClaim": {
+              "claimName": "omz-drive-data"
+            }
+          },
+          {
+            "name": "omz-drive-config",
+            "persistentVolumeClaim": {
+              "claimName": "omz-drive-config"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

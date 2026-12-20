@@ -11,6 +11,9 @@ const log = (...a) => console.log(new Date().toISOString().slice(11, 23), `[${ni
 const ws = new WebSocket(url, "xmpp");
 let step = "open", jid = "", done = false;
 const send = (x) => ws.send(x);
+let focusTries = 0;
+const askFocus = () =>
+  send(`<iq xmlns="jabber:client" type="set" to="focus.meet.jitsi" id="c1"><conference xmlns="http://jitsi.org/protocol/focus" room="${muc}" machine-uid="${nick}"><property name="startAudioMuted" value="9"/></conference></iq>`);
 const open = () => send(`<open xmlns="urn:ietf:params:xml:ns:xmpp-framing" to="${domain}" version="1.0"/>`);
 const finish = (code, msg) => { if (done) return; done = true; log(msg); try { send(`<close xmlns="urn:ietf:params:xml:ns:xmpp-framing"/>`); ws.close(); } catch {} setTimeout(() => process.exit(code), 200); };
 ws.addEventListener("open", () => { log("ws open", url.replace(/token=[^&]+/, "token=<jwt>")); open(); });
@@ -31,11 +34,19 @@ ws.addEventListener("message", ({ data }) => {
   if (step === "bind" && x.includes('id="b1"')) {
     jid = (x.match(/<jid>([^<]+)<\/jid>/) || [])[1]; log("bound", jid);
     step = "conf";
-    send(`<iq xmlns="jabber:client" type="set" to="focus.meet.jitsi" id="c1"><conference xmlns="http://jitsi.org/protocol/focus" room="${muc}" machine-uid="${nick}"><property name="startAudioMuted" value="9"/></conference></iq>`);
+    askFocus();
     return;
   }
   if (step === "conf" && x.includes('id="c1"')) {
     const flat = x.replace(/\s+/g, " ");
+    // Jicofo answers service-unavailable until its own XMPP session is up. Jitsi's web client asks again then,
+    // after a growing pause, so the probe does the same; any other error is a refusal.
+    if (x.includes('type="error"') && x.includes("service-unavailable") && focusTries < 8) {
+      focusTries += 1;
+      log(`focus not up yet (try ${focusTries}), asking again`);
+      setTimeout(askFocus, 500 * 2 ** Math.min(focusTries, 4));
+      return;
+    }
     if (x.includes('type="error"')) return finish(11, "FOCUS REFUSED: " + flat.slice(0, 400));
     const ready = (x.match(/ready=['"](\w+)['"]/) || [])[1];
     log("focus reply ready=" + ready, flat.match(/<property name=['"]authentication['"][^>]*>/)?.[0] || "");
@@ -73,4 +84,4 @@ ws.addEventListener("message", ({ data }) => {
     else if (who === res && role) log("my role now", role, (x.match(/affiliation="(\w+)"/) || [])[1]);
   }
 });
-setTimeout(() => finish(20, "timeout at step " + step), (Number(hold) + 20) * 1000);
+setTimeout(() => finish(20, "timeout at step " + step), (Number(hold) + 60) * 1000);

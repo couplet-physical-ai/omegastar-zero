@@ -2,6 +2,9 @@
 // Projects send events to `POST /api/v1/tasks/hooks/kaneo`, signed with the module's webhook secret.
 // The module sends notifications for assignments, status changes, comments, and mentions.
 // Assignees hear about their tasks. Mentioned people hear about their mentions.
+//
+// The engine knows a task's first assignee only. The others, which the server keeps (`assignees.ts`), hear
+// about status changes and comments here too; the server tells them itself when they are assigned (`assignedAnew`).
 // Users do not receive notifications for their own actions.
 
 import { createHmac, timingSafeEqual } from "node:crypto";
@@ -13,6 +16,7 @@ import { PUBLIC_URL_SETTING } from "../identity/index.ts";
 import { markup } from "../mentions/index.ts";
 import { Kind, nameOf, Notification, send } from "../notify/index.ts";
 import { ensureSecret, podUrl, secret } from "../services/index.ts";
+import { assigneesOf, stored as storedAssignees } from "./assignees.ts";
 import * as bridge from "./bridge.ts";
 import type { Bridge } from "./bridge.ts";
 import { Call } from "./kaneo.ts";
@@ -129,6 +133,8 @@ async function take(state: AppState, headers: Headers, body: Uint8Array): Promis
   if (!signed(key, body, signature)) {
     throw OmzError.unauthorized();
   }
+  // Any signed event may follow a change in the engine, so the kept project lists go.
+  bridge.forgetProjects(state);
   let event: unknown;
   try {
     // `serde_json::from_slice::<Value>`.
@@ -144,7 +150,8 @@ async function take(state: AppState, headers: Headers, body: Uint8Array): Promis
   const project = await connected
     .admin(state, Call.get(["project", projectId]).what("project"))
     .catch(() => null);
-  const about = About.of(event, task, text(project, "slug"), directory);
+  const stored = taskId === "" ? [] : await storedAssignees(state.db().sql, taskId);
+  const about = About.of(event, task, text(project, "slug"), directory, stored);
   for (const [person, notice] of notices(about)) {
     await send(state, person, notice);
   }
@@ -174,9 +181,41 @@ export async function mentionedAnew(state: AppState, actor: string, task: Task, 
     status: task.status,
     actor,
     actorName: await nameOf(state, actor),
-    assignee: null,
+    assignees: [],
     text: task.description,
     mentioned,
+  });
+  for (const [person, notice] of notices(about)) {
+    await send(state, person, notice);
+  }
+}
+
+/**
+ * Tells `newly`, now on `task`'s assignees, that `actor` assigned them, as the engine's `event` tells its one
+ * assignee: `task.created` or `task.assignee_changed`. The actor is not told.
+ */
+export async function assignedAnew(
+  state: AppState,
+  actor: string,
+  task: Task,
+  newly: readonly string[],
+  event: "task.created" | "task.assignee_changed",
+): Promise<void> {
+  if (newly.length === 0) {
+    return;
+  }
+  const about = new About({
+    event,
+    taskId: task.id,
+    projectId: task.project_id,
+    reference: task.ref,
+    title: task.title,
+    status: task.status,
+    actor,
+    actorName: await nameOf(state, actor),
+    assignees: [...newly],
+    text: "",
+    mentioned: [],
   });
   for (const [person, notice] of notices(about)) {
     await send(state, person, notice);
@@ -193,7 +232,8 @@ export class About {
   status: string;
   actor: string | null;
   actorName: string;
-  assignee: string | null;
+  /** The assignees the event tells about it (see `About.of`). */
+  assignees: string[];
   /** The comment or description text, as OMZ text. */
   text: string;
   mentioned: string[];
@@ -207,7 +247,7 @@ export class About {
     status: string;
     actor: string | null;
     actorName: string;
-    assignee: string | null;
+    assignees: string[];
     text: string;
     mentioned: string[];
   }) {
@@ -219,12 +259,23 @@ export class About {
     this.status = fields.status;
     this.actor = fields.actor;
     this.actorName = fields.actorName;
-    this.assignee = fields.assignee;
+    this.assignees = fields.assignees;
     this.text = fields.text;
     this.mentioned = fields.mentioned;
   }
 
-  static of(event: unknown, task: unknown, projectKey: string, directory: Directory): About {
+  /**
+   * `stored` is the assignee list the server keeps for the task. A new task tells only the engine's assignee:
+   * the server tells the others as it saves them. A new engine assignee the list already holds was assigned
+   * through the server, which told them. Every other event tells every assignee.
+   */
+  static of(
+    event: unknown,
+    task: unknown,
+    projectKey: string,
+    directory: Directory,
+    stored: readonly string[] = [],
+  ): About {
     const field = (name: string): unknown => get(event, name);
     const data = field("data");
     const engineText = maybeText(data, "comment") ?? maybeText(data, "description") ?? "";
@@ -236,8 +287,20 @@ export class About {
     const assigneeUser = maybeText(data, "newAssigneeId") ?? maybeText(task, "assigneeId");
     const assignee = assigneeUser === null || assigneeUser === undefined ? null : (directory.person(assigneeUser) ?? null);
     const number = asI64(get(field("task"), "number")) ?? 0;
+    const name = text(event, "event");
+    let assignees: string[];
+    switch (name) {
+      case "task.created":
+        assignees = assignee === null ? [] : [assignee];
+        break;
+      case "task.assignee_changed":
+        assignees = assignee === null || stored.includes(assignee) ? [] : [assignee];
+        break;
+      default:
+        assignees = assigneesOf(assignee, stored);
+    }
     return new About({
-      event: text(event, "event"),
+      event: name,
       taskId: text(field("task"), "id"),
       projectId: text(field("project"), "id"),
       reference: taskRef(projectKey, number),
@@ -245,7 +308,7 @@ export class About {
       status: maybeText(field("task"), "statusName") ?? maybeText(data, "newStatus") ?? "",
       actor: directory.person(text(field("actor"), "id")) ?? null,
       actorName: maybeText(field("actor"), "name") ?? "Someone",
-      assignee,
+      assignees,
       text: quoted(directory.toOmz(engineText)),
       mentioned,
     });
@@ -300,8 +363,10 @@ export function notices(about: About): [string, Notification][] {
       assigned = [`${who} commented on ${reference}`, markup.plain(about.text)];
       break;
   }
-  if (assigned !== null && about.assignee !== null) {
-    tell(about.assignee, assigned[0], assigned[1]);
+  if (assigned !== null) {
+    for (const person of about.assignees) {
+      tell(person, assigned[0], assigned[1]);
+    }
   }
   return out;
 }

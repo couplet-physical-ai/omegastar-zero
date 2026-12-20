@@ -7,6 +7,7 @@ import { LABELS, ME, OTTO, RIA, STATUSES, dayFrom, sampleTasks, task } from "./f
 import {
   activeFilters,
   adjacentStatus,
+  assigneesOf,
   applyFilter,
   applyPatch,
   boardColumns,
@@ -102,6 +103,19 @@ describe("filters", () => {
     expect(isFiltering(EMPTY_FILTER)).toBe(false);
     expect(isFiltering({ ...EMPTY_FILTER, q: "a" })).toBe(true);
     expect(isFiltering({ ...EMPTY_FILTER, label: "l" })).toBe(true);
+  });
+
+  it("matches a task by any of its assignees", () => {
+    const shared = task({ title: "Shared", assignee_ids: [RIA, ME] });
+    const list = [shared, task({ title: "Otto's", assignee_id: OTTO }), task({ title: "Nobody's" })];
+    expect(applyFilter(list, { ...EMPTY_FILTER, assignee: "me" }, ME).map((one) => one.title)).toEqual(["Shared"]);
+    expect(applyFilter(list, { ...EMPTY_FILTER, assignee: RIA }, ME).map((one) => one.title)).toEqual(["Shared"]);
+    expect(applyFilter(list, { ...EMPTY_FILTER, assignee: "none" }, ME).map((one) => one.title)).toEqual(["Nobody's"]);
+    // A server before 0.3.0 sends `assignee_id` alone.
+    const old = { ...task({ title: "Old", assignee_id: OTTO }), assignee_ids: undefined };
+    expect(assigneesOf(old)).toEqual([OTTO]);
+    expect(assigneesOf({ assignee_id: null })).toEqual([]);
+    expect(applyFilter([old], { ...EMPTY_FILTER, assignee: OTTO }, ME)).toHaveLength(1);
   });
 });
 
@@ -212,6 +226,15 @@ describe("changes", () => {
     expect(changed.labels.map((label) => label.id)).toEqual(["l-site", "l-bug"]);
     expect(applyPatch(one, {}, LABELS)).toEqual(one);
     expect(one.title).toBe("Old");
+  });
+
+  it("shows a change of assignees before the server answers", () => {
+    const one = task({ title: "Shared", assignee_ids: [RIA, ME] });
+    expect(applyPatch(one, { assignee_ids: [OTTO, RIA, OTTO] }, LABELS)).toMatchObject({ assignee_id: OTTO, assignee_ids: [OTTO, RIA] });
+    expect(applyPatch(one, { assignee_ids: [] }, LABELS)).toMatchObject({ assignee_id: null, assignee_ids: [] });
+    // `assignee_id` alone leaves that one person, as the server does.
+    expect(applyPatch(one, { assignee_id: OTTO }, LABELS)).toMatchObject({ assignee_id: OTTO, assignee_ids: [OTTO] });
+    expect(applyPatch(one, { assignee_id: null }, LABELS)).toMatchObject({ assignee_id: null, assignee_ids: [] });
   });
 
   it("puts a task in place or at the end, and takes one out", () => {

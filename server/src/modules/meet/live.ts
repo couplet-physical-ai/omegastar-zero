@@ -65,15 +65,17 @@ function get(http: HttpClient, addr: SocketAddr | string, path: string, signal?:
 
 /**
  * The JSON at `http://<addr><path>`, when it answers 200 in time.
- * `undefined` stands for Rust's `None`, so a body of `null` stays apart from no answer.
+ * `undefined` stands for Rust's `None`, so a body of `null` stays apart from no answer. An aborted `signal`
+ * gives up the call.
  */
 export async function fetch(
   http: HttpClient,
   addr: SocketAddr | string,
   path: string,
+  signal?: AbortSignal,
 ): Promise<Json | undefined> {
   try {
-    const response = await get(http, addr, path);
+    const response = await get(http, addr, path, signal);
     if (!response.ok) {
       return undefined;
     }

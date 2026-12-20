@@ -1,6 +1,6 @@
 # Pairing code
 
-While the server is in setup mode it prints a pairing code to its log, to the install TUI and on the `/install` page. The app and the CLI take that code to reach the server and trust its certificate.
+While the server is in setup mode it shows a pairing code in the install TUI and on the `/install` page, and `sudo omzero pair` prints it. The app and the CLI take that code to reach the server and trust its certificate.
 
 ## Format
 
@@ -29,6 +29,6 @@ The token stops working once setup completes. After that, clients authenticate w
 
 ## Where to find it
 
-- The server writes the code to `pairing.txt` in its data directory (mode 0600) at every start while setup runs, and logs it.
+- The server writes the code to `pairing.txt` in its data directory (mode 0600) at every start while setup runs. Its log says where setup waits (`https://<h[0]>:<p>`) and that `sudo omzero pair` prints the code, never the code itself, because the code holds the setup token.
 - `sudo omzero pair` on the server prints it, and `sudo omzero install` prints it with the progress.
 - The install page link puts the token in the URL fragment, which browsers never send: `https://<h[0]>:<p>/install#t=<t>`.

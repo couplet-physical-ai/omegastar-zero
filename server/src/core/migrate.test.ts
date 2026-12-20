@@ -389,6 +389,19 @@ describe("running migrations", () => {
     });
   });
 
+  test("a changed migration names its module and file when the caller names the module", async () => {
+    await withDb(async (sql) => {
+      const first = Migrator.fromFiles({ "20000_inventory_items.sql": "CREATE TABLE omz.inventory_items (id int);" });
+      await runMigrations(sql, [first], new Map([[first, "inventory"]]));
+      const changed = Migrator.fromFiles({ "20000_inventory_items.sql": "CREATE TABLE omz.inventory_items (id bigint);" });
+      const error = migrationError(await runMigrations(sql, [changed], new Map([[changed, "inventory"]])).catch((e: unknown) => e));
+      expect(error.kind).toBe("version_mismatch");
+      expect(error.message).toBe(
+        "migration 20000 was previously applied but has been modified (module inventory, file 20000_inventory_items.sql)",
+      );
+    });
+  });
+
   test("a dirty migration row fails the run", async () => {
     await withDb(async (sql) => {
       await runMigrations(sql, [CORE]);
@@ -534,17 +547,43 @@ function migrationDirs(): { crate: string; dir: string }[] {
 /** Migrations added after v0.2.5 on purpose, so the golden does not list them. */
 const ADDED_SINCE_025 = new Set(["omz-core 1001", "omz-services 11001"]);
 
+/// The other v0.3.0 migrations, exactly: crate, version, description, SHA-384 and no_tx, as the golden lists them
+/// (core's 1001 and services' 11001 are skipped through ADDED_SINCE_025 above). Every other migration must be
+/// the v0.2.5 golden's byte for byte.
+const ADDED_SINCE_V025: (string | number | boolean)[][] = [
+  // 0.3.0: several assignees per task.
+  [
+    "omz-tasks",
+    12001,
+    "tasks assignees",
+    "384888623564cb4e72fc1f18f7f6c461ad40d897f0fcb84daf881c1fae6c2bae6c9214f3121969bc0764b42390bf105c",
+    false,
+  ],
+  // 0.3.0: NDA and MNDA wording and sends.
+  [
+    "omz-sign",
+    17001,
+    "sign nda",
+    "ca64d7bdf6443ba9b783ae24f75cd09fcea79ac2a61c3d5e95f58a30d0a5ca56d55b318b2e9aea95704cd1beee6a160b",
+    false,
+  ],
+];
+
 describe("parity golden", () => {
-  test("every migrations directory of the tree resolves to the v0.2.5 golden", async () => {
+  test("every migrations directory of the tree resolves to the v0.2.5 golden and the named additions", async () => {
     const golden = (await Bun.file(new URL("../../../tests/parity/golden/migrations.json", import.meta.url)).json()) as {
       migrations: { crate: string; version: number; description: string; sha384: string; no_tx: boolean }[];
     };
-    const dirs = migrationDirs();
+    // Modules added after v0.2.5 (`drive` and `expenses`, v0.3.0) have no golden and are checked on their own below.
+    const known = new Set(golden.migrations.map((m) => m.crate));
+    const dirs = migrationDirs().filter((d) => known.has(d.crate));
     const crates = new Set(dirs.map((d) => d.crate));
     const expected = golden.migrations
       .filter((m) => crates.has(m.crate))
       .map((m) => [m.crate, m.version, m.description, m.sha384, m.no_tx])
+      .concat(ADDED_SINCE_V025)
       .toSorted((a, b) => Number(a[1]) - Number(b[1]));
+    for (const [, version] of ADDED_SINCE_V025) expect(golden.migrations.some((m) => m.version === version)).toBe(false);
     const found: (string | number | boolean)[][] = [];
     const added: string[] = [];
     for (const { crate, dir } of dirs) {
@@ -558,7 +597,19 @@ describe("parity golden", () => {
     }
     expect(added.filter((m) => m.startsWith("omz-core "))).toEqual(["omz-core 1001"]);
     expect(found.toSorted((a, b) => Number(a[1]) - Number(b[1]))).toEqual(expected);
-    console.error(`migrations golden: ${found.length} of ${golden.migrations.length} in this tree, all identical`);
+    console.error(
+      `migrations golden: ${found.length - ADDED_SINCE_V025.length} of ${golden.migrations.length} in this tree, all identical, plus ${ADDED_SINCE_V025.length} added`,
+    );
+  });
+
+  test("modules added since v0.2.5 bring only their own migration blocks", async () => {
+    // 0.3.0: Drive owns 18000 to 18999, Expenses 19000 to 19999 (AGENTS.md).
+    for (const [crate, low] of [["omz-drive", 18000], ["omz-expenses", 19000]] as const) {
+      const owned: number[] = [];
+      for (const { dir } of migrationDirs().filter((d) => d.crate === crate)) for (const m of (await Migrator.fromDir(dir)).migrations) owned.push(m.version);
+      expect(owned.length).toBeGreaterThan(0);
+      expect(owned.every((v) => v >= low && v <= low + 999)).toBe(true);
+    }
   });
 
   test("core's migration matches the v0.2.5 golden (version, description, SHA-384)", async () => {

@@ -5420,6 +5420,51 @@
     "stderr": "live-call--api-people-404.err"
   },
   {
+    "id": "live-call--docs-page-get",
+    "args": [
+      "docs",
+      "page",
+      "get",
+      "<fixture:page_id>",
+      "--format",
+      "markdown",
+      "--visit",
+      "false"
+    ],
+    "env": {
+      "OMZ_URL": "<url>",
+      "OMZ_FINGERPRINT": "<fingerprint>",
+      "OMZ_API_KEY": "<api_key>"
+    },
+    "needs": "server",
+    "exit": 0,
+    "stdout": "live-call--docs-page-get.out",
+    "stderr": "live-call--docs-page-get.err"
+  },
+  {
+    "id": "live-call--docs-page-get-json",
+    "args": [
+      "--json",
+      "docs",
+      "page",
+      "get",
+      "<fixture:page_id>",
+      "--format",
+      "markdown",
+      "--visit",
+      "false"
+    ],
+    "env": {
+      "OMZ_URL": "<url>",
+      "OMZ_FINGERPRINT": "<fingerprint>",
+      "OMZ_API_KEY": "<api_key>"
+    },
+    "needs": "server",
+    "exit": 0,
+    "stdout": "live-call--docs-page-get-json.out",
+    "stderr": "live-call--docs-page-get-json.err"
+  },
+  {
     "id": "live-call--hello-list",
     "args": [
       "hello",
@@ -5434,6 +5479,39 @@
     "exit": 0,
     "stdout": "live-call--hello-list.out",
     "stderr": "live-call--hello-list.err"
+  },
+  {
+    "id": "live-call--keys-list",
+    "args": [
+      "keys",
+      "list"
+    ],
+    "env": {
+      "OMZ_URL": "<url>",
+      "OMZ_FINGERPRINT": "<fingerprint>",
+      "OMZ_API_KEY": "<api_key>"
+    },
+    "needs": "server",
+    "exit": 0,
+    "stdout": "live-call--keys-list.out",
+    "stderr": "live-call--keys-list.err"
+  },
+  {
+    "id": "live-call--keys-list-json",
+    "args": [
+      "--json",
+      "keys",
+      "list"
+    ],
+    "env": {
+      "OMZ_URL": "<url>",
+      "OMZ_FINGERPRINT": "<fingerprint>",
+      "OMZ_API_KEY": "<api_key>"
+    },
+    "needs": "server",
+    "exit": 0,
+    "stdout": "live-call--keys-list-json.out",
+    "stderr": "live-call--keys-list-json.err"
   },
   {
     "id": "live-call--local-api",
@@ -5795,6 +5873,41 @@
     "stdout": "live-call--status.out",
     "stderr": "live-call--status.err",
     "requires": "no-installation"
+  },
+  {
+    "id": "live-call--tasks-list",
+    "args": [
+      "tasks",
+      "list",
+      "PAR"
+    ],
+    "env": {
+      "OMZ_URL": "<url>",
+      "OMZ_FINGERPRINT": "<fingerprint>",
+      "OMZ_API_KEY": "<api_key>"
+    },
+    "needs": "server",
+    "exit": 0,
+    "stdout": "live-call--tasks-list.out",
+    "stderr": "live-call--tasks-list.err"
+  },
+  {
+    "id": "live-call--tasks-list-json",
+    "args": [
+      "--json",
+      "tasks",
+      "list",
+      "PAR"
+    ],
+    "env": {
+      "OMZ_URL": "<url>",
+      "OMZ_FINGERPRINT": "<fingerprint>",
+      "OMZ_API_KEY": "<api_key>"
+    },
+    "needs": "server",
+    "exit": 0,
+    "stdout": "live-call--tasks-list-json.out",
+    "stderr": "live-call--tasks-list-json.err"
   },
   {
     "id": "live-call--tasks-search-missing-q",

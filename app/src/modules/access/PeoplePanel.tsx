@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import { api } from "../../api/client";
 import {
@@ -18,11 +18,12 @@ import {
   type Column,
 } from "../../ui";
 import { useAsync } from "../../platform/useAsync";
-import { capitalize } from "./fields";
+import { PermissionCell } from "./fields";
 import { RolesField } from "./RolesField";
 import { rolesServerCodes, type RolesValues } from "./rules";
+import { revealDetail } from "./reveal";
 import { SignInActions } from "./SignInActions";
-import { mergeEffectiveAccess, type AccessRole, type AccessUser, type UserRoleSummary } from "./state";
+import { mergeEffectiveAccess, moduleLabel, roleTitle, type AccessRole, type AccessUser, type PermissionCatalogItem, type UserRoleSummary } from "./state";
 
 interface Items<T> {
   items: T[];
@@ -30,6 +31,8 @@ interface Items<T> {
 
 interface PeoplePanelProps {
   roles: AccessRole[];
+  /** The permission catalogue, so a module's own permission shows what it allows. */
+  catalog?: readonly PermissionCatalogItem[];
   canAdmin: boolean;
   onRolesChanged: () => Promise<void>;
   onError: (message: string) => void;
@@ -37,10 +40,11 @@ interface PeoplePanelProps {
 
 const BULK_START: RolesValues = { roles: [] };
 
-export function PeoplePanel({ roles, canAdmin, onRolesChanged, onError }: PeoplePanelProps) {
+export function PeoplePanel({ roles, catalog = [], canAdmin, onRolesChanged, onError }: PeoplePanelProps) {
   const toast = useToast();
   const [query, setQuery] = useState("");
   const [selectedUser, setSelectedUser] = useState<AccessUser | null>(null);
+  const detail = useRef<HTMLElement>(null);
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [roleOverride, setRoleOverride] = useState<{ userId: string; value: UserRoleSummary } | null>(null);
   /** Bumped when roles change outside a person's own form, so it starts again from what the server holds. */
@@ -132,7 +136,10 @@ export function PeoplePanel({ roles, canAdmin, onRolesChanged, onError }: People
           type="button"
           className="access-person-select"
           aria-pressed={selectedUser?.id === user.id}
-          onClick={() => setSelectedUser(user)}
+          onClick={() => {
+            setSelectedUser(user);
+            revealDetail(detail.current);
+          }}
         >
           <strong>{user.name}</strong>
           <span>{user.email}</span>
@@ -185,7 +192,7 @@ export function PeoplePanel({ roles, canAdmin, onRolesChanged, onError }: People
         )}
       </section>
 
-      <section className="access-detail-panel" aria-labelledby="access-person-detail-title">
+      <section ref={detail} className="access-detail-panel" aria-labelledby="access-person-detail-title">
         {selectedUser ? (
           <>
             <div className="access-section-head">
@@ -220,13 +227,13 @@ export function PeoplePanel({ roles, canAdmin, onRolesChanged, onError }: People
                 ) : rolesLoading ? (
                   <div className="access-loading"><Spinner label="Loading roles" /></div>
                 ) : userRoles ? (
-                  <div className="access-role-options">{userRoles.roles.map((role) => <Badge key={role}>{role}</Badge>)}</div>
+                  <div className="access-role-options">{userRoles.roles.map((role) => <Badge key={role}>{roleTitle(role)}</Badge>)}</div>
                 ) : (
                   <p className="access-muted">Role details are not available.</p>
                 )}
               </div>
             )}
-            <EffectiveAccess userRoles={userRoles} roles={roles} />
+            <EffectiveAccess userRoles={userRoles} roles={roles} catalog={catalog} />
             {canAdmin ? <SignInActions key={selectedUser.id} user={selectedUser} /> : null}
           </>
         ) : (
@@ -268,7 +275,7 @@ function UserRolesForm({ user, current, roles, onSaved, onRoleCreated }: {
   );
 }
 
-function EffectiveAccess({ userRoles, roles }: { userRoles: UserRoleSummary | null; roles: AccessRole[] }) {
+function EffectiveAccess({ userRoles, roles, catalog }: { userRoles: UserRoleSummary | null; roles: AccessRole[]; catalog: readonly PermissionCatalogItem[] }) {
   if (!userRoles) return null;
   const permissions = mergeEffectiveAccess(userRoles.permissions, userRoles.roles, roles);
   if (!permissions.length) return <EmptyState title="No effective permissions" body="This person has no module permissions from their assigned roles." />;
@@ -287,8 +294,8 @@ function EffectiveAccess({ userRoles, roles }: { userRoles: UserRoleSummary | nu
           <tbody>
             {permissions.map((permission) => (
               <tr key={permission.id}>
-                <th scope="row">{capitalize(permission.module)}</th>
-                <td>{capitalize(permission.level)}</td>
+                <th scope="row">{moduleLabel(permission.module)}</th>
+                <td><PermissionCell id={permission.id} level={permission.level} catalog={catalog} /></td>
                 <td>{permission.sources.length ? permission.sources.join(", ") : "A group the person is in"}</td>
               </tr>
             ))}

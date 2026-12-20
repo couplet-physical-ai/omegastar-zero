@@ -9,6 +9,7 @@ import { PemConverter, X509Certificate } from "@peculiar/x509";
 import { parseIpAddr } from "../../core/index.ts";
 import type { AppState, Config, IpAddr } from "../../core/index.ts";
 import { running } from "../setup/index.ts";
+import { CertInfo, type CertResolver } from "../setup/tls.ts";
 import { random } from "./crypto.ts";
 import { ProxmoxError } from "./error.ts";
 import SCRIPT from "./enroll.sh" with { type: "text" };
@@ -125,9 +126,12 @@ export function reachable(text: string, port: number): string {
 /**
  * Where the nodes reach this server.
  * That is `address` when the admin names one, then the domain, then the address the caller used.
- * A loopback caller gets the server's main address. Without a domain the connection is pinned.
+ * A loopback caller gets the server's main address.
+ * The connection is pinned unless the server answers with a certificate every node trusts.
+ * Only a certificate from the public ACME authority is trusted that way.
+ * `nodeAsked` is true for a Proxmox node fetching `enroll.sh`: the script then posts back to the address the node used.
  */
-export function base(state: AppState, host: string | null, address: string | null): Base {
+export function base(state: AppState, host: string | null, address: string | null, nodeAsked = false): Base {
   const config = state.config();
   const port = config.listen.port;
   if (address !== null) {
@@ -135,12 +139,55 @@ export function base(state: AppState, host: string | null, address: string | nul
   }
   const setup = running();
   const domain = setup?.currentDomain() ?? config.domain ?? null;
+  const asked = host !== null && safeHost(host) && !loopback(host) ? host : null;
   if (domain !== null) {
-    return { url: `https://${domain}`, pin: null };
+    // A node that fetched the script from another name or address reaches the server there, maybe not at the domain.
+    if (nodeAsked && asked !== null && hostName(asked).toLowerCase() !== domain.toLowerCase()) {
+      return { url: `https://${asked}`, pin: pinFor(setup?.tls().resolver(), config, hostName(asked)) };
+    }
+    return { url: `https://${domain}`, pin: pinFor(setup?.tls().resolver(), config, domain) };
   }
   const main: IpAddr = setup === undefined ? "127.0.0.1" : setup.address();
-  const shown = host !== null && safeHost(host) && !loopback(host) ? host : withPort(main, port);
-  return { url: `https://${shown}`, pin: pin(config) };
+  return { url: `https://${asked ?? withPort(main, port)}`, pin: pin(config) };
+}
+
+/** The name of a `Host` header without its port and brackets. */
+function hostName(host: string): string {
+  const split = rsplitColon(host);
+  const name = split !== null && !split[0].endsWith(":") && isAsciiDigits(split[1]) ? split[0] : host;
+  return unbracket(name);
+}
+
+/**
+ * The pin for a node calling this server at `name`.
+ * It is null only for a certificate the public ACME authority issued.
+ * A private ACME authority (`[acme] ca_root`), an uploaded certificate or the pinned self-signed one get a pin.
+ * Version 0.2.5 never pinned a domain, so enrolling failed on a domain with a private certificate.
+ */
+export function pinFor(resolver: CertResolver | undefined, config: Config, name: string): string | null {
+  if (resolver === undefined) {
+    return null;
+  }
+  // Addresses are not sent as TLS server names, so a node calling one gets the pinned certificate.
+  const served = parseIpAddr(name) === null ? resolver.resolve(name, []) : resolver.ownKey();
+  if (served === undefined || served.cert === resolver.ownKey().cert) {
+    return pin(config);
+  }
+  const uploaded = resolver.custom();
+  const acmeIssued = uploaded === undefined || !CertInfo.covers(uploaded, name);
+  if (acmeIssued && config.acme.caRoot === undefined) {
+    return null;
+  }
+  return leafPin(served.cert);
+}
+
+/** The pin of the first certificate of a PEM chain. */
+function leafPin(chain: string): string {
+  try {
+    return spkiPin(firstCertificate(chain));
+  } catch (source) {
+    throw new ProxmoxError({ kind: "CertificateParse", path: "the served certificate", source: source as Error });
+  }
 }
 
 /** Rust's `PathBuf::join` of plain relative parts. */
@@ -230,10 +277,15 @@ export function spkiPin(der: ArrayBuffer | Uint8Array): string {
   return `sha256//${createHash("sha256").update(new Uint8Array(key)).digest("base64")}`;
 }
 
-/** The one line an admin runs as root on a Proxmox node. */
+/**
+ * The one line an admin runs as root on a Proxmox node.
+ * The script is fetched whole before bash runs it.
+ * A fetch that fails (no answer, a wrong pin) ends the line with curl's error and exit code, and nothing runs.
+ * Piped into `bash -s`, an empty script exited 0.
+ */
 export function command(target: Base, code: string): string {
   const fetch = target.pin !== null ? `curl -fsSLk --pinnedpubkey '${target.pin}'` : "curl -fsSL";
-  return `${fetch} ${target.url}/api/v1/proxmox/enroll.sh | bash -s -- ${code}`;
+  return `s=$(${fetch} ${target.url}/api/v1/proxmox/enroll.sh) && bash -c "$s" enroll.sh ${code}`;
 }
 
 /** `enroll.sh` for nodes that reach this server at `base`. */

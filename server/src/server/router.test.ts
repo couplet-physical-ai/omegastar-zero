@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, mock, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, mock, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -24,7 +24,7 @@ import {
   uuidErrorText,
   VERSION,
 } from "../core/index.ts";
-import { heapPerCall, TempDb } from "../core/testing.ts";
+import { KeptObjects, TempDb } from "../core/testing.ts";
 import { HEAD_ANSWERS } from "./compose.ts";
 
 // Sibling modules other threads write; stubbed only while their files are missing.
@@ -85,6 +85,7 @@ if (missing("./serve.ts")) {
 }
 
 const { boot, router } = await import("./router.ts");
+const { probeEarly } = await import("./api.ts");
 const { all } = await import("./modules.ts");
 const { localAdmin } = await import("../modules/setup/index.ts");
 
@@ -246,6 +247,9 @@ async function serviceModulesSwitchLikeBuiltInOnes(state: AppState): Promise<voi
   const [status, body] = await call(router(state), "PATCH", `/api/modules/${id}`, "Bearer admin");
   await sql.unsafe("DELETE FROM omz.services_modules WHERE id = $1", [id]);
   expect([status, JSON.parse(body)]).toEqual([200, { id, name: "Probe", enabled: true, kind: "service" }]);
+  const [entry] = await sql.unsafe("SELECT action, data FROM omz.audit_log WHERE target = $1", [`module:${id}`]);
+  const recorded = { kind: "service", outcome: "ok", version: "1" };
+  expect([entry?.["action"], entry?.["data"]]).toEqual(["modules.enable", recorded]);
 }
 
 /// The generic ERP routes: comments and records of any doctype, and a catch-all.
@@ -386,6 +390,95 @@ describe("router", () => {
     expect(await (await router(state).request("/healthz")).text()).toBe(
       `{"ok":true,"version":"${VERSION}","mode":"ready","services":{"keycloak":"up","vaultwarden":"up","zulip":"up"}}`,
     );
+  });
+
+  test("healthz calls that come together share one round of probes, and a later call probes again", async () => {
+    let probes = 0;
+    const stub = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        probes += 1;
+        await Bun.sleep(50);
+        const path = new URL(request.url).pathname;
+        return new Response(null, { status: path === "/health" && request.headers.get("host") !== "localhost" ? 400 : 200 });
+      },
+    });
+    try {
+      const base = `http://127.0.0.1:${stub.port}`;
+      const config = configWith((c) => {
+        c.keycloak.url = `${base}/kc`;
+        c.runtime.keycloakHealthUrl = `${base}/kc/health/ready`;
+        c.vault.url = `${base}/vault/`;
+        c.zulip.url = base;
+      });
+      const state = new AppState(config, specs(), setupAuthenticator);
+      state.setMode("ready");
+      const served = router(state);
+      const bodies = await Promise.all(Array.from({ length: 20 }, async () => (await served.request("/healthz")).text()));
+      expect(new Set(bodies).size).toBe(1);
+      expect(JSON.parse(bodies[0] ?? "{}")["mode"]).toBe("ready");
+      // Twenty calls, one probe of each of the three services.
+      expect(probes).toBe(3);
+      await Bun.sleep(1100);
+      await served.request("/healthz");
+      expect(probes).toBe(6);
+    } finally {
+      await stub.stop(true);
+    }
+  });
+
+  test("a round of probes the start began answers the first healthz calls", async () => {
+    let probes = 0;
+    const probed = Promise.withResolvers<void>();
+    const stub = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch(request) {
+        probes += 1;
+        if (probes === 3) probed.resolve();
+        const path = new URL(request.url).pathname;
+        return new Response(null, { status: path === "/health" && request.headers.get("host") !== "localhost" ? 400 : 200 });
+      },
+    });
+    try {
+      const base = `http://127.0.0.1:${stub.port}`;
+      const config = configWith((c) => {
+        c.keycloak.url = `${base}/kc`;
+        c.runtime.keycloakHealthUrl = `${base}/kc/health/ready`;
+        c.vault.url = `${base}/vault/`;
+        c.zulip.url = base;
+      });
+      const state = new AppState(config, specs(), setupAuthenticator);
+      state.setMode("ready");
+      probeEarly(state);
+      // The round runs before any call comes.
+      await probed.promise;
+      const served = router(state);
+      const bodies = await Promise.all(Array.from({ length: 5 }, async () => (await served.request("/healthz")).text()));
+      expect(new Set(bodies).size).toBe(1);
+      expect(JSON.parse(bodies[0] ?? "{}")["mode"]).toBe("ready");
+      // The start's round, and no other.
+      expect(probes).toBe(3);
+    } finally {
+      await stub.stop(true);
+    }
+  });
+
+  test("in setup mode the start probes nothing", async () => {
+    let probes = 0;
+    const stub = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: () => ((probes += 1), new Response(null)) });
+    try {
+      const config = configWith((c) => {
+        c.keycloak.url = `http://127.0.0.1:${stub.port}/kc`;
+      });
+      const state = new AppState(config, specs(), setupAuthenticator);
+      probeEarly(state);
+      expect(JSON.parse(await (await router(state).request("/healthz")).text())["mode"]).toBe("setup");
+      expect(probes).toBe(0);
+    } finally {
+      await stub.stop(true);
+    }
   });
 
   test("bad request bodies answer the JSON error shape", async () => {
@@ -691,6 +784,14 @@ describe("router", () => {
         expect(JSON.parse(body)).toEqual({ id: "off", name: "Off", enabled: true, kind: "built_in" });
         [status, body] = await call(router(state), "PATCH", "/api/modules/nope", "Bearer admin");
         expect([status, JSON.parse(body).error.message]).toEqual([404, "module not found"]);
+        // Each switch is in the audit log: who, which module and version, and the outcome.
+        const audited = await state
+          .db()
+          .sql.unsafe("SELECT action, target, data FROM omz.audit_log WHERE action LIKE 'modules.%' ORDER BY id");
+        expect(audited.map((r) => [r["action"], r["target"], r["data"]])).toEqual([
+          ["modules.enable", "module:off", { kind: "built_in", outcome: "ok", version: VERSION }],
+          ["modules.enable", "module:nope", { error: "not_found", kind: "built_in", outcome: "failed", version: null }],
+        ]);
         if (!missing("../modules/services/index.ts")) await serviceModulesSwitchLikeBuiltInOnes(state);
       } finally {
         await state.db().close();
@@ -754,32 +855,61 @@ describe("router", () => {
 /// Heap one request may keep and still count as keeping nothing; a /healthz whose probe answers stay reachable keeps 23 KiB.
 const KEPT_PER_REQUEST = 200;
 
+/// Objects of one type one request may add and still count as adding none. A request that keeps one adds one.
+const OBJECTS_PER_REQUEST = 0.5;
+
 describe("memory", () => {
-  test("a request through the router keeps nothing: an authenticated route, and /healthz with its three probes", async () => {
-    const stub = servicesStub(200);
-    const base = `http://127.0.0.1:${stub.port}`;
-    const config = configWith((c) => {
-      c.keycloak.url = `${base}/kc`;
-      c.runtime.keycloakHealthUrl = `${base}/kc/health/ready`;
-      c.vault.url = `${base}/vault/`;
-      c.zulip.url = base;
-    });
-    const state = new AppState(config, specs(), adminAuthenticator);
-    state.setMode("ready");
-    const served = router(state);
-    const env = { peer: { address: "127.0.0.1", port: 40000 } };
+  describe("a request through the router keeps nothing", () => {
+    let stub: ReturnType<typeof servicesStub> | undefined;
+    let served: ReturnType<typeof router> | undefined;
     const statuses = new Set<number>();
     const get = async (path: string, auth?: string): Promise<void> => {
+      if (served === undefined) throw new Error("no router");
+      const env = { peer: { address: "127.0.0.1", port: 40000 } };
       const response = await served.request(path, { headers: auth === undefined ? {} : { authorization: auth } }, env);
       await response.text();
       statuses.add(response.status);
     };
-    try {
-      expect(await heapPerCall(() => get("/api/v1/test/whoami", "Bearer admin"), 3000)).toBeLessThan(KEPT_PER_REQUEST);
-      expect(await heapPerCall(() => get("/healthz"), 2000)).toBeLessThan(KEPT_PER_REQUEST);
+    const heap = new KeptObjects();
+
+    // The first requests load and compile what every later one uses, in a hook so the tests do not pay for it.
+    beforeAll(async () => {
+      const services = servicesStub(200);
+      stub = services;
+      const base = `http://127.0.0.1:${services.port}`;
+      const config = configWith((c) => {
+        c.keycloak.url = `${base}/kc`;
+        c.runtime.keycloakHealthUrl = `${base}/kc/health/ready`;
+        c.vault.url = `${base}/vault/`;
+        c.zulip.url = base;
+      });
+      const state = new AppState(config, specs(), adminAuthenticator);
+      state.setMode("ready");
+      served = router(state);
+      for (let i = 0; i < 400; i += 1) {
+        await get("/api/v1/test/whoami", "Bearer admin");
+        await get("/healthz");
+      }
+      // The first test starts from this reading.
+      await heap.read();
+    });
+    afterAll(async () => {
+      await stub?.stop(true);
+    });
+
+    // The heap here is four times the TLS tests' heap, so each test reads it once more only.
+    test("an authenticated route", async () => {
+      const kept = await heap.perCall(() => get("/api/v1/test/whoami", "Bearer admin"), 400, false);
+      expect(kept.bytes).toBeLessThan(KEPT_PER_REQUEST);
+      expect(kept.objects).toBeLessThan(OBJECTS_PER_REQUEST);
       expect([...statuses]).toEqual([200]);
-    } finally {
-      await stub.stop(true);
-    }
+    });
+
+    test("/healthz with its three probes", async () => {
+      const kept = await heap.perCall(() => get("/healthz"), 400, false);
+      expect(kept.bytes).toBeLessThan(KEPT_PER_REQUEST);
+      expect(kept.objects).toBeLessThan(OBJECTS_PER_REQUEST);
+      expect([...statuses]).toEqual([200]);
+    });
   });
 });

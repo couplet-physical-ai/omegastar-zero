@@ -11,6 +11,7 @@ import {
   type AppState,
   audit,
   datetime,
+  isCallerAbort,
   jsonBody,
   jsonResponse,
   ListQuery,
@@ -35,7 +36,6 @@ import { Kind, nameOf, Notification, personByEmail, send } from "../notify/index
 import { running } from "../setup/index.ts";
 import { MeetError, toCore } from "./error.ts";
 import * as firewall from "./firewall.ts";
-import * as live from "./live.ts";
 import {
   AuthQuery,
   EnableRequest,
@@ -53,10 +53,10 @@ import {
   RoomUpdate,
   ServiceState,
 } from "./model.ts";
-import { COLIBRI, JICOFO, MEDIA_PORT, WEB } from "./pod.ts";
+import { MEDIA_PORT } from "./pod.ts";
+import * as reading from "./reading.ts";
 import { Secrets } from "./secrets.ts";
 import * as service from "./service.ts";
-import { endpoint, type Saved } from "./service.ts";
 import * as store from "./store.ts";
 import type { RoomRow, When } from "./store.ts";
 import { type Caller, Claims, LIFETIME, MAX_ROOM, Role, signToken, validRoom } from "./token.ts";
@@ -243,20 +243,12 @@ async function domainOn(state: AppState): Promise<string> {
   return found;
 }
 
-/** Participants per room, while meetings are on and Jicofo answers. */
+/** Participants per room, while meetings are on and Jicofo answers, from the shared reading of the pod. */
 async function liveRooms(state: AppState, domain: string | null): Promise<Map<string, number> | null> {
   if (domain === null) {
     return null;
   }
-  const jicofo = endpoint(await service.endpoints(state), JICOFO);
-  if (jicofo === null) {
-    return null;
-  }
-  const debug = await live.fetch(state.http(), jicofo, "/debug?full=true");
-  if (debug === undefined) {
-    return null;
-  }
-  return live.conferences(debug);
+  return (await reading.current(state)).rooms;
 }
 
 /** Whether `actor` may change `row`: they made it, or they administer meetings. */
@@ -327,10 +319,13 @@ async function postLink(
     await post(state, person, channel, topic, text, signal);
     return true;
   } catch (error) {
-    log.warn("cannot post the meeting link", {
-      error: error instanceof Error ? error.message : String(error),
-      channel,
-    });
+    // A caller that went away gets no answer, so nothing is logged for it (axum dropped the handler future).
+    if (!isCallerAbort(error, signal)) {
+      log.warn("cannot post the meeting link", {
+        error: error instanceof Error ? error.message : String(error),
+        channel,
+      });
+    }
     return false;
   }
 }
@@ -540,26 +535,22 @@ export function asU64(value: unknown): unknown {
   return null;
 }
 
+/**
+ * The saved state, the shared reading of the pod and, for admins, the host firewalls, all at once.
+ * The firewall tools start at once; only their media port check waits for the pod's health.
+ */
 async function currentStatus(state: AppState, actor: Actor): Promise<MeetStatus> {
-  const kept: Saved = await service.saved(state);
-  const health = await service.health(state);
-  const found = await service.endpoints(state);
-  const http = state.http();
-  const webAddr = endpoint(found, WEB);
-  const web = webAddr === null ? false : await live.answers(http, webAddr, "/");
-  const bridgeAddr = endpoint(found, COLIBRI);
-  const bridge = bridgeAddr === null ? false : await live.answers(http, bridgeAddr, "/about/health");
-  const jicofoAddr = endpoint(found, JICOFO);
-  const jicofoStats = jicofoAddr === null ? undefined : await live.fetch(http, jicofoAddr, "/stats");
+  const seen = reading.current(state);
+  const probed = actor.can(ADMIN) ? firewall.probe(seen.then((found) => found.health)) : null;
+  const [kept, pod, probe] = await Promise.all([service.saved(state), seen, probed]);
+  const { health, web, bridge, stats: jicofoStats } = pod;
   const count = (key: string): unknown => {
     if (typeof jicofoStats !== "object" || jicofoStats === null || Array.isArray(jicofoStats)) {
       return null;
     }
     return asU64((jicofoStats as Record<string, unknown>)[key]);
   };
-  const advice = actor.can(ADMIN)
-    ? firewall.advice(await firewall.probe(health), firewall.Turn.from(kept.turn))
-    : [];
+  const advice = probe === null ? [] : firewall.advice(probe, firewall.Turn.from(kept.turn));
   return {
     enabled: kept.domain !== null,
     domain: kept.domain,

@@ -11,13 +11,19 @@ import {
   domainSwitch,
   pinnedClient,
 } from "../lib/profile/index.ts";
-import { CURRENT, VERSION_HEADER } from "../lib/update/index.ts";
+import { VERSION as CURRENT } from "./commands.ts";
 import type { ApiRequest } from "../modules/mcp/index.ts";
 import { ApiError, UsageError, displayError, usage, withContextAsync } from "./errors.ts";
 import { jsonText, sortKeys } from "../core/json.ts";
 import { type Json, asStr, parseJsonBytes, pointer } from "./json.ts";
 import * as local from "./local.ts";
 import { type Output, render } from "./render.ts";
+
+/**
+ * The response header with the server's version (the update library's `VERSION_HEADER`; a test checks they agree).
+ * Named here so a command does not load the update library, which brings the whole core with it.
+ */
+export const VERSION_HEADER = "x-omz-version";
 
 export { ApiError, UsageError, usage };
 
@@ -235,7 +241,7 @@ export class Client {
       }
       return answer;
     }
-    throw apiError(response.status, answer.intoValue());
+    throw upstreamHint(call.uri, apiError(response.status, answer.intoValue()));
   }
 
   /**
@@ -301,6 +307,10 @@ async function hintIfOlder(server: string): Promise<void> {
     return;
   }
   hinted = true;
+  // The same version needs no comparison, and so no update library.
+  if (server === CURRENT) {
+    return;
+  }
   const { olderHint } = await import("./update_cmd.ts");
   const hint = olderHint(process.execPath ?? "", CURRENT, server);
   if (hint !== undefined) {
@@ -350,6 +360,23 @@ export function apiError(status: number, value: Json): ApiError {
     field("code") ?? "http_error",
     field("message") ?? (typeof value === "string" ? value : jsonText(sortKeys(value))),
     field("hint") ?? "",
+  );
+}
+
+/**
+ * A connection's proxy passes the upstream service's own answer through.
+ * A 401 or 403 in the upstream's own shape is then about the connection's stored secret, not the caller.
+ * The error says so.
+ */
+export function upstreamHint(uri: string, error: ApiError): ApiError {
+  const slug = /^\/api\/v1\/connections\/([^/?]+)\/proxy(?:[/?]|$)/.exec(uri)?.[1];
+  if (slug === undefined || error.code !== "http_error" || (error.status !== 401 && error.status !== 403)) return error;
+  const name = decodeURIComponent(slug);
+  return new ApiError(
+    error.status,
+    error.code,
+    error.message,
+    `${name} answered ${error.status}, not this server: the connection's stored secret may be stale. An admin replaces it with \`omzero connections secret set ${name}\`.`,
   );
 }
 

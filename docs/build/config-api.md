@@ -82,6 +82,8 @@ Unknown keys are rejected, so a typo is an error instead of a silent no-op.
 | `json` | jsonb | |
 | `array` | jsonb | `items`, the type of each item, such as `{"type": "string"}` |
 
+A `string` takes any text; there is no URL or pattern check. A page that shows a stored link checks it is `http:` or `https:` before it makes an `href`, since the CLI and agents can store anything, `javascript:` links included.
+
 Every field may also have:
 
 | Key | Meaning |
@@ -156,6 +158,8 @@ The MCP tools are `x_assets_list`, `x_assets_create` and so on. `GET /api/v1/pla
 
 Reading records needs `x.<slug>:read` and writing them needs `x.<slug>:write`. Admins hold every permission. Managing the spec needs `platform:read` to read it, `platform:write` to create, change and archive it, and `platform:admin` to purge it.
 
+Creating an API makes its three permissions, and so does the save that restores an archived one. A change to a live API keeps the permissions it has, so the save does not wait on Keycloak. If making them fails, the API is still saved, and its next save or the next server start makes them.
+
 Writes are recorded in the audit log, with the `note` of a batch.
 
 ## Change a spec
@@ -185,3 +189,9 @@ omzero api DELETE /api/v1/platform/apis/assets               # archive: hidden, 
 omzero api PUT /api/v1/platform/apis/assets --data @assets.json  # a save restores an archived API
 omzero api DELETE '/api/v1/platform/apis/assets?mode=purge'  # purge: drops the table (platform:admin)
 ```
+
+An archived API keeps its `x.<slug>:*` permissions and every role that grants them, so after a restore people have the access they had. While it is archived, its records answer 404. A purge also deletes the permissions and takes them out of every role.
+
+An archived API keeps its slug: a `POST` with that slug answers `409 api_exists`, and its hint says so. Restore the API with a `PUT`, or purge it first to create a new one.
+
+A layout overlay may hold a page whose sections read an API that was archived or purged since. The page stays, and the overlay still saves: a save checks only the ops it adds or changes, so an op sent again as it is stored passes. A new or changed op whose section names an API that is not live answers `400 invalid_spec` at that op. A save of the base layout skips the views bound as in the stored base. A new or changed one naming an API that is not live answers `400 invalid_spec` at its path.

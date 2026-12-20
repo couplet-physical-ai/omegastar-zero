@@ -57,8 +57,23 @@ describe("machine", () => {
 
     const lost = Saved.normalized(saved, Database.Missing);
     expect(lost.steps[1]?.status).toBe("pending");
-    expect(lost.steps[2]?.status).toBe("done");
+    expect(lost.steps[2]?.status).toBe("pending");
     expect(Saved.normalized(Saved.default(), Database.Missing).steps.length).toBe(StepIds.ALL.length);
+  });
+
+  // A `setup.json` kept from an earlier install, whose namespace and database are gone: the services start again.
+  test("a missing database sends every step after images back to pending", () => {
+    const saved: SavedShape = {
+      steps: StepIds.ALL.map((id) => ({ ...withStatus(id, "done"), progress: 100, detail: "old" })),
+      domain: "work.example.com",
+    };
+    const lost = Saved.normalized(saved, Database.Missing);
+    expect(lost.steps.map((step) => [step.id, step.status, step.progress, step.detail])).toEqual(
+      StepIds.ALL.map((id) => (id === "images" ? [id, "done", 100, "old"] : [id, "pending", 0, ""])),
+    );
+    expect(lost.domain).toBe("work.example.com");
+    const kept = Saved.normalized(saved, Database.Attached);
+    expect(kept.steps.every((step) => step.status === "done")).toBe(true);
   });
 
   test("steps begin only from the allowed statuses", async () => {

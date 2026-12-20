@@ -2,9 +2,15 @@
 // next to a live anchor (re-read on scroll/resize, never cached), Esc claimed only when it closes something.
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { autoUpdate, computePosition, flip, hide, offset, shift, size, type Placement, type VirtualElement } from "@floating-ui/dom";
+import { autoUpdate, computePosition, flip, hide, offset, shift, size, type Placement, type Rect, type VirtualElement } from "@floating-ui/dom";
+import { visibleRect } from "../../host/keyboard";
 
 export type Anchor = Element | VirtualElement | (() => DOMRect | null);
+
+/** Where a popover may go: the screen, less an on-screen keyboard (a menu under it could not be seen). */
+function screenRect(): Rect | "viewport" {
+  return (typeof window !== "undefined" && visibleRect()) || "viewport";
+}
 
 function virtual(anchor: Anchor): Element | VirtualElement {
   if (typeof anchor !== "function") return anchor;
@@ -50,20 +56,30 @@ export function Popover({ open, anchor, placement = "bottom-start", gap = 6, onC
     }
     const ref0 = virtual(anchor);
     const update = () => {
+      const rootBoundary = screenRect();
       void computePosition(ref0, el, {
         strategy: "fixed",
         placement,
         middleware: [
           offset(gap),
-          flip({ padding: 8 }),
-          shift({ padding: 8 }),
-          ...(fitHeight ? [size({ padding: 8, apply: ({ availableHeight }) => el.style.setProperty("--pop-max-h", `${Math.max(120, Math.floor(availableHeight))}px`) })] : []),
+          flip({ padding: 8, rootBoundary }),
+          shift({ padding: 8, rootBoundary }),
+          ...(fitHeight ? [size({ padding: 8, rootBoundary, apply: ({ availableHeight }) => el.style.setProperty("--pop-max-h", `${Math.max(120, Math.floor(availableHeight))}px`) })] : []),
           hide(),
         ],
       }).then(({ x, y, middlewareData }) => setPos({ x, y, hidden: !!middlewareData.hide?.referenceHidden }));
     };
+    // A phone's keyboard coming or going changes the room (the visual viewport), not the window.
+    const vv = window.visualViewport;
+    vv?.addEventListener("resize", update);
     const target = "contextElement" in ref0 || ref0 instanceof Element ? ref0 : null;
-    if (target) return autoUpdate(target as Element, el, update);
+    if (target) {
+      const stop = autoUpdate(target as Element, el, update);
+      return () => {
+        stop();
+        vv?.removeEventListener("resize", update);
+      };
+    }
     update();
     const opts = { capture: true, passive: true };
     window.addEventListener("scroll", update, opts);
@@ -71,6 +87,7 @@ export function Popover({ open, anchor, placement = "bottom-start", gap = 6, onC
     return () => {
       window.removeEventListener("scroll", update, opts);
       window.removeEventListener("resize", update, opts);
+      vv?.removeEventListener("resize", update);
     };
   }, [open, anchor, placement, gap, fitHeight]);
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { countLabel } from "./Bell";
-import { dayGroup, groupByDay, kindIcon, shownSubtitle, timeAgo } from "./format";
+import { dayGroup, groupByDay, kindIcon, shownBody, shownSubtitle, timeAgo } from "./format";
 import { isClock, KINDS, testLines } from "./NotificationSettings";
 
 const at = (year: number, month: number, day: number, hour: number, minute: number, second = 0) =>
@@ -11,22 +11,17 @@ describe("timeAgo", () => {
   const now = new Date(2026, 11, 10, 15, 0, 0);
 
   it.each([
-    [at(2026, 11, 10, 14, 59, 30), "now"],
-    [at(2026, 11, 10, 14, 59), "1m"],
-    [at(2026, 11, 10, 14, 55), "5m"],
-    [at(2026, 11, 10, 12, 0), "3h"],
-    [at(2026, 11, 10, 0, 30), "14h"],
+    [at(2026, 11, 10, 14, 59, 30), "just now"],
+    [at(2026, 11, 10, 14, 59), "1 min ago"],
+    [at(2026, 11, 10, 14, 54), "6 min ago"],
+    [at(2026, 11, 10, 12, 0), "3 h ago"],
+    [at(2026, 11, 10, 0, 30), "14 h ago"],
+    [at(2026, 11, 9, 9, 5), "yesterday"],
   ])("%s is %s", (value, label) => {
     expect(timeAgo(value, now)).toBe(label);
   });
 
-  it("gives yesterday's time of day", () => {
-    const value = at(2026, 11, 9, 23, 5);
-    expect(timeAgo(value, now)).toBe(new Date(value).toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" }));
-    expect(timeAgo(value, now)).toMatch(/5/);
-  });
-
-  it("falls back to a date, with the year when it differs", () => {
+  it("falls back to the shared date, with the year only when it differs", () => {
     expect(timeAgo(at(2026, 11, 1, 9, 0), now)).toContain("1");
     expect(timeAgo(at(2025, 5, 1, 9, 0), now)).toContain("2025");
     expect(timeAgo(at(2026, 11, 1, 9, 0), now)).not.toContain("2026");
@@ -124,5 +119,13 @@ describe("shownSubtitle", () => {
   it("shows none for an empty subtitle", () => {
     expect(shownSubtitle({ subtitle: "", body: "x" })).toBeNull();
     expect(shownSubtitle({ subtitle: null, body: "x" })).toBeNull();
+  });
+});
+
+describe("shownBody", () => {
+  it("drops a body the title already names, so a share shows the page once", () => {
+    expect(shownBody({ title: "Ada Example shared r2-share page with you", body: "r2-share page" })).toBeNull();
+    expect(shownBody({ title: "Ada Example assigned you SEED-4", body: "Fix the pump" })).toBe("Fix the pump");
+    expect(shownBody({ title: "Ada", body: "  " })).toBeNull();
   });
 });

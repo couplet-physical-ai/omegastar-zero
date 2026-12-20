@@ -316,6 +316,7 @@ export const DocsPage = registry.register("DocsPage", DocsPageSummary.and(z.obje
   "my_level": DocsLevel,
   "starred": z.boolean(),
   "watching": z.boolean(),
+  "labels": z.array(z.string()).describe("The page's label names, sorted as the label writes answer them. Since 0.3.0."),
   "format": z.string(),
   "content": object(),
   "schema_version": u64(),

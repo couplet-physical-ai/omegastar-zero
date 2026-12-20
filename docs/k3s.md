@@ -4,15 +4,18 @@ The server runs its bundled services, Keycloak, Vaultwarden and Zulip, on a [K3s
 
 ## Requirements
 
-- A machine running Ubuntu 24.04 on x86_64, for the daemon. One node is enough. The installer installs K3s when `k3s` is missing, with K3s's own script; a fresh K3s install has everything the server uses: `local-path` storage, CoreDNS and the flannel pod network.
+- A machine running Ubuntu 24.04 on x86_64, for the daemon. One node is enough. The installer installs K3s when `k3s` is missing, with K3s's own script; a fresh K3s install has everything the server uses: `local-path` storage, CoreDNS and the flannel pod network. It installs K3s v1.37.4+k3s1 and waits up to 2 minutes for its API.
+
+  To install the same K3s yourself:
 
   ```sh
-  curl -sfL https://get.k3s.io | sh -
+  curl -fsSL --retry 3 --max-time 120 -o k3s-install.sh https://get.k3s.io
+  sudo INSTALL_K3S_VERSION=v1.37.4+k3s1 sh k3s-install.sh
   ```
 
-- No Traefik and no service load balancer. K3s's bundled Traefik takes ports 80 and 443 on the node, ahead of the server, so the domain and Let's Encrypt never reach it. The installer writes `/etc/rancher/k3s/config.yaml.d/50-omegastar-zero.yaml` with `disable: [traefik, servicelb]` before K3s starts. On a K3s that already ran, it writes the file and restarts K3s once; the running pods carry on.
+- No Traefik and no service load balancer. K3s's bundled Traefik takes ports 80 and 443 on the node, ahead of the server, so the domain and Let's Encrypt never reach it. The installer writes `/etc/rancher/k3s/config.yaml.d/50-omegastar-zero.yaml` with `disable: [traefik, servicelb]` before K3s starts. On a K3s that already ran, it writes the file and restarts K3s once; the running pods carry on. Run again on a server that was set up before (an upgrade), the installer leaves a running K3s as it is: no install, no file and no restart.
 
-- A PostgreSQL database (see [Install](install.md#requirements)) that the pods can reach at the host in its connection string. The pods see `127.0.0.1` as themselves, so a database on the node that listens only on the loopback does not work. One way out is to listen on an address the pods reach, such as the node's own address, and allow the pod network in `pg_hba.conf`:
+- A PostgreSQL database (see [Install](install.md#requirements)) that the pods can reach at the host in its connection string. The pods see `127.0.0.1` as themselves, so a database on the node that listens only on the loopback does not work, and setup refuses `localhost` and loopback addresses with `database_on_loopback`. One way out is to listen on an address the pods reach, such as the node's own address, and allow the pod network in `pg_hba.conf`:
 
   ```text
   # postgresql.conf
@@ -47,14 +50,14 @@ Everything lives in the namespace and carries the label `omzero.io/managed-by=om
 
 | Kind | Names | Notes |
 |------|-------|-------|
-| Deployment | `omz-keycloak`, `omz-vaultwarden`, `omz-chat` | One replica, strategy `Recreate`, service links off, readiness probes, memory limits. |
+| Deployment | `omz-keycloak`, `omz-vaultwarden`, `omz-chat` | One replica, strategy `Recreate`, service links off, readiness probes on Keycloak, Vaultwarden and Zulip, memory limits. |
 | Service | the same names | `ClusterIP`, or `NodePort` with `access = "node_port"`. |
 | Secret | `omz-keycloak-env`, `omz-vaultwarden-env`, `omz-chat-env` | The services' passwords and keys, read by the pods as environment variables. They never appear on a command line. |
 | PersistentVolumeClaim | `omz-vault-data` (5 GiB), `omz-zulip-data` (20 GiB) | `ReadWriteOnce`, on the default storage class (`local-path`) or `storage_class`. |
 
 The `omz-chat` pod holds Zulip with its Redis, Memcached and RabbitMQ, with the hostname `omz-chat`. The server applies the objects with server-side apply under the field manager `omzero`, and stores a fingerprint of each service's settings and images in the annotation `omzero.io/spec`. A service is replaced only when its fingerprint changes.
 
-On the node, images are pulled with K3s's bundled `crictl` before a service is replaced, so a failed pull leaves the running service alone. Where `crictl` cannot run, K3s pulls them when it starts the pods.
+On the node, images are pulled with K3s's bundled `crictl` before a service is replaced, so a failed pull leaves the running service alone. The replacement then stops with the registry's answer, such as a download limit or a name it does not know. Where `crictl` cannot run, or reaches no container runtime (a daemon off the cluster), K3s pulls the images when it starts the pods.
 
 ## Meetings
 
@@ -70,6 +73,52 @@ Once installed, the [ERP](modules/erp.md) adds the Deployment, Service and Secre
 | `omz-erp-sites` | 20 GiB | The site's settings and files |
 | `omz-erp-redis` | 1 GiB | The job queue |
 | `omz-erp-logs` | 1 GiB | Logs |
+
+## Drive
+
+Once installed, [Drive](modules/drive.md) adds the Deployment, Service and Secret `omz-drive`. Its one pod holds the file engine and Apache Tika:
+
+| Container | Image | Port | Notes |
+| --- | --- | --- | --- |
+| `drive` | `docker.io/opencloudeu/opencloud:9.1.2` | 9200 | OpenCloud. Ready when `/status.php` answers. Memory limit 2 GiB. |
+| `tika` | `docker.io/apache/tika:4.2.0` | 9998 | Reads the text inside files for search. A sidecar that starts before `drive` and keeps running. Memory limit 1 GiB. |
+
+The Service `omz-drive` has port 9200 only, as `ClusterIP` or `NodePort` like the other services. The Secret `omz-drive-env` holds the engine's own admin password, which nobody uses.
+
+| Volume claim | Size | Mounted at | Holds |
+| --- | --- | --- | --- |
+| `omz-drive-data` | `size_gib`, 100 GiB by default | `/var/lib/opencloud` | The files, their versions and trash, and the engine's own records |
+| `omz-drive-config` | 1 GiB | `/etc/opencloud` | The configuration the engine writes on its first start |
+
+Both claims take Drive's `storage_class` setting, else `[runtime] storage_class`, else the cluster's default. To put the files on a data disk, give Drive a storage class whose volumes are there before you install it; the server makes no cluster-wide object itself. `local-path` does not enforce the size.
+
+Sync apps reach the engine through the Drive host, which the daemon serves. With a domain it is `drive.<domain>` on port 443; without one, a dedicated port from 7446 to 7499 on the node. The daemon passes only the sync apps' paths to the Service and answers 404 to the rest.
+
+The engine checks people's sign-in against Keycloak at the server's public address. The pod resolves the server's domain and the Drive host to the daemon's address, through host aliases. Without a domain, the server's public address may be one the pods cannot reach (a cloud's public address, or a NAT without hairpin). Then the server adds a redirect: a Service `omz-drive-issuer` whose external IP is that address and port, with an EndpointSlice that sends the traffic to the daemon. The engine fetches Keycloak's keys without checking the certificate, since the server's certificate is often its own.
+
+`drive.admin_remove` deletes the Deployment, Service, Secret and redirect and keeps the claims. `drive.admin_purge` deletes the claims too.
+
+## CRM
+
+Once installed, [CRM](modules/crm.md) adds the Deployment, Service and Secret `omz-crm`. Its one pod holds Twenty, its worker and Redis:
+
+| Container | Image | Port | Notes |
+| --- | --- | --- | --- |
+| `twenty` | `docker.io/twentycrm/twenty:v2.74.0` | 3000 | The Twenty server. Ready when `/healthz` answers. It migrates its database as it starts. Memory limit 2 GiB. |
+| `worker` | `docker.io/twentycrm/twenty:v2.74.0` | | Twenty's queue worker, the same image. It starts once the server answers. Memory limit 1.5 GiB. |
+| `redis` | `docker.io/library/redis:8.12.2-alpine` | 6379 | Cache and job queue, in memory, reachable only inside the pod. A sidecar that starts before `twenty` and keeps running. Memory limit 256 MiB. |
+
+The Service `omz-crm` has port 3000 only, as `ClusterIP` or `NodePort` like the other services; no host name points at it, and only the server calls it. The Secret `omz-crm-env` holds the engine's database URL and its own keys.
+
+Twenty keeps its records in its own database on the server's PostgreSQL, `<server database>_crm`, owned by a role of its own, as Tasks keeps Kaneo's.
+
+| Volume claim | Size | Mounted at | Holds |
+| --- | --- | --- | --- |
+| `omz-crm-data` | 10 GiB | `/app/packages/twenty-server/.local-storage` | Files Twenty writes, such as attachments |
+
+The claim takes `[runtime] storage_class`, else the cluster's default.
+
+`crm.admin_remove` deletes the Deployment, Service and Secret and keeps the claim and the database, so installing again brings the records back. `crm.admin_purge` deletes the claim, the database and its role too.
 
 ## How the daemon reaches the services
 
@@ -98,7 +147,7 @@ The server proxies to the Service's address and posts events there. The pod list
 
 The module's `DATABASE_URL` uses the host of the server's own connection string, so the pods must reach the database there (see [Requirements](#requirements)).
 
-The server reads `/omz-module.json` from an image with `k3s ctr`: it pulls the image on the node, mounts it read-only and unmounts it. An image built on the node goes into K3s with `k3s ctr --namespace k8s.io images import <file>`.
+The server reads `/omz-module.json` from an image with `k3s ctr`: it pulls the image on the node, mounts it read-only and unmounts it. An image built on the node goes into K3s with `k3s ctr --namespace k8s.io images import <file>`. Removing the module keeps the image; `k3s ctr --namespace k8s.io images rm <image>` deletes it.
 
 Switching a module off scales its Deployment to zero. Switching it on applies the Deployment again with fresh variables. Removing it deletes the Deployment, the Service and the Secret.
 
@@ -142,9 +191,9 @@ sudo k3s kubectl -n omz logs deployment/omz-chat -c zulip --tail=50
 | When | What happens |
 |------|--------------|
 | A pod fails | K3s restarts it. |
-| `k3s.service` restarts | The pods keep running. The daemon tries its start-up checks again for five minutes while the cluster comes back. |
-| A new release starts | It pulls the new pinned images and replaces the services whose images or settings changed. It waits until every service is healthy; the others keep running. The data stays in the database and the volume claims. |
-| Backups | Save the database, `/etc/omegastar-zero`, `/var/lib/omegastar-zero` and the two volume claims. With `local-path` they are the directories `/var/lib/rancher/k3s/storage/pvc-…_<namespace>_omz-vault-data` and `…_omz-zulip-data`. |
+| `k3s.service` restarts | The pods keep running. The daemon tries its start-up checks up to 10 times, 30 s apart, while the cluster comes back. In each try the services are checked side by side, and each gets at most 15 minutes to answer its health check, after at most an hour to download a new image. A pod that cannot start ends its own wait at once. With the images already on the node, the tries are over within about 2 hours 35 minutes. Between tries, a restart or reconcile an admin asks for runs at once. When the last try fails, the admins get a notice, and the daemon tries again at its next start. |
+| A new release starts | It pulls the new pinned images, then replaces the services whose images or settings changed; the others keep running and need one health check. Each service is brought up on its own, so a slow one holds up only itself. Sign-in roles for new modules are set as soon as Keycloak is healthy. A pod that cannot start, such as for an image the node cannot download or a container that keeps stopping, fails the check at once with what to do; `omzero server runtime show` names it. The data stays in the database and the volume claims. |
+| Backups | Save the database, `/etc/omegastar-zero`, `/var/lib/omegastar-zero` and the two volume claims. With `local-path` they are the directories `/var/lib/rancher/k3s/storage/pvc-…_<namespace>_omz-vault-data` and `…_omz-zulip-data`. With Drive installed, also `…_omz-drive-data` and `…_omz-drive-config`, or use [Drive's own backup](modules/drive.md#backups). |
 | Removal | `sudo k3s kubectl delete namespace omz` removes the services and, with them, the volume claims and their data. |
 
 The objects the server applies are in [`deploy/k3s/omzero.yaml`](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/deploy/k3s/omzero.yaml), with placeholders for the passwords, so you can review them. You do not apply them yourself: the server does, with the passwords it made during setup.

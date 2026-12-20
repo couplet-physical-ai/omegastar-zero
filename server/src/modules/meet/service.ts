@@ -4,8 +4,8 @@ import { createSocket } from "node:dgram";
 
 import { z } from "zod";
 
-import { type AppState, type IpAddr, logger, parseIpAddr, settings, type SocketAddr } from "../../core/index.ts";
-import { type Applied, type Endpoint, type Health, Policy, Runtime, type ServiceSpec } from "../../lib/runtime/index.ts";
+import { type AppState, type IpAddr, isCallerAbort, logger, parseIpAddr, settings } from "../../core/index.ts";
+import { type Applied, type Endpoint, Policy, Runtime, type ServiceSpec } from "../../lib/runtime/index.ts";
 import { setVideoCalls } from "../chat/index.ts";
 import { type DomainService, domain, endpoints as setupEndpoints, hostnames, running, type Setup, SetupError } from "../setup/index.ts";
 import { MeetError } from "./error.ts";
@@ -13,7 +13,11 @@ import * as firewall from "./firewall.ts";
 import * as live from "./live.ts";
 import * as pod from "./pod.ts";
 import { BRIDGE, COLIBRI, type Plan, WEB } from "./pod.ts";
+import * as reading from "./reading.ts";
+import { endpoint, health } from "./reading.ts";
 import { Secrets } from "./secrets.ts";
+
+export { endpoint, health };
 
 const log = logger("omz_meet");
 
@@ -77,11 +81,15 @@ export async function saved(state: AppState): Promise<Saved> {
 }
 
 export async function save(state: AppState, kept: Saved): Promise<void> {
-  await settings.set(state.db().sql, STATE, {
-    domain: kept.domain,
-    turn: kept.turn,
-    advertise_ips: kept.advertise_ips,
-  });
+  try {
+    await settings.set(state.db().sql, STATE, {
+      domain: kept.domain,
+      turn: kept.turn,
+      advertise_ips: kept.advertise_ips,
+    });
+  } finally {
+    reading.invalidate(state);
+  }
 }
 
 /** The addresses the bridge advertises: the saved ones, else the server's address and its outgoing one. */
@@ -125,11 +133,6 @@ async function outgoingIp(): Promise<IpAddr | null> {
       // Already closed.
     }
   }
-}
-
-/** The address of the port named `name`. */
-export function endpoint(list: readonly Endpoint[], name: string): SocketAddr | null {
-  return list.find((found) => found.name === name)?.addr ?? null;
 }
 
 /**
@@ -198,7 +201,8 @@ async function chatButton(state: AppState, onDomain: string | null, signal?: Abo
   try {
     await setVideoCalls(state, url, signal);
   } catch (error) {
-    log.warn("cannot set the chat video call button", { error: error instanceof Error ? error.message : String(error) });
+    // A caller that went away gets no answer, so nothing is logged for it (axum dropped the handler future).
+    if (!isCallerAbort(error, signal)) log.warn("cannot set the chat video call button", { error: error instanceof Error ? error.message : String(error) });
   }
 }
 
@@ -212,6 +216,9 @@ async function start(state: AppState, plan: Plan, signal?: AbortSignal): Promise
     applied = await runtime.ensure(spec, Policy.IfChanged, { signal });
   } catch (error) {
     throw MeetError.from(error);
+  } finally {
+    // The Service may be new or changed: status and room reads ask the cluster again.
+    reading.invalidate(state);
   }
   log.info("meetings starting", { applied, domain: plan.domain });
   await waitReady(state, runtime, spec, signal);
@@ -239,6 +246,8 @@ export async function turnOn(state: AppState, onDomain: string, address: IpAddr,
     log.info("meetings on", { domain: onDomain });
   } catch (error) {
     throw MeetError.from(error);
+  } finally {
+    reading.invalidate(state);
   }
 }
 
@@ -255,24 +264,8 @@ export async function turnOff(state: AppState, signal?: AbortSignal): Promise<vo
     log.info("meetings off");
   } catch (error) {
     throw MeetError.from(error);
-  }
-}
-
-/** The runtime's view of the pod, or `null` when it cannot be asked. */
-export async function health(state: AppState): Promise<Health | null> {
-  try {
-    return await Runtime.fromConfig(state.config()).health(pod.names());
-  } catch {
-    return null;
-  }
-}
-
-/** Where the daemon reaches the pod's ports. */
-export async function endpoints(state: AppState): Promise<Endpoint[]> {
-  try {
-    return await Runtime.fromConfig(state.config()).endpoints(pod.names());
-  } catch {
-    return [];
+  } finally {
+    reading.invalidate(state);
   }
 }
 

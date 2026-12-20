@@ -1,6 +1,6 @@
 import { type FormEvent, useState } from "react";
 
-import { Badge, Button, Checkbox, CopyButton, Dialog, Field, Input, Select, StatusDot, type Tone } from "../../ui";
+import { Badge, Button, Checkbox, CopyButton, Dialog, Field, FieldMark, Input, Select, StatusDot, type Tone } from "../../ui";
 import { peopleApi } from "./people-api";
 import { type AccessState, type IssuedInvite, type Person, type PersonEmail, accessState } from "./types";
 
@@ -10,9 +10,10 @@ const ACCESS_LABEL: Record<AccessState, [Tone, string]> = {
   invited: ["info", "Invited"],
   invite_expired: ["warn", "Invite expired"],
   not_joined: ["neutral", "Not joined"],
+  missing: ["warn", "No sign-in account"],
 };
 
-/** Joined, Invited, Invite expired, Not joined or Inactive. */
+/** Joined, Invited, Invite expired, Not joined, Inactive or No sign-in account. */
 export function AccessStatus({ person }: { person: Person }) {
   const [tone, label] = ACCESS_LABEL[accessState(person)];
   return <StatusDot tone={tone} label={label} />;
@@ -49,7 +50,7 @@ export function InviteShare({ name, invite }: { name: string; invite: IssuedInvi
   );
 }
 
-/** How long a new link works and whether the person may change the email; shared by the add form and the dialog. */
+/** How long a new link works and whether the person may change the email, each marked Optional like the same fields of Add person. */
 export function InviteOptionsFields({
   days,
   editable,
@@ -63,7 +64,7 @@ export function InviteOptionsFields({
 }) {
   return (
     <>
-      <Field label="Link works for">
+      <Field label="Link works for" required={false}>
         <Select
           name="expires_in_days"
           value={String(days)}
@@ -71,7 +72,16 @@ export function InviteOptionsFields({
           options={EXPIRY_DAYS.map((value) => ({ value: String(value), label: value === 1 ? "1 day" : `${value} days` }))}
         />
       </Field>
-      <Checkbox checked={editable} onChange={onEditable} label="Let them change the email when they join" />
+      <Checkbox
+        checked={editable}
+        onChange={onEditable}
+        label={
+          <>
+            Let them change the email when they join
+            <FieldMark required={false} />
+          </>
+        }
+      />
     </>
   );
 }

@@ -29,6 +29,8 @@ import {
 import { personKey } from "./principals.ts";
 import type { DocRoom, DocsStore } from "./room/store.ts";
 import { Conn, type Peer, serve } from "./room/ws.ts";
+import { ROOM_LOAD_PERMITS } from "./room/index.ts";
+import { rooms as driveRooms } from "../drive/rooms/index.ts";
 
 const PAGE = "0190f5b2-6c1a-7d3e-8a4b-0123456789ab";
 
@@ -248,6 +250,14 @@ interface RoomInsides {
 }
 
 describe("live on PostgreSQL", () => {
+  test("Docs and Drive rooms of one server share one set of room-load permits", async () => {
+    await withLive(async ({ state }) => {
+      const permits = rooms(state).loadPermits();
+      expect(driveRooms(state).loadPermits()).toBe(permits);
+      expect(permits.capacity()).toBe(ROOM_LOAD_PERMITS);
+    });
+  });
+
   test("a plain request is refused as no upgrade, after the access check", async () => {
     await withLive(async ({ url, token }) => {
       const http = url.replace("ws://", "http://");

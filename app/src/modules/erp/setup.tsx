@@ -1,8 +1,10 @@
-import { useRouter } from "../../shell/router";
 import { useState } from "react";
 
 import type { ApiError } from "../../api/client";
-import { Button, IconButton, PageHeader } from "../../ui";
+import { moduleIcon } from "../../shell/nav";
+import { FormDialog, IconButton, ModuleNotReady, type NotReadyState, TextField, useForm, useRetryWhile } from "../../ui";
+import { useTurnModuleOn } from "../../ui/moduleSwitch";
+import { erpApi } from "./api";
 import type { ErpInfo } from "./types";
 
 /** `erp.info` answers 404 `erp_not_installed` until an admin installs the books. */
@@ -22,18 +24,15 @@ export function setupReason(installed: boolean, enabled: boolean, info: ErpInfo 
 
 const INSTALL = `omzero erp admin-install --data '{"company":{"name":"Your Company"}}'`;
 
-const TITLES: Record<SetupReason, string> = {
-  missing: "ERP is not set up on this server",
-  off: "ERP is turned off",
-  installing: "ERP is still being set up",
-  error: "ERP setup did not finish",
-  unreachable: "ERP is not answering",
-};
+/** What ERP does, in the line under its title while it cannot open. */
+export const ABOUT = "Purchase orders, bills, invoices, payments and the ledger.";
+/** How often an ERP that is installing or not answering is asked again; tests shorten it. */
+export const readyTiming = { retryMs: 5000 };
 
 function Command({ text }: { text: string }) {
   const [copied, setCopied] = useState(false);
   return (
-    <span className="erp-sub">
+    <span className="erp-command">
       <code>{text}</code>
       <IconButton
         icon={copied ? "check" : "copy"}
@@ -50,96 +49,80 @@ function Command({ text }: { text: string }) {
   );
 }
 
-/** What to do when there are no books to show yet: steps for admins, who to ask for everyone else. */
-export function NotSetUp({ reason, isAdmin, detail, onRetry }: { reason: SetupReason; isAdmin: boolean; detail?: string | null; onRetry: () => void }) {
-  const { navigate } = useRouter();
-  const settings = (
-    <Button variant="primary" onClick={() => navigate("/settings/modules")}>
-      Open module settings
-    </Button>
-  );
-  let body;
-  if (!isAdmin) {
-    body = (
-      <>
-        <p>
-          {reason === "installing"
-            ? "An admin has started setting it up. Purchase orders, bills, invoices and payments will appear here when it is ready."
-            : "Ask an admin to set up ERP. Once it is ready you can raise purchase orders, enter bills, invoice customers and record payments here."}
-        </p>
-        <div>
-          <Button onClick={onRetry}>Check again</Button>
-        </div>
-      </>
-    );
-  } else if (reason === "off") {
-    body = (
-      <>
-        <p>The ERP service is installed but turned off. Turn it on in module settings; the books are kept while it is off.</p>
-        <div className="erp-toolbar">{settings}</div>
-      </>
-    );
-  } else if (reason === "installing" || reason === "error" || reason === "unreachable") {
-    body = (
-      <>
-        <p>
-          {reason === "installing"
-            ? "The service is installed and its first setup is still running. It usually takes a few minutes."
-            : reason === "error"
-              ? "The service is installed but its setup stopped with an error."
-              : "The service is on, but the server could not reach it."}
-          {detail ? ` ${detail}` : ""}
-        </p>
-        <ol>
-          <li>
-            See where it is: <Command text="omzero erp admin-status" />
-          </li>
-          <li>
-            Read its logs: <Command text="omzero erp admin-logs" />
-          </li>
-          {reason === "installing" ? null : (
-            <li>
-              Run setup again: <Command text={INSTALL} />
-            </li>
-          )}
-        </ol>
-        <div className="erp-toolbar">
-          <Button variant="primary" onClick={onRetry}>
-            Check again
-          </Button>
-        </div>
-      </>
-    );
-  } else {
-    body = (
-      <>
-        <p>ERP keeps your purchase orders, bills, invoices, payments and the ledger. Setting it up takes a few minutes and needs about 6 GB of disk for its image.</p>
-        <ol>
-          <li>
-            Install it on the server with your company&apos;s name: <Command text={INSTALL} />
-          </li>
-          <li>
-            Wait until it reports installed: <Command text="omzero erp admin-status" />
-          </li>
-          <li>Give people their ERP roles in Access: Purchase, Accounts, Approver or ERP admin. Everyone signs in with their own account, so the books record who did what.</li>
-          <li>Come back here. Everyday work happens on this page.</li>
-        </ol>
-        <div className="erp-toolbar">
-          {settings}
-          <Button onClick={onRetry}>Check again</Button>
-        </div>
-      </>
-    );
-  }
+/** The same steps from a terminal, folded under the page for admins who prefer one. */
+function TerminalSteps({ install }: { install: boolean }) {
   return (
-    <section className="page erp-page">
-      <PageHeader title="ERP" />
-      <div className="erp-card erp-setup" role="region" aria-labelledby="erp-setup-title">
-        <h2 className="erp-setup__title" id="erp-setup-title">
-          {TITLES[reason]}
-        </h2>
-        {body}
-      </div>
-    </section>
+    <ol className="erp-terminal">
+      {install ? (
+        <li>
+          Install it with your company&apos;s name: <Command text={INSTALL} />
+        </li>
+      ) : null}
+      <li>
+        See where it is: <Command text="omzero erp admin-status" />
+      </li>
+      <li>
+        Read its logs: <Command text="omzero erp admin-logs" />
+      </li>
+    </ol>
+  );
+}
+
+/** Asks for the company ERP keeps the books of, then starts the install (`erp.admin_install`). */
+export function InstallDialog({ onClose, onStarted }: { onClose: () => void; onStarted: () => void }) {
+  const form = useForm({
+    formKey: null,
+    initial: { name: "" },
+    rules: { name: { label: "Company name", required: true, maxLength: 140 } },
+    serverFields: { "company.name": "name" },
+    onSubmit: (values: { name: string }) => erpApi.adminInstall({ company: { name: values.name.trim() } }),
+    onSuccess: onStarted,
+  });
+  return (
+    <FormDialog form={form} title="Install ERP" submit="Install" onClose={onClose} description="Installing takes a few minutes and about 6 GB of disk.">
+      <TextField name="name" label="Company name" hint="The company ERP keeps the books of, as it appears on orders and invoices." autoComplete="organization" />
+    </FormDialog>
+  );
+}
+
+/** ERP's page while there are no books to show yet: the install for admins, who to ask for everyone else. */
+export function NotSetUp({ reason, isAdmin, detail, onRetry }: { reason: SetupReason; isAdmin: boolean; detail?: string | null; onRetry: () => void }) {
+  const [installing, setInstalling] = useState(false);
+  const turnOn = useTurnModuleOn("erp", "ERP");
+  useRetryWhile(reason === "installing" || reason === "unreachable", onRetry, readyTiming.retryMs);
+  const state: NotReadyState = reason === "missing" || reason === "error" ? "not_installed" : reason === "off" ? "off" : reason === "installing" ? "installing" : "down";
+  const install = { label: reason === "error" ? "Try the install again" : "Install ERP", onClick: () => setInstalling(true) };
+  const action = state === "not_installed" ? install : state === "off" ? turnOn : state === "down" ? { label: "Try again", onClick: onRetry } : undefined;
+  const note =
+    reason === "off"
+      ? "The books are kept while it is off."
+      : reason === "error" && isAdmin
+        ? `The last install stopped.${detail ? ` ${detail}` : ""}`
+        : reason === "unreachable" && isAdmin && detail
+          ? detail
+          : undefined;
+  return (
+    <>
+      <ModuleNotReady
+        title="ERP"
+        about={ABOUT}
+        icon={moduleIcon("erp")}
+        className="erp-page"
+        state={state}
+        admin={isAdmin}
+        action={action}
+        note={note}
+        terminal={reason === "off" ? undefined : <TerminalSteps install={state === "not_installed"} />}
+      />
+      {installing ? (
+        <InstallDialog
+          onClose={() => setInstalling(false)}
+          onStarted={() => {
+            setInstalling(false);
+            onRetry();
+          }}
+        />
+      ) : null}
+    </>
   );
 }

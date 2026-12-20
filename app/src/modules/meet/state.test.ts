@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { dayLabel, gateOf, groupRooms, linkedJoin, mayChange, newRoom, roomMeta, shownLink, type Room } from "./state";
+import { dayLabel, framedJoin, gateOf, groupRooms, linkedJoin, mayChange, newRoom, roomMeta, shownLink, type Room } from "./state";
 
 const room = (over: Partial<Room>): Room => ({
   id: over.slug ?? "r",
@@ -69,6 +69,8 @@ describe("meetings page", () => {
     expect(roomMeta(room({ status: "scheduled", starts_at: at.toISOString(), guests_allowed: false }), "Ada", now, "en-GB")).toBe(
       "Today 14:00 · members only",
     );
+    // the hour has no leading zero, as in Chat and the rest of the app
+    expect(roomMeta(room({ status: "scheduled", starts_at: new Date(2030, 0, 7, 9, 5).toISOString() }), "Ada", now, "en-US")).toMatch(/^Today 9:05\sAM$/u);
     expect(roomMeta(room({ status: "ended", ends_at: new Date(2030, 0, 6, 10).toISOString() }), "Ada", now)).toBe("Ended yesterday");
     expect(roomMeta(room({ status: "ended" }), "Ada", now)).toBe("Ended");
     expect(roomMeta(room({ status: "ended", ends_at: new Date(2030, 0, 4, 10).toISOString() }), "Ada", now, "en-US")).toBe("Ended Fri, Jan 4");
@@ -94,5 +96,16 @@ describe("meetings page", () => {
     expect(mayChange({ created_by: "bob" }, me)).toBe(false);
     expect(mayChange({ created_by: "bob" }, { ...me, roles: ["admin"] })).toBe(true);
     expect(mayChange({ created_by: "bob" }, { ...me, permissions: ["meet:admin"] })).toBe(true);
+  });
+});
+
+describe("framedJoin", () => {
+  it("turns off Jitsi's open-in-the-app page in the call frame and keeps the link", () => {
+    const link = "https://meet.example.com/weekly-ops?jwt=a.b.c";
+    expect(framedJoin(link)).toBe(`${link}#config.disableDeepLinking=true`);
+    expect(framedJoin(`${link}#config.startWithAudioMuted=true`)).toBe(
+      `${link}#config.startWithAudioMuted=true&config.disableDeepLinking=true`,
+    );
+    expect(framedJoin(`${link}#config.disableDeepLinking=false`)).toBe(`${link}#config.disableDeepLinking=true`);
   });
 });

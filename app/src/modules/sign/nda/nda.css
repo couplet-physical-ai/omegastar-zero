@@ -1,0 +1,307 @@
+/* Sign: the NDA tab, the wording editor and its preview. Neutral hairlines only; everything stacks on a phone. */
+
+.nda-list,
+.nda-page {
+  min-width: 0;
+}
+
+.nda-card-title {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s-2);
+}
+
+/* on a phone each card puts its buttons on their own row, whatever the length of its title */
+@media (max-width: 640px) {
+  .nda-list .sign-card__title {
+    flex-basis: 100%;
+  }
+}
+
+.nda-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+.nda-attribution {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.nda-attribution a {
+  color: var(--link);
+}
+
+.nda-settings {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(14rem, 1fr));
+  gap: var(--s-3);
+}
+
+.nda-page__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+}
+
+.nda-page__actions {
+  padding: var(--s-3) 0;
+  background: var(--surface);
+  border-top: var(--hair) solid var(--hairline);
+}
+/* Kept in reach while scrolling long wording, where the screen is tall and wide enough to spare the row. */
+@container sign (min-width: 700px) {
+  .nda-page__actions {
+    position: sticky;
+    bottom: 0;
+  }
+}
+
+/* Wording and preview side by side when there is room, one above the other otherwise. */
+.nda-columns {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--s-4);
+  align-items: start;
+}
+@container sign (min-width: 900px) {
+  .nda-columns {
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  }
+}
+
+.nda-wording {
+  overflow: hidden;
+}
+
+.nda-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1);
+  padding: var(--s-2);
+  border-bottom: var(--hair) solid var(--hairline);
+  background: var(--surface);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.nda-toolbar__sep {
+  width: var(--hair);
+  align-self: stretch;
+  margin: 0 var(--s-1);
+  background: var(--hairline);
+}
+
+.nda-doc {
+  padding: var(--s-4) var(--s-5);
+  max-height: 70vh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-family: var(--font);
+  font-size: var(--fs);
+  line-height: var(--lh-prose);
+}
+.nda-doc .nda-doc__body {
+  outline: none;
+  min-height: 12rem;
+  overflow-wrap: anywhere;
+}
+.nda-doc h1 {
+  font-size: var(--fs-xl);
+  text-align: center;
+  margin: 0 0 var(--s-4);
+}
+.nda-doc h2 {
+  font-size: var(--fs-lg);
+  margin: var(--s-4) 0 var(--s-2);
+}
+.nda-doc h3 {
+  font-size: var(--fs-md);
+  margin: var(--s-3) 0 var(--s-2);
+}
+.nda-doc p {
+  margin: 0 0 var(--s-2);
+}
+.nda-doc ol,
+.nda-doc ul {
+  margin: 0 0 var(--s-3);
+  padding-left: var(--s-6);
+}
+.nda-doc li > p {
+  margin-bottom: var(--s-2);
+}
+.nda-doc table {
+  width: 100%;
+  border-collapse: collapse;
+  table-layout: fixed;
+  margin: 0 0 var(--s-3);
+}
+.nda-doc td,
+.nda-doc th {
+  border: var(--hair) solid var(--hairline-strong);
+  padding: var(--s-1) var(--s-2);
+  vertical-align: top;
+}
+.nda-doc td > p:last-child,
+.nda-doc th > p:last-child {
+  margin-bottom: 0;
+}
+.nda-doc a {
+  color: var(--link);
+}
+.nda-doc .selectedCell {
+  background: var(--active);
+}
+
+/* A fill-in field: a quiet chip with its name, never typed text. */
+.nda-field {
+  display: inline-block;
+  padding: 0 var(--s-1);
+  border-radius: var(--r-xs);
+  background: var(--surface-3);
+  color: var(--text);
+  font-size: 0.92em;
+  white-space: nowrap;
+}
+.nda-field::before {
+  content: "[";
+  color: var(--muted);
+}
+.nda-field::after {
+  content: "]";
+  color: var(--muted);
+}
+/* A value as it was sent reads as text, with no brackets. */
+.nda-field--filled {
+  display: inline;
+  padding: 0;
+  background: none;
+  font-size: inherit;
+  white-space: normal;
+}
+.nda-field--filled::before,
+.nda-field--filled::after {
+  content: none;
+}
+.ProseMirror-selectednode.nda-field,
+.ProseMirror-selectednode.nda-block,
+.ProseMirror-selectednode.nda-break {
+  background: var(--active);
+}
+
+.nda-block {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-1);
+  margin: var(--s-3) 0;
+  padding: var(--s-3);
+  border-radius: var(--r);
+  background: var(--surface-2);
+}
+.nda-block__title {
+  font-weight: var(--fw-medium);
+}
+.nda-block__text {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+.nda-break {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: var(--s-4) 0;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+}
+.nda-break::before,
+.nda-break::after {
+  content: "";
+  flex: 1;
+  border-top: var(--hair) dashed var(--hairline-strong);
+}
+
+.nda-preview__values {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(11rem, 1fr));
+  gap: var(--s-3);
+}
+
+/* The send dialog's NDA or MNDA choice. */
+.nda-kinds {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(12rem, 1fr));
+  gap: var(--s-2);
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.nda-kinds legend {
+  margin-bottom: var(--s-2);
+}
+.nda-kind {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  column-gap: var(--s-2);
+  align-items: baseline;
+  padding: var(--s-3);
+  border: var(--hair) solid var(--hairline);
+  border-radius: var(--r);
+  cursor: pointer;
+}
+.nda-kind input {
+  grid-row: span 2;
+  margin: 0;
+}
+.nda-kind--on {
+  background: var(--active);
+}
+.nda-kind__name {
+  font-weight: var(--fw-medium);
+}
+
+/* Phones: one scroll for the page and the wording, with the formatting bar pinned under the top bar. Text is 16 px,
+   so iOS does not zoom in on the wording when it gets the caret. Buttons are 44 px. */
+@media (max-width: 640px) {
+  .nda-wording {
+    overflow: clip;
+  }
+  /* the page scroller keeps 16 px of padding above its content (styles.css). The bar sticks above it, flush,
+     and wraps onto a second line rather than scrolling sideways */
+  .nda-toolbar {
+    top: calc(-1 * var(--s-4));
+  }
+  .nda-doc {
+    max-height: none;
+    overflow: visible;
+    padding: var(--s-4) var(--s-3);
+  }
+  .nda-preview__values {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 640px), (pointer: coarse) {
+  .nda-doc {
+    font-size: 16px;
+  }
+  .nda-toolbar .ui-btn {
+    min-width: 44px;
+  }
+}
+
+.nda-no-company {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.nda-no-company p {
+  margin: 0;
+}

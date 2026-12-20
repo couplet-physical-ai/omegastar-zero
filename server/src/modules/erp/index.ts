@@ -100,7 +100,8 @@ export function routes(state: AppState): Hono<OmzEnv> {
   // `IntoResponse for ErpError`: a validation error that names fields, or the server error inside.
   app.onError((error, c) => {
     if (error instanceof ErpError) {
-      return error.error === null ? error.intoResponse() : errorResponse(error.error, new URL(c.req.url).pathname);
+      // With the request's signal: no `request failed` line for a client that went away, as core's `onError`.
+      return error.error === null ? error.intoResponse() : errorResponse(error.error, new URL(c.req.url).pathname, c.req.raw.signal);
     }
     return onError(error, c);
   });

@@ -177,6 +177,39 @@ function failed(outcome: Outcome): boolean {
 
 async function main(): Promise<number> {
   const args = parseArgs(Bun.argv.slice(2));
+  // Every database the run's tests make carries this tag.
+  // Tests end their databases' sessions and leave the DROP, which waits for a whole-cluster checkpoint, to this
+  // runner: one batch after the last group.
+  const { dropDeadRuns, dropRun, holdRun, newRunTag, requestedCheckpoints, syncsToDisk } = await import("../src/core/testing.ts");
+  if ((await syncsToDisk()) === true) {
+    process.stdout.write(
+      "note: the test database server has fsync on, so a checkpoint can take a minute and tests that drop a database\n" +
+        "may time out. On a server that holds only test data: ALTER SYSTEM SET fsync = off; SELECT pg_reload_conf();\n",
+    );
+  }
+  const tag = newRunTag();
+  process.env["OMZ_TEST_RUN"] = tag;
+  const held = await holdRun(tag);
+  const stale = await dropDeadRuns();
+  if (stale.length > 0) process.stdout.write(`dropped ${stale.length} test databases of earlier runs that died\n`);
+  const before = await requestedCheckpoints();
+  try {
+    return await runGroups(args);
+  } finally {
+    const during = await requestedCheckpoints();
+    const left = await dropRun(tag);
+    if (before !== null && during !== null) {
+      process.stdout.write(`requested checkpoints during the tests: ${during - before}\n`);
+    }
+    // A test that drops its database leaves it as `omz_t_<run>__<id>`; any other name was never dropped.
+    const leaked = left.filter((name) => !name.startsWith(`omz_t_${tag}__`));
+    process.stdout.write(`dropped the run's ${left.length} test databases after the tests\n`);
+    if (leaked.length > 0) process.stdout.write(`test databases no test dropped: ${leaked.join(", ")}\n`);
+    await held?.end({ timeout: 5 });
+  }
+}
+
+async function runGroups(args: ReturnType<typeof parseArgs>): Promise<number> {
   const groups = select(discoverGroups(), args.selected);
   process.stdout.write(`running ${groups.length} test groups, ${args.concurrency} at a time\n`);
   const outcomes = await runAll(groups, args.forwarded, args.concurrency, args.groupTimeoutMs, (outcome) => {

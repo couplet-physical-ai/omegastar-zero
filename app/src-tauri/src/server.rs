@@ -169,6 +169,28 @@ impl Server {
         })
     }
 
+    /// `GET path` (with its query) for the `omzserver` scheme: the status, the headers a module import needs and the body.
+    pub(crate) async fn asset(&self, path: &str) -> Result<AssetOut, AppError> {
+        let response = self
+            .build(Method::GET, path, &BTreeMap::new())?
+            .send()
+            .await?;
+        let status = response.status().as_u16();
+        let headers = ASSET_HEADERS
+            .iter()
+            .filter_map(|name| {
+                let value = response.headers().get(*name)?.to_str().ok()?;
+                Some(((*name).to_owned(), value.to_owned()))
+            })
+            .collect();
+        let body = response.bytes().await?.to_vec();
+        Ok(AssetOut {
+            status,
+            headers,
+            body,
+        })
+    }
+
     /// Opens a server-sent event stream; non-success statuses are errors.
     pub(crate) async fn stream(
         &self,
@@ -182,15 +204,49 @@ impl Server {
     }
 }
 
-/// `GET <url>/healthz` over TLS pinned to `fingerprint`.
+/// The headers of a server asset the `omzserver` scheme passes on.
+const ASSET_HEADERS: [&str; 5] = [
+    "content-type",
+    "cache-control",
+    "etag",
+    "last-modified",
+    "x-omz-version",
+];
+
+/// One server asset for the `omzserver` scheme.
+#[derive(Debug)]
+pub(crate) struct AssetOut {
+    pub(crate) status: u16,
+    pub(crate) headers: Vec<(String, String)>,
+    pub(crate) body: Vec<u8>,
+}
+
+/// Whether the `omzserver` scheme may fetch `path`: plugin and module files only, never a way out of them.
+pub(crate) fn asset_allowed(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    (lower.starts_with("/modules/") || lower.starts_with("/plugins/"))
+        && !lower.contains('\\')
+        && !lower.contains("%2e")
+        && !lower.contains("%2f")
+        && !lower.contains("%5c")
+        && !lower
+            .split('/')
+            .any(|segment| segment == "." || segment == "..")
+}
+
+/// `GET <url>/healthz` over TLS pinned to `fingerprint`. A server with the Google-only lock on answers a bare 401
+/// to anyone signed out. The pinned TLS already proved it is this server, so it is ready to sign in to (no version
+/// shown).
 pub(crate) async fn probe(url: &str, fingerprint: &str) -> Result<Value, AppError> {
     let client = pinned_client(Some(fingerprint))?;
     let response = client
         .get(format!("{}/healthz", url.trim_end_matches('/')))
         .send()
-        .await?
-        .error_for_status()?;
-    Ok(response.json().await?)
+        .await?;
+    if response.status() == reqwest::StatusCode::UNAUTHORIZED {
+        return Ok(serde_json::json!({"ok": true, "mode": "ready", "version": "", "locked": true}));
+    }
+    Ok(response.error_for_status()?.json().await?)
 }
 
 /// Turns network chunks into text without splitting a UTF-8 character across two chunks.
@@ -261,7 +317,9 @@ mod tests {
     use tokio::net::TcpListener;
     use tokio::time::sleep;
 
-    use super::{AppError, RequestIn, Server, StreamMessage, Utf8Carry, method, probe, pump};
+    use super::{
+        AppError, RequestIn, Server, StreamMessage, Utf8Carry, asset_allowed, method, probe, pump,
+    };
 
     async fn echo(
         method: HttpMethod,
@@ -328,6 +386,10 @@ mod tests {
                 "/broken/healthz",
                 get(|| async { StatusCode::INTERNAL_SERVER_ERROR }),
             )
+            .route(
+                "/locked/healthz",
+                get(|| async { StatusCode::UNAUTHORIZED }),
+            )
             .route("/{*rest}", any(echo));
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -363,6 +425,68 @@ mod tests {
 
     fn decoded(body: &str) -> serde_json::Value {
         serde_json::from_slice(&STANDARD.decode(body).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn only_plugin_and_module_files_pass_the_asset_scheme() {
+        assert!(asset_allowed("/modules/procure/ui/remoteEntry.js?v=0.2.4"));
+        assert!(asset_allowed("/plugins/board/1.0.0/assets/index-x1.js"));
+        for path in [
+            "/api/v1/me",
+            "/",
+            "modules/procure/ui/remoteEntry.js",
+            "/modules/../api/v1/me",
+            "/modules/%2e%2e/api/v1/me",
+            "/modules/.%2E/api",
+            "/modules/x%2F..%2Fapi",
+            "/modules/..\\api",
+            "/plugins/./x",
+        ] {
+            assert!(!asset_allowed(path), "{path}");
+        }
+    }
+
+    #[tokio::test]
+    async fn an_asset_keeps_its_status_type_and_cache_headers() {
+        let app = Router::new().route(
+            "/modules/m/ui/remoteEntry.js",
+            get(|headers: HeaderMap| async move {
+                let auth = headers
+                    .get("authorization")
+                    .and_then(|v| v.to_str().ok())
+                    .unwrap_or_default()
+                    .to_owned();
+                (
+                    [
+                        ("content-type", "text/javascript"),
+                        ("cache-control", "max-age=60"),
+                        ("set-cookie", "a=b"),
+                    ],
+                    auth,
+                )
+            }),
+        );
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+        tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+        let server = server(&format!("http://{addr}"), Some("s1"));
+        let out = server
+            .asset("/modules/m/ui/remoteEntry.js?v=1")
+            .await
+            .unwrap();
+        assert_eq!(out.status, 200);
+        assert_eq!(out.body, b"Bearer s1");
+        assert!(
+            out.headers
+                .contains(&("content-type".to_owned(), "text/javascript".to_owned()))
+        );
+        assert!(
+            out.headers
+                .contains(&("cache-control".to_owned(), "max-age=60".to_owned()))
+        );
+        assert!(!out.headers.iter().any(|(name, _)| name == "set-cookie"));
+        let missing = server.asset("/modules/m/ui/nope.js").await.unwrap();
+        assert_eq!(missing.status, 404);
     }
 
     #[test]
@@ -506,6 +630,10 @@ mod tests {
             "setup"
         );
         assert!(probe(&format!("{url}/broken"), &fingerprint).await.is_err());
+        // The Google-only lock answers 401 to anyone signed out: the app goes on to its sign-in screen.
+        let locked = probe(&format!("{url}/locked"), &fingerprint).await.unwrap();
+        assert_eq!(locked["mode"], "ready");
+        assert_eq!(locked["locked"], true);
     }
 
     #[test]

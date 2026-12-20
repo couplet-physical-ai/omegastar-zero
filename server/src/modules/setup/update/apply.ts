@@ -27,6 +27,8 @@ import {
   startUpdateUnit,
   updateUnit,
   writeListenDropIn,
+  markListenStore,
+  ownReleaseDir,
   writeUpdateUnit,
 } from "../../../lib/update/systemd.ts";
 import { BINARY, unpackArchive } from "../../../lib/update/unpack.ts";
@@ -329,6 +331,9 @@ export async function adoptListenStore(machine: Machine = Machine.this()): Promi
   if (!found.ok || found.value.legacy) return false;
   const how = found.value;
   try {
+    // A release laid out before the mark existed gets it on its first start as the service.
+    const own = ownReleaseDir([how.layout.versions(), how.layout.staging()]);
+    if (own !== undefined) markListenStore(own);
     const written = writeListenDropIn(how.unit, join(how.layout.current(), BINARY));
     const store = await loadListenStore(how.unit, written);
     if (store === "unloaded") {

@@ -1,13 +1,13 @@
 {
-  "version": "0.1.2",
+  "version": "0.1.3",
   "remote": { "name": "example_tasks_board", "entry": "remoteEntry.js" },
   "requires": ["x.tasks:read", "x.tasks:write"],
   "exposes": {
     "./Board": { "kind": "page" }
   },
   "contributes": {
-    "spaces": [{ "id": "tasks", "name": "Tasks", "home": "board" }],
+    "spaces": [{ "id": "taskboard", "name": "Task board", "home": "board" }],
     "pages": [{ "id": "board", "title": "Tasks board", "component": "./Board" }],
-    "nav": [{ "space": "tasks", "page": "board", "label": "Board" }]
+    "nav": [{ "space": "taskboard", "page": "board", "label": "Board" }]
   }
 }

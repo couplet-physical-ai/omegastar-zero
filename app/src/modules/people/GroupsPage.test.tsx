@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { SessionProvider, type Me } from "../../shell/session";
 import { button, click, fakeApi, fieldError, invalid, render, storedDrafts, submit, type, unmarkedFields, unmount } from "../../ui/form/testing";
-import { GroupsPage } from "./GroupsPage";
+import { GroupsPage, emptyGroupsText } from "./GroupsPage";
 
 const ME: Me = { id: "me", email: "admin@example.org", name: "Admin", roles: ["member"], permissions: ["people:read", "people:write"], photo_url: null };
 
@@ -80,7 +80,7 @@ describe("Teams", () => {
     expect(calls.some((call) => call.method === "POST")).toBe(false);
   });
 
-  it("asks in the app's own dialog before deleting a team", async () => {
+  it("marks an open team's fields and its Add a person box, then asks in the app's own dialog before deleting it", async () => {
     const confirm = vi.fn(() => true);
     vi.stubGlobal("confirm", confirm);
     const calls = fakeApi(({ method, path }) => {
@@ -96,6 +96,9 @@ describe("Teams", () => {
         <GroupsPage kind="teams" />
       </SessionProvider>,
     );
+    expect(unmarkedFields(host)).toEqual([]);
+    const add = host.querySelector(".people-add-member .ui-field__label");
+    expect([add?.firstChild?.textContent, add?.querySelector(".ui-field__mark")?.textContent]).toEqual(["Add a person", "Optional"]);
     await click(button(host, "Delete team"));
     const dialog = document.querySelector("dialog[open]") as HTMLElement;
     expect(dialog.textContent).toContain("Delete team “Platform”?");
@@ -104,5 +107,12 @@ describe("Teams", () => {
     expect(calls.filter((call) => call.method === "DELETE").map((call) => call.path)).toEqual(["/api/v1/people/teams/t1"]);
     expect(host.querySelector(".people-group-list")?.textContent ?? "").not.toContain("Platform");
     expect(confirm).not.toHaveBeenCalled();
+  });
+});
+
+describe("an empty list", () => {
+  it("says what the group is for and what to do next", () => {
+    expect(emptyGroupsText("teams", true)).toBe("No teams yet. A team groups people who work together, so you can share with all of them at once. Fill in the form to add the first one.");
+    expect(emptyGroupsText("departments", false)).toBe("No departments yet. Departments place people in the org chart and the directory filters. Ask an admin to add one.");
   });
 });

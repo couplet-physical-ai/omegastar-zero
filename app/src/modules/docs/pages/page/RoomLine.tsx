@@ -11,6 +11,7 @@ import { fullWords, GONE_ASKED_404, refusedWords, TERMINAL } from "../../data/li
 import type { UnsentChanges } from "../../editor/unsent";
 import { atLeast, type Level } from "../../data/types";
 import { liveLayer } from "./liveLayer";
+import { useRoomState } from "../../../../live/roomState";
 
 /** The blocks with edits the room is known not to hold, their text for Copy. */
 export interface Unsent {
@@ -61,7 +62,9 @@ function signIn() {
   location.assign(`/auth/login?next=${encodeURIComponent(location.pathname + location.search + location.hash)}`);
 }
 
-export function RoomLine({ live, state, level }: { live: LiveDoc | null; state: LiveState | null; level: Level }) {
+export function RoomLine({ live, state: given, level }: { live: LiveDoc | null; state: LiveState | null; level: Level }) {
+  // The line follows the room itself: a keystroke's Saving and Saved never render the page for it.
+  const state = useRoomState(live) ?? given;
   const unsaved = useUnsaved(live, state);
   const gone = state?.gone ?? null;
   // Signed in again elsewhere (settings, another tab): coming back to this window tries the room once.

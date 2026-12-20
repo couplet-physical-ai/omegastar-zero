@@ -32,7 +32,7 @@ The test has its own port, unit, database, directory and namespace, so it runs b
 | `OMZ_LIVE_ROOT` | `/var/lib/omz-live` | Directory of the daemon's binary, `server.toml` and data. |
 | `OMZ_LIVE_PORT` | `17444` | The daemon's port. |
 | `OMZ_LIVE_DB` | `omz_live_k3s` | Database and role name. |
-| `OMZ_LIVE_DB_HOST` | `127.0.0.1` | The database host as the services see it. |
+| `OMZ_LIVE_DB_HOST` | `OMZ_LIVE_ADDRESS` | The database host as the services see it. Setup refuses a loopback address. |
 | `OMZ_LIVE_NAMESPACE` | `omz-live` | The K3s namespace. |
 | `OMZ_LIVE_INTERNAL_PORT` | `7480` | `[services] internal_port`: the daemon's plain HTTP port for modules and engines. Set it when another server on the machine holds 7480. |
 | `OMZ_LIVE_ADDRESS` | the default route's source address | `OMZ_PUBLIC_IP` of the daemon. |

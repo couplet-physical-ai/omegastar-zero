@@ -61,4 +61,20 @@
 .dx-mc-warn { display: flex; align-items: flex-start; gap: 6px; margin: 0; font-size: var(--fs-sm); color: var(--ink); }
 .dx-mc-warn > svg { flex: none; margin-top: 2px; color: var(--warn); }
 .dx-mc-note { margin: 0 auto 0 0; align-self: center; font-size: var(--fs-sm); color: var(--ink-2); max-width: 300px; }
+
+/* Phones: the action row keeps its 48px band with 44px buttons in it; dialogs and pickers take 44px rows. */
+@media (max-width: 640px) {
+  .dx-actions { gap: 0; padding: 0 8px; }
+  .dx-actions .btn { height: 44px; }
+  .dx-actions .btn.icon { width: 44px; }
+  .dx-share { margin-right: 2px; }
+  .dx-comments-toggle { min-width: 44px; }
+  .dx-emoji-grid { grid-template-columns: repeat(7, 44px); }
+  .dx-emoji-btn { width: 44px; height: 44px; font-size: 22px; }
+  .dx-icon-pick { max-width: calc(100vw - 16px); }
+  .osui-dialog.dx-movecopy { max-height: 100%; }
+  .dx-pick-row { height: 44px; }
+  .dx-mc-check { min-height: 44px; }
+  .dx-mc-note { max-width: none; flex-basis: 100%; }
+}
 /* nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written */

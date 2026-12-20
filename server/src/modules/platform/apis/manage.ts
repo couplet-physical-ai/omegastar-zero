@@ -321,11 +321,30 @@ async function apply(conn: Tx, slug: string, changes: readonly Change[]): Promis
   }
 }
 
-async function save(state: AppState, actor: Actor, slug: string, input: ApiUpdate, expect: Expect): Promise<Saved> {
+/** A create whose slug an archived API holds: the same `409 api_exists`, saying how to restore or free it (0.3.0). */
+function archivedExists(slug: string): OmzError {
+  return OmzError.domain(
+    409,
+    "api_exists",
+    `an API with the slug ${slug} exists and is archived`,
+    `Restore it with PUT /api/v1/platform/apis/${slug}, ` +
+      `or free the slug with DELETE /api/v1/platform/apis/${slug}?mode=purge, which deletes its records.`,
+  );
+}
+
+/** Saves the API; also says whether it was live before, so a plain update can skip registering its roles. */
+async function save(
+  state: AppState,
+  actor: Actor,
+  slug: string,
+  input: ApiUpdate,
+  expect: Expect,
+): Promise<[Saved, boolean]> {
   // Core's `transaction`: a refusal thrown inside (such as `apply`'s `invalid_spec` for the unique violation it
   // caught) rolls the transaction back and surfaces as itself, as `?` returned it in Rust.
-  return state.db().transaction(async (tx) => {
+  return state.db().transaction(async (tx): Promise<[Saved, boolean]> => {
     const [stored, changes] = await plan(tx, slug, input.spec, input.drop);
+    if (expect.kind === "new" && stored?.status === "archived") throw archivedExists(slug);
     if (expect.kind === "new" && stored !== undefined) {
       throw OmzError.conflict("api_exists", `an API with the slug ${slug} exists`);
     }
@@ -358,7 +377,7 @@ async function save(state: AppState, actor: Actor, slug: string, input: ApiUpdat
     const verb = stored === undefined ? "create" : "update";
     const data = { revision: api.revision, changes: changesValue, note: input.note };
     await audit.record(tx, actor, `platform.api.${verb}`, `platform/apis/${slug}`, data);
-    return { api, changes: changes.value };
+    return [{ api, changes: changes.value }, stored?.status === "live"];
   });
 }
 
@@ -396,7 +415,7 @@ export async function create(c: Context<OmzEnv>, state: AppState): Promise<Respo
   actor.require("platform:write");
   if (!isSlug(input.slug)) throw invalidSpec("slug", SLUG_RULE);
   const asUpdate: ApiUpdate = { spec: input.spec, note: input.note, revision: null, drop: [] };
-  const saved = await save(state, actor, input.slug, asUpdate, { kind: "new" });
+  const [saved] = await save(state, actor, input.slug, asUpdate, { kind: "new" });
   await access.register(state, input.slug);
   return json(c, serializeSaved(saved), 201);
 }
@@ -414,8 +433,9 @@ export async function update(c: Context<OmzEnv>, state: AppState): Promise<Respo
   };
   actor.require("platform:write");
   const base = input.revision ?? undefined;
-  const saved = await save(state, actor, slug, input, { kind: "existing", base });
-  await access.register(state, slug);
+  const [saved, wasLive] = await save(state, actor, slug, input, { kind: "existing", base });
+  // A restore makes the API live again and registers its roles; a plain update keeps the roles it has.
+  await access.saved(state, slug, wasLive);
   return json(c, serializeSaved(saved));
 }
 
@@ -486,8 +506,8 @@ export async function del(c: Context<OmzEnv>, state: AppState): Promise<Response
     }
     await audit.record(tx, actor, `platform.api.${verb}`, `platform/apis/${slug}`, {});
   });
-  // An archived API answers nothing, so its permissions and every grant of them go; a save brings them back.
-  await access.unregister(state, slug);
+  // An archive keeps the roles and every grant of them for the restore; a purge takes them away.
+  if (mode === "purge") await access.unregister(state, slug);
   return c.body(null, 204);
 }
 

@@ -3,15 +3,20 @@
  * A lost write resets the room and closes every peer. The log replays to the room, one room per document.
  */
 
-import { describe, expect, test } from "bun:test";
+import { describe, expect, jest, test } from "bun:test";
+import { setImmediate as nextTurn } from "node:timers/promises";
 import * as decoding from "lib0/decoding";
 import * as Y from "yjs";
 
-import { OmzError, newId } from "../../../../core/index.ts";
+import { TASKS } from "../../../../blocking-tasks.ts";
+import { ServerPeer } from "../../../../lib/live/peer.ts";
+import { OmzError, blockingInline, newId, setBlockingInline } from "../../../../core/index.ts";
 import { type BroadcastReceiver, Notify, RwLock, sleep, timeout } from "../../sync.ts";
 import {
   Author,
+  COMPACT_EVERY,
   type Frame,
+  IDLE_EVICT,
   MAX_QUEUE_BYTES,
   type Room,
   type RoomStore,
@@ -36,7 +41,10 @@ class Mem {
   rounds = 0;
 }
 
-/** A store that keeps rows in memory; `hold` blocks writes while held, `fail` makes them fail. */
+/**
+ * A store that keeps rows in memory; `hold` blocks writes while held, `fail` makes them fail. Loads are counted;
+ * an armed `gate` holds each load (after `loadEntered`) until it resolves, and `failLoad` makes loads fail.
+ */
 class MemStore implements RoomStore {
   readonly KIND = "mem";
   readonly DELETED = "gone";
@@ -46,16 +54,45 @@ class MemStore implements RoomStore {
   readonly hold = new RwLock<null>(null);
   readonly fail = { value: false };
   readonly entered = new Notify();
+  loads = 0;
+  loading = 0;
+  maxLoading = 0;
+  readonly loadSignals: (AbortSignal | undefined)[] = [];
+  readonly loadEntered = new Notify();
+  gate: PromiseWithResolvers<void> | null = null;
+  failLoad = false;
+  /** The document is gone: writes answer 404 */
+  gone = false;
+  appends = 0;
 
-  async load(_id: string, _within: number): Promise<Stored> {
-    const m = this.mem;
-    return { snapshot: m.snapshot, updates: [...m.updates] };
+  async load(_id: string, _within: number, signal?: AbortSignal): Promise<Stored> {
+    this.loads += 1;
+    this.loading += 1;
+    this.maxLoading = Math.max(this.maxLoading, this.loading);
+    this.loadSignals.push(signal);
+    try {
+      this.loadEntered.notifyOne();
+      if (this.gate !== null) {
+        await this.gate.promise;
+      }
+      if (this.failLoad) {
+        throw internal("injected load failure");
+      }
+      const m = this.mem;
+      return { snapshot: m.snapshot, updates: [...m.updates] };
+    } finally {
+      this.loading -= 1;
+    }
   }
 
   async appendBatch(_id: string, rows: ReadonlyArray<readonly [Uint8Array, Author]>): Promise<number> {
+    this.appends += 1;
     this.entered.notifyOne();
     const held = await this.hold.read();
     try {
+      if (this.gone) {
+        throw OmzError.notFound("mem");
+      }
       if (this.fail.value) {
         throw internal("injected store failure");
       }
@@ -308,6 +345,17 @@ describe("room engine", () => {
     SLOW,
   );
 
+  test("an applied update goes to the store at once, with no timer between", async () => {
+    const [store, , room] = setup();
+    await room.applyRemote(7, new Typist(1).key("a"));
+    // Only microtasks run here: a timer, even of 0 ms, cannot fire between them (it cost about 1 ms a keystroke).
+    for (let i = 0; i < 50 && store.appends === 0; i += 1) {
+      await Promise.resolve();
+    }
+    expect(store.appends).toBe(1);
+    await room.waitFlushed(10_000);
+  });
+
   test(
     "one room per document",
     async () => {
@@ -485,6 +533,11 @@ describe("room engine", () => {
 
 // Port additions: the waits a handler may give up on, read guards, room documents' client ids and the awareness state
 // check. Rust drops a handler's future when its client goes away.
+/** Lets the promises that became ready run (a few turns of the microtask queue). */
+async function turns(): Promise<void> {
+  for (let i = 0; i < 20; i += 1) await Promise.resolve();
+}
+
 /** Waits until `p` settles; whether it rejected. */
 async function rejects(p: Promise<unknown>): Promise<boolean> {
   try {
@@ -536,6 +589,78 @@ async function peerOutcomes(bytes: number): Promise<unknown[]> {
 }
 
 describe("room engine (port)", () => {
+  test("a server copy of a large document is built in the blocking pool and filled in steps", async () => {
+    const was = blockingInline();
+    setBlockingInline(true);
+    const built = jest.spyOn(TASKS, "docs.prescan");
+    try {
+      const [, rooms, room] = setup();
+      const a = new Typist(1);
+      for (let i = 0; i < 40; i += 1) {
+        await room.applyRemote(7, a.key(`word ${i} `));
+      }
+      // Deletions too: the copy gets them in a step of their own.
+      const before = Y.encodeStateVector(a.doc);
+      a.doc.getText("t").delete(0, 30);
+      await room.applyRemote(7, Y.encodeStateAsUpdate(a.doc, before));
+      const [want] = await inRoom(room);
+      expect(want.startsWith("word 0")).toBe(false);
+      rooms.setOffloadBytes(Number.POSITIVE_INFINITY);
+      const here = await ServerPeer.join(room, { author: Author.default() });
+      expect(built).not.toHaveBeenCalled();
+      rooms.setOffloadBytes(0);
+      const pooled = await ServerPeer.join(room, { author: Author.default() });
+      expect(built).toHaveBeenCalledTimes(1);
+      expect([here.doc.getText("t").toString(), pooled.doc.getText("t").toString()]).toEqual([want, want]);
+      expect(Y.encodeStateVector(pooled.doc)).toEqual(Y.encodeStateVector(here.doc));
+      // The copy follows the room after it joined, and its own change reaches the room.
+      await room.applyRemote(7, a.key("after"));
+      pooled.doc.getText("t").insert(0, "copy ");
+      await pooled.settled();
+      const [now] = await inRoom(room);
+      expect(now.startsWith("copy ") && now.endsWith("after")).toBe(true);
+      await here.leave();
+      await pooled.leave();
+      await room.waitFlushed(10_000);
+    } finally {
+      built.mockRestore();
+      setBlockingInline(was);
+    }
+  });
+
+  test("a peer that lacks much of a large document gets its SyncStep2 made in the blocking pool", async () => {
+    const was = blockingInline();
+    setBlockingInline(true);
+    const made = jest.spyOn(TASKS, "docs.update");
+    try {
+      const [, rooms, room] = setup();
+      const a = new Typist(1);
+      for (let i = 0; i < 40; i += 1) {
+        await room.applyRemote(7, a.key(`word ${i} `));
+      }
+      const fresh: StateVector = new Map();
+      rooms.setOffloadBytes(Number.POSITIVE_INFINITY);
+      const here = await room.syncStep2(fresh);
+      expect(made).not.toHaveBeenCalled();
+      rooms.setOffloadBytes(0);
+      // A peer with no copy at all: the pool makes the same reply.
+      expect(await room.syncStep2(fresh)).toEqual(here);
+      expect(made).toHaveBeenCalledTimes(1);
+      // A peer one keystroke behind lacks little: answered on the event loop.
+      const clock = stateVectorOf((await room.read()).doc()).get(1) ?? 0;
+      const near: StateVector = new Map([[1, clock - 1]]);
+      const behind = await room.syncStep2(near);
+      expect(made).toHaveBeenCalledTimes(1);
+      rooms.setOffloadBytes(Number.POSITIVE_INFINITY);
+      expect(await room.syncStep2(near)).toEqual(behind);
+      await room.waitFlushed(10_000);
+    } finally {
+      made.mockRestore();
+      setBlockingInline(was);
+    }
+  });
+
+
   test("a peer's large batch is checked in the blocking pool as on the event loop", async () => {
     const pooled = await peerOutcomes(0);
     expect(pooled).toEqual(await peerOutcomes(Number.POSITIVE_INFINITY));
@@ -615,7 +740,7 @@ describe("room engine (port)", () => {
     expect(rooms.evictNow(room.id)).toBe(true);
   });
 
-  test("a first load downgrades its write guard: another reader goes while it is held", async () => {
+  test("a first load hands over a read guard: another reader goes while it is held", async () => {
     const [, , room] = setup();
     const first = await room.readGuard();
     const second = await timeout(1_000, room.readGuard());
@@ -630,6 +755,179 @@ describe("room engine (port)", () => {
     if (second.ok) second.value.release();
     await fence;
     expect(fenced).toBe(true);
+  });
+
+  test("N concurrent opens load the stored rows once", async () => {
+    const [store, rooms, room] = setup();
+    await room.applyRemote(7, new Typist(1).key("stored"));
+    await room.waitFlushed(10_000);
+    expect(rooms.evictNow(room.id)).toBe(true);
+    const cold = rooms.get(room.id);
+    const before = store.loads;
+    store.gate = Promise.withResolvers<void>();
+    const entered = store.loadEntered.notified();
+    const reads = Array.from({ length: 20 }, () => cold.read());
+    const guards = Array.from({ length: 5 }, () =>
+      cold.readGuard().then((g) => {
+        g.release();
+        return g.value;
+      }),
+    );
+    const writes = Array.from({ length: 5 }, (_, i) => cold.applyRemote(10 + i, new Typist(10 + i).key("w")));
+    await entered;
+    store.gate.resolve();
+    const states = await Promise.all([...reads, ...guards]);
+    await Promise.all(writes);
+    expect(store.loads - before, "one load for 30 opens").toBe(1);
+    expect(store.maxLoading).toBe(1);
+    expect(new Set(states).size, "every open got the same document").toBe(1);
+    expect(rooms.get(room.id)).toBe(cold);
+    await cold.waitFlushed(10_000);
+    expect(replayed(store)).toEqual(await inRoom(cold));
+  });
+
+  test("an open that gives up does not cancel the load others wait on", async () => {
+    const [store, , room] = setup();
+    store.gate = Promise.withResolvers<void>();
+    const entered = store.loadEntered.notified();
+    const leader = new AbortController();
+    const a = room.read(leader.signal);
+    const b = room.read();
+    await entered;
+    leader.abort();
+    expect(await rejects(a), "the open that gave up ends at once").toBe(true);
+    expect(store.loadSignals[0]?.aborted, "the load goes on for the other open").toBe(false);
+    store.gate.resolve();
+    expect((await b).doc()).toBeDefined();
+    expect(store.loads, "the other open did not load again").toBe(1);
+  });
+
+  test("the last open to give up cancels the load and a later open loads again", async () => {
+    const [store, , room] = setup();
+    store.gate = Promise.withResolvers<void>();
+    const entered = store.loadEntered.notified();
+    const caller = new AbortController();
+    const a = room.read(caller.signal);
+    await entered;
+    caller.abort();
+    expect(await rejects(a)).toBe(true);
+    expect(store.loadSignals[0]?.aborted, "nobody waits: the store's read is cancelled").toBe(true);
+    store.gate.resolve();
+    store.gate = null;
+    await room.read();
+    expect(store.loads).toBe(2);
+  });
+
+  test("a failed load fails its waiters together and the next open loads again", async () => {
+    const [store, rooms, room] = setup();
+    store.gate = Promise.withResolvers<void>();
+    store.failLoad = true;
+    const entered = store.loadEntered.notified();
+    const reads = Array.from({ length: 10 }, () => room.read());
+    await entered;
+    store.gate.resolve();
+    store.gate = null;
+    const errors = await Promise.all(reads.map((r) => r.then(() => null, (e: unknown) => e)));
+    expect(errors[0]).toBeInstanceOf(OmzError);
+    expect(errors.every((e) => e === errors[0]), "every waiter got the load's error").toBe(true);
+    expect(store.loads, "one load for the burst").toBe(1);
+    expect(store.maxLoading).toBe(1);
+    const soon = await room.read().then(() => null, (e: unknown) => e);
+    expect(soon, "an open right after the failure gets the same error").toBe(errors[0]);
+    expect(store.loads).toBe(1);
+    rooms.setLoadFailureHold(0);
+    store.failLoad = false;
+    await room.read();
+    expect(store.loads, "once the failure is old, the next open loads again").toBe(2);
+  });
+
+  test("a room closed while it loads answers its opens with a 404", async () => {
+    const [store, rooms, room] = setup();
+    store.gate = Promise.withResolvers<void>();
+    const entered = store.loadEntered.notified();
+    const a = room.read();
+    await entered;
+    rooms.close(room.id);
+    const out = await a.then(() => null, (e: unknown) => e);
+    expect(out instanceof OmzError ? out.kind : out).toBe("not_found");
+    expect(store.loadSignals[0]?.aborted, "the load stopped").toBe(true);
+    store.gate.resolve();
+  });
+
+  test("a store that says the document is gone closes the room for good, with no retry", async () => {
+    const [store, rooms, room] = setup();
+    const rx = room.join();
+    store.gone = true;
+    await room.applyRemote(7, new Typist(1).key("lost"));
+    const ticket = room.issued();
+    expect(await room.settled(ticket), "the update is dropped, never stored").toBe("Abandoned");
+    expect(store.appends, "the store was asked once").toBe(1);
+    const codes: number[] = [];
+    for (let r = rx.tryRecv(); r.ok; r = rx.tryRecv()) {
+      if (r.value.kind === "Kick") codes.push(r.value.code);
+    }
+    expect(codes, "every peer is told the document is gone").toEqual([4404]);
+    expect(rooms.peek(room.id), "the room left its registry").toBeNull();
+    const write = await room.transact(SERVER_ORIGIN, () => undefined).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(write instanceof OmzError ? write.kind : write, "a later write answers 404").toBe("not_found");
+  });
+
+  test("a room taken from the registry and never read leaves it once idle", async () => {
+    jest.useFakeTimers();
+    try {
+      const rooms = Rooms.new(new MemStore());
+      const id = newId();
+      rooms.get(id);
+      await turns();
+      jest.advanceTimersByTime(IDLE_EVICT - 1);
+      await turns();
+      expect(rooms.peek(id), "not before it is idle").not.toBeNull();
+      jest.advanceTimersByTime(1);
+      await turns();
+      expect(rooms.peek(id), "an unused room is not kept forever").toBeNull();
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  test("a compaction never stores a transaction that panicked", async () => {
+    const [store, , room] = setup();
+    const a = new Typist(1);
+    for (let i = 0; i < COMPACT_EVERY - 1; i += 1) {
+      await room.applyRemote(7, a.key("s"));
+      await room.waitFlushed(10_000);
+    }
+    expect(store.mem.compactions).toBe(0);
+    const held = await store.hold.write();
+    // The row that makes a compaction due, held at the store.
+    await room.applyRemote(7, a.key("s"));
+    const reader = await room.readGuard();
+    const panicked = room.transact(SERVER_ORIGIN, (txn) => {
+      txn.doc.getText("t").insert(0, "half ");
+      throw new Error("injected");
+    });
+    panicked.catch(() => undefined);
+    await turns();
+    held.release();
+    // Stored: its compaction now waits for the room lock, behind the transaction.
+    await room.waitFlushed(10_000);
+    await turns();
+    reader.release();
+    expect(await rejects(panicked)).toBe(true);
+    let text: string | null = null;
+    for (let i = 0; i < 1_000 && text === null; i += 1) {
+      try {
+        text = (await inRoom(room))[0];
+      } catch {
+        await nextTurn();
+      }
+    }
+    const typed = "s".repeat(COMPACT_EVERY);
+    expect(text, "the room reloaded without the panicked text").toBe(typed);
+    expect(replayed(store)[0], "and so does what is stored").toBe(typed);
   });
 
   test("room documents take 53-bit client ids as yrs does", () => {

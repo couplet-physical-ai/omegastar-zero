@@ -1,5 +1,7 @@
 // CLI errors: usage errors (exit 2), API errors (exit 1) and anyhow-style context chains.
 
+import { getSystemErrorMessage } from "node:util";
+
 /** Wrong arguments; exits 2. */
 export class UsageError extends Error {
   override name = "UsageError";
@@ -73,10 +75,18 @@ export function bail(message: string): never {
   throw new Error(message);
 }
 
-/** One error's own text, without its causes. */
+/** One error's own text, without its causes. A system error reads as the system's text, without its code and path. */
 export function displayError(error: unknown): string {
   if (error instanceof ApiError) return error.display();
+  if (isSystemError(error)) return getSystemErrorMessage(error.errno);
   return error instanceof Error ? error.message : String(error);
+}
+
+/** An error from a system call, such as a file that is missing or not readable. */
+function isSystemError(error: unknown): error is Error & { errno: number; syscall: string } {
+  if (!(error instanceof Error)) return false;
+  const { errno, syscall } = error as { errno?: unknown; syscall?: unknown };
+  return typeof errno === "number" && errno < 0 && typeof syscall === "string";
 }
 
 /** The next error in the chain: a `source` property when the error has one, else `cause`. */

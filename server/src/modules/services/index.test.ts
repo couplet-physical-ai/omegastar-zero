@@ -1,11 +1,28 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
+import { chmodSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { Actor, Config, type OpenApi, serializeOpenApi, VERSION } from "../../core/index.ts";
+import { Actor, audit, Config, newId, type OpenApi, serializeOpenApi, VERSION } from "../../core/index.ts";
 import { fixedAuthenticator, moduleApp, TempDb, testState } from "../../core/testing.ts";
-import { AgentCall, ID, isAgentCall, isService, modules, openapi, routes, spec } from "./index.ts";
+import {
+  ADDONS,
+  AgentCall,
+  eventsRound,
+  healthRound,
+  ID,
+  isAgentCall,
+  isService,
+  modules,
+  openapi,
+  routes,
+  spec,
+  start,
+} from "./index.ts";
+import { checkAll } from "./install.ts";
+import { fakeService, harness, manifest as moduleManifest, rawServer, running, settled } from "./pg/harness.ts";
+import * as store from "./store.ts";
 
 const GOLDEN = join(import.meta.dir, "../../../../tests/parity/golden");
 const METHODS = ["get", "put", "post", "delete", "patch"] as const;
@@ -17,6 +34,22 @@ function expectMessage(message: unknown, label: string): void {
   expect(typeof message, label).toBe("string");
   expect((message as string).length, label).toBeGreaterThan(0);
 }
+
+/** Waits until `check` holds, asking every 25 ms for at most 4 seconds (the runner gives a test 5). */
+async function until(check: () => boolean | Promise<boolean>, what: string): Promise<void> {
+  const deadline = performance.now() + 4000;
+  while (!(await check())) {
+    if (performance.now() > deadline) throw new Error(`still waiting: ${what}`);
+    await Bun.sleep(25);
+  }
+}
+
+/** A stored service document with one GET operation at `path`. */
+const document = (path: string) => ({
+  openapi: "3.1.0",
+  info: { title: "x", version: "1" },
+  paths: { [path]: { get: { operationId: `${path}.get`, responses: { "200": { description: "ok" } } } } },
+});
 
 const admin = Actor.user({ id: "0190a5c4-0000-7000-8000-000000000001", email: "a@example.com", roles: ["admin"] });
 const MEMBER = Actor.user({
@@ -249,6 +282,41 @@ describe("services module", () => {
     }
   });
 
+  test("an engine's own backups can live in a directory of its own", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "omz-backups-"));
+    const { register, all } = await import("./engines.ts");
+    const before = [...all()];
+    try {
+      const config = Config.default();
+      config.dataDir = join(dir, "data");
+      const elsewhere = join(dir, "disk", "kept");
+      register({
+        id: () => "kept",
+        ownBackup: () => ({
+          dir: () => Promise.resolve(elsewhere),
+          backup: (_state: unknown, file: string) => writeFile(file, "kept bytes"),
+          restore: () => Promise.resolve(),
+        }),
+      } as never);
+      const state = testState([spec()], { config, authenticator: fixedAuthenticator(admin) });
+      const app = moduleApp(state);
+      const made = await app.request("/api/v1/services/kept/backups", { method: "POST" });
+      expect(made.status).toBe(201);
+      const file = ((await made.json()) as { file: string }).file;
+      expect(await Bun.file(join(elsewhere, file)).text()).toBe("kept bytes");
+      const listed = (await (await app.request("/api/v1/services/backups")).json()) as { items: { id: string; file: string }[] };
+      expect(listed.items.map((item) => [item.id, item.file])).toEqual([["kept", file]]);
+    } finally {
+      for (const engine of before) register(engine);
+      const { find } = await import("./engines.ts");
+      if (before.every((engine) => engine.id() !== "kept") && find("kept") !== null) {
+        const list = all() as unknown as unknown[];
+        list.splice(list.indexOf(find("kept")), 1);
+      }
+      await rm(dir, { recursive: true, force: true });
+    }
+  });
+
   test("enabled service modules join the module list and the API description", async () => {
     const temp = await TempDb.create();
     if (temp === null) return;
@@ -320,5 +388,210 @@ describe("services module", () => {
       await state.db().close();
       await temp.drop();
     }
+  });
+
+  test("the API description is the same object until a stored document changes", async () => {
+    const temp = await TempDb.create();
+    if (temp === null) return;
+    const state = testState([spec()], { authenticator: fixedAuthenticator(admin) });
+    await state.attachDb(await temp.connect());
+    try {
+      const sql = state.db().pool();
+      for (const [id, port] of [
+        ["alpha", 17511],
+        ["beta", 17512],
+      ] as const) {
+        await sql.unsafe(
+          "INSERT INTO omz.services_modules (id, name, version, manifest, source, port, enabled, openapi) " +
+            "VALUES ($1, $2, '0.1.0', $3, $4, $5, true, $6)",
+          [
+            id,
+            id,
+            sql.json(manifest(id, id)) as never,
+            sql.json({ kind: "inline" }) as never,
+            port,
+            sql.json(document(`/api/v1/${id}/a`) as never) as never,
+          ],
+        );
+      }
+      const first = await openapi(state);
+      expect(Object.keys(first.paths)).toEqual(["/api/v1/alpha/a", "/api/v1/beta/a"]);
+      expect(await openapi(state), "unchanged rows give the same object").toBe(first);
+
+      await sql.unsafe("UPDATE omz.services_modules SET openapi = $2 WHERE id = $1", [
+        "alpha",
+        sql.json(document("/api/v1/alpha/b") as never) as never,
+      ]);
+      const changed = await openapi(state);
+      expect(changed, "a changed text gives a new object").not.toBe(first);
+      expect(Object.keys(changed.paths)).toEqual(["/api/v1/alpha/b", "/api/v1/beta/a"]);
+      expect(Object.keys(first.paths), "the earlier object stays as it was").toEqual([
+        "/api/v1/alpha/a",
+        "/api/v1/beta/a",
+      ]);
+      expect(await openapi(state)).toBe(changed);
+
+      await sql.unsafe("UPDATE omz.services_modules SET enabled = false WHERE id = 'beta'");
+      const removed = await openapi(state);
+      expect(removed, "a removed row gives a new object").not.toBe(changed);
+      expect(Object.keys(removed.paths)).toEqual(["/api/v1/alpha/b"]);
+      expect(await openapi(state)).toBe(removed);
+
+      await sql.unsafe("UPDATE omz.services_modules SET enabled = true WHERE id = 'beta'");
+      const added = await openapi(state);
+      expect(added, "an added row gives a new object").not.toBe(removed);
+      expect(Object.keys(added.paths)).toEqual(["/api/v1/alpha/b", "/api/v1/beta/a"]);
+      expect(await openapi(state)).toBe(added);
+    } finally {
+      await state.db().close();
+      await temp.drop();
+    }
+  });
+
+  // While the host is off (`PATCH /api/modules/services`), its modules get no health checks and no events.
+  // Once it is on again, the events waiting at their position go out.
+  test("the background rounds skip health checks and events while the host is off", async () => {
+    const h = await harness();
+    if (h === null) return;
+    await using temp = h.temp;
+    const raw = rawServer(() => "HTTP/1.1 204 No Content\r\n\r\n");
+    const sent = (head: string): number => raw.requests.filter((request) => request.startsWith(head)).length;
+    try {
+      const pool = h.state.db().pool();
+      const subscribed = moduleManifest("hello", { events: { types: ["person.created"], webhook: "/omz/events" } });
+      await running(h.state, subscribed, raw.port);
+      await audit.record(pool, admin, "people.create", `person:${newId()}`, {});
+      await store.setStatus(pool, "hello", "unhealthy", "");
+      await settled(h.state);
+      h.state.module(ID)?.setStateInMemory("disabled");
+      await healthRound(h.state);
+      await eventsRound(h.state);
+      expect([sent("GET /healthz "), sent("POST /omz/events ")], "nothing while off").toEqual([0, 0]);
+      expect(store.rowStatus(await store.get(pool, "hello"))).toBe("unhealthy");
+      h.state.module(ID)?.setStateInMemory("enabled");
+      await healthRound(h.state);
+      expect(store.rowStatus(await store.get(pool, "hello"))).toBe("running");
+      await eventsRound(h.state);
+      expect([sent("GET /healthz "), sent("POST /omz/events ")], "both once it is on").toEqual([1, 1]);
+    } finally {
+      raw.stop();
+    }
+    await temp.drop();
+  });
+
+  // Every 30 seconds the health check read each module's whole row, its API document included.
+  // It only needs to know whether the document is missing.
+  test("health checks read no API document and still fetch a missing one", async () => {
+    const h = await harness();
+    if (h === null) return;
+    await using temp = h.temp;
+    const pool = h.state.db().pool();
+    const seen: unknown[] = [];
+    const big = { info: { title: "big", version: "1" }, openapi: "3.1.0", paths: {}, padding: "x".repeat(1 << 20) };
+    await running(h.state, moduleManifest("big"), fakeService("big", seen));
+    await store.setOpenapi(pool, "big", big);
+    await running(h.state, moduleManifest("hello"), fakeService("hello", seen));
+    await store.setStatus(pool, "hello", "unhealthy", "");
+    // The pool, keeping every row the round's statements answer.
+    const answers: unknown[] = [];
+    const recording = new Proxy(pool, {
+      get(target, key) {
+        if (key === "unsafe") {
+          return async (text: string, params?: never[]) => {
+            const rows = await target.unsafe(text, params);
+            answers.push(...rows);
+            return rows;
+          };
+        }
+        const value: unknown = Reflect.get(target, key);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+    const spy = spyOn(h.state.db(), "pool").mockReturnValue(recording);
+    try {
+      await checkAll(h.state);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(answers.length, "the round read the rows").toBeGreaterThan(0);
+    expect(JSON.stringify(answers).length, "the API documents stay in the database").toBeLessThan(10_000);
+    const hello = await store.get(pool, "hello");
+    expect([store.rowStatus(hello), hello.openapi === null], "a missing document is fetched").toEqual([
+      "running",
+      false,
+    ]);
+    expect((await store.get(pool, "big")).openapi, "a stored document is kept").toEqual(big);
+    await temp.drop();
+  });
+
+  // A row that does not decode made every round fail, so no module got health checks or events.
+  test("a row that does not decode leaves the other modules' rounds going", async () => {
+    const h = await harness();
+    if (h === null) return;
+    await using temp = h.temp;
+    const raw = rawServer(() => "HTTP/1.1 204 No Content\r\n\r\n");
+    try {
+      const pool = h.state.db().pool();
+      const subscribed = moduleManifest("hello", { events: { types: ["person.created"], webhook: "/omz/events" } });
+      await running(h.state, subscribed, raw.port);
+      await running(h.state, moduleManifest("aaold"), raw.port + 1);
+      await pool.unsafe("UPDATE omz.services_modules SET manifest = manifest || '{\"runtime\": 1}' WHERE id = 'aaold'");
+      await audit.record(pool, admin, "people.create", `person:${newId()}`, {});
+      await settled(h.state);
+      await eventsRound(h.state);
+      expect(raw.requests.filter((request) => request.startsWith("POST /omz/events ")).length).toBe(1);
+    } finally {
+      raw.stop();
+    }
+    await temp.drop();
+  });
+
+  // The first rounds waited for the add-ons to follow the catalog: an image pull, a restart and a health wait.
+  // The move also went without an audit entry.
+  test("add-ons follow the catalog apart from the rounds and the audit log has the move", async () => {
+    const h = await harness();
+    if (h === null) return;
+    await using temp = h.temp;
+    const raw = rawServer(() => "HTTP/1.1 204 No Content\r\n\r\n");
+    // A k3s that answers once the test lets it, and then fails: reading the add-on's image hangs until then.
+    const go = join(h.data, "go");
+    const k3s = join(h.data, "k3s");
+    writeFileSync(k3s, `#!/bin/sh\nwhile [ ! -f '${go}' ]; do sleep 0.05; done\nexit 1\n`);
+    chmodSync(k3s, 0o755);
+    h.state.config().runtime.k3s = k3s;
+    try {
+      const pool = h.state.db().pool();
+      const pin = ADDONS[0]?.image ?? "";
+      const older = `${pin.slice(0, pin.lastIndexOf(":"))}:0.0.1`;
+      const procure = moduleManifest("procure", { events: null });
+      await store.save(pool, procure, store.Source.Image(older), raw.port + 1, null);
+      await store.setStatus(pool, "procure", "running", "");
+      const subscribed = moduleManifest("hello", { events: { types: ["person.created"], webhook: "/omz/events" } });
+      await running(h.state, subscribed, raw.port);
+      await audit.record(pool, admin, "people.create", `person:${newId()}`, {});
+      await settled(h.state);
+      const moves = async (): Promise<Record<string, unknown>[]> =>
+        await pool.unsafe(
+          "SELECT actor_kind, actor_id, target, data FROM omz.audit_log WHERE action = 'modules.update'",
+        );
+      start(h.state);
+      await until(() => raw.requests.some((request) => request.startsWith("POST /omz/events ")), "the event");
+      expect(await moves(), "the add-on is still being read").toEqual([]);
+      writeFileSync(go, "");
+      await until(async () => (await moves()).length > 0, "the audit entry");
+      expect(await moves()).toEqual([
+        {
+          actor_kind: "system",
+          actor_id: null,
+          target: "module:procure",
+          data: { kind: "service", version: "1.0.0", outcome: "failed", error: "service_runtime_failed" },
+        },
+      ]);
+    } finally {
+      writeFileSync(go, "");
+      h.state.startDrain();
+      raw.stop();
+    }
+    await temp.drop();
   });
 });

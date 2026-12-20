@@ -142,18 +142,21 @@ export function VirtualTable<T extends RowData>({
   const scroller = useRef<HTMLElement | null>(null);
   const [margin, setMargin] = useState(0);
   const virtual = model.length > virtualizeAbove;
-  const wrap = useRef<HTMLDivElement>(null);
+  // a state ref: the table may first render its empty state, so the wrapper mounts later and must still be measured
+  const [wrap, setWrap] = useState<HTMLDivElement | null>(null);
   const [width, setWidth] = useState(FALLBACK_VIEW.width);
   useLayoutEffect(() => {
-    const el = wrap.current;
+    const el = wrap;
     if (!el || typeof ResizeObserver === "undefined") return undefined;
     const observer = new ResizeObserver(([entry]) => {
       const next = entry?.contentRect.width ?? 0;
       if (next > 0) setWidth(Math.round(next));
     });
     observer.observe(el);
+    const now = Math.round(el.getBoundingClientRect().width);
+    if (now > 0) setWidth(now);
     return () => observer.disconnect();
-  }, []);
+  }, [wrap]);
   const shown = useMemo(() => fitColumns(columns, width), [columns, width]);
 
   const measure = useRef(() => {
@@ -192,8 +195,9 @@ export function VirtualTable<T extends RowData>({
   const after = virtual && items.length ? virtualizer.getTotalSize() - ((items[items.length - 1]?.end ?? 0) - margin) : 0;
 
   return (
-    <div className="pve-vt" ref={wrap}>
-      <table className="pve-table" ref={tableRef} aria-label={label} aria-rowcount={model.length + 1}>
+    <div className="pve-vt" ref={setWrap}>
+      {/* keyed on its columns: WebKit keeps a fixed-layout table's old width when columns are removed, and it ran past the screen */}
+      <table key={shown.map((column) => column.id).join(" ")} className="pve-table" ref={tableRef} aria-label={label} aria-rowcount={model.length + 1}>
         <thead>
           <tr aria-rowindex={1}>
             {table.getHeaderGroups()[0]?.headers.map((header) => {

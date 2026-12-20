@@ -1,10 +1,32 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { act, useSyncExternalStore } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { type Me, SessionProvider } from "../shell/session";
 import { button, type Call, click, fakeApi, fieldError, invalid, type Reply, render, settle, storedDrafts, submit, type, unmarkedFields, unmount } from "../ui/form/testing";
 import { NotificationSettings } from "./NotificationSettings";
-import { DEVICE_KEY } from "./push";
+import { DEVICE_KEY, type PushStatus } from "./push";
+
+/** This iPhone's push registration as the settings page sees it; a test registers the device by `pushStatus.set`. */
+const pushStatus = vi.hoisted(() => {
+  let status: PushStatus = { state: null, device: null, error: null };
+  const listeners = new Set<() => void>();
+  return {
+    get: () => status,
+    set(next: PushStatus) {
+      status = next;
+      for (const listener of listeners) listener();
+    },
+    subscribe(listener: () => void) {
+      listeners.add(listener);
+      return () => void listeners.delete(listener);
+    },
+  };
+});
+vi.mock("./runtime", async (original) => ({
+  ...(await original<typeof import("./runtime")>()),
+  usePushStatus: () => useSyncExternalStore(pushStatus.subscribe, pushStatus.get),
+}));
 
 const ADMIN: Me = { id: "me", email: "admin@example.org", name: "Admin", roles: ["admin"], permissions: [], photo_url: null };
 const PREFERENCES = {
@@ -65,6 +87,9 @@ describe("Your phones", () => {
     await settle();
     expect(host.textContent).toContain("Old iPhone");
     expect(host.textContent).toContain("This device");
+    // The web page has no push switch, so it does not point to one.
+    expect(host.textContent).toContain("Remove a phone you lost or no longer use.");
+    expect(host.textContent).not.toContain("switch above");
     expect(host.querySelector('[aria-label="Remove iPhone"]')).toBeNull();
     await click(host.querySelector('[aria-label="Remove Old iPhone"]'));
     const dialog = host.querySelector("dialog[open]") as HTMLElement;
@@ -74,6 +99,20 @@ describe("Your phones", () => {
     expect(calls.filter((call) => call.method === "DELETE").map((call) => call.path)).toEqual(["/api/v1/notify/devices/d-lost"]);
     expect(host.textContent).not.toContain("Old iPhone");
     localStorage.removeItem(DEVICE_KEY);
+  });
+
+  it("shows this iPhone as soon as it registers for push", async () => {
+    let devices: typeof DEVICES = [];
+    server(({ method, path }) => (method === "GET" && path === "/api/v1/notify/devices" ? { status: 200, body: { items: devices, next_cursor: null } } : undefined));
+    const host = await render(page());
+    await settle();
+    expect(host.textContent).toContain("No phone gets your push notifications.");
+    devices = DEVICES.slice(1);
+    await act(async () => pushStatus.set({ state: null, device: { id: "d-here", token: "00ff" }, error: null }));
+    await settle();
+    expect(host.textContent).not.toContain("No phone gets your push notifications.");
+    expect(host.textContent).toContain("iPhone");
+    pushStatus.set({ state: null, device: null, error: null });
   });
 
   it("says when no phone gets pushes", async () => {

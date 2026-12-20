@@ -2,19 +2,9 @@
 import { describe, expect, test } from "bun:test";
 
 import { Actor, nowTimestamp, OmzError, timestampFromMicros, timestampMicros } from "../../core/index.ts";
-import { cacheExpiry, cacheIsFresh, type GrantAccess, hasLevel, instantNow, requirePerson } from "./access.ts";
+import { type GrantAccess, hasLevel, requirePerson } from "./access.ts";
 
 describe("access", () => {
-  test("group_cache_expires_after_sixty_seconds", () => {
-    const now = instantNow();
-    const expiresAt = cacheExpiry(now);
-
-    // `Duration::from_secs(60)`, exactly: the clock is integer nanoseconds as `Instant` is.
-    expect(expiresAt - now).toBe(60_000_000_000n);
-    expect(cacheIsFresh(expiresAt, now)).toBe(true);
-    expect(cacheIsFresh(expiresAt, expiresAt)).toBe(false);
-  });
-
   test("grant_expiry_is_exclusive_and_future_grants_are_active", () => {
     const now = timestampMicros(nowTimestamp());
     const active: GrantAccess = { level: "read", expires_at: timestampFromMicros(now + 60_000_000n) };

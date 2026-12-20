@@ -48,7 +48,7 @@ export function CreateSpaceDialog({ initialName = "", onClose, onCreated }: Crea
         onValue={(v) => form.patch({ key: v, keyEdited: v !== "" })}
         hint={`Part of every link to this space, like docs/${key || "KEY"}. It can't change later.`}
       />
-      <Field name="description" label="What it's for" type="textarea" rows={3} placeholder="Optional" />
+      <Field name="description" label="What it's for" type="textarea" rows={3} />
     </FormDialog>
   );
 }

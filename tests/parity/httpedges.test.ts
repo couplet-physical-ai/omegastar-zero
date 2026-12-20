@@ -62,6 +62,8 @@ describe("http edges (golden/http-edges.json)", () => {
   test("v0.2.5's answers match; web cases need --web-dir, which gets the golden's files", async () => {
     const skipped = await checkHttpEdges(GOLDEN, `http://127.0.0.1:${v025.port}`, opts, undefined, "g");
     expect([skipped.findings, skipped.stats.cases]).toEqual([[], "3 golden / 1 matching / 0 accepted differences / 2 skipped"]);
+    // A skip is not a pass: it is counted as skipped, with the reason.
+    expect(skipped.skipped).toEqual([{ id: "2 web case(s)", reason: "no --web-dir: pass the server's OMZ_WEB_DIR" }]);
     const web = mkdtempSync(join(tmpdir(), "omz-edges-"));
     dirs.push(web);
     const s = await checkHttpEdges(GOLDEN, `http://127.0.0.1:${v025.port}`, opts, web, "g");
@@ -95,3 +97,66 @@ describe("http edges (golden/http-edges.json)", () => {
     expect(golden.accepted["web-nul-HEAD"]).toContain("A21");
   });
 });
+
+describe("Apple push key cases (golden/notify-apns.json)", () => {
+  const template = { team_id: "T", key_p8: { $key: { kind: "p256-pkcs8", name: "a", transform: "none" } } };
+  const view = '{"configured":true,"key_id":"K","updated_at":"2026-12-20T08:24:24Z"}';
+  const golden: EdgeGolden = {
+    source: "test",
+    accepted: {},
+    web_files: {},
+    cases: [
+      { id: "good", row: "APNS", method: "PUT", path: "/apns", headers: { "content-type": "application/json" }, compare_headers: [], body_template: template, compare_body: true, answer: { status: 200, code: "", headers: {}, body: '{"configured":true,"key_id":"K","updated_at":"<timestamp>"}' } },
+      { id: "bad", row: "APNS", method: "PUT", path: "/apns", headers: { "content-type": "application/json" }, compare_headers: [], body_template: { team_id: "T" }, compare_body: true, answer: { status: 400, code: "invalid_apns_key", headers: {}, body: '{"error":{"code":"invalid_apns_key","message":"Paste the whole file","fields":{"key_p8":"m"}}}' } },
+    ],
+  };
+  // The server under test: `variant` changes the view, the error's message or its fields.
+  function server(variant: "same" | "message" | "fields" | "view") {
+    const seen: string[] = [];
+    const s = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      async fetch(req) {
+        const url = new URL(req.url);
+        if (url.pathname === "/api/v1/docs/spaces" || url.pathname === "/api/v1/docs/pages") return Response.json({ id: "x" }, { status: 201 });
+        if (url.pathname === "/api/me") return Response.json({ id: "me" });
+        const body = await req.text();
+        seen.push(body);
+        if (body.includes("PRIVATE KEY")) return new Response(variant === "view" ? view.replace("true", "false") : view, { status: 200 });
+        const fields = variant === "fields" ? { team_id: "m" } : { key_p8: "m" };
+        return Response.json({ error: { code: "invalid_apns_key", message: variant === "message" ? "Paste the .p8 file" : "Paste the whole file", fields } }, { status: 400 });
+      },
+    });
+    return { s, seen };
+  }
+  const opts = { insecure: false, timeoutSeconds: 10 };
+
+  async function lines(variant: "same" | "message" | "fields" | "view"): Promise<string[]> {
+    const { s, seen } = server(variant);
+    try {
+      const section = await checkHttpEdges(golden, `http://127.0.0.1:${s.port}`, opts, undefined, "g");
+      expect(seen[0]).toContain("PRIVATE KEY");
+      return section.findings.map((f) => `${f.severity} ${f.class ?? "behaviour"} ${f.field} ${f.message ?? `${String(f.golden)} → ${String(f.actual)}`}`);
+    } finally {
+      s.stop(true);
+    }
+  }
+
+  test("keys are made at run time; a view is data, an error message is WORDING, its fields are BEHAVIOUR", async () => {
+    expect(await lines("same")).toEqual([]);
+    expect(await lines("message")).toEqual(["warning wording message (wording) Paste the whole file → Paste the .p8 file"]);
+    expect(await lines("fields")).toEqual(["error behaviour answer error fields key_p8 → team_id"]);
+    expect((await lines("view"))[0]).toStartWith("error behaviour answer body ");
+  });
+
+  test("the real golden holds no key material and ends with the setting deleted", () => {
+    const file = join(import.meta.dir, "golden", "notify-apns.json");
+    if (!existsSync(file)) return;
+    const text = readFileSync(file, "utf8");
+    expect(text).not.toContain("-----BEGIN");
+    const cases = (JSON.parse(text) as EdgeGolden).cases;
+    expect(cases.at(-2)?.method).toBe("DELETE");
+    expect(cases.at(-1)?.answer.body).toContain('"configured":false');
+  });
+});
+

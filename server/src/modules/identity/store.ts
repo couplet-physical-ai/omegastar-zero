@@ -19,12 +19,26 @@ export interface KeyView {
   /// chrono text, as `DateTime<Utc>` serialized.
   created_at: string;
   last_used_at: string | null;
+  /// Whether the key was made without scopes of its own, so it holds what its owner holds at each use.
+  follows_owner: boolean;
+  /// Names of the enabled modules added after the key was made that its owner can use and the key cannot reach.
+  cannot_reach: string[];
+  /// Whether this key makes the request that lists it.
+  current: boolean;
+}
+
+/// A stored key as [`listKeys`] reads it: [`KeyView`] without `cannot_reach` and `current`.
+/// `later` holds the modules whose `omz.modules` row was written after the key was made.
+export interface ListedKey extends Omit<KeyView, "cannot_reach" | "current"> {
+  later: string[];
 }
 
 export interface KeyRow {
   id: string;
   owner: string;
   scopes: string[];
+  /// The modules that came after the key was made, as [`listKeys`] counts them.
+  later: string[];
 }
 
 /// Starts a 30-day session for the Keycloak user `user` and returns its `omz_s_…` token.
@@ -44,6 +58,22 @@ export async function createSession(state: AppState, user: string): Promise<stri
 
 /// Creates a personal API key of `owner` limited to `scopes` and returns its `omz_k_…` token.
 /// Callers check that the owner holds the scopes.
+/// Stored among a key's scopes when it was made without scopes of its own.
+/// Such a key holds whatever its owner holds at each use, so a permission added later reaches it.
+/// The key also keeps the owner's permissions of the day it was made, so a server that does not know the marker
+/// (a rollback) reads it as before. No permission or role can have this name.
+export const FOLLOWS_OWNER = "~owner";
+
+/// Marks a key made on v0.3.0 whose Member or Guest scope stands for the permissions that role grants.
+/// A key without it holds a role's name only, as every key did on v0.2.5, so an update never widens an existing key.
+/// A server that does not know the marker (a rollback) reads it as a name that opens nothing, as [`FOLLOWS_OWNER`].
+export const ROLE_GRANTS = "~grants";
+
+/// The scopes a person sees: without [`FOLLOWS_OWNER`] and [`ROLE_GRANTS`].
+export function shownScopes(scopes: readonly string[]): string[] {
+  return scopes.filter((scope) => scope !== FOLLOWS_OWNER && scope !== ROLE_GRANTS);
+}
+
 export async function createApiKey(state: AppState, owner: string, name: string, scopes: string[]): Promise<NewKey> {
   const id = newId();
   const token = randomToken(KEY_PREFIX);
@@ -73,33 +103,46 @@ export async function deleteSession(sql: Sql, token: string): Promise<void> {
 export async function useKey(sql: Sql, token: string): Promise<KeyRow | undefined> {
   const rows = await query(() =>
     sql.unsafe(
-      "WITH key AS (SELECT id, owner, scopes FROM omz.access_api_keys WHERE token_hash = $1), " +
+      "WITH key AS (SELECT id, owner, scopes, created_at FROM omz.access_api_keys WHERE token_hash = $1), " +
         "touched AS (UPDATE omz.access_api_keys SET last_used_at = now() " +
         "WHERE id IN (SELECT id FROM key) " +
         "AND (last_used_at IS NULL OR last_used_at < now() - interval '1 minute')) " +
-        "SELECT id, owner, scopes FROM key",
+        "SELECT id, owner, scopes, " +
+        "ARRAY(SELECT m.id FROM omz.modules m WHERE m.updated_at > key.created_at ORDER BY m.id) AS later FROM key",
       [hash(token)],
     ),
   );
   const row = optional(rows);
   if (row === undefined) return undefined;
-  return { id: row["id"] as string, owner: row["owner"] as string, scopes: row["scopes"] as string[] };
+  return {
+    id: row["id"] as string,
+    owner: row["owner"] as string,
+    scopes: row["scopes"] as string[],
+    later: row["later"] as string[],
+  };
 }
 
-export async function listKeys(sql: Sql, owner: string): Promise<KeyView[]> {
+export async function listKeys(sql: Sql, owner: string): Promise<ListedKey[]> {
   const rows = await query(() =>
     sql.unsafe(
-      "SELECT id, name, scopes, created_at, last_used_at FROM omz.access_api_keys WHERE owner = $1 ORDER BY id",
+      "SELECT k.id, k.name, k.scopes, k.created_at, k.last_used_at, " +
+        "ARRAY(SELECT m.id FROM omz.modules m WHERE m.updated_at > k.created_at ORDER BY m.id) AS later " +
+        "FROM omz.access_api_keys k WHERE k.owner = $1 ORDER BY k.id",
       [owner],
     ),
   );
-  return rows.map((row) => ({
-    id: row["id"] as string,
-    name: row["name"] as string,
-    scopes: row["scopes"] as string[],
-    created_at: row["created_at"] as string,
-    last_used_at: (row["last_used_at"] as string | null) ?? null,
-  }));
+  return rows.map((row) => {
+    const scopes = row["scopes"] as string[];
+    return {
+      id: row["id"] as string,
+      name: row["name"] as string,
+      scopes: shownScopes(scopes),
+      created_at: row["created_at"] as string,
+      last_used_at: (row["last_used_at"] as string | null) ?? null,
+      follows_owner: scopes.includes(FOLLOWS_OWNER),
+      later: row["later"] as string[],
+    };
+  });
 }
 
 export async function keyOwner(sql: Sql, id: string): Promise<string> {
@@ -120,6 +163,14 @@ export async function revokeKeys(state: AppState, owner: string): Promise<number
   return done.count;
 }
 
+/// The scopes API key `id` was made with, or `undefined` when there is no such key (revoked or never made).
+export async function keyScopes(state: AppState, id: string): Promise<string[] | undefined> {
+  const sql = state.db().sql;
+  const rows = await query(() => sql.unsafe("SELECT scopes FROM omz.access_api_keys WHERE id = $1", [id]));
+  const scopes = optional(rows)?.["scopes"];
+  return Array.isArray(scopes) ? scopes.map(String) : undefined;
+}
+
 /// What a browser round trip through Keycloak is for.
 export type Flow =
   /// Sign in and land on `returnTo`, the app's home by default.
@@ -134,6 +185,12 @@ export interface LoginState {
   verifier: string;
   redirectUri: string;
   flow: Flow;
+}
+
+/// A round trip taken back, with when it began (epoch milliseconds).
+export interface TakenLogin {
+  login: LoginState;
+  startedMs: number | undefined;
 }
 
 /// Remembers a browser round trip under `state` for ten minutes.
@@ -168,10 +225,16 @@ export async function saveLoginState(sql: Sql, state: string, login: LoginState)
 
 /// The round trip saved under `state` while unexpired, usable once.
 export async function takeLoginState(sql: Sql, state: string): Promise<LoginState | undefined> {
+  return (await takeLogin(sql, state))?.login;
+}
+
+/// [`takeLoginState`], with when the round trip began: the lock removes a user Keycloak made since then.
+export async function takeLogin(sql: Sql, state: string): Promise<TakenLogin | undefined> {
   const rows = await query(() =>
     sql.unsafe(
       "DELETE FROM omz.access_login_states WHERE state = $1 " +
-        "RETURNING verifier, redirect_uri, return_to, person, handoff, expires_at > now() AS fresh",
+        "RETURNING verifier, redirect_uri, return_to, person, handoff, expires_at > now() AS fresh, " +
+        "(extract(epoch FROM expires_at - interval '10 minutes') * 1000)::float8 AS started_ms",
       [state],
     ),
   );
@@ -186,7 +249,9 @@ export async function takeLoginState(sql: Sql, state: string): Promise<LoginStat
   else if (person !== undefined) flow = { kind: "Register", person, ...withReturn };
   else flow = { kind: "Login", ...withReturn };
   if (row["fresh"] !== true) return undefined;
-  return { verifier: row["verifier"] as string, redirectUri: row["redirect_uri"] as string, flow };
+  const started = Number(row["started_ms"]);
+  const login: LoginState = { verifier: row["verifier"] as string, redirectUri: row["redirect_uri"] as string, flow };
+  return { login, startedMs: Number.isFinite(started) ? started : undefined };
 }
 
 /// A sign-in another app waits for, as returned once to its creator.
@@ -236,6 +301,14 @@ export async function finishHandoff(sql: Sql, id: string, person: string): Promi
     ),
   );
   return done.count === 1;
+}
+
+/// Ends a handoff nobody finished, as a failed or refused sign-in does: the app polling it hears at once that it
+/// expired, instead of waiting out its ten minutes.
+export async function endHandoff(sql: Sql, id: string): Promise<void> {
+  await query(() =>
+    sql.unsafe("UPDATE omz.access_handoffs SET expires_at = now() WHERE id = $1 AND person IS NULL AND expires_at > now()", [id]),
+  );
 }
 
 /// Checks the handoff for the app holding `pollToken`; a finished handoff answers once, then is gone.

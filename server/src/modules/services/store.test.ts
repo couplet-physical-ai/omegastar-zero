@@ -2,7 +2,7 @@
 // (skipped without OMZ_TEST_DATABASE_URL).
 // The full database-level suite is ported separately.
 
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 
 import { type AppState, audit, jsonText, ModuleState, parseJson, SerdeError, settings } from "../../core/index.ts";
 import { spec as testSpec, TempDb, testState } from "../../core/testing.ts";
@@ -169,6 +169,91 @@ describe("store on the database", () => {
       ]);
       await store.del(sql, "hello");
       expect(await store.find(sql, "hello")).toBeNull();
+    });
+  });
+
+  // One row that does not decode, such as a manifest another release wrote, used to make `all` throw.
+  // That stopped the health checks, events and permissions of every module.
+  test("a row that does not decode is left out of all with one warning", async () => {
+    await withState(async (state) => {
+      const sql = state.db().pool();
+      await store.save(sql, manifest("aaa"), store.Source.Inline, 17001, null);
+      await store.save(sql, manifest("unreadable"), store.Source.Inline, 17002, null);
+      const lines: string[] = [];
+      const spy = spyOn(process.stderr, "write").mockImplementation((chunk: unknown) => {
+        lines.push(String(chunk));
+        return true;
+      });
+      const warned = (): string[] => lines.filter((line) => line.includes("module=unreadable"));
+      const breakIt = (): Promise<unknown> =>
+        sql.unsafe(
+          "UPDATE omz.services_modules SET manifest = jsonb_set(manifest, '{runtime,port}', '3000.0'::jsonb) " +
+            "WHERE id = 'unreadable'",
+        );
+      try {
+        await breakIt();
+        expect((await store.all(sql)).map((row) => row.id)).toEqual(["aaa"]);
+        expect((await store.all(sql)).map((row) => row.id)).toEqual(["aaa"]);
+        expect(warned().length, "once, not every round").toBe(1);
+        expect(warned()[0]).toContain("WARN");
+        await expect(store.get(sql, "unreadable")).rejects.toThrow("database error");
+        await sql.unsafe(
+          "UPDATE omz.services_modules SET manifest = jsonb_set(manifest, '{runtime,port}', '3000'::jsonb) " +
+            "WHERE id = 'unreadable'",
+        );
+        expect((await store.all(sql)).map((row) => row.id)).toEqual(["aaa", "unreadable"]);
+        await breakIt();
+        expect((await store.all(sql)).map((row) => row.id)).toEqual(["aaa"]);
+        expect(warned().length, "again once it broke again").toBe(2);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+  });
+
+  // Each proxied request read the module's whole row, its API document included, and decoded its manifest.
+  // With a 1 MB document that took about 17 ms of each request.
+  test("the proxy's lookup reads no API document and decodes a manifest again only once it changed", async () => {
+    await withState(async (state) => {
+      const sql = state.db().pool();
+      await store.save(sql, manifest("lookup"), store.Source.Inline, 17001, null);
+      await store.setOpenapi(sql, "lookup", { openapi: "3.1.0", paths: {}, padding: "x".repeat(1 << 20) });
+      // The pool, keeping every row the lookups answer.
+      const answers: Record<string, unknown>[] = [];
+      const recording = {
+        unsafe: async (text: string, params: never[]) => {
+          const rows = await sql.unsafe(text, params);
+          answers.push(...rows);
+          return rows;
+        },
+      } as never;
+      const first = await store.owning(recording, "/api/v1/lookup/greet");
+      const second = await store.owning(recording, "/api/v1/lookup/greet");
+      expect([first?.id, first?.enabled, first === null ? 0 : store.rowPort(first)]).toEqual(["lookup", true, 17001]);
+      expect(JSON.stringify(answers).length, "the API document stays in the database").toBeLessThan(10_000);
+      expect(answers.map((answer) => answer["manifest"] === null)).toEqual([false, true]);
+      expect(second?.manifest, "the manifest decoded the first time").toBe(first?.manifest);
+      // A change shows at the next lookup, wherever it was made.
+      await sql.unsafe(
+        "UPDATE omz.services_modules SET manifest = jsonb_set(manifest, '{version}', '\"2.0.0\"') WHERE id = 'lookup'",
+      );
+      expect((await store.owning(sql, "/api/v1/lookup/greet"))?.manifest.version).toBe("2.0.0");
+      await store.setEnabled(sql, "lookup", ModuleState.from(false));
+      expect((await store.owning(sql, "/api/v1/lookup"))?.enabled).toBe(false);
+      // The background rounds read the rows without their API documents too.
+      expect((await store.lean(sql)).map((row) => [row.id, "openapi" in row])).toEqual([["lookup", false]]);
+      // The health checks only learn whether a module has its document.
+      await store.save(sql, manifest("bare"), store.Source.Inline, 17002, null);
+      answers.length = 0;
+      const checked = await store.checked(recording);
+      expect(checked.map((row) => [row.id, "openapi" in row, row.has_openapi])).toEqual([
+        ["bare", false, false],
+        ["lookup", false, true],
+      ]);
+      expect(JSON.stringify(answers).length, "the API document stays in the database").toBeLessThan(10_000);
+      await store.del(sql, "bare");
+      await store.del(sql, "lookup");
+      expect(await store.owning(sql, "/api/v1/lookup/greet")).toBeNull();
     });
   });
 

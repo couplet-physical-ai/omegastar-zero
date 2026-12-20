@@ -10,6 +10,7 @@ import {
   FieldGroup,
   FormDialog,
   formKey,
+  Icon,
   PageHeader,
   PickerField,
   SecretField,
@@ -24,6 +25,8 @@ import {
   type Column,
   type Tab,
 } from "../../ui";
+import { formatDateTime } from "../erp/format";
+import { CallExamples } from "./CallExamples";
 import { personCreator } from "../people/creators";
 import { GroupPicker, PersonChip, shortId, type GroupRef } from "./people";
 import {
@@ -47,6 +50,18 @@ const SECTIONS: readonly Section[] = ["catalogue", "approvals", "grants", "calls
 export function linkedSection(search: string): Section | null {
   const wanted = new URLSearchParams(search).get("section");
   return SECTIONS.find((section) => section === wanted) ?? null;
+}
+
+/** The request a link points at with `?request=`, such as the one a request notification is about. */
+export function linkedRequestId(search: string): string | null {
+  return new URLSearchParams(search).get("request") || null;
+}
+
+/** The requests with the linked one first; the rest keep their order. */
+export function linkedFirst<T extends { id: string }>(rows: T[], linked: string | null): T[] {
+  const index = linked ? rows.findIndex((row) => row.id === linked) : -1;
+  if (index <= 0) return rows;
+  return [rows[index] as T, ...rows.slice(0, index), ...rows.slice(index + 1)];
 }
 
 interface Connection {
@@ -139,10 +154,13 @@ export default function ConnectionsPage() {
   const [calls, setCalls] = useState<CallRow[]>([]);
   const [groups, setGroups] = useState<GroupRef[]>([]);
   const [section, setSection] = useState<Section>(() => linkedSection(window.location.search) ?? "catalogue");
+  const [linkedRequest, setLinkedRequest] = useState<string | null>(() => linkedRequestId(window.location.search));
   useEffect(() => {
     const follow = () => {
       const linked = linkedSection(window.location.search);
       if (linked) setSection(linked);
+      const request = linkedRequestId(window.location.search);
+      if (request) setLinkedRequest(request);
     };
     window.addEventListener("popstate", follow);
     return () => window.removeEventListener("popstate", follow);
@@ -254,6 +272,8 @@ export default function ConnectionsPage() {
     }
   }
 
+  const serviceName = (slug: string) => catalogue.items.find((item) => item.slug === slug)?.name || slug;
+
   const tabs: Tab[] = [
     { id: "catalogue", label: "Catalogue" },
     { id: "approvals", label: `Requests${requests.length ? ` · ${requests.length}` : ""}` },
@@ -265,7 +285,6 @@ export default function ConnectionsPage() {
     <section className="page connections-page">
       <PageHeader
         title="Connections"
-        description="Use shared services through your own access grant. Upstream credentials stay here."
         actions={
           <>
             <Button
@@ -298,32 +317,26 @@ export default function ConnectionsPage() {
             connections={catalogue.items}
             onEdit={(connection) => void openEdit(connection)}
             onRequest={setRequestSlug}
-            onCreate={openCreate}
             onRemove={setDeleting}
           />
         ) : section === "approvals" ? (
-          <RequestsView requests={requests} onDecide={(row, decision) => void decide(row, decision)} onWithdraw={setWithdrawing} />
+          <RequestsView requests={requests} linked={linkedRequest} serviceName={serviceName} onDecide={(row, decision) => void decide(row, decision)} onWithdraw={setWithdrawing} />
         ) : section === "grants" ? (
-          <GrantsView grants={grants} groups={groups} onRevoke={(grant) => void revoke(grant)} />
+          <GrantsView grants={grants} groups={groups} serviceName={serviceName} onRevoke={(grant) => void revoke(grant)} />
         ) : (
-          <CallsView calls={calls} />
+          <CallsView calls={calls} serviceName={serviceName} />
         )}
       </div>
 
-      <section className="connections-howto" aria-labelledby="connections-howto-title">
-        <h2 id="connections-howto-title">Call a connection</h2>
-        <div className="connections-examples">
-          <div>
-            <h3>curl</h3>
-            <pre>{`curl -H 'Authorization: Bearer $OMZ_API_KEY' \\\n  'https://your-server/api/v1/connections/<slug>/proxy/v1/items'`}</pre>
-          </div>
-          <div>
-            <h3>omzero</h3>
-            <pre>omzero connections proxy path &lt;slug&gt; v1/items</pre>
-          </div>
-          <p>MCP tool: <code>connections_proxy</code></p>
-        </div>
-      </section>
+      {catalogue.items.length ? (
+        <details className="connections-howto">
+          <summary>
+            <Icon name="chevronRight" size={14} />
+            Call a connection from code
+          </summary>
+          <CallExamples connections={catalogue.items} />
+        </details>
+      ) : null}
 
       {requestSlug ? (
         <RequestDialog
@@ -341,6 +354,7 @@ export default function ConnectionsPage() {
       {withdrawing ? (
         <WithdrawDialog
           request={withdrawing}
+          service={serviceName(withdrawing.connection_slug)}
           onClose={() => setWithdrawing(null)}
           onWithdrawn={() => {
             setWithdrawing(null);
@@ -384,7 +398,7 @@ export default function ConnectionsPage() {
   );
 }
 
-function WithdrawDialog({ request, onClose, onWithdrawn }: { request: RequestRow; onClose: () => void; onWithdrawn: () => void }) {
+function WithdrawDialog({ request, service, onClose, onWithdrawn }: { request: RequestRow; service: string; onClose: () => void; onWithdrawn: () => void }) {
   const form = useForm({
     formKey: null,
     initial: {},
@@ -395,7 +409,7 @@ function WithdrawDialog({ request, onClose, onWithdrawn }: { request: RequestRow
     <FormDialog
       danger
       form={form}
-      title={`Withdraw your request for ${request.connection_slug}?`}
+      title={`Withdraw your request for ${service}?`}
       description="The approvers won't see it any more. You can ask again later."
       submit="Withdraw request"
       onClose={onClose}
@@ -528,22 +542,19 @@ function CatalogueView({
   canAdmin,
   onRequest,
   onEdit,
-  onCreate,
   onRemove,
 }: {
   connections: Connection[];
   canAdmin: boolean;
   onRequest: (slug: string) => void;
   onEdit: (connection: Connection) => void;
-  onCreate: () => void;
   onRemove: (connection: Connection) => void;
 }) {
   if (!connections.length) {
     return (
       <EmptyState
         title="No connections yet"
-        body={canAdmin ? "Add a service to start the catalogue." : "There are no services in the catalogue yet."}
-        action={canAdmin ? <Button variant="primary" onClick={onCreate}>Add connection</Button> : null}
+        body={canAdmin ? "Add a service with Add connection above to start the catalogue." : "There are no services in the catalogue yet."}
       />
     );
   }
@@ -580,9 +591,33 @@ function CatalogueView({
   );
 }
 
-function RequestsView({ requests, onDecide, onWithdraw }: { requests: RequestRow[]; onDecide: (request: RequestRow, decision: "approve" | "deny") => void; onWithdraw: (request: RequestRow) => void }) {
+function RequestsView({
+  requests,
+  linked,
+  serviceName,
+  onDecide,
+  onWithdraw,
+}: {
+  requests: RequestRow[];
+  linked: string | null;
+  serviceName: (slug: string) => string;
+  onDecide: (request: RequestRow, decision: "approve" | "deny") => void;
+  onWithdraw: (request: RequestRow) => void;
+}) {
+  const wrap = useRef<HTMLDivElement>(null);
+  const target = linked !== null && requests.some((row) => row.id === linked) ? linked : null;
+  useEffect(() => {
+    if (!target) return;
+    wrap.current?.querySelector(`[data-linked-request="${CSS.escape(target)}"]`)?.closest("tr")?.scrollIntoView?.({ block: "nearest" });
+  }, [target]);
   const columns: Column<RequestRow>[] = [
-    { key: "service", header: "Service", render: (row) => row.connection_slug },
+    {
+      key: "service",
+      header: "Service",
+      render: (row) => row.id === linked
+        ? <span className="connections-linked" data-linked-request={row.id} title="The request your notification is about">{serviceName(row.connection_slug)}</span>
+        : serviceName(row.connection_slug),
+    },
     { key: "level", header: "Level", render: (row) => row.level },
     { key: "reason", header: "Reason", render: (row) => row.reason },
     { key: "requester", header: "Requester", render: (row) => <PersonChip id={row.requester} /> },
@@ -604,24 +639,26 @@ function RequestsView({ requests, onDecide, onWithdraw }: { requests: RequestRow
     },
   ];
   return (
-    <Table
-      columns={columns}
-      rows={requests}
-      rowKey={(row) => row.id}
-      label="Access requests"
-      empty={<EmptyState title="No pending requests" body="New access requests will appear here." />}
-    />
+    <div ref={wrap}>
+      <Table
+        columns={columns}
+        rows={linkedFirst(requests, linked)}
+        rowKey={(row) => row.id}
+        label="Access requests"
+        empty={<EmptyState title="No pending requests" body="New access requests will appear here." />}
+      />
+    </div>
   );
 }
 
-function GrantsView({ grants, groups, onRevoke }: { grants: GrantRow[]; groups: GroupRef[]; onRevoke: (grant: GrantRow) => void }) {
+function GrantsView({ grants, groups, serviceName, onRevoke }: { grants: GrantRow[]; groups: GroupRef[]; serviceName: (slug: string) => string; onRevoke: (grant: GrantRow) => void }) {
   const visible = grants.filter((grant) => !grant.revoked_at);
   const groupName = (id: string) => {
     const group = groups.find((item) => item.id === id);
     return group ? group.path || group.name : shortId(id);
   };
   const columns: Column<GrantRow>[] = [
-    { key: "service", header: "Service", render: (row) => row.connection_slug },
+    { key: "service", header: "Service", render: (row) => serviceName(row.connection_slug) },
     {
       key: "target",
       header: "Granted to",
@@ -645,11 +682,11 @@ function GrantsView({ grants, groups, onRevoke }: { grants: GrantRow[]; groups: 
   );
 }
 
-function CallsView({ calls }: { calls: CallRow[] }) {
+function CallsView({ calls, serviceName }: { calls: CallRow[]; serviceName: (slug: string) => string }) {
   const columns: Column<CallRow>[] = [
     { key: "when", header: "When", render: (row) => formatDate(row.created_at) },
     { key: "who", header: "Who", render: (row) => <PersonChip id={row.actor_id} /> },
-    { key: "service", header: "Service", render: (row) => row.connection_slug },
+    { key: "service", header: "Service", render: (row) => serviceName(row.connection_slug) },
     { key: "request", header: "Request", render: (row) => <code>{row.method} {row.path}</code> },
     { key: "status", header: "Status", render: (row) => <StatusDot tone={row.status >= 400 ? "error" : "ok"} label={row.status} /> },
     { key: "duration", header: "Duration", render: (row) => <span className="connections-number">{row.duration_ms} ms</span> },
@@ -685,5 +722,5 @@ function authLabel(connection: Connection): string {
 }
 
 function formatDate(value: string): string {
-  return new Date(value).toLocaleString();
+  return formatDateTime(value, typeof navigator === "undefined" ? undefined : navigator.language || undefined);
 }

@@ -42,7 +42,8 @@ export function ProgressPanel({ state, finished }: { state: SetupState | null; f
       setError(failure instanceof ApiError ? failure.message : String(failure));
     });
   };
-  const overall = state ? overallProgress(state.steps) : 0;
+  // A server that is already ready may send no step list (the install page after setup): the bar is then full.
+  const overall = state ? overallProgress(state.steps) : finished ? 100 : 0;
   return (
     <aside className="progress" aria-label="Server progress">
       <div className="progress__head">
@@ -62,7 +63,7 @@ export function ProgressPanel({ state, finished }: { state: SetupState | null; f
             <StepRow key={step.id} step={step} onRetry={retry} />
           ))}
         </ol>
-      ) : (
+      ) : finished ? null : (
         <p className="muted">Waiting for the server…</p>
       )}
       {error ? <p className="form-error" role="alert">{error}</p> : null}

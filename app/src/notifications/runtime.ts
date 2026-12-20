@@ -45,7 +45,13 @@ export function useNotifyRuntime(enabled: boolean, navigate: (path: string) => v
     const phone = pushRuntime();
     inbox.start();
     void phone?.start();
+    // The event stream misses what arrives while the app sleeps in the background: catch up when it is shown again.
+    const shown = () => {
+      if (document.visibilityState === "visible") void inbox.refresh();
+    };
+    document.addEventListener("visibilitychange", shown);
     return () => {
+      document.removeEventListener("visibilitychange", shown);
       inbox.stop();
       phone?.stop();
     };

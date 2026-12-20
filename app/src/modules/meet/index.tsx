@@ -1,6 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { ApiError, api } from "../../api/client";
+import { startEarly, takeEarly } from "../../shell/early";
+import { useGate } from "../../shell/gate";
 import { useRouter } from "../../shell/router";
 import { useSession } from "../../shell/session";
 import { useLoad } from "../../shell/useLoad";
@@ -16,14 +18,19 @@ import {
   FormDialog,
   formKey,
   Icon,
+  PageHeader,
   Spinner,
   Switch,
   TextField,
   cx,
   lookupPerson,
+  ModuleNotReady,
+  NoAccess,
   useForm,
   useToast,
 } from "../../ui";
+import { type Call, holdStage, joinCall, leaveCall, nameCall } from "./active";
+import { useCallState } from "./call";
 import { type StartValues, startRules, startServerFields } from "./rules";
 import {
   gateOf,
@@ -46,12 +53,31 @@ const REFRESH_MS = 20_000;
 
 const failure = (error: unknown): string => (error instanceof ApiError ? error.hint || error.message : String(error));
 
+/** The rooms the list shows. */
+const listRooms = (): Promise<RoomPage> => api.get<RoomPage>(`${ROOT}/rooms`, { limit: 100 });
+
 /** A personal link into `slug`'s call, valid for an hour. */
 const requestJoin = (slug: string): Promise<JoinLink> => api.post<JoinLink>(`${ROOT}/rooms/${encodeURIComponent(slug)}/join`);
 
+/** What Meetings does, in the line under its title while it cannot open. */
+const ABOUT = "Video calls on this server, with a link to share.";
+
 export default function MeetingsPage() {
-  const status = useLoad(() => api.get<MeetStatus>(`${ROOT}/status`), "meet-status");
+  // The status is asked on every visit. When it last said Meetings is on,
+  // the rooms list mounts at once and asks for its own rooms; nothing of the status is shown.
+  // With the list not on screen yet, the rooms are asked for beside the status instead of after it.
+  const status = useGate(
+    "meet",
+    (showing) => {
+      if (!showing) startEarly("meet/rooms", listRooms);
+      return api.get<MeetStatus>(`${ROOT}/status`);
+    },
+    "meet-status",
+    (answer) => gateOf(answer) === "rooms",
+  );
   if (!status.data) {
+    // A status that did not reach the server keeps the marker: the list says itself whether the rooms load.
+    if (status.kept && (!status.error || status.error.status === 0)) return <Rooms />;
     if (status.loading) {
       return (
         <section className="meet meet--center">
@@ -59,15 +85,10 @@ export default function MeetingsPage() {
         </section>
       );
     }
-    const denied = status.error?.status === 403;
+    if (status.error?.status === 403) return <NoAccess title="Meetings" about={ABOUT} permission="Meetings access" />;
     return (
       <section className="meet meet--center">
-        <EmptyState
-          icon="video"
-          title={denied ? "You do not have access to meetings" : "Meetings did not load"}
-          body={denied ? "Ask an admin to give you the meetings permission." : status.error?.message}
-          action={denied ? null : <Button onClick={status.reload}>Try again</Button>}
-        />
+        <EmptyState icon="video" title="Meetings did not load" body={status.error?.message} action={<Button onClick={status.reload}>Try again</Button>} />
       </section>
     );
   }
@@ -77,22 +98,20 @@ export default function MeetingsPage() {
   return <Rooms />;
 }
 
+/** Meetings install with the server's domain: video calls run at meet.<domain>. */
 function NoDomain() {
   const { isAdmin } = useSession();
   const { navigate } = useRouter();
   return (
-    <section className="meet meet--center">
-      <EmptyState
-        icon="video"
-        title="Set up a domain to turn on meetings"
-        body={
-          isAdmin
-            ? "Video calls run at meet.<your domain> on this server. Once the server has a domain, meetings turn on in the same step."
-            : "Video calls run at meet.<domain> on this server, which needs a domain first. Ask an admin to set one up."
-        }
-        action={isAdmin ? <Button variant="primary" onClick={() => navigate("/settings/server")}>Set up a domain</Button> : null}
-      />
-    </section>
+    <ModuleNotReady
+      title="Meetings"
+      about={ABOUT}
+      icon="video"
+      state="not_installed"
+      admin={isAdmin}
+      action={{ label: "Set up a domain", onClick: () => navigate("/settings/server") }}
+      note={isAdmin ? "Video calls run at meet.<your domain>, so Meetings installs when the server has a domain." : undefined}
+    />
   );
 }
 
@@ -112,22 +131,7 @@ function TurnedOff({ onOn }: { onOn: () => void }) {
       setBusy(false);
     }
   };
-  return (
-    <section className="meet meet--center">
-      <EmptyState
-        icon="video"
-        title="Meetings are off"
-        body={isAdmin ? "The server has a domain, but its video calls are turned off." : "An admin turned video calls off on this server."}
-        action={
-          isAdmin ? (
-            <Button variant="primary" busy={busy} onClick={() => void turnOn()}>
-              Turn on meetings
-            </Button>
-          ) : null
-        }
-      />
-    </section>
-  );
+  return <ModuleNotReady title="Meetings" about={ABOUT} icon="video" state="off" admin={isAdmin} action={{ label: "Turn Meetings on", busy, onClick: () => void turnOn() }} />;
 }
 
 /** Names of the people who made `rooms`, by id, as the directory answers. */
@@ -147,15 +151,10 @@ function useMakers(rooms: readonly Room[]): Map<string, string> {
   return names;
 }
 
-interface Call {
-  slug: string;
-  link: JoinLink;
-}
-
 function Rooms() {
   const { me } = useSession();
   const toast = useToast();
-  const rooms = useLoad(() => api.get<RoomPage>(`${ROOT}/rooms`, { limit: 100 }), "meet-rooms");
+  const rooms = useLoad(() => takeEarly("meet/rooms", listRooms), "meet-rooms");
   const { reload } = rooms;
   const [now, setNow] = useState(() => new Date());
   useEffect(() => {
@@ -169,22 +168,43 @@ function Rooms() {
   const groups = useMemo(() => groupRooms(list), [list]);
   const makers = useMakers(list);
   const [linked] = useState(() => linkedJoin(window.location.search));
-  const [selected, setSelected] = useState<string | null>(linked);
-  const [call, setCall] = useState<Call | null>(null);
+  // The call runs in the shell's frame (call.tsx), so it carries on while other pages are open; back here, it shows.
+  const { call: running, asked } = useCallState();
+  const call = running?.owner === me.id ? running : null;
+  const [selected, setSelected] = useState<string | null>(() => linked ?? call?.slug ?? null);
+  const [seenAsk, setSeenAsk] = useState(asked);
+  if (seenAsk !== asked) {
+    setSeenAsk(asked);
+    if (call) setSelected(call.slug);
+  }
   const [joining, setJoining] = useState<string | null>(linked);
   const [starting, setStarting] = useState(false);
   const [deleting, setDeleting] = useState<Room | null>(null);
   const current = list.find((room) => room.slug === selected) ?? null;
+  const callSlug = call?.slug;
+  const callTitle = list.find((room) => room.slug === callSlug)?.title;
+  useEffect(() => {
+    if (callSlug && callTitle) nameCall(callSlug, callTitle);
+  }, [callSlug, callTitle]);
+  // A join that answers after the person left the page starts no call they cannot see.
+  const open = useRef(false);
+  useEffect(() => {
+    open.current = true;
+    return () => {
+      open.current = false;
+    };
+  }, []);
 
   const joinFailed = useCallback(
     (error: unknown) => toast({ message: "Could not join the call", hint: failure(error), tone: "error" }),
     [toast],
   );
-  const join = (slug: string) => {
+  const join = (slug: string, known?: string) => {
     setJoining(slug);
     setSelected(slug);
+    const title = known ?? list.find((room) => room.slug === slug)?.title ?? `Call ${slug}`;
     void requestJoin(slug)
-      .then((link) => setCall({ slug, link }), joinFailed)
+      .then((link) => open.current && joinCall({ owner: me.id, slug, title, link }), joinFailed)
       .finally(() => setJoining(null));
   };
   const openStart = () => setStarting(true);
@@ -195,14 +215,14 @@ function Rooms() {
     let live = true;
     void requestJoin(linked)
       .then(
-        (link) => live && setCall({ slug: linked, link }),
+        (link) => live && joinCall({ owner: me.id, slug: linked, title: `Call ${linked}`, link }),
         (error: unknown) => live && joinFailed(error),
       )
       .finally(() => live && setJoining(null));
     return () => {
       live = false;
     };
-  }, [linked, joinFailed]);
+  }, [linked, joinFailed, me.id]);
 
   const setGuests = async (room: Room, allowed: boolean) => {
     try {
@@ -216,7 +236,7 @@ function Rooms() {
   const remove = async (room: Room) => {
     try {
       await api.del(`${ROOT}/rooms/${room.id}`);
-      if (call?.slug === room.slug) setCall(null);
+      if (call?.slug === room.slug) leaveCall();
       setSelected(null);
       setDeleting(null);
       reload();
@@ -228,46 +248,50 @@ function Rooms() {
   const made = (room: Room, startNow: boolean) => {
     setStarting(false);
     reload();
-    if (startNow) join(room.slug);
+    if (startNow) join(room.slug, room.title);
     else setSelected(room.slug);
   };
 
   const inCall = call !== null && selected === call.slug;
-  const title = current?.title ?? (inCall ? `Call ${call.slug}` : null);
+  const title = current?.title ?? (inCall ? call.title : null);
   const canChange = current ? mayChange(current, me) : false;
+  const start = (
+    <Button variant="primary" size="sm" icon="plus" className="meet__start" onClick={openStart}>
+      Start meeting
+    </Button>
+  );
 
   return (
     <section className={cx("meet", (selected !== null || inCall) && "meet--detail")}>
-      <header className="meet__bar">
-        <nav className="meet__crumbs" aria-label="Breadcrumb">
-          {title ? (
-            <>
-              <button type="button" className="meet__back" onClick={() => setSelected(null)}>
-                <Icon name="chevronLeft" size={12} />
-                Meetings
-              </button>
-              <span aria-hidden="true">/</span>
-              <span className="meet__crumb-current" aria-current="page">
-                {title}
-              </span>
-            </>
-          ) : (
-            <h1 className="meet__crumb-current">Meetings</h1>
-          )}
-        </nav>
-        <div className="meet__actions">
-          {current && canChange ? (
-            <label className="meet__guests">
-              <span>Guests with the link</span>
-              <Switch checked={current.guests_allowed} label="Guests with the link" onChange={(allowed) => void setGuests(current, allowed)} />
-            </label>
-          ) : null}
-          {current?.link ? <CopyButton text={current.link} label="Copy invite link" /> : null}
-          <Button variant="primary" size="sm" icon="plus" onClick={openStart}>
-            Start meeting
-          </Button>
-        </div>
-      </header>
+      {title ? (
+        <header className="meet__bar">
+          <nav className="meet__crumbs" aria-label="Breadcrumb">
+            <button type="button" className="meet__back" onClick={() => setSelected(null)}>
+              <Icon name="chevronLeft" size={12} />
+              Meetings
+            </button>
+            <span className="meet__crumb-sep" aria-hidden="true">
+              /
+            </span>
+            <span className="meet__crumb-current" aria-current="page">
+              {title}
+            </span>
+          </nav>
+          <div className="meet__actions">
+            {current && canChange ? (
+              <label className="meet__guests">
+                <span>Guests with the link</span>
+                <Switch checked={current.guests_allowed} label="Guests with the link" onChange={(allowed) => void setGuests(current, allowed)} />
+              </label>
+            ) : null}
+            {current?.link ? <CopyButton text={current.link} label="Copy invite link" /> : null}
+            {start}
+          </div>
+        </header>
+      ) : (
+        // The list's bar is the shared page header, so its title matches every other module's.
+        <PageHeader title="Meetings" actions={start} />
+      )}
 
       <aside className="meet__list" aria-label="Meetings">
         {rooms.loading && !rooms.data ? (
@@ -288,9 +312,9 @@ function Rooms() {
         )}
       </aside>
 
-      <div className="meet__main">
+      <div className={cx("meet__main", inCall && "meet__main--call")}>
         {inCall ? (
-          <CallView title={title ?? call.slug} call={call} onLeave={() => setCall(null)} />
+          <CallView title={title ?? call.title} call={call} />
         ) : current ? (
           <RoomView
             room={current}
@@ -427,9 +451,9 @@ function RoomView({
   );
 }
 
-function CallView({ title, call, onLeave }: { title: string; call: Call; onLeave: () => void }) {
+function CallView({ title, call }: { title: string; call: Call }) {
   return (
-    <div className="meet__room-view">
+    <div className="meet__room-view meet__room-view--call">
       <div className="meet__call-head">
         <div>
           <h1 className="meet__title">{title}</h1>
@@ -439,24 +463,16 @@ function CallView({ title, call, onLeave }: { title: string; call: Call; onLeave
           </p>
         </div>
         <div className="meet__call-actions">
-          <a className="ui-btn ui-btn--sm" href={call.link.url} target="_blank" rel="noreferrer" onClick={onLeave}>
+          <a className="ui-btn ui-btn--sm" href={call.link.url} target="_blank" rel="noreferrer" onClick={leaveCall}>
             Open in a new window
           </a>
-          <Button size="sm" variant="danger" onClick={onLeave}>
+          <Button size="sm" variant="danger" onClick={leaveCall}>
             Leave
           </Button>
         </div>
       </div>
-      <div className="meet__stage">
-        {/* oxlint-disable-next-line react/iframe-missing-sandbox -- the call runs on meet.<domain>, another origin already, and needs its own storage, camera and microphone */}
-        <iframe
-          className="meet__frame"
-          title={`Call: ${title}`}
-          src={call.link.url}
-          allow="camera; microphone; display-capture; fullscreen; autoplay; clipboard-write"
-          allowFullScreen
-        />
-      </div>
+      {/* The shell's call frame is laid over this box: moving the frame into the page would reload it and drop the call. */}
+      <div className="meet__stage" ref={holdStage} />
       <p className="meet__muted meet__foot">
         Video runs on this server&apos;s own Jitsi Meet. Signed-in people start rooms; anyone with the link can join while guests are allowed.
       </p>

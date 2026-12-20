@@ -4,6 +4,8 @@ import { isBadQueue, isChatStarting, register, type RegisterResponse, zulip } fr
 export type LinkStatus = "connecting" | "live" | "reconnecting" | "starting";
 
 export interface EventLoopHandlers {
+  /** A registration starts: the previous queue, if any, is gone. */
+  onRegistering?(): void;
   onInit(data: RegisterResponse): void;
   onEvents(events: ChatEvent[]): void;
   onStatus(status: LinkStatus, detail?: string): void;
@@ -29,13 +31,23 @@ export const STARTING_RETRY_MS = 5000;
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** Deletes the queue `id`; settles whether or not the server answered. */
+function removeQueue(id: string): Promise<void> {
+  return zulip.del("/events", { queue_id: id }).then(
+    () => undefined,
+    () => undefined,
+  );
+}
+
 /**
  * Registers an event queue and long-polls it. A vanished queue (BAD_EVENT_QUEUE_ID) re-registers
- * and hands the fresh state to `onInit`; other failures back off and retry. Returns a stop function.
+ * and hands the fresh state to `onInit`; other failures back off and retry. Returns a stop function,
+ * which deletes the queue (also one whose registration was still under way) and settles when that is done.
  */
-export function startEventLoop(handlers: EventLoopHandlers): () => void {
+export function startEventLoop(handlers: EventLoopHandlers): () => Promise<void> {
   let stopped = false;
   let queueId: string | null = null;
+  let registering: Promise<void> | null = null;
 
   const run = async () => {
     let failures = 0;
@@ -46,9 +58,22 @@ export function startEventLoop(handlers: EventLoopHandlers): () => void {
       try {
         if (!queueId) {
           if (!starting) handlers.onStatus(failures ? "reconnecting" : "connecting");
-          const data = await register();
-          if (stopped) return;
-          queueId = data.queue_id;
+          handlers.onRegistering?.();
+          // A queue that arrives after stop() is deleted at once; otherwise it is the queue stop() deletes.
+          const pending = register().then(async (data) => {
+            if (stopped) {
+              await removeQueue(data.queue_id);
+              return null;
+            }
+            queueId = data.queue_id;
+            return data;
+          });
+          registering = pending.then(
+            () => undefined,
+            () => undefined,
+          );
+          const data = await pending;
+          if (data === null || stopped) return;
           lastId = data.last_event_id;
           handlers.onInit(data);
           handlers.onStatus("live");
@@ -83,6 +108,7 @@ export function startEventLoop(handlers: EventLoopHandlers): () => void {
 
   return () => {
     stopped = true;
-    if (queueId) void zulip.del("/events", { queue_id: queueId }).catch(() => undefined);
+    if (queueId) return removeQueue(queueId);
+    return registering ?? Promise.resolve();
   };
 }

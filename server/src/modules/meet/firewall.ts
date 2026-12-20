@@ -145,12 +145,13 @@ async function firewalldPorts(): Promise<string | null> {
 /**
  * Reads the host firewalls; `health` is the meeting pod's, which holds the media port itself when ready.
  * The tools do not depend on each other, so they run at the same time and the thread never waits on them.
+ * `health` may still be on its way: the tools start at once and only the media port check waits for it.
  */
-export async function probe(health: Health | null): Promise<Probe> {
+export async function probe(health: Health | null | PromiseLike<Health | null>): Promise<Probe> {
   const [ufw, firewalld, mediaPortTaken] = await Promise.all([
     output("ufw", ["status"]),
     firewalldPorts(),
-    health !== "Ready" && portTaken(MEDIA_PORT),
+    Promise.resolve(health).then((found) => found !== "Ready" && portTaken(MEDIA_PORT)),
   ]);
   return { ufw, firewalld_ports: firewalld, media_port_taken: mediaPortTaken };
 }

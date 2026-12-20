@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
 import { Actor, newId, VERSION } from "../../core/index.ts";
+import { ADDED_SINCE_V025, withoutAdditions } from "../../core/openapi-testing.ts";
 import { fixedAuthenticator, moduleApp, testState } from "../../core/testing.ts";
 import { openapi, spec } from "./index.ts";
 
@@ -69,12 +70,16 @@ test("every_management_operation_is_described", () => {
   expect(typeof upload["application/json"] === "object" && upload["application/json"] !== null).toBe(true);
 });
 
+// v0.3.0 adds `ContributedSpace.group` (`ADDED_SINCE_V025`); without exactly that, the document is the golden one.
 test("the document is the golden one with the running version", () => {
   const golden = readFileSync(new URL("../../../../tests/parity/golden/openapi-platform.json", import.meta.url), "utf8");
   const doc: Json = openapi();
   expect(doc.info.version).toBe(VERSION);
   doc.info.version = "<version>";
-  expect(JSON.stringify(doc)).toBe(JSON.stringify(JSON.parse(golden)));
+  expect(ADDED_SINCE_V025.platform).toEqual({ properties: { ContributedSpace: ["group"] } });
+  expect(doc.components.schemas.ContributedSpace.properties.group.type).toEqual(["boolean", "null"]);
+  expect(doc.components.schemas.ContributedSpace.required).toEqual(["id", "name", "home"]);
+  expect(JSON.stringify(withoutAdditions(doc, "platform"))).toBe(JSON.stringify(JSON.parse(golden)));
   // Each call hands out a fresh copy.
   doc.info.title = "changed";
   expect((openapi() as Json).info.title).toBe("omz-platform");

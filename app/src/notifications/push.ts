@@ -158,6 +158,8 @@ export class PushRuntime {
         if (action.action !== "open") haptic(outcome.ok ? "success" : "error");
         await this.deps.bridge.complete(action.id).catch(() => undefined);
       }
+      // Actions taken from the lock screen changed the inbox while the app was away.
+      if (pending.length > 0) this.deps.refresh();
     });
     return this.draining;
   }

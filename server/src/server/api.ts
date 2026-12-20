@@ -18,6 +18,7 @@ import {
   VERSION,
 } from "../core/index.ts";
 import { describe } from "../modules/mcp/index.ts";
+import { recordChange, storedVersion } from "../modules/services/changes.ts";
 import {
   isService,
   type Listed,
@@ -66,9 +67,32 @@ function under(base: string | undefined, path: string): string | undefined {
   return base === undefined ? undefined : `${base.replace(/\/+$/, "")}${path}`;
 }
 
+/// How long a finished round of probes answers later calls too.
+/// Calls that come together share one round, so a busy server does not probe each service once per call.
+const PROBE_REUSE_MS = 1000;
+
+/// The last round of probes of each server: when it started, and its answer.
+const rounds = new WeakMap<AppState, { at: number; found: Promise<Services> }>();
+
+/// The services' state from a round started at most [`PROBE_REUSE_MS`] ago, else from a new round.
+function services(state: AppState): Promise<Services> {
+  const now = Date.now();
+  const last = rounds.get(state);
+  if (last !== undefined && now - last.at < PROBE_REUSE_MS) return last.found;
+  const found = probeAll(state);
+  rounds.set(state, { at: now, found });
+  return found;
+}
+
+/// Starts a round of service probes now, in ready mode, so the first `/healthz` calls after a start share it.
+/// The server calls it as it starts, before the port takes requests: the outbound connections open while it binds.
+export function probeEarly(state: AppState): void {
+  if (state.mode() !== "setup") void services(state);
+}
+
 /// Keycloak on its health URL, the others under their configured URLs. Zulip answers 400 to a host it does not
 /// know, such as a K3s Service's cluster IP, so its probe says `localhost`.
-async function services(state: AppState): Promise<Services> {
+async function probeAll(state: AppState): Promise<Services> {
   const config = state.config();
   const keycloak = config.keycloak.url === undefined ? undefined : config.keycloakHealthUrl();
   const [keycloakStatus, vaultwarden, zulip] = await Promise.all([
@@ -130,10 +154,16 @@ export function setModule(state: AppState) {
     const body = await jsonBody(c, SetModule);
     actor.require(ADMIN);
     const wanted = ModuleState.from(body.enabled);
+    const change = body.enabled ? "enable" : "disable";
     if (state.module(id) === undefined && (await isService(state, id))) {
-      return c.json(service(await setServiceState(state, id, wanted)));
+      const target = { kind: "service" as const, id, before: await storedVersion(state, id) };
+      const work = (): Promise<Listed> => setServiceState(state, id, wanted);
+      const listed = await recordChange(state, actor, change, target, work, () => null);
+      return c.json(service(listed));
     }
-    await module.setState(state, id, wanted);
+    // A module compiled into the server has the server's version.
+    const target = { kind: "built_in" as const, id, before: state.module(id) === undefined ? null : VERSION };
+    await recordChange(state, actor, change, target, () => module.setState(state, id, wanted), () => null);
     const found = state.module(id);
     if (found === undefined) throw OmzError.notFound("module");
     return c.json(builtIn(found));

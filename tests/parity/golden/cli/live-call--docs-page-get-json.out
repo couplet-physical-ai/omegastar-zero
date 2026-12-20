@@ -1,0 +1,50 @@
+{
+  "ancestors": [],
+  "child_count": 0,
+  "content": "Hello parity.\n",
+  "content_rev": 1,
+  "created_at": "<timestamp>",
+  "created_by": {
+    "avatar_url": null,
+    "email": "admin@example.com",
+    "id": "<fixture:person_id>",
+    "name": "Ada Example"
+  },
+  "edited_at": "<timestamp>",
+  "format": "markdown",
+  "icon": null,
+  "id": "<fixture:page_id>",
+  "my_level": "admin",
+  "outline": [],
+  "owner": {
+    "avatar_url": null,
+    "email": "admin@example.com",
+    "id": "<fixture:person_id>",
+    "name": "Ada Example"
+  },
+  "parent_id": null,
+  "position": "a1",
+  "restricted": false,
+  "schema_version": 1,
+  "space": {
+    "icon": null,
+    "id": "<uuid>",
+    "key": "~admin",
+    "name": "Ada Example"
+  },
+  "space_id": "<uuid>",
+  "space_key": "~admin",
+  "starred": false,
+  "status": "current",
+  "title": "Parity page",
+  "updated_at": "<timestamp>",
+  "updated_by": {
+    "avatar_url": null,
+    "email": "admin@example.com",
+    "id": "<fixture:person_id>",
+    "name": "Ada Example"
+  },
+  "verified": null,
+  "watching": false,
+  "width": "narrow"
+}

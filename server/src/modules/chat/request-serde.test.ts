@@ -6,9 +6,12 @@
 
 import { describe, expect, test } from "bun:test";
 
-import { Actor, newId } from "../../core/index.ts";
+import type { z } from "zod";
+
+import { Actor, deserializeJson, newId, SerdeError } from "../../core/index.ts";
 import { fixedAuthenticator, moduleApp, testState } from "../../core/testing.ts";
 import { spec } from "./index.ts";
+import { ChatSend } from "./routes.ts";
 
 const ROLES = ["chat:read", "chat:write", "chat:admin"];
 
@@ -34,6 +37,17 @@ async function post(path: string, body: string): Promise<Answer> {
   return answer(
     await app().request(path, { method: "POST", headers: { "content-type": "application/json" }, body }),
   );
+}
+
+/** The kind and serde_path_to_error path of the error serde reports for `body` read as `schema`. */
+function firstError(body: string, schema: z.ZodType): { kind: string; path: string } | undefined {
+  try {
+    deserializeJson(new TextEncoder().encode(body), schema);
+  } catch (error) {
+    if (error instanceof SerdeError) return { kind: error.kind, path: error.path };
+    throw error;
+  }
+  return undefined;
 }
 
 /** Axum's `JsonRejection` for a body serde refused: 422 `invalid_body`, no field keys. */
@@ -102,9 +116,18 @@ describe("ChatSend (chat.send)", () => {
   });
 
   test("chat_send_reports_the_first_error_in_document_order", async () => {
-    // Rust named `content` (the first bad field in the document), not `to.user_id`; which one the message names
-    // follows the library and is not compared, but one 422 answers for both.
-    expect(await post(path, '{"content":5,"to":{"type":"user","user_id":1.5}}')).toEqual(REJECTED);
+    // v0.2.5 answered `content: invalid type: integer `5`, expected a string at line 1 column 12`: the first bad
+    // member in the document, not the first field of the struct. Its path is serde_path_to_error's. The wording
+    // after the path is serde's and is not compared. An error inside the tagged `to` is reported at `to`,
+    // where serde buffered the enum's content.
+    const cases: [string, string][] = [
+      ['{"content":5,"to":{"type":"user","user_id":1.5}}', "content"],
+      ['{"to":{"type":"user","user_id":1.5},"content":5}', "to"],
+    ];
+    for (const [body, first] of cases) {
+      expect(await post(path, body)).toEqual(REJECTED);
+      expect(firstError(body, ChatSend)).toEqual({ kind: "data", path: first });
+    }
   });
 
   test("chat_send_takes_a_null_or_missing_topic", async () => {

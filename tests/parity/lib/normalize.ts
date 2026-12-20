@@ -3,7 +3,7 @@
 // OpenAPI and MCP normalize a whole JSON string equal to the server's version as "<version>".
 // No other value is normalized. Any other version-like value in an answer is a difference.
 // See golden/NORMALIZE.md.
-// CLI uses the six rules below, in order, from golden/cli/README.md under "Normalization".
+// CLI uses the seven rules below, in order, from golden/cli/README.md under "Normalization".
 
 export interface NormalizeContext {
   /** Versions that become <version>: 0.2.5 and the version of the binary or server under test. */
@@ -14,6 +14,8 @@ export interface NormalizeContext {
   server: [string, string][];
   /** live-call-- cases: facts about the server's environment. */
   liveCall?: { database?: string };
+  /** Cases that use fixtures (golden/cli/fixtures.json): each captured value and its `<fixture:NAME>`, the longest first. */
+  fixtures?: [string, string][];
 }
 
 export function emptyContext(): NormalizeContext {
@@ -77,6 +79,14 @@ export const RULES: Rule[] = [
       if (db !== undefined && db !== "") text = text.replace(new RegExp(`(?<![A-Za-z0-9_])${escapeRegExp(db)}(?![A-Za-z0-9_])`, "g"), "<database>");
       text = text.replace(PG_VERSION, "PostgreSQL <pg_version>");
       return text.replace(IPV4, (all, a: string, b: string, c: string) => (keptAddress(Number(a), Number(b), Number(c)) ? all : "<ip>"));
+    },
+  },
+  {
+    name: "fixtures",
+    description: "Cases that use fixtures (golden/cli/fixtures.json): each value a fixture captured → <fixture:NAME>.",
+    apply(text, ctx) {
+      for (const [value, placeholder] of ctx.fixtures ?? []) if (value.length > 0) text = text.replaceAll(value, placeholder);
+      return text;
     },
   },
   {

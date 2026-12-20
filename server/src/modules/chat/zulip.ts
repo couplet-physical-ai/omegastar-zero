@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 
-import { type AppState, logger, MultipartForm, MultipartPart, OmzError, parseJson, readValue } from "../../core/index.ts";
+import { type AppState, logger, MultipartForm, MultipartPart, OmzError, parseJsonBytes } from "../../core/index.ts";
 import {
   type RequestBuilder,
   authenticatedRequest,
@@ -160,24 +160,11 @@ export async function responseValue(response: Response): Promise<[number, JsonVa
   let value: JsonValue;
   try {
     // `serde_json::from_slice::<Value>`: sorted keys, exact integers, `F64` for `1.0`, serde's rejections.
-    value = jsonFromSlice(bytes);
+    value = parseJsonBytes(bytes);
   } catch (error) {
     throw OmzError.json(error);
   }
   return [status, value];
-}
-
-const strictUtf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-
-/** `serde_json::from_slice::<Value>`: text that is UTF-8 takes core's `parseJson`, any other bytes its byte reader. */
-export function jsonFromSlice(bytes: Uint8Array): unknown {
-  let text: string;
-  try {
-    text = strictUtf8.decode(bytes);
-  } catch {
-    return readValue(bytes);
-  }
-  return parseJson(text);
 }
 
 export async function jsonResponse(response: Response): Promise<[number, JsonValue]> {

@@ -37,7 +37,7 @@ export function Labels({ page }: { page: Page }) {
     setError(null);
     void removeLabel(page.id, name).catch(fail(`remove “${name}”`));
   };
-  // A page read without `labels` showed a blank Info panel: no labels to show then, and adding one still works.
+  // GET /pages/{id} carries `labels` since 0.3.0; older servers leave it out, so none show until one is added here.
   const labels = page.labels ?? [];
   return (
     <div className="dx-labels-box">

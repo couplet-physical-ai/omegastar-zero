@@ -78,4 +78,21 @@ describe("crypto", () => {
       await temp.drop();
     }
   });
+
+  test("a concurrent first use stores one key, and every secret opens with it", async () => {
+    const temp = await TempDb.create();
+    if (temp === null) return;
+    const state = testState([]);
+    await state.attachDb(await temp.connect());
+    try {
+      const stored = await Promise.all(Array.from({ length: 12 }, (_, i) => encryptSecret(state, `token-${i}`)));
+      const rows = await state.db().sql.unsafe("SELECT value FROM omz.settings WHERE key = $1", [KEY_SETTING]);
+      expect(rows.length).toBe(1);
+      const key = decodeUrlSafeNoPad(rows[0]?.["value"] as string) ?? new Uint8Array();
+      expect(stored.map((s) => decryptWithKey(key, s))).toEqual(Array.from({ length: 12 }, (_, i) => `token-${i}`));
+    } finally {
+      await state.db().close();
+      await temp.drop();
+    }
+  });
 });

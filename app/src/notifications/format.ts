@@ -1,21 +1,14 @@
+import { formatAgo } from "../modules/erp/format";
 import type { IconName } from "../ui";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 const DAY = 24 * HOUR;
 
-/** A compact age: "now", "5m", "3h" today, the time of day for yesterday (its group says which day), then a short date. */
+/** When a notification arrived, in the words every module uses: "just now", "5 min ago", "3 h ago", "yesterday", then a date. */
 export function timeAgo(value: string, now: Date = new Date()): string {
-  const then = new Date(value);
-  if (Number.isNaN(then.getTime())) return "";
-  const age = now.getTime() - then.getTime();
-  if (age < MINUTE) return "now";
-  if (age < HOUR) return `${Math.floor(age / MINUTE)}m`;
-  const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-  if (then.getTime() >= startOfToday) return `${Math.floor(age / HOUR)}h`;
-  if (then.getTime() >= startOfToday - DAY) return then.toLocaleTimeString(undefined, { hour: "numeric", minute: "2-digit" });
-  const sameYear = then.getFullYear() === now.getFullYear();
-  return then.toLocaleDateString(undefined, sameYear ? { month: "short", day: "numeric" } : { year: "numeric", month: "short", day: "numeric" });
+  if (Number.isNaN(new Date(value).getTime())) return "";
+  return formatAgo(value, undefined, now);
 }
 
 export type DayGroup = "Today" | "Yesterday" | "Earlier";
@@ -56,4 +49,11 @@ export function shownSubtitle(item: { subtitle?: string | null; body?: string | 
   const subtitle = item.subtitle?.trim() ?? "";
   if (subtitle === "" || subtitle === (item.body ?? "").trim()) return null;
   return item.subtitle ?? null;
+}
+
+/** The body a row shows: none when the title already names it (`Ada shared Plan with you` over `Plan`). */
+export function shownBody(item: { title: string; body?: string | null }): string | null {
+  const body = item.body?.trim() ?? "";
+  if (body === "" || item.title.includes(body)) return null;
+  return item.body ?? null;
 }

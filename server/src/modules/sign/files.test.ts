@@ -10,6 +10,7 @@ import { Hono } from "hono";
 import { type OmzEnv, onError } from "../../core/index.ts";
 import { TempDb, testState } from "../../core/testing.ts";
 import sign17000 from "./migrations/17000_sign.sql" with { type: "text" };
+import sign17001 from "./migrations/17001_sign_nda.sql" with { type: "text" };
 
 import type { Disposition } from "./files.ts";
 
@@ -46,6 +47,7 @@ describe("files", () => {
       const sql = state.db().sql;
       await sql.unsafe("CREATE TABLE omz.people (id uuid PRIMARY KEY, name text NOT NULL, email text NOT NULL)");
       await sql.unsafe(sign17000);
+      await sql.unsafe(sign17001);
       const owner = "0193b6f0-0000-7000-8000-000000000001";
       await sql.unsafe("INSERT INTO omz.people (id, name, email) VALUES ($1, 'Ada', 'ada@example.com')", [owner]);
       const pdf = Buffer.from("%PDF-1.7 signed");

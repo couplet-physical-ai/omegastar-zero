@@ -1,7 +1,7 @@
 import { Button, Checkbox, cx, fieldAria, FieldGroup, type FieldBinding, useCreateEntry } from "../../ui";
 import { roleCreator } from "./creators";
 import { listValue } from "./fields";
-import type { AccessRole } from "./state";
+import { roleTitle, type AccessRole } from "./state";
 
 interface RolesFieldProps {
   name?: string;
@@ -37,7 +37,7 @@ function RoleOptions({ field, roles, inline, onRoleCreated }: { field: FieldBind
       {shown.map((role, index) => (
         <Checkbox
           key={role}
-          label={role}
+          label={roleTitle(role)}
           checked={value.includes(role)}
           onChange={(checked) => toggle(role, checked)}
           {...(index === 0 ? { id: field.id, ...fieldAria(field) } : {})}

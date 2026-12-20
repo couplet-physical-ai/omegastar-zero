@@ -37,7 +37,7 @@ import { serverUrl } from "./database.ts";
 import * as engines from "./engines.ts";
 import type { Engine, EngineDatabase, OwnBackup } from "./engines.ts";
 import { parseSlice } from "./http.ts";
-import { startProcess } from "./install.ts";
+import { exclusive, startIfOn } from "./install.ts";
 import { stop as runtimeStop } from "./runtime.ts";
 import * as store from "./store.ts";
 import type { Row } from "./store.ts";
@@ -108,7 +108,8 @@ export async function restore(c: Context<OmzEnv>, state: AppState): Promise<Resp
     throw OmzError.badRequest("invalid_body", `send {"file": "<name services.backup answered>"}: ${parsed.error}`);
   }
   const wanted = parsed.value;
-  const restored = await finish(() => putBack(state, id, wanted.file));
+  // A restore stops and starts the module, so it waits for any other change of the module, as those wait for it.
+  const restored = await finish(() => exclusive(id, () => putBack(state, id, wanted.file)));
   return json(c, { id: restored.id, file: restored.file, finished_at: restored.finished_at });
 }
 
@@ -117,10 +118,10 @@ export async function backupsList(c: Context<OmzEnv>, state: AppState): Promise<
   const query = queryParams(c, LIST_QUERY);
   actorOf(c).require(ADMIN);
   const root = joinPath(state.config().dataDir, "backups");
-  const ids = query.module == null ? await moduleDirs(root) : [query.module];
+  const ids = query.module == null ? [...new Set([...(await moduleDirs(root)), ...(await elsewhere(state))])] : [query.module];
   const items: Backup[] = [];
   for (const id of ids.filter(isId)) {
-    items.push(...(await kept(root, id)));
+    items.push(...(await kept(await dirOf(state, id), id)));
   }
   items.sort((a, b) => {
     const at = compareInstants(b.created_at, a.created_at);
@@ -175,9 +176,8 @@ async function moduleDirs(root: string): Promise<string[]> {
   return ids;
 }
 
-/** The backups of `id` under `root`. */
-async function kept(root: string, id: string): Promise<Backup[]> {
-  const dir = joinPath(root, id);
+/** The backups of `id` in `dir`. */
+async function kept(dir: string, id: string): Promise<Backup[]> {
   let entries;
   try {
     entries = await readdir(dir, { encoding: "buffer" });
@@ -241,6 +241,24 @@ async function finish<T>(work: () => Promise<T>): Promise<T> {
   }
 }
 
+/** Where the backups of `id` go: `<data_dir>/backups/<id>`, or the directory an engine's own backup names. */
+async function dirOf(state: AppState, id: string): Promise<string> {
+  const engine = engines.find(id);
+  const own = engine === null ? null : engines.engineOwnBackup(engine);
+  const custom = own?.dir === undefined ? null : await own.dir(state);
+  return custom ?? backupDir(state.config().dataDir, id);
+}
+
+/** The engines whose backups go to a directory of their own. */
+async function elsewhere(state: AppState): Promise<string[]> {
+  const ids: string[] = [];
+  for (const engine of engines.all()) {
+    const own = engines.engineOwnBackup(engine);
+    if (own?.dir !== undefined && (await own.dir(state)) !== null) ids.push(engine.id());
+  }
+  return ids;
+}
+
 async function keeper(state: AppState, id: string): Promise<Keeper> {
   const engine = engines.find(id);
   const own = engine === null ? null : engines.engineOwnBackup(engine);
@@ -301,7 +319,7 @@ export function isBackupOf(id: string, file: string): boolean {
 
 async function create(state: AppState, id: string): Promise<Backup> {
   const keep = await keeper(state, id);
-  const dir = backupDir(state.config().dataDir, id);
+  const dir = await dirOf(state, id);
   try {
     await mkdir(dir, { recursive: true });
   } catch (error) {
@@ -342,7 +360,7 @@ export async function existing(state: AppState, id: string, file: string): Promi
   if (!isId(id) || !isBackupOf(id, file)) {
     throw OmzError.field("invalid_backup", "file", `${file} is not the name of a backup of ${id}`);
   }
-  const path = joinPath(backupDir(state.config().dataDir, id), file);
+  const path = joinPath(await dirOf(state, id), file);
   let exists: boolean;
   try {
     await stat(path);
@@ -383,9 +401,10 @@ async function stop(state: AppState, held: Holder): Promise<void> {
   else await runtimeStop(state, held.row.manifest, store.rowPort(held.row));
 }
 
+/** Starts what uses the data again: the engine, or a module that is on, whose status then follows its health. */
 async function start(state: AppState, held: Holder): Promise<void> {
   if (held.kind === "engine") await held.engine.start(state);
-  else await startProcess(state, held.row);
+  else await startIfOn(state, held.row);
 }
 
 /** `url` with only the parameters libpq knows: `sslmode`, not the pool's own settings. */

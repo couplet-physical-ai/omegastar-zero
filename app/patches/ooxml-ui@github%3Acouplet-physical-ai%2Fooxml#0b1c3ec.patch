@@ -1,0 +1,136 @@
+diff --git a/node_modules/ooxml-ui/.bun-tag-aff72625634b22ef b/.bun-tag-aff72625634b22ef
+new file mode 100644
+index 0000000000000000000000000000000000000000..e69de29bb2d1d6434b8b29ae775ad8c2e48c5391
+diff --git a/dist/xlsx.js b/dist/xlsx.js
+index f150a37d8c2a2018e05d23fa05482c3d897d5dc8..2751508e1fb4528e61b3374e76a5fd04b85c6440 100644
+--- a/dist/xlsx.js
++++ b/dist/xlsx.js
+@@ -2582,8 +2582,9 @@ function calculateOnPage(workbook, bounds) {
+ }
+ function createWorkbookOpener(factory, limits = DEFAULT_OPEN_LIMITS) {
+   let create = (typeof Worker > "u" ? void 0 : () => new Worker(new URL("./xlsx-open-worker.js", import.meta.url), { type: "module" })), pool = create && new WorkerPool(create), whole = { timeLimitMs: limits.calculateMs };
++  // KEEP (omz): `options.read` is a workbook read before; its calculation then starts with the read's time spent.
+   return async (bytes, options) => {
+-    let started = performance.now(), workbook = await readWorkbook(bytes, options);
++    let started = performance.now() - (options.read?.readMs ?? 0), workbook = options.read ? options.read.workbook : await readWorkbook(bytes, options);
+     if (options.deferCalculation || !needsCalculationOnOpen(workbook))
+       return { workbook, calculated: false, calculationStopped: false };
+     if (!pool) return calculateOnPage(workbook, whole);
+@@ -2626,21 +2627,38 @@ function showWorkbook(core, workbook, fileName, chrome, calculate = true, opened
+   let calculationStopped = core.setWorkbook(workbook, { calculate });
+   return core.openedEncrypted = openedEncrypted, core.fileName = fileName, chrome?.fileNameChanged(), chrome?.setSaveState("saved"), emit(core.host, "workbook-change", { workbook }), calculationStopped;
+ }
++// KEEP (omz): ends the current task so the browser handles input and paints before the next stage.
++function yieldToBrowser() {
++  let scheduler2 = globalThis.scheduler;
++  if (typeof scheduler2?.yield === "function") return scheduler2.yield();
++  // KEEP (omz): a timer task, as WebKit may run a posted message before input and due timers.
++  return new Promise((resolve) => setTimeout(resolve, 0));
++}
++// KEEP (omz): the first task after the next paint. A hidden page paints no frame, so a short timer stands in for it.
++function yieldAfterPaint(view) {
++  return new Promise((resolve) => {
++    let done = false, go = () => {
++      done || (done = true, clearTimeout(timer), resolve());
++    }, timer = setTimeout(go, 100);
++    typeof view?.requestAnimationFrame === "function" && view.requestAnimationFrame(go);
++  }).then(yieldToBrowser);
++}
+ async function loadInto(core, bytes, fileName, chrome, cloud, restored, replace) {
+   let restoring = !!restored, generation = ++core.loadGeneration, limits = core.limits && { ...core.limits }, protectOriginal = restoring && (requiresExcelSave(core) || requiresSignatureCopy(core) || requiresMacroCopy(core.workbook) || requiresConversionCopy(core.workbook)), recoveryAllowed = false, loaded, csv = csvImportOptions();
+   core.loading = true, core.requestRender();
+   try {
+     core.webfonts.prefetch(bytes);
+-    let password, workbook, calculationStopped = !1, deferCalculation = core.imageProvider !== void 0;
++    // KEEP (omz): an open shows the saved values first; the calculation on open runs after that paint.
++    let password, workbook, calculationStopped = !1, deferCalculation = core.imageProvider !== void 0, calculateAfter = !replace && !deferCalculation, readStarted = performance.now(), readMs = 0;
+     for (; ; )
+       try {
+-        ({ workbook, calculationStopped } = await openWorkbook(bytes, {
+-          deferCalculation,
++        readStarted = performance.now(), ({ workbook, calculationStopped } = await openWorkbook(bytes, {
++          deferCalculation: deferCalculation || calculateAfter,
+           csv,
+           ...limits === void 0 ? {} : { limits },
+           ...fileName ? { fileName } : {},
+           ...password === void 0 ? {} : { password }
+-        }));
++        })), readMs = performance.now() - readStarted;
+         break;
+       } catch (error) {
+         if (generation !== core.loadGeneration) return;
+@@ -2654,6 +2672,8 @@ async function loadInto(core, bytes, fileName, chrome, cloud, restored, replace)
+       hostFontsSettled(core.hostFonts),
+       prepareChartPainter(workbook)
+     ]), generation !== core.loadGeneration)) return;
++    // KEEP (omz): the read and the first paint run in tasks of their own.
++    if (!replace && (await yieldToBrowser(), generation !== core.loadGeneration)) return;
+     let stoppedOnPage = replace ? replace(workbook, deferCalculation) : showWorkbook(
+       core,
+       workbook,
+@@ -2666,6 +2686,23 @@ async function loadInto(core, bytes, fileName, chrome, cloud, restored, replace)
+       let snapshot = Uint8Array.from(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes));
+       core.vba.document({ basic: "spreadsheet", bytes: () => snapshot });
+     }
++    // KEEP (omz): the calculation on open, in tasks after the first paint, as the opener would have run it.
++    // `load` resolves once it ended; the grid then shows the calculated values.
++    // An edit made before it ran is calculated with the whole workbook, as a deferred calculation is.
++    if (calculateAfter && core.workbook === workbook && needsCalculationOnOpen(workbook)) {
++      if (await yieldAfterPaint(core.host.ownerDocument?.defaultView), generation !== core.loadGeneration || core.workbook !== workbook) return;
++      let shownSession = core.session;
++      if (core.dirty.dirty && shownSession) shownSession.calculateNow({ full: true });
++      else ({ calculationStopped } = await openWorkbook(bytes, {
++        csv,
++        read: { workbook, readMs },
++        ...limits === void 0 ? {} : { limits },
++        ...fileName ? { fileName } : {},
++        ...password === void 0 ? {} : { password }
++      }));
++      if (generation !== core.loadGeneration) return;
++      core.workbook === workbook && core.session === shownSession && core.notifyModel({ kind: "calculation" });
++    }
+     if ((calculationStopped || stoppedOnPage) && core.shell?.toast(
+       core.ctx.t(
+         "Formulas were not all recalculated on open because it took too long or needed too much memory. Some values shown are the saved ones; press F9 to recalculate."
+@@ -16675,7 +16712,7 @@ var GridView = class {
+       { passive: true }
+     ), this.#offAudit = onAuditChange(ctx, () => {
+       this.#errorCells = void 0, this.#errorWindow = void 0, this.#dataVersion++, this.schedule();
+-    }), this.rebuild();
++    }), this.rebuild(!!this.workbook());
+   }
+   workbook() {
+     return this.ctx.workbook();
+@@ -16702,13 +16739,15 @@ var GridView = class {
+     this.#zoomOverride.set(sheet, value), this.rebuild();
+   }
+   /** Recreates metrics (structure, sizes, zoom or sheet changed) and repaints. */
+-  rebuild() {
++  // KEEP (omz): the mount skips the first paint while no workbook is loaded, as the empty view covers the grid.
++  // The workbook's load paints it.
++  rebuild(paint = true) {
+     let sheet = this.sheet(), same = sheet === this.#sheetRef;
+     if (!same) {
+       this.#sheetRef = sheet;
+       for (let q of QUADRANTS) this.quads[q].cells.clear();
+     }
+-    this.metrics = createGridMetrics(sheet ?? EMPTY_SHEET, { zoom: this.zoom() }), this.extentRow = same ? Math.max(this.metrics.lastRow, this.extentRow) : this.metrics.lastRow, this.extentCol = same ? Math.max(this.metrics.lastCol, this.extentCol) : this.metrics.lastCol, this.clearViews(), this.#layout(), this.paint();
++    this.metrics = createGridMetrics(sheet ?? EMPTY_SHEET, { zoom: this.zoom() }), this.extentRow = same ? Math.max(this.metrics.lastRow, this.extentRow) : this.metrics.lastRow, this.extentCol = same ? Math.max(this.metrics.lastCol, this.extentCol) : this.metrics.lastCol, this.clearViews(), this.#layout(), paint ? this.paint() : this.geometry = this.#geometry();
+   }
+   /** Drops cached cell views (after any model change) and schedules a repaint. */
+   invalidate() {
+@@ -20214,9 +20253,13 @@ function buildShell(core) {
+     pivotPane.element
+   );
+   let chartPanes = registerChartPanes(ctx, workspace, smartArt.element), vbaNotices = el2(doc, "div");
++  // KEEP (omz): a hidden ribbon joins the frame a task after the connect, so its first render is a task of its own.
++  // Its place holds an element that shows nothing, as the hidden ribbon does.
++  let ribbonPlace = core.showToolbar ? ribbon.element : el2(doc, "div");
++  ribbonPlace !== ribbon.element && (ribbonPlace.style.display = "none", yieldToBrowser().then(() => ribbonPlace.replaceWith(ribbon.element)));
+   core.vbaNotices = vbaNotices, frame.append(
+     titleBar.element,
+-    ribbon.element,
++    ribbonPlace,
+     titleBar.quickAccessRow,
+     statusBar.signatureNotice,
+     vbaNotices,

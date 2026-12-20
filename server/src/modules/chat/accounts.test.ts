@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { OmzError } from "../../core/index.ts";
 import { K3s } from "../../lib/runtime/index.ts";
-import { ChatRole, OUTPUT_TAIL, createRootRealm, shellQuote, zulipExec, zulipRole } from "./accounts.ts";
+import { ChatRole, OUTPUT_TAIL, UPDATES_CHANNEL, createRootRealm, shellQuote, zulipExec, zulipRole } from "./accounts.ts";
 
 function cluster(program: string): K3s {
   return new K3s({
@@ -55,12 +55,17 @@ describe("accounts", () => {
     await createRootRealm(runtime, "owner@example.test", "Mock Realm", "owner-password");
 
     const commands = readFileSync(log, "utf8").split("\n").filter((line) => line !== "");
-    expect(commands.length).toBe(4);
+    expect(commands.length).toBe(5);
     expect(commands[0]).toContain(" -i deployment/omz-chat -c zulip -- sh -c");
     expect(commands[1]).toContain("create_realm --string-id '' --password-file");
     expect(commands[1]).toContain("'Mock Realm' 'owner@example.test' 'Chat service'");
     expect(commands[2]).toContain("rm -f /tmp/omz-chat-owner-password");
     expect(commands[3]).toContain("change_user_role -r '' 'owner@example.test' can_create_users");
+    // A new realm's "Zulip" channel is renamed; the command is argv, the owner a Python string literal.
+    expect(commands[4]).toContain("runuser -u zulip -- env -C /home/zulip/deployments/current ./manage.py shell -c");
+    expect(commands[4]).toContain(`name='Zulip'`);
+    expect(commands[4]).toContain(`delivery_email="owner@example.test"`);
+    expect(commands[4]).toContain(`do_rename_stream(stream, "${UPDATES_CHANNEL}", owner)`);
     expect(readFileSync(passwordFile, "utf8")).toBe("owner-password");
     rmSync(directory, { recursive: true });
   });

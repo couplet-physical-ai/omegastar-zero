@@ -13,8 +13,29 @@
 }
 
 .content:has(> .docs-app) {
+  display: flex;
+  flex-direction: column;
   padding: 0;
   overflow: hidden;
+}
+
+/* the shared page header over the column and the view, on the views that list things; Docs gives up the page's
+   padding for its columns */
+.content:has(> .docs-app) > .ui-page-header {
+  position: static;
+  flex: none;
+  margin: 0;
+}
+
+.content > .docs-app {
+  flex: 1 1 0;
+}
+
+/* with the column beside the view, a bar with no breadcrumb to show takes no room under the header */
+@media (min-width: 761px) {
+  .ui-page-header + .docs-app .docs-app__bar:not(:has(.docs-trail)) {
+    display: none;
+  }
 }
 
 .docs-app {
@@ -467,3 +488,74 @@
 .h-menu-label { flex: 1; min-width: 0; overflow-wrap: break-word; }
 .h-menu-hint { flex: none; color: var(--ink-2); font-size: var(--fs-xs); font-weight: 400; }
 .h-menu-sep { height: 1px; margin: 4px 2px; background: var(--line); }
+
+/* ---- phones and the narrow column ---- */
+/* The column opened over the view: the view behind it dims, and a tap on it closes the column. */
+.docs-app__scrim { display: none; }
+@media (max-width: 760px) {
+  .docs-app[data-side="open"] .docs-app__scrim {
+    position: absolute; inset: 0; z-index: 29; display: block; background: var(--overlay);
+    animation: docs-fade-in var(--dur) var(--ease);
+  }
+}
+@keyframes docs-fade-in { from { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .docs-app[data-side="open"] .docs-app__scrim { animation: none; } }
+
+/* A submenu's way back on a phone, where it opens over its parent. */
+.menu-back { display: none; }
+.menu-scrim, .h-menu-scrim { display: none; }
+
+/* Phones: 44px targets.
+   Menus open as sheets from the bottom edge, over a dimmed page, and above an on-screen keyboard (mobile/viewport.ts).
+   Dialogs keep a small margin and reachable buttons. */
+@media (max-width: 640px) {
+  .content:has(> .docs-app) > .ui-page-header {
+    padding: calc(var(--s-4) + var(--s-1)) calc(var(--content-px) + env(safe-area-inset-right)) var(--s-3) calc(var(--content-px) + env(safe-area-inset-left));
+  }
+  .docs-app__bar { min-height: 48px; padding: 2px var(--s-3) 2px var(--s-2); }
+  .docs-app .docs-app__sidetoggle { width: 44px; height: 44px; }
+  .docs-trail { row-gap: 0; }
+  .docs-trail a, .docs-trail span { display: inline-flex; align-items: center; min-height: 44px; padding: 0 4px; max-width: 22ch; }
+  .docs-app__side .tab { height: 44px; }
+  .docs-app__side .side-label { min-height: 40px; }
+  .side-icon-btn { width: 44px; height: 44px; }
+  .side-icon-btn.docs-sec-add { width: 44px; height: 40px; margin: 0; }
+
+  .btn { height: 44px; padding: 0 14px; }
+  .btn.icon { width: 44px; padding: 0; }
+  :is(input, select).field, input.osui-input { height: 44px; }
+  .h-seg-btn { height: 36px; }
+
+  .menu, .h-menu-list {
+    left: 0 !important; right: 0; top: auto !important; bottom: 0;
+    width: auto; min-width: 0; max-width: none; max-height: min(75dvh, calc(100dvh - 56px)) !important;
+    overflow-y: auto; overscroll-behavior: contain;
+    padding: 8px 8px calc(8px + env(safe-area-inset-bottom));
+    border-radius: var(--r-xl) var(--r-xl) 0 0;
+    transform-origin: bottom center; animation: docs-sheet-in var(--dur) var(--ease);
+  }
+  html[data-keyboard="open"] :is(.menu, .h-menu-list) {
+    bottom: calc(100% - var(--vv-top, 0px) - var(--vv-height, 100%));
+    max-height: calc(var(--vv-height, 100dvh) - 24px) !important;
+  }
+  .menu-scrim, .h-menu-scrim { display: block; position: fixed; inset: 0; z-index: 59; background: var(--overlay); animation: docs-fade-in var(--dur) var(--ease); }
+  .h-menu-scrim { z-index: 959; }
+  .menu-item, .h-menu-item { min-height: 44px; font-size: var(--fs-md); }
+  .menu-item { height: auto; padding: 0 12px; }
+  .menu-label { padding: 10px 12px 4px; }
+  .menu-back {
+    display: flex; align-items: center; gap: 9px; width: 100%; min-height: 44px; padding: 0 12px; border: 0;
+    border-radius: var(--r-sm); background: transparent; color: var(--ink-2); font-size: var(--fs-md); text-align: left;
+  }
+  .menu-back:hover { background: var(--hover); color: var(--ink); }
+
+  .osui-scrim-dialog { padding: var(--s-3); }
+  .osui-dialog { max-height: 100%; }
+  .osui-drawer { width: 100vw; border-radius: 0; }
+  .osui-modal-head { min-height: 56px; }
+  .osui-modal-head .ui-btn--icon { width: 44px; height: 44px; }
+  .osui-modal-foot { flex-wrap: wrap; padding-bottom: calc(var(--s-3) + env(safe-area-inset-bottom)); }
+  .osui-modal-foot .ui-btn { min-height: 44px; }
+}
+@keyframes docs-sheet-in { from { transform: translateY(16px); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .menu, .h-menu-list, .menu-scrim, .h-menu-scrim { animation: none; } }

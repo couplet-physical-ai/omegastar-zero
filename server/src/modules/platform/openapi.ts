@@ -473,7 +473,11 @@ model("ManifestRemote", ManifestRemoteSchema, {
 });
 
 model("ContributedSpace", ContributedSpaceSchema, {
-  fields: { home: "A page id of the same plugin." },
+  fields: {
+    home: "A page id of the same plugin.",
+    group:
+      "`true` shows the space as its own collapsible group in the sidebar, `false` as a titled list under More.\nAbsent, the spaces of a service module's plugin (`service.<id>`) are groups.",
+  },
 });
 
 model("ContributedPage", ContributedPageSchema, {

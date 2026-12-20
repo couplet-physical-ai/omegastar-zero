@@ -147,6 +147,16 @@ describe("PushRuntime", () => {
     expect(bridge.completed).toEqual(["1", "2", "3"]);
   });
 
+  it("reloads the inbox after actions taken while the app was away, and not when there were none", async () => {
+    const { bridge, runtime, refreshed } = setup();
+    await runtime.start();
+    expect(refreshed()).toBe(0);
+    bridge.pending = [reply("4", "from the lock screen")];
+    bridge.fire("action");
+    await runtime.drain();
+    expect(refreshed()).toBe(1);
+  });
+
   it("follows the newest app link and reloads the inbox when a notification arrives", async () => {
     const { bridge, log, runtime, refreshed } = setup();
     bridge.opened = ["/people", "/chat/dm/7"];

@@ -1,14 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { UpdateError } from "./errors.ts";
 import {
   describeText,
+  LISTEN_STORE_FILE,
   LISTEN_STORE_MARK,
   listenDropIn,
   listenDropInFile,
+  markListenStore,
+  ownReleaseDir,
   loadListenStore,
   runCommand,
   unitBusy,
@@ -16,6 +19,11 @@ import {
   updateUnit,
   updateUnitFile,
 } from "./systemd.ts";
+
+/// What the drop-in's check decides for the release directory `release`.
+function check(release: string): string {
+  return Bun.spawnSync(["sh", "-c", `test -e ${join(release, LISTEN_STORE_FILE)} && echo keep || echo drop`]).stdout.toString().trim();
+}
 
 describe("systemd", () => {
   test("the unit comes from the cgroup", () => {
@@ -227,12 +235,35 @@ describe("listening socket store", () => {
     );
     expect(text).toContain("[Service]\nFileDescriptorStoreMax=64\nFileDescriptorStorePreserve=restart\nNotifyAccess=all\n");
     expect(text).toContain(
-      `ExecStartPre=+/bin/sh -c 'grep -qaF ${LISTEN_STORE_MARK} /usr/local/lib/omegastar-zero/current/omzero || ` +
+      "ExecStartPre=+/bin/sh -c 'test -e /usr/local/lib/omegastar-zero/current/omz-listen-store || " +
         "systemd-notify FDSTOREREMOVE=1 FDNAME=omz-listen || true'\n",
     );
   });
 
-  test("the drop-in's text carries the mark, so every release that writes it has the mark in its executable", () => {
-    expect(listenDropInFile("/x/omzero")).toContain(LISTEN_STORE_MARK);
+  test("the drop-in's check is one stat of the mark file, which a release writes once into its own directory", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "omz-mark-"));
+    try {
+      expect([markListenStore(dir), markListenStore(dir)]).toEqual([true, false]);
+      expect(readFileSync(join(dir, LISTEN_STORE_FILE), "utf8")).toBe(`${LISTEN_STORE_MARK}\n`);
+      // The drop-in's own command, run by a shell: kept with the mark, dropped without it.
+      const bare = join(dir, "v025");
+      mkdirSync(bare);
+      expect([check(dir), check(bare)]).toEqual(["keep", "drop"]);
+      // Only an `omzero` inside the layout's directories is marked, found through links as `current` is.
+      const versions = join(dir, "versions");
+      const release = join(versions, "0.3.0-1a2b3c4d");
+      mkdirSync(release, { recursive: true });
+      writeFileSync(join(release, "omzero"), "");
+      symlinkSync(release, join(dir, "current"));
+      writeFileSync(join(bare, "omzero"), "");
+      expect([
+        ownReleaseDir([versions], join(dir, "current", "omzero")),
+        ownReleaseDir([versions], join(bare, "omzero")),
+        ownReleaseDir([join(dir, "missing")], join(release, "omzero")),
+        ownReleaseDir([dir], process.execPath),
+      ]).toEqual([release, undefined, undefined, undefined]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

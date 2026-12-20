@@ -16,7 +16,7 @@ import { treeKey, type KeyTarget } from "./keys";
 import { canEditSpace, findByPrefix, parentOf, placeOf, shifted, titleOf } from "./model";
 import { onNewPage } from "./newPage";
 import { NoticeRow, ShareFor, type Notice } from "./Notice";
-import { cancelWarm, warmSoon } from "./prefetch";
+import { cancelWarm, warmOnPress, warmSoon } from "./prefetch";
 import { rowMenu } from "./rowMenu";
 import { TreeRow, type RowCtx } from "./TreeRow";
 import { useDrag } from "./useDrag";
@@ -159,7 +159,7 @@ function Tree(p: TreeProps) {
       toggle: (id) => live.current.exp.toggle(id),
       add: (id) => live.current.writes.create(id),
       menu: (id, x, y) => (setFocusId(id), setMenu({ id, x, y })),
-      down: (id, e) => live.current.dnd.onPointerDown(id, e),
+      down: (id, e) => (warmOnPress(id, e.pointerType), live.current.dnd.onPointerDown(id, e)),
       hover: (id, on) => (on ? warmSoon(id) : cancelWarm(id)),
       commit: (id, title, fresh, refocus) => void live.current.writes.commit(id, title, fresh, refocus),
     }),

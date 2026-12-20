@@ -9,6 +9,8 @@ There are four ways to add to Omegastar Zero. Pick the lightest one that does th
 | [Server module](server.md) | A TypeScript module and an app page | In the server, built in | Logic the generated API cannot express: calls to other systems, background work, custom storage. |
 | [Service module](service.md) | A program in any language, with a manifest | Next to the server, as a container or a binary it supervises | An app you already have, or one with its own stack: it keeps its code and tables and takes sign-in, people, permissions, MCP, the CLI and notifications from the server. |
 
+A server module reaches people through notifications, mention search and chat: see [Notifications, mentions and chat](collab.md).
+
 They combine well. A common shape is a config API for the data and a plugin for the screen; the [Tasks board example](https://github.com/couplet-physical-ai/omegastar-zero/tree/main/examples/tasks-board) is exactly that.
 
 ## Agents get it for free
@@ -28,13 +30,18 @@ The MCP server makes each operation a tool and the CLI makes each one a command,
 ```sh
 node packages/create-module/bin/create-module.mjs inventory --kind server
 node packages/create-module/bin/create-module.mjs board --kind plugin
+node packages/create-module/bin/create-module.mjs notes --kind service
 node packages/create-module/bin/create-module.mjs assets --kind config
 ```
 
-It is also attached to each release, so plugins and config APIs need no checkout:
+Server modules and service modules need the checkout: a server module goes into it, and a service module starts from its example and its SDK.
+
+The scaffolder is also attached to each release, so plugins and config APIs need no checkout:
 
 ```sh
 npx -y https://github.com/couplet-physical-ai/omegastar-zero/releases/latest/download/omegastar-zero-create-module.tgz board --kind plugin
 ```
 
 `bun` runs it the same way as `node`. `create-module --help` lists every option.
+
+Links in these pages to `examples/`, `contract/` and other files outside `docs/` point at GitHub. In a checkout the same files sit at the repository root.

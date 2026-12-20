@@ -5,7 +5,7 @@ import { join } from "node:path";
 
 import { Part, operations } from "../modules/mcp/index.ts";
 import type { ApiRequest } from "../modules/mcp/index.ts";
-import { build, cacheDir, cacheFile, data, find, parse, raw, usageOf } from "./dynamic.ts";
+import { build, cacheDir, cacheFile, data, doneLine, find, listing, moduleHelp, parse, raw, unknownCommand, usageOf } from "./dynamic.ts";
 import type { Parsed } from "./dynamic.ts";
 import { UsageError } from "./errors.ts";
 import { JsonError, parseJson } from "./json.ts";
@@ -224,13 +224,139 @@ describe("dynamic", () => {
       },
     });
     expect(usageOf(ops[1]!)).toBe(
-      "x rooms move <id>\n  Move a room\n  POST /api/v1/x/rooms/{id}/moves\n  " +
-        "--floor <integer> (required)  Target floor\n  --note <string>\n  " +
-        "--data <json or @file> (required)  the request body",
+      [
+        "Usage: omzero x rooms move [options] <id>",
+        "",
+        "Move a room",
+        "POST /api/v1/x/rooms/{id}/moves",
+        "",
+        "Options:",
+        "  --floor <integer>       Required. Target floor.",
+        "  --note <string>",
+        "  --data <json or @file>  Required. The request body as JSON text or @file.",
+      ].join("\n"),
     );
     expect(usageOf(ops[0]!)).toBe(
-      "x rooms list\n  List rooms\n  GET /api/v1/x/rooms\n  --data <json or @file>  the request body",
+      [
+        "Usage: omzero x rooms list [options]",
+        "",
+        "List rooms",
+        "GET /api/v1/x/rooms",
+        "",
+        "Options:",
+        "  --data <json or @file>  The request body as JSON text or @file",
+      ].join("\n"),
     );
+  });
+
+  test("usage explains the operation from its OpenAPI, body fields and an example included", () => {
+    const [op] = operations({
+      paths: {
+        "/api/v1/x/rooms/{id}/moves": {
+          post: {
+            operationId: "x.rooms.move",
+            summary: "Move a room",
+            description:
+              "Moves the room to another floor of the same building. Its bookings move with it, and the old floor keeps its number.",
+            parameters: [
+              { name: "id", in: "path", required: true, description: "The room's id", schema: { type: "string", format: "uuid" } },
+              { name: "floor", in: "query", required: true, description: "Target floor", schema: { type: "integer" } },
+              { name: "when", in: "query", schema: { type: ["string", "null"], enum: ["now", "tonight", null], description: "When it moves" } },
+              { name: "by", in: "query", schema: { type: "string", format: "date" } },
+            ],
+            requestBody: {
+              required: true,
+              content: {
+                "application/json": {
+                  schema: {
+                    type: "object",
+                    required: ["name", "kind", "seats", "site"],
+                    properties: {
+                      kind: { type: "string", enum: ["office", "meeting"], description: "What it is for" },
+                      name: { type: "string", description: "Required, not blank." },
+                      owner: { type: "object", properties: { id: { type: "string" } }, description: "Who books it" },
+                      seats: { oneOf: [{ type: "integer", minimum: 1 }, { type: "null" }] },
+                      site: { type: ["string", "null"], format: "uuid" },
+                      tags: { type: "array", items: { type: "string", enum: ["quiet", "view"] } },
+                    },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    // Every line fits in 80 columns, and the example breaks between fields inside its quotes.
+    expect(usageOf(op!)).toBe(
+      [
+        "Usage: omzero x rooms move [options] <id>",
+        "",
+        "Move a room",
+        "POST /api/v1/x/rooms/{id}/moves",
+        "",
+        "Moves the room to another floor of the same building. Its bookings move with it,",
+        "and the old floor keeps its number.",
+        "",
+        "Arguments:",
+        "  id  The room's id",
+        "",
+        "Options:",
+        "  --floor <integer>       Required. Target floor.",
+        "  --when <string>         When it moves. One of: now, tonight.",
+        "  --by <date>",
+        "  --data <json or @file>  Required. The request body as JSON text or @file.",
+        "",
+        "Body fields:",
+        "  name   string, required. Required, not blank.",
+        "  kind   string, required. What it is for. One of: office, meeting.",
+        "  seats  integer, required",
+        "  site   string (uuid), required",
+        "  owner  object. Who books it.",
+        "  tags   array of string. One of: quiet, view.",
+        "",
+        "Example:",
+        `  omzero x rooms move <id> --data '{"name": "…", "kind": "office", "seats": 1,`,
+        `    "site": "…"}'`,
+      ].join("\n"),
+    );
+    // The example is the JSON a shell passes on.
+    const example = usageOf(op!).split("--data '")[1]!.replace(/'$/, "");
+    expect(parseJson(example)).toEqual({ name: "…", kind: "office", seats: 1, site: "…" });
+  });
+
+  test("module help says what the module is, how to read a command's help, and lists its commands", () => {
+    const doc = {
+      tags: [{ name: "rooms", description: "Rooms and the moves between floors" }],
+      paths: {
+        "/api/v1/x/rooms": { get: { operationId: "x.rooms.list", tags: ["rooms"], summary: "List rooms" } },
+        "/api/v1/x/rooms/{id}/moves": {
+          post: { operationId: "x.rooms.move_to_another_building", tags: ["rooms"], summary: "Move a room" },
+        },
+        "/api/v1/x/desks": { get: { operationId: "x.desks.list", summary: "List desks" } },
+      },
+    };
+    const ops = operations(doc);
+    // A command longer than the usual column pushes the summaries right, two spaces after it.
+    expect(moduleHelp(doc, ops, args("x rooms"))).toBe(
+      [
+        "x rooms: Rooms and the moves between floors",
+        "Help for one command: omzero x rooms <command> --help",
+        "",
+        "  x rooms list                      List rooms",
+        "  x rooms move to another building  Move a room",
+      ].join("\n"),
+    );
+    expect(moduleHelp(doc, ops, args("x desks"))).toBe(
+      [
+        "x desks: commands generated from the server's API",
+        "Help for one command: omzero x desks <command> --help",
+        "",
+        "  x desks list                     List desks",
+      ].join("\n"),
+    );
+    expect(moduleHelp(doc, ops, args("nope"))).toBe("no such commands");
+    expect(moduleHelp(doc, ops, [])).toBe(listing(ops, ""));
   });
 
   test("command words to requests", () => {
@@ -277,6 +403,12 @@ describe("dynamic", () => {
     expect(error).toBeInstanceOf(UsageError);
     expect(error.message).toContain("takes no request body");
     expect(caught(() => data("{nope"))).toBeInstanceOf(UsageError);
+    // A missing body names the flag that carries it.
+    const create = parse(args("x tickets create"));
+    const [createOp, createUsed] = find(ops, create.words)!;
+    expect(caught(() => build(createOp, create.words.slice(createUsed), create.flags, undefined)).message).toBe(
+      "missing --data <json or @file>: this command needs a request body",
+    );
   });
 
   test("data reads files after at", () => {
@@ -345,8 +477,17 @@ describe("dynamic", () => {
     const ops = operations(spec());
     const [op] = find(ops, args("docs attachment-upload"))!;
     expect(usageOf(op)).toBe(
-      "docs attachment upload <id>\n  Upload a page attachment\n  POST /api/v1/docs/pages/{id}/attachments\n  " +
-        "--file file=@<path>  upload a file\n  --note <string>\n  --pinned <boolean>",
+      [
+        "Usage: omzero docs attachment upload [options] <id>",
+        "",
+        "Upload a page attachment",
+        "POST /api/v1/docs/pages/{id}/attachments",
+        "",
+        "Options:",
+        "  --file file=@<path>  A file to upload",
+        "  --note <string>",
+        "  --pinned <boolean>",
+      ].join("\n"),
     );
   });
 
@@ -487,3 +628,48 @@ const SERDE_CASES: [string, Verdict][] = [
   ["{\"a\":[{\"b\":}]}", "rejected"],
   ["1 2", "rejected"],
 ];
+
+describe("a delete says it worked", () => {
+  test("on a terminal, in human output, for an empty answer only", () => {
+    const ops = operations({
+      openapi: "3.1.0",
+      info: { title: "t", version: "1" },
+      paths: {
+        "/api/keys/{id}": {
+          delete: { operationId: "keys.delete", summary: "Delete one of your API keys.", parameters: [{ name: "id", in: "path", required: true, schema: { type: "string" } }], responses: { "204": { description: "" } } },
+          get: { operationId: "keys.get", summary: "Show a key", responses: { "200": { description: "" } } },
+        },
+      },
+    });
+    const del = ops.find((op) => op.method === "DELETE")!;
+    const show = ops.find((op) => op.method === "GET")!;
+    expect(doneLine(del, "Human", true, true)).toBe("Delete one of your API keys: done.");
+    expect(doneLine(del, "Human", true, false)).toBeUndefined();
+    expect(doneLine(del, "Json", true, true)).toBeUndefined();
+    expect(doneLine(del, "Human", false, true)).toBeUndefined();
+    expect(doneLine(show, "Human", true, true)).toBeUndefined();
+  });
+});
+
+describe("unknown commands", () => {
+  const ops = operations({
+    openapi: "3.1.0",
+    info: { title: "t", version: "1" },
+    paths: {
+      "/api/v1/people": { get: { operationId: "people.list", summary: "List people", responses: { "200": { description: "" } } } },
+      "/api/v1/crm/deals": { get: { operationId: "crm.deals_list", summary: "List deals", responses: { "200": { description: "" } } } },
+    },
+  });
+
+  test("a word that is no module lists the modules and the way to the built-in commands", () => {
+    expect(unknownCommand(ops, ["logout"])).toBe(
+      "unknown command `logout`: `logout` is neither a built-in command nor a module on this server.\n" +
+        "Modules: crm, people\n" +
+        "`omzero --help` lists the built-in commands, and `omzero <module> --help` a module's commands.",
+    );
+  });
+
+  test("a wrong command under a module lists that module's commands, as v0.2.5 did", () => {
+    expect(unknownCommand(ops, ["people", "lst"])).toStartWith("unknown command `people lst`. Commands:\n  people list");
+  });
+});

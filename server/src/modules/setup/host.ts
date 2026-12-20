@@ -1,6 +1,8 @@
 //! The addresses this server is reached at: its public IP, then its own interface addresses.
 
+import { readFileSync, writeFileSync } from "node:fs";
 import { isIPv6 } from "node:net";
+import { join } from "node:path";
 import { z } from "zod";
 import {
   dbg,
@@ -28,6 +30,39 @@ const INTERFACES_TIMEOUT_MS = 5_000;
 /// Interfaces of container and VM bridges and of the K3s pod network, which no client reaches the server through.
 const VIRTUAL_PREFIXES = ["cni", "flannel", "veth", "docker", "br-", "virbr", "lo"] as const;
 
+/// The file in the data directory that keeps the last public IP a lookup found.
+export const REMEMBERED_FILE = "public-ip";
+/// How long a start waits for the lookup when it knows the last public IP.
+/// A slower answer still updates the file for the next start.
+const KNOWN_WAIT_MS = 1_500;
+
+/// The last public IP a lookup found, kept across starts.
+export interface Remembered {
+  read(): IpAddr | undefined;
+  write(ip: IpAddr): void;
+}
+
+/// The last public IP, kept in `dataDir/public-ip` (0600). A missing or unreadable file knows nothing.
+export function rememberedIn(dataDir: string): Remembered {
+  const path = join(dataDir, REMEMBERED_FILE);
+  return {
+    read: () => {
+      try {
+        return parseIpAddr(readFileSync(path, "utf8").trim()) ?? undefined;
+      } catch {
+        return undefined;
+      }
+    },
+    write: (ip) => {
+      try {
+        writeFileSync(path, `${ip}\n`, { mode: 0o600 });
+      } catch (error) {
+        log.warn("cannot keep the public IP for the next start", { path, error: errorText(error) });
+      }
+    },
+  };
+}
+
 /// How the public IP is found.
 export type PublicIp = { kind: "Given"; ip: IpAddr } | { kind: "Lookup" } | { kind: "Skip" };
 
@@ -52,15 +87,21 @@ export const PublicIp = {
   },
 };
 
+/// What [`detect`] may use besides the network: the remembered public IP, and the lookup itself for the tests.
+export interface DetectWith {
+  remembered?: Remembered;
+  look?: () => Promise<IpAddr | undefined>;
+}
+
 /// Public IP first, then the interface addresses, without duplicates. Never empty: falls back to loopback.
-export async function detect(publicIp: PublicIp): Promise<IpAddr[]> {
+export async function detect(publicIp: PublicIp, using: DetectWith = {}): Promise<IpAddr[]> {
   let found: IpAddr | undefined;
   switch (publicIp.kind) {
     case "Given":
       found = publicIp.ip;
       break;
     case "Lookup":
-      found = await lookup();
+      found = await lookupKnowing(using.remembered, using.look ?? lookup);
       break;
     case "Skip":
       found = undefined;
@@ -83,6 +124,35 @@ export function merge(publicIp: IpAddr | undefined, interfaces: readonly IpAddr[
   }
   if (all.length === 0) all.push("127.0.0.1");
   return all;
+}
+
+/// The lookup, with what the last one found.
+/// With no remembered IP the start waits for the lookup, as before.
+/// With one, it waits at most [`KNOWN_WAIT_MS`] and uses the remembered IP when the lookup fails or is slow.
+/// A failed lookup then leaves the server's address as it was, never an interface address.
+/// A new answer is kept for the next start.
+async function lookupKnowing(
+  remembered: Remembered | undefined,
+  look: () => Promise<IpAddr | undefined>,
+): Promise<IpAddr | undefined> {
+  const known = remembered?.read();
+  const asked = look().then((ip) => {
+    if (ip !== undefined && ip !== known) {
+      remembered?.write(ip);
+      if (known !== undefined) log.info("the public IP changed", { from: known, to: ip });
+    }
+    return ip;
+  });
+  if (known === undefined) return await asked;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<undefined>((resolve) => {
+    timer = setTimeout(() => resolve(undefined), KNOWN_WAIT_MS);
+  });
+  try {
+    return (await Promise.race([asked, late])) ?? known;
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 async function lookup(): Promise<IpAddr | undefined> {

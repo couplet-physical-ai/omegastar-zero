@@ -130,8 +130,10 @@ export interface Task {
   /** A status id of the project, such as `to-do`. */
   status: string;
   priority: Priority;
-  /** The person the task is assigned to. */
+  /** The person the task is assigned to: the first of `assignee_ids`. */
   assignee_id: string | null;
+  /** Everyone the task is assigned to, in order (see `assignees.ts`). */
+  assignee_ids: string[];
   /** The person who created it. */
   creator_id: string | null;
   /** `YYYY-MM-DD`. */
@@ -373,6 +375,8 @@ export function task(value: unknown, projectKey: string, directory: Directory): 
   const labels = get(value, "labels");
   const links = get(value, "externalLinks");
   const position = get(value, "position");
+  // Reads and lists name the assignee `assigneeId`; the answer to a create has only the task row's `userId`.
+  const assignee = directory.personAt(value, get(value, "assigneeId") === undefined ? "userId" : "assigneeId");
   return {
     id: text(value, "id"),
     ref: taskRef(projectKey, number),
@@ -382,7 +386,9 @@ export function task(value: unknown, projectKey: string, directory: Directory): 
     description: directory.toOmz(text(value, "description")),
     status: text(value, "status"),
     priority: priorityOf(text(value, "priority")),
-    assignee_id: directory.personAt(value, "assigneeId"),
+    assignee_id: assignee,
+    // The engine's one assignee; `assignees.withAssignees` adds the others the server keeps.
+    assignee_ids: assignee === null ? [] : [assignee],
     // The engine's `userId` is the assignee; it keeps no creator (see `creator`).
     creator_id: null,
     start_date: day(value, "startDate"),

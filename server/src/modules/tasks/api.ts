@@ -34,8 +34,10 @@ import {
 } from "../../core/index.ts";
 import { markup } from "../mentions/index.ts";
 import { engines } from "../services/index.ts";
+import { allInOrder, mapInOrder, started } from "../../lib/ordered/index.ts";
 import { images } from "../../lib/runtime/index.ts";
 
+import * as assignees from "./assignees.ts";
 import * as bridge from "./bridge.ts";
 import type { Bridge } from "./bridge.ts";
 import { ENDPOINT_SETTING, EndpointSchema } from "./engine.ts";
@@ -118,6 +120,8 @@ export function routes(state: AppState): Hono<OmzEnv> {
   app.get("/api/v1/tasks/items/:task/activity", on((c) => activityList(state, c)));
   app.put("/api/v1/tasks/items/:task/labels/:label", on((c) => labelAttach(state, c)));
   app.delete("/api/v1/tasks/items/:task/labels/:label", on((c) => labelDetach(state, c)));
+  app.put("/api/v1/tasks/items/:task/assignees/:person", on((c) => assigneeAdd(state, c)));
+  app.delete("/api/v1/tasks/items/:task/assignees/:person", on((c) => assigneeRemove(state, c)));
   app.post("/api/v1/tasks/items/:task/links", on((c) => linkAdd(state, c)));
   app.delete("/api/v1/tasks/items/:task/links/:link", on((c) => linkRemove(state, c)));
   app.patch("/api/v1/tasks/comments/:comment", on((c) => commentUpdate(state, c)));
@@ -177,9 +181,15 @@ async function caller(state: AppState, actor: Actor, need: Need): Promise<Caller
     throw OmzError.unauthorized();
   }
   const connected = await bridge.connect(state);
-  const user = await people.ensure(state, connected, person);
   const role = actor.can(ADMIN) ? people.Role.Admin : people.Role.Member;
-  await people.alignRole(state, connected, person, user, role);
+  // One read gives both the engine user and the admin flag of someone who already has an account.
+  const account = await people.activeAccount(state.db().sql, person);
+  if (account === null) {
+    const user = await people.ensure(state, connected, person);
+    await people.alignRole(state, connected, person, user, role);
+  } else {
+    await people.alignRole(state, connected, person, account.user_id, role, account);
+  }
   return new Caller(connected, person);
 }
 
@@ -195,7 +205,11 @@ class Caller {
   }
 
   run(state: AppState, call: Call): Promise<Json> {
-    return this.bridge.asPerson(state, this.person, call);
+    if (call.method === "GET" || call.path[0] !== "project") {
+      return this.bridge.asPerson(state, this.person, call);
+    }
+    // A project write, done or not, may change the project list, so every kept list goes.
+    return this.bridge.asPerson(state, this.person, call).finally(() => bridge.forgetProjects(state));
   }
 
   workspace(): string {
@@ -267,9 +281,20 @@ class Caller {
     return [...model.items(found)];
   }
 
+  /** The workspace's projects as the caller read them less than 10 s ago, or read now. */
+  private async knownProjects(state: AppState): Promise<Json[]> {
+    const at = performance.now();
+    const kept = bridge.keptProjects(state, this.workspace(), this.person, at);
+    if (kept !== null) return kept;
+    const since = bridge.projectChanges(state);
+    const read = await this.projects(state);
+    bridge.keepProjects(state, this.workspace(), this.person, read, since, at);
+    return read;
+  }
+
   /** The project with id or key `wanted`. */
   async project(state: AppState, wanted: string): Promise<Json> {
-    const found = (await this.projects(state)).find(
+    const found = (await this.knownProjects(state)).find(
       (project) =>
         model.text(project, "id") === wanted || asciiEqualIgnoreCase(model.text(project, "slug"), wanted),
     );
@@ -298,22 +323,41 @@ class Caller {
     return model.workspaceLabels(await this.engineLabels(state));
   }
 
-  /** The whole task: its project key, labels and links. */
+  /**
+   * The whole task: its project key, labels and links.
+   * Every read starts at once, and each is awaited where the serial code awaited it, so the first error stays the same.
+   */
   async full(state: AppState, raw: Json): Promise<Task> {
     const id = model.text(raw, "id");
-    const project = await this.run(state, Call.get(["project", model.text(raw, "projectId")]).what("project"));
-    const labels = await this.run(state, Call.get(["label", "task", id]).what("task"));
-    const links = await this.run(state, Call.get(["external-link", "task", id]).what("task"));
-    const history = await this.run(state, Call.get(["activity", id]).what("task"));
+    const projectCall = started(
+      this.run(state, Call.get(["project", model.text(raw, "projectId")]).what("project")),
+    );
+    const labelsCall = started(this.run(state, Call.get(["label", "task", id]).what("task")));
+    const linksCall = started(this.run(state, Call.get(["external-link", "task", id]).what("task")));
+    const historyCall = started(this.run(state, Call.get(["activity", id]).what("task")));
+    const directoryCall = started(people.directory(state));
+    const knownCall = started(this.labels(state));
+    const storedCall = started(assignees.stored(state.db().sql, id));
+    const project = await projectCall;
+    const labels = await labelsCall;
+    const links = await linksCall;
+    const history = await historyCall;
     let whole = raw;
     if (isObject(raw)) {
       whole = { ...raw, labels, externalLinks: links };
     }
-    const directory = await people.directory(state);
+    const directory = await directoryCall;
     const task = model.task(whole, model.text(project, "slug"), directory);
     task.creator_id = model.creator(history, directory);
-    relabel(task.labels, await this.labels(state));
-    return task;
+    relabel(task.labels, await knownCall);
+    return assignees.withAssignees(task, await storedCall);
+  }
+
+  /** Everyone engine task `raw` is assigned to, in order. */
+  async assignedTo(state: AppState, raw: Json): Promise<string[]> {
+    const directory = await people.directory(state);
+    const stored = await assignees.stored(state.db().sql, model.text(raw, "id"));
+    return assignees.assigneesOf(directory.personAt(raw, "assigneeId"), stored);
   }
 
   /** `text` for the engine: each mentioned person gets an engine account first. */
@@ -334,15 +378,24 @@ class Caller {
   }
 
   /** The engine user for `person`, sent as `assignee_id`; an inactive person fails on that field. */
-  async assignee(state: AppState, person: string): Promise<string> {
+  async assignee(state: AppState, person: string, field = "assignee_id"): Promise<string> {
     try {
       return await this.user(state, person);
     } catch (error) {
       if (people.isInactive(error)) {
-        throw OmzError.field("tasks_person_inactive", "assignee_id", "Choose an active person");
+        throw OmzError.field("tasks_person_inactive", field, "Choose an active person");
       }
       throw error;
     }
+  }
+
+  /** The engine users of `chosen`, in order, each made when needed; an inactive person fails on `field`. */
+  async assignees(state: AppState, chosen: readonly string[], field: string): Promise<string[]> {
+    const users: string[] = [];
+    for (const person of chosen) {
+      users.push(await this.assignee(state, person, field));
+    }
+    return users;
   }
 }
 
@@ -614,6 +667,7 @@ async function projectDelete(state: AppState, c: Context<OmzEnv>): Promise<Respo
   const id = model.text(await found.project(state, project), "id");
   await found.run(state, Call.delete(["project", id]).what("project"));
   await state.db().sql.unsafe("DELETE FROM omz.tasks_hooks WHERE project_id = $1", [id]);
+  await assignees.forgetProject(state.db().sql, id);
   found.tell("project.deleted", id, null);
   return c.body(null, 204);
 }
@@ -638,17 +692,31 @@ async function list(state: AppState, c: Context<OmzEnv>): Promise<Response> {
   const project = pathParam(c, "project");
   const query: TasksQuery = queryParams(c, TasksQuerySchema);
   const found = await caller(state, actor, "Read");
-  const projectFound = await found.project(state, project);
+  // The directory does not need the project, so both reads start at once; each is awaited where it was before.
+  const projectCall = started(found.project(state, project));
+  const directoryCall = started(people.directory(state));
+  const projectFound = await projectCall;
   const page = query.cursor == null ? 1 : decodeCursor(query.cursor, u32());
-  const directory = await people.directory(state);
-  const call = tasksCall(model.text(projectFound, "id"), query, page, directory);
+  const directory = await directoryCall;
+  const projectId = model.text(projectFound, "id");
+  const pool = state.db().sql;
+  // The engine filters by a task's first assignee. Someone on tasks of the project after the first place
+  // is matched here instead, on the same pages of the project read without that filter.
+  const anyOf =
+    query.assignee_id != null && (await assignees.laterIn(pool, projectId, query.assignee_id))
+      ? query.assignee_id
+      : null;
+  const call = tasksCall(projectId, anyOf === null ? query : { ...query, assignee_id: null }, page, directory);
   if (call === null) {
     return json(c, pageOf<Task>([[], null]));
   }
-  const [raws, pages] = await found.enginePage(state, call);
-  const labels = await found.labels(state);
+  const [[raws, pages], labels] = await allInOrder([found.enginePage(state, call), found.labels(state)]);
   const key = model.text(projectFound, "slug");
-  const tasks = raws.map((raw) => labelled(raw, key, directory, labels));
+  const all = await assignees.fill(
+    pool,
+    raws.map((raw) => labelled(raw, key, directory, labels)),
+  );
+  const tasks = anyOf === null ? all : all.filter((task) => task.assignee_ids.includes(anyOf));
   const next = page < pages ? encodeCursor(Math.min(page + 1, U32_MAX)) : null;
   return json(c, pageOf([tasks, next]));
 }
@@ -706,6 +774,8 @@ export interface NewTask {
   status?: string | null;
   priority?: Priority | null;
   assignee_id?: string | null;
+  /** Everyone to assign, in order; see `ASSIGNEE_IDS`. */
+  assignee_ids?: string[] | null;
   /** `YYYY-MM-DD`. */
   due_date?: string | null;
   /** `YYYY-MM-DD`. */
@@ -714,12 +784,19 @@ export interface NewTask {
   label_ids?: string[] | null;
 }
 
+/** The doc comment of `assignee_ids` in a write. */
+const ASSIGNEE_IDS =
+  "Everyone the task is assigned to, in order, at most 20; `[]` assigns nobody. `assignee_id` is the first of them. " +
+  "Sent alone, `assignee_id` assigns only that person, and `null` nobody. Sent with `assignee_ids`, it must be its first " +
+  "(`null` for `[]`). Each newly assigned person is notified.";
+
 export const NewTaskSchema = strictStruct("NewTask", {
   title: string(),
   description: optionalString.describe(MENTION_TEXT),
   status: optionalString.describe("A status id of the project; its first status when left out."),
   priority: PrioritySchema.nullish(),
   assignee_id: uuid.nullish(),
+  assignee_ids: z.array(uuid).nullish().describe(ASSIGNEE_IDS),
   due_date: optionalString.describe("`YYYY-MM-DD`."),
   start_date: optionalString.describe("`YYYY-MM-DD`."),
   label_ids: z.array(string()).nullish().describe("Label ids from `tasks.labels`."),
@@ -732,6 +809,7 @@ async function create(state: AppState, c: Context<OmzEnv>): Promise<Response> {
   const title = titleOf(input.title);
   const due = input.due_date == null ? null : day("due_date", input.due_date);
   const start = input.start_date == null ? null : day("start_date", input.start_date);
+  const chosen = assignees.wanted(input) ?? [];
   const found = await caller(state, actor, "Write");
   const id = model.text(await found.project(state, project), "id");
   let status: string;
@@ -747,8 +825,9 @@ async function create(state: AppState, c: Context<OmzEnv>): Promise<Response> {
   body.description = description;
   body.priority = input.priority ?? "no-priority";
   body.status = status;
-  if (input.assignee_id != null) {
-    body.userId = await found.assignee(state, input.assignee_id);
+  const users = await found.assignees(state, chosen, assignees.fieldOf(input));
+  if (users[0] !== undefined) {
+    body.userId = users[0];
   }
   if (due !== null) {
     body.dueDate = due;
@@ -757,10 +836,18 @@ async function create(state: AppState, c: Context<OmzEnv>): Promise<Response> {
     body.startDate = start;
   }
   const made = await found.run(state, Call.post(["task", id], sortedObject(body)).what("project"));
+  const madeId = model.text(made, "id");
+  if (chosen.length > 0) {
+    await assignees.write(state.db().sql, madeId, id, chosen);
+  }
   if (input.label_ids != null) {
-    await setLabels(state, found, model.text(made, "id"), input.label_ids);
+    await setLabels(state, found, madeId, input.label_ids);
   }
   const task = await found.full(state, made);
+  // The engine tells its assignee, the first, and the people the description mentions; the server tells the others.
+  const mentioned = markup.people(task.description);
+  const others = chosen.slice(1).filter((person) => !mentioned.includes(person));
+  await hooks.assignedAnew(state, found.person, task, others, "task.created");
   found.tell("task.created", task.project_id, task);
   return json(c, task, 201);
 }
@@ -782,6 +869,8 @@ export interface TaskPatch {
   priority?: Priority | null;
   /** `null` unassigns the task. */
   assignee_id?: Field<string>;
+  /** Everyone the task is assigned to, in order; left out or `null` keeps them. See `ASSIGNEE_IDS`. */
+  assignee_ids?: string[] | null;
   /** `YYYY-MM-DD`; `null` clears it. */
   due_date?: Field<string>;
   /** `YYYY-MM-DD`; `null` clears it. */
@@ -798,6 +887,10 @@ export const TaskPatchSchema = strictStruct("TaskPatch", {
   priority: PrioritySchema.nullish(),
   // `#[serde(default)] Field<T>`: `Option<T>` read in, left out is `Absent`.
   assignee_id: serde(uuid.nullish(), { doubleOption: true }).describe("`null` unassigns the task."),
+  assignee_ids: z
+    .array(uuid)
+    .nullish()
+    .describe(`${ASSIGNEE_IDS} Left out or \`null\`, the assignees stay as they are.`),
   due_date: serde(string().nullish(), { doubleOption: true }).describe("`YYYY-MM-DD`; `null` clears it."),
   start_date: serde(string().nullish(), { doubleOption: true }).describe("`YYYY-MM-DD`; `null` clears it."),
   label_ids: z
@@ -848,12 +941,17 @@ async function update(state: AppState, c: Context<OmzEnv>): Promise<Response> {
   const wanted = pathParam(c, "task");
   const input: TaskPatch = await jsonBody(c, TaskPatchSchema);
   changes("check", input, null, null);
+  const chosen = assignees.wanted(input);
   const found = await caller(state, actor, "Write");
   const before = await found.task(state, wanted);
   const id = model.text(before, "id");
-  await apply(state, found, id, input);
+  const was = chosen === undefined ? [] : await found.assignedTo(state, before);
+  await apply(state, found, before, input, chosen === undefined ? undefined : { chosen, was });
   const raw = await found.run(state, Call.get(["task", id]).what("task"));
   const task = await found.full(state, raw);
+  if (chosen !== undefined) {
+    await assigned(state, actor, found, task, was);
+  }
   if (input.description != null) {
     const directory = await people.directory(state);
     const old = directory.toOmz(model.text(before, "description"));
@@ -863,16 +961,143 @@ async function update(state: AppState, c: Context<OmzEnv>): Promise<Response> {
   return json(c, task);
 }
 
-/** Makes the engine calls `input` asks for on task `id`. */
-async function apply(state: AppState, found: Caller, id: string, input: TaskPatch): Promise<void> {
+/**
+ * Makes the engine calls `input` asks for on engine task `raw`. `assigning.chosen`, the assignees the write asks for, is kept
+ * just before the engine takes its first person, and put back when the engine refuses.
+ */
+async function apply(
+  state: AppState,
+  found: Caller,
+  raw: Json,
+  input: TaskPatch,
+  assigning: { chosen: string[]; was: string[] } | undefined,
+): Promise<void> {
+  const id = model.text(raw, "id");
   const description = input.description == null ? null : await found.engineText(state, input.description);
-  const assignee = input.assignee_id == null ? null : await found.assignee(state, input.assignee_id);
-  for (const call of changes(id, input, description, assignee)) {
-    await found.run(state, call);
+  const chosen = assigning?.chosen;
+  // The first person, as before, and everyone newly assigned need an engine account and to be active. People
+  // who stay on the task after the first place keep their place even when they left.
+  const checked =
+    chosen === undefined ? [] : [...new Set([...chosen.slice(0, 1), ...assignees.added(assigning?.was ?? [], chosen)])];
+  const users = await found.assignees(state, checked, assignees.fieldOf(input));
+  const engine: TaskPatch = chosen === undefined ? input : { ...input, assignee_id: chosen[0] ?? null };
+  for (const call of changes(id, engine, description, chosen?.length ? (users[0] ?? null) : null)) {
+    if (chosen !== undefined && call.path[1] === "assignee") {
+      await keepAssignees(state, raw, chosen, () => found.run(state, call));
+    } else {
+      await found.run(state, call);
+    }
   }
   if (input.label_ids != null) {
     await setLabels(state, found, id, input.label_ids);
   }
+}
+
+/**
+ * Keeps `chosen` as the assignees of engine task `raw`, then runs `engine`, the call that gives the engine the first
+ * of them. The engine's `task.assignee_changed` event then finds that person kept (see `hooks.About.of`).
+ * The list kept before comes back when the call fails.
+ */
+async function keepAssignees(state: AppState, raw: Json, chosen: readonly string[], engine: () => Promise<unknown>) {
+  const pool = state.db().sql;
+  const id = model.text(raw, "id");
+  const project = model.text(raw, "projectId");
+  const kept = await assignees.stored(pool, id);
+  await assignees.write(pool, id, project, chosen);
+  try {
+    await engine();
+  } catch (error) {
+    await assignees.write(pool, id, project, kept);
+    throw error;
+  }
+}
+
+/** After a change of `task`'s assignees from `was`: tells the newly assigned and records the change. */
+async function assigned(state: AppState, actor: Actor, found: Caller, task: Task, was: readonly string[]) {
+  const now = task.assignee_ids;
+  await hooks.assignedAnew(state, found.person, task, assignees.added(was, now), "task.assignee_changed");
+  if (now.length !== was.length || now.some((person, at) => person !== was[at])) {
+    const data = { assignee_ids: now, was };
+    await audit.record(state.db().sql, actor, "tasks.assignees.update", `tasks/items/${task.id}`, data);
+  }
+}
+
+/**
+ * Gives engine task `raw`, assigned to `was`, the assignees `chosen`. The engine keeps the first: it is called only
+ * when the first changes. Someone already on the task keeps their engine account even when they left, so taking
+ * the first off always works; a new person needs one and to be active.
+ */
+async function reassign(state: AppState, found: Caller, raw: Json, was: readonly string[], chosen: readonly string[]) {
+  const first = chosen[0] ?? null;
+  let engine = settled;
+  if (first !== (was[0] ?? null)) {
+    const known = first === null ? null : (await people.directory(state)).user(first);
+    const user = first === null ? "" : (known ?? (await found.user(state, first)));
+    const call = Call.put(["task", "assignee", model.text(raw, "id")], { userId: user }).what("task");
+    engine = () => found.run(state, call);
+  }
+  await keepAssignees(state, raw, chosen, engine);
+}
+
+/** No engine call. */
+const settled = (): Promise<unknown> => Promise.resolve();
+
+async function assigneeAdd(state: AppState, c: Context<OmzEnv>): Promise<Response> {
+  const actor = actorOf(c);
+  const [wanted, person] = pathTuple(c, [
+    ["task", "string"],
+    ["person", "uuid"],
+  ]);
+  const found = await caller(state, actor, "Write");
+  const raw = await found.task(state, wanted);
+  const was = await found.assignedTo(state, raw);
+  if (!was.includes(person)) {
+    if (was.length >= assignees.MAX_ASSIGNEES) {
+      throw OmzError.badRequest(
+        "tasks_too_many_assignees",
+        `a task has at most ${assignees.MAX_ASSIGNEES} assignees`,
+      );
+    }
+    await found.assignee(state, person, "person");
+    await reassign(state, found, raw, was, [...was, person]);
+  }
+  return reassigned(state, c, found, raw, was);
+}
+
+async function assigneeRemove(state: AppState, c: Context<OmzEnv>): Promise<Response> {
+  const actor = actorOf(c);
+  const [wanted, person] = pathTuple(c, [
+    ["task", "string"],
+    ["person", "uuid"],
+  ]);
+  const found = await caller(state, actor, "Write");
+  const raw = await found.task(state, wanted);
+  const was = await found.assignedTo(state, raw);
+  if (was.includes(person)) {
+    await reassign(
+      state,
+      found,
+      raw,
+      was,
+      was.filter((other) => other !== person),
+    );
+  }
+  return reassigned(state, c, found, raw, was);
+}
+
+/** The answer of an assignee operation on engine task `raw`, which had the assignees `was`. */
+async function reassigned(
+  state: AppState,
+  c: Context<OmzEnv>,
+  found: Caller,
+  raw: Json,
+  was: readonly string[],
+): Promise<Response> {
+  const now = await found.run(state, Call.get(["task", model.text(raw, "id")]).what("task"));
+  const task = await found.full(state, now);
+  await assigned(state, actorOf(c), found, task, was);
+  found.tell("task.updated", task.project_id, task);
+  return json(c, task);
 }
 
 /** Gives task `id` exactly the labels `wanted`, by the ids people pick from. */
@@ -906,6 +1131,7 @@ async function deleteTask(state: AppState, c: Context<OmzEnv>): Promise<Response
   const raw = await found.task(state, wanted);
   const id = model.text(raw, "id");
   await found.run(state, Call.delete(["task", id]).what("task"));
+  await assignees.forget(state.db().sql, id);
   live.publish({
     kind: "task.deleted",
     project_id: model.maybeText(raw, "projectId"),
@@ -916,33 +1142,58 @@ async function deleteTask(state: AppState, c: Context<OmzEnv>): Promise<Response
   return c.body(null, 204);
 }
 
+/** How many projects `tasks.mine` reads at once. */
+const MINE_PROJECTS_AT_ONCE = 6;
+
+/**
+ * The caller's tasks across every open project, in project order and then page order.
+ * The reads that do not need each other run at once, and so do up to 6 projects.
+ * The results join in the order a loop would have made, and the first error in that order wins.
+ */
 async function mine(state: AppState, c: Context<OmzEnv>): Promise<Response> {
   const actor = actorOf(c);
   const query = queryParams(c, PageQuerySchema);
   const found = await caller(state, actor, "Read");
-  const directory = await people.directory(state);
-  const user = await found.user(state, found.person);
-  const labels = await found.labels(state);
-  const all: Task[] = [];
-  const projects = await found.projects(state);
+  const pool = state.db().sql;
+  const me = found.person.toLowerCase();
+  // Where the person is on tasks after the first place, the engine cannot filter: those projects read every task.
+  // It is needed only once there are open projects, so its error counts only then.
+  const laterAll = assignees.laterProjects(pool, me);
+  laterAll.catch(() => undefined);
+  const [directory, user, labels, projects] = await allInOrder([
+    people.directory(state),
+    found.user(state, found.person),
+    found.labels(state),
+    found.projects(state),
+  ]);
   const open = projects.filter((project) => get(project, "archivedAt") == null);
-  for (const project of open) {
+  const later = open.length === 0 ? new Set<string>() : await laterAll;
+  const perProject = await mapInOrder(open, MINE_PROJECTS_AT_ONCE, async (project) => {
     const key = model.text(project, "slug");
+    const id = model.text(project, "id");
+    const everyTask = later.has(id);
+    const mineHere: Task[] = [];
     let page = 1;
     for (;;) {
-      const call = Call.get(["task", "tasks", model.text(project, "id")])
-        .query("assigneeId", user)
-        .query("page", String(page))
-        .query("limit", String(ENGINE_PAGE))
-        .what("project");
+      let call = Call.get(["task", "tasks", id]);
+      if (!everyTask) {
+        call = call.query("assigneeId", user);
+      }
+      call = call.query("page", String(page)).query("limit", String(ENGINE_PAGE)).what("project");
       const [raws, pages] = await found.enginePage(state, call);
-      all.push(...raws.map((raw) => labelled(raw, key, directory, labels)));
+      const tasks = await assignees.fill(
+        pool,
+        raws.map((raw) => labelled(raw, key, directory, labels)),
+      );
+      mineHere.push(...(everyTask ? tasks.filter((task) => task.assignee_ids.includes(me)) : tasks));
       if (page >= pages) {
         break;
       }
       page = Math.min(page + 1, U32_MAX);
     }
-  }
+    return mineHere;
+  });
+  const all: Task[] = perProject.flat();
   return json(c, pageOf(slice(all, pageQueryList(query))));
 }
 

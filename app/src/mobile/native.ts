@@ -1,7 +1,7 @@
 // The app's native plugin (app/src-tauri/plugins/native): push notifications, the Face ID guarded
 // keychain secret, haptics and omegastarzero:// links. Everything is a no-op off the iPhone app.
 
-import { addPluginListener, invoke } from "@tauri-apps/api/core";
+import { addPluginListener, convertFileSrc, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
 import { inTauri } from "../api/tauri";
@@ -37,6 +37,15 @@ export function isIos(): boolean {
   if (!inTauri()) return false;
   const ua = navigator.userAgent;
   return /iPhone|iPad|iPod/.test(ua) || (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1);
+}
+
+/**
+ * A server path the native app's web view can load directly (plugin remote entries and their chunks):
+ * the `omzserver` scheme fetches it from the paired server. The path unchanged on the web.
+ */
+export function serverAssetUrl(path: string): string {
+  if (!inTauri() || !path.startsWith("/")) return path;
+  return `${convertFileSrc("", "omzserver")}${path.slice(1)}`;
 }
 
 const call = <T>(command: string, args?: Record<string, unknown>): Promise<T> => invoke<T>(`plugin:native|${command}`, args);

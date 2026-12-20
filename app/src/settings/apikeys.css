@@ -1,7 +1,80 @@
-/* New API key: each module's scopes on one row, the module's name first. */
+/* New API key: each module's scopes on one row, the module's name first. The field is a grid of those rows: as
+   a column flexbox it sized each wrapping row for a narrower width and left empty space under it. */
+.settings__scopes {
+  display: grid;
+  gap: var(--s-2);
+}
+
+.settings__scopes > .settings__scope-row {
+  flex-wrap: nowrap;
+  align-items: baseline;
+}
+
+/* a module with more levels than fit wraps them under its first level, never under its name */
+.settings__scope-levels {
+  display: flex;
+  flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1) var(--s-4);
+  min-width: 0;
+}
 
 .settings__scope-row > .settings__scope-name {
   flex: 0 0 96px;
   color: var(--muted);
   font-size: var(--fs-sm);
+}
+
+/* phones: read, write and admin stay on one line beside the module's name */
+@media (max-width: 640px) {
+  .settings__scope-row,
+  .settings__scope-levels {
+    column-gap: var(--s-3);
+  }
+
+  /* the name sits on the first line of 44 px boxes */
+  .settings__scopes > .settings__scope-row {
+    align-items: flex-start;
+  }
+
+  .settings__scope-row > .settings__scope-name {
+    flex-basis: 80px;
+    line-height: 44px;
+    overflow-wrap: anywhere;
+  }
+}
+
+/* A key made before some modules: plain secondary text under its name says which, beside a Reconnect button. */
+.settings__key-name {
+  display: grid;
+  gap: var(--s-1);
+  min-width: 0;
+}
+
+.settings__key-hint {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1) var(--s-3);
+  max-width: 44ch;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-regular);
+}
+
+/* a date such as "Dec 20" never breaks across two lines when a hint widens the name column */
+.settings__key-date {
+  white-space: nowrap;
+}
+
+/* After Reconnect: the old key, below the new key's prompt, after a neutral hairline. */
+.settings__reconnect-copy {
+  margin-top: var(--s-2);
+}
+
+.settings__old-key {
+  margin-top: var(--s-4);
+  padding-top: var(--s-1);
+  border-top: var(--hair) solid var(--hairline);
 }

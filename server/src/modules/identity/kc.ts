@@ -438,19 +438,28 @@ export class Keycloak {
 
   /// Every group, children included, sorted by path.
   async listGroups(): Promise<KcGroup[]> {
-    const groups: KcGroup[] = [];
-    const pending: [string | undefined, URL][] = [[undefined, this.url(["groups"])]];
-    for (let next = pending.pop(); next !== undefined; next = pending.pop()) {
-      const [parent, url] = next;
-      url.searchParams.append("briefRepresentation", "true");
-      url.searchParams.append("max", "10000");
-      const reps = await this.getJson(url, "group", groupReps);
-      for (const rep of reps) {
-        if (rep.subGroupCount > 0) pending.push([rep.id, this.url(["groups", rep.id, "children"])]);
-        groups.push(intoGroup(rep, parent));
-      }
-    }
+    const groups = await this.groupTree(undefined, this.url(["groups"]));
     groups.sort((a, b) => compareUtf8(a.path, b.path));
+    return groups;
+  }
+
+  /// The groups at `url` and all below them, whose children are asked for at once.
+  /// A failure is the one that a walk of one group at a time met first,
+  /// going down the last group to its leaves before the group before it.
+  private async groupTree(parent: string | undefined, url: URL): Promise<KcGroup[]> {
+    url.searchParams.append("briefRepresentation", "true");
+    url.searchParams.append("max", "10000");
+    const reps = await this.getJson(url, "group", groupReps);
+    const below = await Promise.allSettled(
+      reps
+        .filter((rep) => rep.subGroupCount > 0)
+        .map((rep) => this.groupTree(rep.id, this.url(["groups", rep.id, "children"]))),
+    );
+    const groups = reps.map((rep) => intoGroup(rep, parent));
+    for (const tree of below.toReversed()) {
+      if (tree.status === "rejected") throw tree.reason;
+      groups.push(...tree.value);
+    }
     return groups;
   }
 
@@ -732,7 +741,7 @@ export function statusError(status: number, what: string, body: string): OmzErro
   if (status === 404) return OmzError.notFound(what);
   if (status === 409) return OmzError.conflict("already_exists", `this ${what} already exists`);
   if (status === 400 && what !== "token") {
-    return OmzError.badRequest("rejected", keycloakMessage(body) ?? `invalid ${what}`);
+    return profileRefusal(body) ?? OmzError.badRequest("rejected", keycloakMessage(body) ?? `invalid ${what}`);
   }
   const answered = `${status} ${STATUS_CODES[status] ?? ""}`.trimEnd();
   if (status === 502 || status === 503 || status === 504) {
@@ -744,6 +753,41 @@ export function statusError(status: number, what: string, body: string): OmzErro
     );
   }
   return OmzError.domain(502, "keycloak_error", `Keycloak answered ${answered} for a ${what} request`, HINT_KEYCLOAK);
+}
+
+/// The request field each of Keycloak's user-profile attributes comes from.
+const PROFILE_FIELDS: Record<string, string> = { firstName: "name", lastName: "name", email: "email", username: "email" };
+
+/// Plain words for Keycloak's user-profile message keys; any other key keeps Keycloak's text.
+const PROFILE_MESSAGES: Record<string, string> = {
+  "error-person-name-invalid-character":
+    'A name may not contain any of these characters: < > & " $ % ! # ? § ; * ~ / \\ | ^ = [ ] { } ( )',
+  "error-invalid-email": "Enter a valid email address",
+  "error-username-invalid-character": "Enter a valid email address",
+  "error-user-attribute-required": "This is required",
+  "error-invalid-length": "This is too long",
+  "error-invalid-length-too-long": "This is too long",
+};
+
+/// Keycloak's refusal of a user's profile, such as a name with a character it does not allow, as a field error
+/// on the request field the value came from. `undefined` when the body is not a user-profile refusal.
+function profileRefusal(body: string): OmzError | undefined {
+  const value = parseJson(body);
+  const listed = getKey(value, "errors");
+  const errors = Array.isArray(listed) ? listed : [value];
+  const fields: Record<string, string> = {};
+  for (const error of errors) {
+    const attribute = getKey(error, "field");
+    const key = getKey(error, "errorMessage");
+    if (typeof attribute !== "string" || typeof key !== "string") return undefined;
+    const field = PROFILE_FIELDS[attribute] ?? attribute;
+    fields[field] ??= PROFILE_MESSAGES[key] ?? key;
+  }
+  const names = Object.keys(fields);
+  const first = names[0];
+  if (first === undefined) return undefined;
+  if (names.length === 1) return OmzError.field("rejected", first, fields[first] ?? "");
+  return OmzError.invalid("rejected", names.map((name) => fields[name]).join("; "), fields);
 }
 
 /// The OAuth `error` code of a token endpoint answer.

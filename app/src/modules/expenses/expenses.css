@@ -1,0 +1,63 @@
+.exp-filters { display: flex; flex-wrap: wrap; gap: var(--s-3); align-items: flex-end; margin-bottom: var(--s-3); }
+.exp-filters > * { min-width: 0; }
+.exp-totals { color: var(--text-2); margin: 0 0 var(--s-3); overflow-wrap: anywhere; }
+.exp-drop { display: flex; flex-direction: column; align-items: center; gap: var(--s-2); padding: var(--s-5) var(--s-4); border: 1px dashed var(--hairline-strong); border-radius: var(--r-lg); background: var(--surface-2); color: var(--muted); text-align: center; margin-bottom: var(--s-4); }
+.exp-drop--over { border-color: var(--focus); background: var(--accent-soft); }
+.exp-drop__title { color: var(--text); font-weight: var(--fw-medium); }
+/* Nothing is dropped on a touch screen: there the zone is called by what its buttons do. */
+.exp-drop__title--touch { display: none; }
+@media (pointer: coarse), (max-width: 640px) {
+  .exp-drop__title--pointer { display: none; }
+  .exp-drop__title--touch { display: inline; }
+}
+.exp-label { color: var(--muted); font-size: var(--fs-sm); margin-left: var(--s-2); }
+.exp-label--warn { color: var(--warn); }
+.exp-status--to_reimburse { color: var(--warn); }
+.exp-status--reimbursed { color: var(--ok); }
+.exp-status--not_reimbursable { color: var(--muted); }
+.exp-form { display: flex; flex-direction: column; gap: var(--s-3); min-width: 0; }
+.exp-form .ui-field { min-width: 0; }
+.exp-fieldset { display: flex; flex-direction: column; gap: var(--s-3); min-width: 0; margin: 0; padding: 0; border: 0; }
+.exp-skeleton { display: flex; flex-direction: column; gap: var(--s-2); }
+.exp-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-3); }
+.exp-note { color: var(--muted); font-size: var(--fs-sm); }
+.exp-error { color: var(--error); }
+.exp-receipts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--s-2); }
+.exp-receipts li { display: flex; align-items: center; gap: var(--s-2); justify-content: space-between; overflow-wrap: anywhere; }
+.exp-section { display: flex; flex-direction: column; gap: var(--s-3); max-width: 640px; margin-bottom: var(--s-5); min-width: 0; }
+.exp-section h2 { margin: 0; font-size: var(--fs-md); font-weight: var(--fw-semibold); letter-spacing: var(--track-tight); }
+.exp-section p { margin: 0; }
+.exp-muted { color: var(--muted); }
+.exp-cat { display: grid; grid-template-columns: minmax(0, 2fr) 110px minmax(0, 1fr) 44px; gap: var(--s-2); align-items: center; }
+.exp-cat--head { color: var(--text-2); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+.exp-cat__field { display: block; min-width: 0; }
+/* On wide screens the column headers name each box; on phones each box carries its own label. */
+.exp-cat__label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.exp-cat__money { display: flex; align-items: center; gap: var(--s-2); min-width: 0; }
+.exp-cat__money .ui-input { min-width: 0; }
+.exp-actions { display: flex; gap: var(--s-2); flex-wrap: wrap; align-items: center; }
+.exp-actions--center { justify-content: center; }
+.exp-page { min-width: 0; max-width: 100%; overflow-x: hidden; }
+/* The Filters button only shows on phones, where the filters fold away until it is pressed. */
+.exp-filters-toggle { display: none; margin-bottom: var(--s-3); }
+@media (max-width: 640px) {
+  .exp-filters-toggle { display: inline-flex; }
+  .exp-filters.exp-filters--closed { display: none; }
+}
+@media (max-width: 520px) {
+  .exp-row2 { grid-template-columns: 1fr; }
+  .exp-cat { grid-template-columns: minmax(0, 1fr) 44px; padding: var(--s-2) 0; border-top: 1px solid var(--hairline); }
+  .exp-cat--head { display: none; }
+  .exp-cat__money > .exp-note { display: none; }
+  .exp-cat > button { min-width: 44px; min-height: 44px; }
+  .exp-cat > .ui-check { grid-row: 3; grid-column: 1 / -1; }
+  .exp-cat > .ui-btn, .exp-cat > button { grid-row: 2; grid-column: 2; align-self: end; }
+  .exp-cat__name { grid-column: 1 / -1; }
+  .exp-cat__label { position: static; width: auto; height: auto; overflow: visible; clip: auto; display: block; margin-bottom: 4px; color: var(--text-2); font-size: var(--fs-sm); font-weight: var(--fw-medium); }
+  .exp-cat__label--check { display: inline; margin: 0; color: inherit; font-size: inherit; font-weight: inherit; }
+  .exp-filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-3); }
+}
+/* Phone cards: the shared Table right-aligns an end column (amount); in a card its label and value read left, like the rest. */
+@media (max-width: 640px) {
+  .exp-page .ui-table--cards td.ui-align-right { text-align: left; }
+}

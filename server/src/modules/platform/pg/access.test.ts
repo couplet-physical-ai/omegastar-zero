@@ -119,17 +119,21 @@ async function grantable(platform: App): Promise<void> {
   expect(catalogued(await platform.get(admin, "/api/v1/access/permissions"))).toEqual(LEVELS);
   expect(await composites(state, "admin")).toContain("x.parts:admin");
   expect(await composites(state, "parts-editors")).toEqual(["x.parts:read", "x.parts:write"]);
-  // Archiving takes the permissions away, and every grant of them; a save makes them anew, without the grants.
+  // Archiving keeps the permissions and every grant of them, a start too, and a save that restores finds them.
   expect(await platform.status(admin, "DELETE", `${API}/parts`)).toBe(204);
-  expect(await partsRoles(state)).toEqual([]);
-  expect(await composites(state, "parts-editors")).toEqual([]);
-  expect(catalogued(await platform.get(admin, "/api/v1/access/permissions"))).toEqual([]);
+  expect(await partsRoles(state)).toEqual(LEVELS);
+  expect(await composites(state, "parts-editors")).toEqual(["x.parts:read", "x.parts:write"]);
+  expect(catalogued(await platform.get(admin, "/api/v1/access/permissions"))).toEqual(LEVELS);
+  await sync(state);
+  expect(await composites(state, "parts-editors")).toEqual(["x.parts:read", "x.parts:write"]);
   await platform.ok(admin, "PUT", `${API}/parts`, { spec: partsSpec() });
   expect(await partsRoles(state)).toEqual(LEVELS);
+  expect(await composites(state, "parts-editors")).toEqual(["x.parts:read", "x.parts:write"]);
   expect(catalogued(await platform.get(admin, "/api/v1/access/permissions"))).toEqual(LEVELS);
-  // So does a purge; a start then leaves them gone.
+  // A purge takes them away, and every grant of them; a start then leaves them gone.
   expect(await platform.status(admin, "DELETE", `${API}/parts?mode=purge`)).toBe(204);
   expect(await partsRoles(state)).toEqual([]);
+  expect(await composites(state, "parts-editors")).toEqual([]);
   await sync(state);
   expect(await partsRoles(state)).toEqual([]);
   expect(catalogued(await platform.get(admin, "/api/v1/access/permissions"))).toEqual([]);
@@ -176,7 +180,8 @@ async function pluginPages(platform: App, who: Actor): Promise<string[]> {
 
 /**
  * The tasks API, a role with both its permissions granted to a member, and the board plugin that needs them.
- * The member reads the records and sees the board once granted; deleting the API takes the grant away.
+ * The member reads the records and sees the board once granted. Archiving the API keeps the grant, so the member
+ * reads the records again after a restore; purging it takes the grant away.
  */
 async function granted(platform: App): Promise<void> {
   const state = platform.state;
@@ -200,8 +205,17 @@ async function granted(platform: App): Promise<void> {
   expect(member.can("x.tasks:read") && member.can("x.tasks:write")).toBe(true);
   expect(await platform.status(member, "GET", "/api/v1/x/tasks")).toBe(200);
   expect(await pluginPages(platform, member)).toEqual(["plugin:example.tasks-board/board"]);
-  // Deleting the API (an archive) takes its permissions away, and with them the member's grant.
+  // Deleting the API (an archive) hides its records and keeps the member's grant for the restore.
   expect(await platform.status(admin, "DELETE", `${API}/tasks`)).toBe(204);
+  expect(await composites(state, "board-users")).toEqual(["x.tasks:read", "x.tasks:write"]);
+  member = await signedIn(state, id);
+  expect(await platform.status(member, "GET", "/api/v1/x/tasks")).toBe(404);
+  await platform.ok(admin, "PUT", `${API}/tasks`, { spec });
+  member = await signedIn(state, id);
+  expect(await platform.status(member, "GET", "/api/v1/x/tasks")).toBe(200);
+  expect(await pluginPages(platform, member)).toEqual(["plugin:example.tasks-board/board"]);
+  // A purge takes the permissions away, and with them the member's grant.
+  expect(await platform.status(admin, "DELETE", `${API}/tasks?mode=purge`)).toBe(204);
   expect(await composites(state, "board-users")).toEqual([]);
   member = await signedIn(state, id);
   expect([member.can("x.tasks:read"), member.can("x.tasks:write")]).toEqual([false, false]);

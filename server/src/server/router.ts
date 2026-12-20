@@ -23,12 +23,13 @@ import {
 import { CURRENT, VERSION_HEADER } from "../lib/update/index.ts";
 import { routes as mcpRoutes } from "../modules/mcp/index.ts";
 import { authenticator, membership } from "../modules/identity/index.ts";
-import { proxy } from "../modules/services/index.ts";
+import { dormantBuiltIns, proxy } from "../modules/services/index.ts";
 import { localAdmin } from "../modules/setup/index.ts";
 import { healthz, listModules, noRoute, openapi, setModule } from "./api.ts";
 import { all } from "./modules.ts";
-import { compose, type Fallback, Node, type Owner, renderError, routesOf, takePeer } from "./compose.ts";
+import { compose, type Fallback, Node, type Owner, renderError, type Route, routesOf, takePeer } from "./compose.ts";
 import { jsonRejections, setHeader, uriPath } from "./rejections.ts";
+import { lockGate } from "./lock-gate.ts";
 import { webApp } from "./web.ts";
 
 /// The MCP module's id (`omz_mcp::ID`).
@@ -41,32 +42,49 @@ export async function boot(config: Config): Promise<AppState> {
   const databaseUrl = config.databaseUrl;
   const state = new AppState(config, all(), authenticator());
   state.setMembership(membership());
-  if (databaseUrl !== undefined) await state.attachDb(await Db.connect(databaseUrl.expose()));
+  if (databaseUrl !== undefined) await attach(state, await Db.connect(databaseUrl.expose()));
   return state;
+}
+
+/// Connects `state` to `db` as the server starts.
+/// First the built-in modules whose ids a service module from v0.2.5 holds become dormant.
+/// That comes before their state, routes or start work exist.
+export async function attach(state: AppState, db: Db): Promise<void> {
+  state.setDormant(await dormantBuiltIns(db));
+  await state.attachDb(db);
 }
 
 /// All routes: health, the module registry, the API description, each module behind its enabled
 /// check, MCP, then the web app.
 export function router(state: AppState): Hono<OmzEnv> {
+  const proxied = routesOf({ app: new Hono<OmzEnv>().all("/api/*", (c) => proxy(c, state)), gate: undefined });
   const owners: Owner[] = [{ app: coreRoutes(state), gate: undefined }];
-  for (const found of state.modules()) {
-    owners.push({ app: found.spec.routes(state), gate: enabledGate(state, found.spec.id) });
+  // A dormant module's routes are mounted too, so it answers once it wakes; until then they go to the proxy.
+  for (const found of state.allModules()) {
+    owners.push({ app: found.spec.routes(state), gate: moduleGate(state, found.spec.id, proxied) });
   }
-  owners.push({ app: new Hono<OmzEnv>().all("/api/*", (c) => proxy(c, state)), gate: undefined });
-  const routes = owners.flatMap(routesOf);
-  const api = new Node();
-  for (const [segments, route] of routes) api.insert(segments, route);
+  const routes = [...owners.flatMap(routesOf), ...proxied];
   const root = new Node();
   for (const [segments, route] of routes) root.insert(segments, route);
   if (state.module(MCP) !== undefined) {
-    const inner = compose(api, () => new Response(null, { status: 404 }), [takePeer, authenticate(state)]);
+    // MCP's own tree of the API routes is filled on the first tool call, not at every start.
+    const api = new Node();
+    let filled = false;
+    const fill: MiddlewareHandler<OmzEnv> = async (_c, next) => {
+      if (!filled) {
+        for (const [segments, route] of routes) api.insert(segments, route);
+        filled = true;
+      }
+      await next();
+    };
+    const inner = compose(api, () => new Response(null, { status: 404 }), [fill, takePeer, authenticate(state)]);
     const mcp = routesOf({ app: mcpRoutes(state, inner), gate: enabledGate(state, MCP) });
     for (const [segments, route] of mcp) root.insert(segments, route);
   }
   const dir = state.config().webDir;
   const web: Fallback = dir === undefined ? noRoute : webApp(dir);
   const fallback: Fallback = (c) => (isApiPath(uriPath(c.req.url)) ? proxy(c, state) : web(c));
-  return compose(root, fallback, [takePeer, traceLayer, stamp, jsonRejections, authenticate(state)]);
+  return compose(root, fallback, [takePeer, lockGate(state), traceLayer, stamp, jsonRejections, authenticate(state)]);
 }
 
 /// Whether `path` is one v0.2.5's `/api/{*rest}` route took: `/api/` and at least one more byte.
@@ -97,6 +115,11 @@ export const stamp: MiddlewareHandler = async (c, next) => {
 /// Resolves the caller: the local admin token from the loopback first, then the state's authenticator.
 export function authenticate(state: AppState): MiddlewareHandler<OmzEnv> {
   return async (c, next) => {
+    // The lock's gate resolved this caller already.
+    if ((c.get("actor") as Actor | undefined) !== undefined) {
+      await next();
+      return;
+    }
     const headers = c.req.raw.headers;
     let actor: Actor;
     try {
@@ -107,6 +130,21 @@ export function authenticate(state: AppState): MiddlewareHandler<OmzEnv> {
     }
     c.set("actor", actor);
     await next();
+  };
+}
+
+/// While built-in module `id` is dormant, its paths go to the service module that holds the id.
+/// v0.2.5 had no built-in module there and sent them through its `/api/*` proxy route, as this does.
+/// An awake module gets the enabled check.
+function moduleGate(state: AppState, id: string, proxied: [unknown, Route][]): MiddlewareHandler<OmzEnv> {
+  const enabled = enabledGate(state, id);
+  return async (c, next) => {
+    if (!state.isDormant(id)) return enabled(c, next);
+    for (const [, route] of proxied) {
+      const answer = await route.forward(c);
+      if (answer !== null) return answer;
+    }
+    return noRoute();
   };
 }
 
@@ -147,10 +185,14 @@ const REASONS: Record<number, string> = {
 /// `TraceLayer::new_for_http()`: requests and answers at debug level, 5xx answers at error level.
 const traceLayer: MiddlewareHandler<OmzEnv> = async (c, next) => {
   const started = performance.now();
-  onRequest.debug("started processing request", { method: c.req.method, uri: uriPath(c.req.url) });
+  // The fields are built only when the level is on.
+  if (onRequest.enabled("debug")) {
+    onRequest.debug("started processing request", { method: c.req.method, uri: uriPath(c.req.url) });
+  }
   await next();
-  const latency = `${Math.floor(performance.now() - started)} ms`;
   const status = c.res.status;
+  if (status < 500 && !onResponse.enabled("debug")) return;
+  const latency = `${Math.floor(performance.now() - started)} ms`;
   onResponse.debug("finished processing request", { latency, status });
   if (status >= 500) {
     const reason = REASONS[status];

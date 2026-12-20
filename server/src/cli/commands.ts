@@ -43,10 +43,12 @@ export type Command =
   | { kind: "Serve"; config: string }
   | { kind: "Version" }
   | { kind: "Install"; value: InstallArgs }
+  | { kind: "Uninstall"; value: UninstallArgs }
   | { kind: "Pair" }
   | { kind: "Status"; value: StatusArgs }
   | { kind: "Mcp"; action?: McpAction }
   | { kind: "Login"; value: LoginArgs }
+  | { kind: "Logout"; name?: string }
   | { kind: "Account"; command: AccountCommand }
   | { kind: "Admin"; command: AdminCommand }
   | { kind: "Profile"; command: ProfileCommand }
@@ -132,6 +134,7 @@ export const INSTALL_ARGS: readonly ArgDef[] = [
   flag("yes", "Install without asking for confirmation"),
   flag("watch", "Follow the progress of the server on this machine without installing anything"),
   flag("plain", "Print progress as plain lines instead of the full-screen view"),
+  flag("no_follow", "Print the pairing code and the install link and exit, without following setup"),
   opt("k3s_config", "The K3s credentials file [default: /etc/rancher/k3s/k3s.yaml]", { parser: values.PATH }),
   opt("namespace", "The K3s namespace of the services [default: omz]"),
 ];
@@ -143,6 +146,7 @@ export function installArgs(m: ArgMatches): InstallArgs {
     yes: m.flag("yes"),
     watch: m.flag("watch"),
     plain: m.flag("plain"),
+    noFollow: m.flag("no_follow"),
     k3sConfig: m.one<string>("k3s_config"),
     namespace: m.one<string>("namespace"),
   };
@@ -151,6 +155,21 @@ export function installArgs(m: ArgMatches): InstallArgs {
 const STATUS_ARGS: readonly ArgDef[] = [
   flag("watch", "Follow the setup progress until it is done"),
   flag("plain", "With --watch, print plain lines instead of the full-screen view"),
+];
+
+/** `omzero uninstall`'s arguments. */
+export interface UninstallArgs {
+  yes: boolean;
+  keepDatabase: boolean;
+  k3s: boolean;
+  config: string;
+}
+
+const UNINSTALL_ARGS: readonly ArgDef[] = [
+  flag("yes", "Remove it; without this flag the command only lists what it would remove"),
+  flag("keep-database", "Leave the database as it is"),
+  flag("k3s", "Also remove K3s, with its own uninstall script"),
+  opt("config", "Config file of the server", { env: "OMZ_CONFIG", defaultValue: DEFAULT_CONFIG_PATH, parser: values.PATH }),
 ];
 
 // account.rs
@@ -163,7 +182,7 @@ const LOGIN_ARGS: readonly ArgDef[] = [
     "Pinned SHA-256 of the server certificate; without it, a certificate no trusted authority signed is shown for confirmation",
   ),
   flag("yes", "Trust the certificate shown without asking"),
-  opt("email", "Your email, to sign in with your password", { requiredUnlessPresent: ["passkey", "google"] }),
+  opt("email", "Your email, to sign in with your password", { requiredUnlessPresent: ["passkey", "google", "api_key"] }),
   opt("password", "Your password; asked for when not given", { env: "OMZ_PASSWORD" }),
   opt(
     "new_password",
@@ -174,6 +193,11 @@ const LOGIN_ARGS: readonly ArgDef[] = [
     conflictsWith: ["email", "google"],
   }),
   flag("google", "Sign in with Google in the system browser", { conflictsWith: ["email"] }),
+  opt(
+    "api_key",
+    "Save this API key, made in the app, instead of signing in; `-` reads it from standard input, so it stays out of the shell history. It is checked first, and the profile becomes the current one only when none is",
+    { conflictsWith: ["email", "passkey", "google"] },
+  ),
   opt("profile", "Profile name; the server's host by default"),
 ];
 
@@ -193,6 +217,7 @@ function loginArgs(m: ArgMatches): LoginArgs {
     newPassword: m.one<string>("new_password"),
     passkey: m.flag("passkey"),
     google: m.flag("google"),
+    apiKey: m.one<string>("api_key"),
     profile: m.one<string>("profile"),
   };
 }
@@ -211,14 +236,16 @@ function passwordArgs(m: ArgMatches): PasswordArgs {
   return { remove: m.flag("remove"), current: m.one<string>("current"), new: m.one<string>("new") };
 }
 
+const PASSKEY_ID = "The passkey's id, from `omzero account passkeys list`";
+
 const PASSKEYS_COMMANDS: readonly CommandDef[] = [
   variant("list", "List", "List your passkeys"),
   variant("add", "Add", "Add a passkey: opens the system browser, where you sign in and create it"),
   variant("rename", "Rename", 'Rename a passkey, e.g. `omzero account passkeys rename <id> "Work laptop"`', [
-    pos("id", undefined, true),
-    pos("label", undefined, true),
+    pos("id", PASSKEY_ID, true),
+    pos("label", "Its new name", true),
   ]),
-  variant("delete", "Delete", "Delete a passkey; refused when it is your only way to sign in", [pos("id", undefined, true)]),
+  variant("delete", "Delete", "Delete a passkey; refused when it is your only way to sign in", [pos("id", PASSKEY_ID, true)]),
 ];
 
 function passkeysCommand(m: ArgMatches): PasskeysCommand {
@@ -262,13 +289,15 @@ function accountCommand(m: ArgMatches): AccountCommand {
   }
 }
 
+const PROFILE_NAME = "The profile's name, from `omzero profile list`";
+
 const PROFILE_COMMANDS: readonly CommandDef[] = [
   variant("list", "List", "List profiles; `*` marks the current one"),
-  variant("use", "Use", "Make a profile the current one", [pos("name", undefined, true)]),
+  variant("use", "Use", "Make a profile the current one", [pos("name", PROFILE_NAME, true)]),
   variant("show", "Show", "Show a profile, the current one by default, with its secrets shortened", [
-    pos("name", undefined, false),
+    pos("name", "The profile's name; the current profile when left out", false),
   ]),
-  variant("remove", "Remove", "Forget a profile", [pos("name", undefined, true)]),
+  variant("remove", "Remove", "Forget a profile", [pos("name", PROFILE_NAME, true)]),
 ];
 
 function profileCommand(m: ArgMatches): ProfileCommand {
@@ -325,23 +354,28 @@ function adminCommand(m: ArgMatches): AdminCommand {
 // setup_cmd.rs
 
 const DOMAIN_STEP: readonly ArgDef[] = [
-  pos("domain", undefined, false, { requiredUnlessPresent: ["skip"], conflictsWith: ["skip"] }),
-  flag("skip"),
+  pos("domain", "e.g. work.example.com", false, { requiredUnlessPresent: ["skip"], conflictsWith: ["skip"] }),
+  flag("skip", "Keep using the server's address, with no domain"),
   flag("no_meetings", "Do not turn on Meetings at meet.<domain> when setup completes", { conflictsWith: ["skip"] }),
 ];
 
 const SSO_ARGS: readonly ArgDef[] = [
-  opt("google_client_id", undefined, { requiredUnlessPresent: ["skip"], requires: ["google_client_secret"] }),
-  opt("google_client_secret", undefined, { env: "OMZ_GOOGLE_CLIENT_SECRET" }),
-  flag("skip", undefined, { conflictsWith: ["google_client_id", "google_client_secret"] }),
+  opt("google_client_id", "OAuth client ID, ….apps.googleusercontent.com", {
+    requiredUnlessPresent: ["skip"],
+    requires: ["google_client_secret"],
+  }),
+  opt("google_client_secret", "OAuth client secret", { env: "OMZ_GOOGLE_CLIENT_SECRET" }),
+  flag("skip", "Leave Google sign-in for later", { conflictsWith: ["google_client_id", "google_client_secret"] }),
 ];
 
 const SETUP_COMMANDS: readonly CommandDef[] = [
   variant("pair", "Pair", "Reach a server in setup mode with the pairing code it printed, and save it as a profile", [
-    pos("code", undefined, true),
+    pos("code", "The pairing code (`OMZ1-…`) the server printed", true),
     opt("profile", "Profile name; the server's host by default"),
   ]),
-  variant("database", "Database", "Give the server its PostgreSQL connection string", [pos("dsn", undefined, true)]),
+  variant("database", "Database", "Give the server its PostgreSQL connection string", [
+    pos("dsn", "e.g. postgres://user:password@db.example.com:5432/omz", true),
+  ]),
   {
     name: "domain",
     about: "Domain name for the server, or --skip to keep using its address",
@@ -355,16 +389,22 @@ const SETUP_COMMANDS: readonly CommandDef[] = [
     groups: structGroup("Sso", SSO_ARGS),
   },
   variant("admin", "Admin", "Create the first admin; saves the returned API key in the profile", [
-    opt("name", undefined, { required: true }),
-    opt("email", undefined, { required: true }),
-    opt("password", undefined, { required: true, env: "OMZ_PASSWORD" }),
+    opt("name", "The admin's full name", { required: true }),
+    opt("email", "The admin's email, to sign in with", { required: true }),
+    opt("password", "The admin's password", { required: true, env: "OMZ_PASSWORD" }),
   ]),
   variant(
     "status",
     "Status",
     "Show the setup steps; with --wait, follow them until the server needs input or is done",
-    [flag("wait"), opt("timeout", "Give up waiting after this many seconds", { parser: values.U64, defaultValue: "1800" })],
+    [
+      flag("wait", "Follow the steps until the server needs input or is done"),
+      opt("timeout", "Give up waiting after this many seconds", { parser: values.U64, defaultValue: "1800" }),
+    ],
   ),
+  variant("retry", "Retry", "Run a failed step again; input steps wait for their input again", [
+    pos("step", "The failed step's id, as `omzero setup status --json` names it, such as zulip", true),
+  ]),
 ];
 
 function setupCommand(m: ArgMatches): SetupCommand {
@@ -390,6 +430,8 @@ function setupCommand(m: ArgMatches): SetupCommand {
       return { kind: "Admin", name: str(s, "name"), email: str(s, "email"), password: str(s, "password") };
     case "status":
       return { kind: "Status", wait: s.flag("wait"), timeout: num(s, "timeout") };
+    case "retry":
+      return { kind: "Retry", step: str(s, "step") };
     default:
       return unknown(name);
   }
@@ -478,8 +520,8 @@ const DOMAIN_COMMANDS: readonly CommandDef[] = [
     opt("timeout", "How long to wait, in seconds", { parser: values.U64, defaultValue: "180" }),
   ]),
   variant("remove", "Remove", "Remove the domain: back to the address and the pinned certificate", [
-    flag("no_wait"),
-    opt("timeout", undefined, { parser: values.U64, defaultValue: "180" }),
+    flag("no_wait", "Return at once instead of waiting for the certificate and the services"),
+    opt("timeout", "How long to wait, in seconds", { parser: values.U64, defaultValue: "180" }),
   ]),
 ];
 
@@ -564,7 +606,7 @@ const HOSTNAMES_COMMANDS: readonly CommandDef[] = [
     opt("upstream", "Where the service listens for plain HTTP: host:port", { required: true }),
     opt("port", "Dedicated port without a domain; the lowest free one from 7446 when absent", { parser: values.U16 }),
   ]),
-  variant("remove", "Remove", "Stop serving a service at its own host and port", [pos("service", undefined, true)]),
+  variant("remove", "Remove", "Stop serving a service at its own host and port", [pos("service", "The service's id", true)]),
 ];
 
 function hostnamesCommand(m: ArgMatches): HostnamesCommand {
@@ -625,6 +667,9 @@ export const SERVER_COMMANDS: Partial<CommandDef> = subcommands(
       [],
       subcommands(UPDATE_COMMANDS, true),
     ),
+    variant("google-lock-off", "GoogleLockOff", "Turn the Google-only sign-in lock off, as root on the server, when nobody can sign in", [
+      opt("config", "Config file of the server", { env: "OMZ_CONFIG", defaultValue: DEFAULT_CONFIG_PATH, parser: values.PATH }),
+    ]),
   ],
   true,
   true,
@@ -646,6 +691,8 @@ export function serverCommand(m: ArgMatches): ServerCommand {
       return { kind: "Hostnames", command: hostnamesCommand(s) };
     case "update":
       return { kind: "Update", command: updateCommand(s) };
+    case "google-lock-off":
+      return { kind: "GoogleLockOff", config: str(s, "config") };
     default:
       return unknown(name);
   }
@@ -653,34 +700,40 @@ export function serverCommand(m: ArgMatches): ServerCommand {
 
 // modules_cmd.rs
 
+const MODULE_ID = "The module's id, from `omzero modules list`";
+
 const MODULES_COMMANDS: readonly CommandDef[] = [
   variant("list", "List", "List the service modules with their status"),
-  variant("get", "Get", "Show one service module", [pos("id", undefined, true)]),
+  variant("get", "Get", "Show one service module", [pos("id", MODULE_ID, true)]),
   variant(
     "install",
     "Install",
     "Install a service module from an omz-module.json file, a manifest URL, an image reference or the id of an add-on that `omzero services catalog` lists, such as procure",
-    [pos("source", undefined, true)],
+    [pos("source", "A manifest file or URL, an image reference or an add-on id", true)],
   ),
   variant("update", "Update", "Redeploy a service module; give a new manifest file, URL or image, or read its source again", [
-    pos("id", undefined, true),
-    pos("source", undefined, false),
+    pos("id", MODULE_ID, true),
+    pos("source", "A new manifest file or URL, or an image reference; its own source when left out", false),
   ]),
-  variant("enable", "Enable", "Turn a service module on: its process, routes, operations and UI", [pos("id", undefined, true)]),
-  variant("disable", "Disable", "Turn a service module off; its data stays", [pos("id", undefined, true)]),
+  variant("enable", "Enable", "Turn a service module on: its process, routes, operations and UI", [pos("id", MODULE_ID, true)]),
+  variant("disable", "Disable", "Turn a service module off; its data stays", [pos("id", MODULE_ID, true)]),
   variant(
     "secret",
     "Secret",
     "Set a declared secret, such as an existing encryption key, and restart the module with it. The value comes from --value or standard input",
-    [pos("id", undefined, true), pos("name", undefined, true), opt("value")],
+    [
+      pos("id", MODULE_ID, true),
+      pos("name", "The secret's name, as the module declares it", true),
+      opt("value", "The secret's value; read from standard input when absent"),
+    ],
   ),
   variant("remove", "Remove", "Remove a service module; --purge also drops its database schema, role and secrets", [
-    pos("id", undefined, true),
-    flag("purge"),
+    pos("id", MODULE_ID, true),
+    flag("purge", "Also drop its database schema, role and secrets"),
   ]),
   variant("logs", "Logs", "Print the last lines a service module wrote", [
-    pos("id", undefined, true),
-    opt("lines", undefined, { parser: values.U32, defaultValue: "200" }),
+    pos("id", MODULE_ID, true),
+    opt("lines", "How many lines to print", { parser: values.U32, defaultValue: "200" }),
   ]),
 ];
 
@@ -718,8 +771,8 @@ const ROOT_ARGS: readonly ArgDef[] = [
 ];
 
 const API_ARGS: readonly ArgDef[] = [
-  pos("method", undefined, true),
-  pos("path", undefined, true),
+  pos("method", "HTTP method: GET, POST, PUT, PATCH or DELETE", true),
+  pos("path", "Path on the server, with any query string, e.g. /api/v1/people?limit=5", true),
   opt("data", "JSON body, or @file to read it from a file", { conflictsWith: ["file", "field"] }),
   opt("file", "Send a multipart form with this file: `<field>=@<path>`; repeat for more files", {
     action: "Append",
@@ -736,6 +789,12 @@ export const CLI: CommandDef = {
   name: "omzero",
   version: VERSION,
   about: "Omegastar Zero: daemon, installer and client",
+  afterHelp: [
+    "Module commands come from the server, such as `omzero people list`.",
+    "`omzero <module> --help` lists a module's commands, and",
+    "`omzero <module> <command> --help` explains one.",
+    "`--json` prints a command's raw JSON answer instead of a table.",
+  ].join("\n"),
   args: ROOT_ARGS,
   groups: structGroup("Cli", ROOT_ARGS),
   ...subcommands(
@@ -749,6 +808,12 @@ export const CLI: CommandDef = {
       ]),
       variant("version", "Version", "Print the version"),
       variant("install", "Args", "Install the server on this machine", INSTALL_ARGS),
+      variant(
+        "uninstall",
+        "Args",
+        "Remove the server from this machine, with its services and its data in the database; lists it all first",
+        UNINSTALL_ARGS,
+      ),
       variant("pair", "Pair", "Print the pairing code of the server on this machine"),
       variant("status", "Args", "Show the service and setup state of the server on this machine", STATUS_ARGS),
       variant(
@@ -765,6 +830,12 @@ export const CLI: CommandDef = {
         args: LOGIN_ARGS,
         groups: LOGIN_GROUPS,
       },
+      variant(
+        "logout",
+        "Logout",
+        "Delete the profile's own API key on the server and forget the profile; keys other profiles and agents use stay",
+        [pos("name", "The profile; the current one by default", false)],
+      ),
       variant("account", "Account", "Your password and passkeys", [], subcommands(ACCOUNT_COMMANDS, true)),
       variant(
         "admin",
@@ -833,6 +904,11 @@ function command(m: ArgMatches): Command {
       return { kind: "Version" };
     case "install":
       return { kind: "Install", value: installArgs(s) };
+    case "uninstall":
+      return {
+        kind: "Uninstall",
+        value: { yes: s.flag("yes"), keepDatabase: s.flag("keep-database"), k3s: s.flag("k3s"), config: str(s, "config") },
+      };
     case "pair":
       return { kind: "Pair" };
     case "status":
@@ -841,6 +917,8 @@ function command(m: ArgMatches): Command {
       return s.subcommand === undefined ? { kind: "Mcp" } : { kind: "Mcp", action: { kind: "Config" } };
     case "login":
       return { kind: "Login", value: loginArgs(s) };
+    case "logout":
+      return { kind: "Logout", name: s.one<string>("name") };
     case "account":
       return { kind: "Account", command: accountCommand(s) };
     case "admin":

@@ -93,6 +93,9 @@ export function BiometricSwitch({ email }: { email: string }) {
     afterSuccess: "reset",
     onSubmit: async (values: UnlockValues) => {
       if (!bio) return;
+      // Close the keyboard first: when the Face ID sheet hands focus back to the password field, iOS opens
+      // its AutoFill sheet over the dialog.
+      if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
       const api = newVaultApi();
       const key = await VaultSession.unlockKey(api, email, values.masterPassword);
       const check = await VaultSession.unlockWithKey(api, email, key, { deviceId: deviceId(), deviceName: DEVICE_NAME });

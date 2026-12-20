@@ -222,9 +222,23 @@ async function proxyCall(input: ProxyInput): Promise<Response> {
   connected(signal);
   if (!allowed) {
     await logCall(call, 403);
-    throw OmzError.forbidden("connections:grant");
+    throw noGrant(slug, method, required);
   }
   return proxyUpstream(call, query, request);
+}
+
+/**
+ * The 403 of a call without the grant it needs. Status, code and message are v0.2.5's.
+ * The hint says what to ask for, since `connections:grant` is no permission an admin can hand out in Access.
+ */
+export function noGrant(slug: string, method: string, required: AccessLevel): OmzError {
+  const hint =
+    required === "write"
+      ? `${method} needs a write grant on ${slug}; a read grant only allows GET and HEAD. ` +
+        `Ask for write access with omzero connections request access.`
+      : `You have no grant on ${slug}. Ask for access with omzero connections request access, ` +
+        `or in the app under Connections; one of its approvers decides.`;
+  return OmzError.domain(403, "forbidden", "missing permission connections:grant", hint);
 }
 
 async function proxyUpstream(call: CallDetails, query: string | null, request: ProxyRequest): Promise<Response> {

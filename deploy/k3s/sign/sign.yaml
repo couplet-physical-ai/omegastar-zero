@@ -75,7 +75,11 @@
       }
     },
     "strategy": {
-      "type": "Recreate"
+      "rollingUpdate": {
+        "maxSurge": 1,
+        "maxUnavailable": 0
+      },
+      "type": "RollingUpdate"
     },
     "template": {
       "metadata": {
@@ -194,6 +198,16 @@
             ],
             "image": "docker.io/documenso/documenso:v2.23.1",
             "imagePullPolicy": "IfNotPresent",
+            "lifecycle": {
+              "preStop": {
+                "exec": {
+                  "command": [
+                    "sleep",
+                    "10"
+                  ]
+                }
+              }
+            },
             "name": "sign",
             "readinessProbe": {
               "failureThreshold": 3,

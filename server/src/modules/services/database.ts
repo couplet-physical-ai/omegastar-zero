@@ -10,7 +10,7 @@ import { createHash } from "node:crypto";
 import { z } from "zod";
 
 import { type AppState, OmzError, one, query, type Sql, toUrlLossy } from "../../core/index.ts";
-import { type EngineTls, engineTlsLibpq, engineTlsNodePostgres } from "./engines.ts";
+import { type EngineTls, engineTlsLibpq, engineTlsNodePostgres, quoted as quotedName } from "./engines.ts";
 import { type DatabaseDriver, isModuleId } from "./manifest.ts";
 
 /** How the service reaches its schema (serde: tagged by `kind`, snake_case). */
@@ -93,20 +93,50 @@ export async function provision(state: AppState, id: string, password: string): 
   return Access.Own(role);
 }
 
-/** Drops the schema with everything in it, and the role when the service had its own. */
+/**
+ * Drops the schema with everything in it, and the role when the service had its own.
+ * The names are quoted identifiers, and the schema's comes from a checked module id.
+ */
 export async function purge(state: AppState, id: string, access: Access): Promise<void> {
   const module = checked(id);
   const sql = state.db().pool();
-  await run(sql, `DROP SCHEMA IF EXISTS ${module} CASCADE`);
+  await run(sql, `DROP SCHEMA IF EXISTS ${quotedName(module)} CASCADE`);
   if (access.kind === "own") {
     const exists = await scalar<boolean>(sql, "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1)", [
       access.role,
     ]);
     if (exists) {
-      await run(sql, `DROP OWNED BY ${access.role}`);
-      await run(sql, `DROP ROLE ${access.role}`);
+      await run(sql, `DROP OWNED BY ${quotedName(access.role)}`);
+      await run(sql, `DROP ROLE ${quotedName(access.role)}`);
     }
   }
+}
+
+/**
+ * Drops the schema `<id>` and the module's own role, whichever of them exist, whatever the manifest says now:
+ * an update may have turned `database` off after they were made.
+ */
+export async function purgeAny(state: AppState, id: string): Promise<void> {
+  const role = roleName(checked(id), await databaseName(state.db().pool()));
+  await purge(state, id, Access.Own(role));
+}
+
+/**
+ * Drops what [`purgeAny`] drops when the schema `<id>` or the module's own role is there.
+ * Answers whether one was. It is for the data a removal without purge kept, whose module has no row any more.
+ */
+export async function purgeKept(state: AppState, id: string): Promise<boolean> {
+  const module = checked(id);
+  const sql = state.db().pool();
+  const role = roleName(module, await databaseName(sql));
+  const found = await scalar<boolean>(
+    sql,
+    "SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = $1) " +
+      "OR EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $2)",
+    [module, role],
+  );
+  if (found) await purge(state, module, Access.Own(role));
+  return found;
 }
 
 /**
@@ -139,11 +169,23 @@ export function serviceUrl(
 }
 
 /**
- * Where a service finds the database's root certificate, which it gets in `DATABASE_CA` and writes there
- * before it connects; `sslrootcert` in its `DATABASE_URL` names this file.
+ * Where a service in a K3s pod finds the database's root certificate, which it gets in `DATABASE_CA` and writes
+ * there before it connects; `sslrootcert` in its `DATABASE_URL` names this file.
+ * A unit's env file cannot hold the certificate, so the server writes it for the unit ([`withRootCert`]).
  */
 export function caFile(id: string): string {
   return `/tmp/omz-${id}-database-ca.pem`;
+}
+
+/**
+ * `url` with `sslrootcert` naming `file` instead of [`caFile`]: the root certificate the server wrote for a unit.
+ * A URL without `sslrootcert` comes back as it is.
+ */
+export function withRootCert(url: string, file: string): string {
+  const parsed = new URL(url);
+  if (!parsed.searchParams.has("sslrootcert")) return url;
+  parsed.searchParams.set("sslrootcert", file);
+  return parsed.toString();
 }
 
 /** The TLS parameters of service `id`'s `DATABASE_URL`: the server's own TLS, as `driver` reads it. */

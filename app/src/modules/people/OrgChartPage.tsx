@@ -44,18 +44,31 @@ export function OrgChartPage() {
   );
 }
 
+/**
+ * The depth from which phones and tablets stop indenting (people.css). Deeper reports line up under a person at this
+ * depth, so a chain of any length fits the screen. Each of those rows names its level.
+ */
+export const ORG_FLAT_DEPTH = 6;
+
 function OrgBranch({ node, depth }: { node: OrgNode; depth: number }) {
   const hasReports = node.reports.length > 0;
+  const flat = depth >= ORG_FLAT_DEPTH;
   return (
     <li className="people-org-branch">
       <details open={depth === 0}>
         <summary>
           <PersonAvatar id={node.person.id} name={node.person.name} size="small" />
-          <span className="people-org-person"><strong>{node.person.name}</strong><small>{node.person.title || "Title not set"}</small></span>
+          <span className="people-org-person">
+            <strong>{node.person.name}</strong>
+            <small>
+              {flat ? <span className="people-org-level">Level {depth + 1} · </span> : null}
+              {node.person.title || "Title not set"}
+            </small>
+          </span>
           {hasReports ? <span className="people-org-count">{node.reports.length} {node.reports.length === 1 ? "report" : "reports"}</span> : <span className="people-org-count">No reports</span>}
         </summary>
         <PeopleLink className="people-org-profile-link" to={`/people/${node.person.id}`}>View profile</PeopleLink>
-        {hasReports ? <ul className="people-org-children">{node.reports.map((report) => <OrgBranch key={report.person.id} node={report} depth={depth + 1} />)}</ul> : null}
+        {hasReports ? <ul className="people-org-children" data-flat={flat ? "" : undefined}>{node.reports.map((report) => <OrgBranch key={report.person.id} node={report} depth={depth + 1} />)}</ul> : null}
       </details>
     </li>
   );

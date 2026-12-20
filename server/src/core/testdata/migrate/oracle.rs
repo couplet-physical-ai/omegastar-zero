@@ -1,7 +1,7 @@
 //! The migration oracle: sqlx 0.9.1's own migrator, run exactly as `omz_core::run_migrations` runs it (every crate's
-//! migrations as one set, `ignore_missing`, the table `omz._sqlx_migrations`, the schema `omz`, a pool with
-//! `search_path = omz`). `gate.ts` drives it against `TempDb` databases to prove the TypeScript runner reads and
-//! writes the tracking table exactly as the Rust server did.
+//! migrations as one set, `ignore_missing`, the table `omz._sqlx_migrations`, the schema `omz`, a pool
+//! with `search_path = omz`). `gate.ts` drives it against `TempDb` databases to prove the TypeScript runner reads
+//! and writes the tracking table exactly as the Rust server did.
 //!
 //! Build it offline next to a copy of the repository's `Cargo.lock`, with this manifest:
 //!
@@ -22,8 +22,8 @@
 //!
 //! - `omz-migrate-oracle list <dir>…`: every migration as sqlx resolves the directories, one tab-separated line each
 //!   (version, description, SHA-384 hex, no_tx).
-//! - `omz-migrate-oracle apply <skip> <dir>…`: runs the migrator over every migration whose version is not in the
-//!   comma-separated `<skip>` list (`-` for none).
+//! - `omz-migrate-oracle apply <skip> <dir>…`: runs the migrator over every migration whose version is not
+//!   in the comma-separated `<skip>` list (`-` for none).
 //! - `omz-migrate-oracle check <dir>…`: what sqlx sees in the table before it runs (applied rows, pending versions,
 //!   changed checksums), then runs the migrator and prints `run=ok` or `run=error <message>`.
 //!

@@ -21,7 +21,8 @@ omzero --help
 
 | Command | Runs on | What it does |
 |---------|---------|--------------|
-| `omzero login` | Your computer | Signs in with email and password and saves a profile with a new personal API key. |
+| `omzero login` | Your computer | Signs in with email and password and saves a profile with a new personal API key, or saves a key you made in the app (`--api-key`). |
+| `omzero logout [profile]` | Your computer | Deletes the profile's own API key on the server and forgets the profile. |
 | `omzero profile list\|use\|show\|remove` | Your computer | Manages saved servers. |
 | `omzero account show\|password\|passkeys` | Your computer | Your password and passkeys. See [Passwords and passkeys](#passwords-and-passkeys). |
 | `omzero setup pair\|database\|domain\|sso\|admin\|status` | Your computer | Walks a new server through setup. See [Install](../install.md). |
@@ -41,7 +42,7 @@ omzero --help
 | `omzero serve` | The VM | Runs the daemon; the systemd unit calls it. |
 | `omzero version` | Anywhere | Prints the version. |
 
-`--json` on any command prints the server's raw JSON instead of a table.
+`--json` on any command that asks the server prints the server's raw JSON instead of a table. Pass it whenever the output goes to a file or to `jq`; without it the CLI prints the table there too. The local `profile` commands print text either way.
 
 Exit codes are `0` on success, `2` for a usage mistake such as an unknown command or option, and `1` for anything else, including errors from the server. Errors print the server's code, message and hint.
 
@@ -62,12 +63,26 @@ A pairing code (`OMZ1-…`, from `sudo omzero pair` while setup runs) also works
 
 `login` creates a personal API key named after the server and saves it in a profile. The profile is named after the server's host unless you pass `--profile`, and it becomes the current one. `omzero setup admin` does the same for the first admin.
 
+The profile file holds the key and, after a password sign-in, an app session too. `omzero profile show` prints both shortened, so read them there and leave the file alone.
+
+An agent signs in with a key made for it under **Settings → Connect an agent** or **Settings → My API keys** instead:
+
+```sh
+omzero login https://work.example.com --api-key omz_k_… --profile work-agent
+OMZ_PROFILE=work-agent omzero api GET /api/me
+```
+
+`--api-key` checks the key with `GET /api/me`, saves it in the profile and makes no new key. With `--api-key -` the key comes from standard input, as in `omzero login https://work.example.com --api-key - < key.txt`, so it stays out of `ps` and the shell history. The certificate is handled as above, so a server without a domain needs `--fingerprint` or `--yes`. The profile becomes the current one only when no profile is current yet. Otherwise the current one stays, so a key made for an agent does not change which server your own commands and the desktop app use. Pick the agent's profile with `OMZ_PROFILE` or `omzero profile use`.
+
 ```sh
 omzero profile list          # * marks the current profile
 omzero profile use lab
 omzero profile show          # secrets shortened
-omzero profile remove lab
+omzero profile remove lab    # forgets the profile; its key stays valid on the server
+omzero logout lab            # deletes the profile's own key on the server, then forgets the profile
 ```
+
+`omzero logout` deletes only the key the profile signs in with, which `GET /api/keys` marks as `current`. Other keys keep working, even ones with the same name. If the server cannot be reached or is older than v0.3.0, the profile is still forgotten. The command then says the key may remain, and you can delete it in Settings → My API keys. A second `omzero login` makes its profile the current one and says so, with the command to switch back.
 
 Profiles live in `~/.config/omegastar-zero/profiles.toml` (or under `$XDG_CONFIG_HOME`), mode 0600, on Linux and macOS alike. The desktop app shares the file.
 
@@ -152,11 +167,38 @@ omzero <words of the operation id> [path parameters…] [--<parameter> <value>]�
 - **The request body** is `--data` with inline JSON, or `--data @file.json` to read a file.
 - An operation without a request body ignores `--data '{}'`, and refuses any other `--data` with a message that it takes none.
 
+`--help` after a command explains it from the API description. It shows the summary, the method and path, the description, each path parameter and each option with its type, allowed values and meaning. For a JSON body it lists the top-level fields, marks the required ones and ends with an example `--data` that sends them. A refused command line points at that help.
+
+```text
+$ omzero crm deals create --help
+Usage: omzero crm deals create [options]
+
+Add a deal
+POST /api/v1/crm/deals
+
+Adds a deal. Only name is required: stage defaults to new and currency to USD.
+amount is in major units, such as 1200.5; close_date is YYYY-MM-DD. person_id is
+the point of contact.
+
+Options:
+  --data <json or @file>  Required. The request body as JSON text or @file.
+
+Body fields:
+  name        string, required. Required, not blank.
+  amount      number. In major units, such as 1200.5.
+  …
+  stage       string. Defaults to new. One of: new, screening, meeting,
+              proposal, customer.
+
+Example:
+  omzero crm deals create --data '{"name": "…"}'
+```
+
 ```sh
 omzero people list --q ada --limit 5
 omzero people get 0193a8c4-7b1e-7c4a-9d2f-5be0c1a2f3d4
 omzero people update 0193a8c4-… --data '{"title": "Staff engineer"}'
-omzero connections request-access --data '{"connection_slug": "tickets", "level": "read", "reason": "On-call"}'
+omzero connections request access --data '{"connection_slug": "tickets", "level": "read", "reason": "On-call"}'
 omzero docs page-get 0193… --format markdown
 omzero x assets list --status in_use --sort -updated_at
 omzero x assets create --data @laptop.json
@@ -171,7 +213,7 @@ omzero mentions search --q "east slab" --kinds task
 omzero mentions notify --data '{"text": "@[Ada Lovelace](person:0193a8c4-…) please review", "url": "/docs/pages/0193b0c4-…", "title": "Q1 plan"}'
 ```
 
-People are named by id or by any of their emails. A person added without a password gets an invite link; `omzero people invite` makes a new one and prints it:
+The answer to `people create` is the person without their roles; `omzero access user roles <id>` shows those. `people delete` and `people invite` take a person's id or any of their emails; the other people commands take the id, which `omzero people list --q <name or email>` finds. A person added without a password gets an invite link; `omzero people invite` makes a new one and prints it:
 
 ```sh
 omzero people create --data '{"name": "Lin Example", "email": "lin@example.com", "invite": {"expires_in_days": 14}}'
@@ -180,7 +222,7 @@ omzero people email add lin@example.com --data '{"email": "lin@home.example"}'
 omzero people email primary lin@example.com lin@home.example
 ```
 
-Type a first word alone to list its commands:
+A first word alone lists its commands as a usage error, with exit code 2, as v0.2.5 did. `omzero people --help` lists them with exit code 0, even offline, from the cached command list:
 
 ```text
 $ omzero people
@@ -192,7 +234,9 @@ error: unknown command `people`. Commands:
   …
 ```
 
-The CLI caches the API description per server in `~/.cache/omegastar-zero/` for an hour, and fetches it again when a command is not found, so new config APIs and newly enabled modules show up on their own. `--refresh` forces a fresh copy.
+`omzero people --help` lists them as well, under a line that says what the module is.
+
+The CLI caches the API description per server in `~/.cache/omegastar-zero/` for an hour. It fetches it again when a command is not found, so new config APIs and newly enabled modules show up on their own. `--refresh` forces a fresh copy. Help reads the cache too. If the server is down or refuses your key, `--help` uses the cached copy of any age. A note on stderr then says it may be out of date. With nothing cached it fails as any command does, and says how to reach a server.
 
 ## Tasks
 
@@ -203,10 +247,15 @@ omzero tasks projects
 omzero tasks create <project id> --data '{"title": "Pour the slab", "due_date": "2026-12-20"}'
 omzero tasks get OPS-12
 omzero tasks update OPS-12 --data '{"status": "in-progress"}'
+omzero tasks update OPS-12 --data '{"assignee_ids": ["0193a8c4-…", "0193a8d0-…"]}'
+omzero tasks assignee-add OPS-12 0193a8d9-…
+omzero tasks assignee-remove OPS-12 0193a8c4-…
 omzero tasks comment OPS-12 --data '{"body": "@[Ada Lovelace](person:0193a8c4-…) can you look?"}'
 omzero tasks mine --json
 omzero tasks admin-status
 ```
+
+A task can have several assignees: `assignee_ids` lists them in order and `assignee_id` is the first. Sending only `assignee_id` makes that person the only one. `omzero tasks mine` and `omzero tasks list <project id> --assignee_id <person id>` find a task for anyone on it.
 
 Lists are pages: `--limit` takes up to 200 and `--cursor <next_cursor>` gets the next page. A project's task list holds at most 100 tasks to a page. A project key another project uses answers `409 project_key_taken`, and a label name the workspace has answers `409 label_exists`. `admin-status` and `admin-sync` need `tasks:admin`. [Tasks](../modules/tasks.md) says what the module does.
 
@@ -296,7 +345,7 @@ Ids take the slash as it is: `omzlab/pve-1` for a node, `omzlab/101` for a guest
 
 ## Sidebar
 
-`omzero ui sidebar …` reads and arranges the sidebar ([Sidebar](../modules/sidebar.md)). A layout is `{"pinned": [ids], "more": [ids]}` of module ids.
+`omzero ui sidebar …` reads and arranges the sidebar ([Sidebar](../modules/sidebar.md)). A layout is `{"pinned": [ids], "more": [ids]}` of module ids and sidebar group ids (space ids, such as `procure`).
 
 | Command | Operation | What it does |
 |---------|-----------|--------------|
@@ -352,8 +401,8 @@ OMZ_PROFILE=riley omzero notify inbox
 A fresh install of the add-on comes with the request type `purchase` ("Purchase request"), so requesters can start before an admin sets anything up. Its one approval step is open to anyone holding `procure:approve`. An admin grants `procure:approve` on its own, or bundles it into a role:
 
 ```sh
-omzero access roles-create --data '{"name": "buyers", "permissions": ["procure:write", "procure:approve", "procure:buy"]}'
-omzero access user-roles-set <user id> --data '{"roles": ["member", "buyers"]}'
+omzero access roles create --data '{"name": "buyers", "permissions": ["procure:write", "procure:approve", "procure:buy"]}'
+omzero access user roles set <user id> --data '{"roles": ["member", "buyers"]}'
 ```
 
 ## Sign
@@ -376,11 +425,156 @@ omzero sign documents-void 8 --data '{"reason": "Wrong amount"}'
 omzero sign templates-create --file file=@waiver.pdf
 omzero sign templates-use 3 --data '{"recipients": [{"id": "12", "name": "Eve Park", "email": "eve@example.net"}], "send": true}'
 omzero sign public-link-create 3 --data '{"recipient_id": "12"}'   # anyone with the link can sign
+omzero sign nda-send mnda --data '{"counterparty_name": "Jordan Example", "counterparty_email": "jordan@example.com", "counterparty_company": "Example Corp"}'
+omzero sign nda-preview nda --data '{}' > nda-preview.pdf
 omzero sign admin install
 omzero sign admin status
 ```
 
 Lists are pages: `--limit` takes up to 100 and `--cursor <next_cursor>` gets the next page; `documents-list --status pending` filters. `404 sign_not_installed` means an admin has not installed Sign. `409 sign_not_draft`: the document was sent; void it and send a new one. `409 sign_not_completed`: the signed PDF and share links wait for every signature. `422 sign_invalid` names the wrong field.
+
+## Drive
+
+`omzero drive …` works with files as the caller; the file engine records the person behind each change. The [Drive module](../modules/drive.md) explains how it runs, sync apps, storage and backups.
+
+```sh
+omzero drive drives-list                              # your personal drive first, then shared drives
+omzero drive folders-create --data '{"name": "Reports"}'
+omzero drive files-upload --file file=@notes.txt --parent_id <folder id>     # up to 32 MiB
+omzero drive files-upload --file file=@notes.txt --replace true              # same name: a new version
+omzero drive items-list --parent_id <folder id>
+omzero drive files-text <item id>
+omzero drive files-content <item id> > notes.txt
+omzero drive files-link <item id> --data '{}'         # a URL that works for 5 minutes, Range included
+omzero drive items-update <item id> --data '{"name": "Q3 notes.txt"}'
+omzero drive items-copy <item id> --data '{"parent_id": "<folder id>"}'
+omzero drive shares-create <item id> --data '{"person_id": "0193a8c4-…", "role": "editor"}'
+omzero drive links-create <item id> --data '{"role": "view", "password": "…", "expires_at": "2027-01-31T00:00:00Z"}'
+omzero drive search --q census
+omzero drive items-delete <item id>                   # to the trash
+omzero drive trash-list personal
+omzero drive trash-restore personal <entry id> --data '{}'
+omzero drive trash-empty personal
+omzero drive drives-create --data '{"name": "Field trials"}'
+omzero drive app-tokens-create --data '{"label": "build server", "expires_in_days": 90}'
+omzero drive admin-install --data '{"size_gib": 200}'
+omzero drive admin-status
+```
+
+The words may also be separated by spaces, as in `omzero drive admin install`. `personal` in place of a drive id is your own drive.
+
+A file over 32 MiB goes in chunks of up to 8 MiB, each at the upload's current offset:
+
+```sh
+upload=$(omzero drive uploads-create --data "{\"name\": \"survey.bin\", \"size\": $(stat -c %s survey.bin)}" | jq -r .id)
+split -b 8M -d survey.bin part.
+offset=0
+for part in part.*; do
+  offset=$(omzero drive uploads-put "$upload" --offset "$offset" --file "chunk=@$part" | jq -r .offset)
+done
+omzero drive uploads-get "$upload"                    # done: true, item: the new file
+```
+
+An upload that stopped picks up at the offset `uploads-get` answers; `uploads-cancel` drops it, and an unfinished one goes a day after its last chunk.
+
+Every Drive command:
+
+| Command | What it does |
+|---------|--------------|
+| `omzero drive admin-disable` | Turn Drive's engine off |
+| `omzero drive admin-enable` | Turn Drive's engine on |
+| `omzero drive admin-install` | Install Drive; it runs in the background |
+| `omzero drive admin-purge` | Delete Drive and every file for good |
+| `omzero drive admin-quota-get <person>` | A person's quota |
+| `omzero drive admin-quota-set <person>` | Set a person's quota |
+| `omzero drive admin-reconfigure` | Apply the domain and settings again |
+| `omzero drive admin-remove` | Remove Drive's engine, keeping the files |
+| `omzero drive admin-secret-rotate` | Rotate Drive's sign-in secret |
+| `omzero drive admin-settings-get` | Drive's settings |
+| `omzero drive admin-settings-set` | Change Drive's settings |
+| `omzero drive admin-status` | Drive's engine and storage |
+| `omzero drive admin-sync` | Re-apply sign-in clients, roles and people |
+| `omzero drive app-tokens-create` | Make an app token for command-line sync |
+| `omzero drive app-tokens-delete <token>` | Delete an app token |
+| `omzero drive app-tokens-list` | List your app tokens |
+| `omzero drive comments-create <id>` | Comment on a file or folder |
+| `omzero drive comments-delete <id> <comment>` | Delete a comment |
+| `omzero drive comments-list <id>` | List comments on a file or folder |
+| `omzero drive comments-update <id> <comment>` | Edit your comment |
+| `omzero drive drives-create` | Create a shared drive |
+| `omzero drive drives-delete <drive>` | Delete a shared drive for good |
+| `omzero drive drives-get <drive>` | Get a drive |
+| `omzero drive drives-list` | List your drives |
+| `omzero drive drives-update <drive>` | Rename a shared drive or change its quota |
+| `omzero drive events` | Follow changes as server-sent events |
+| `omzero drive files-content <id>` | Download a file |
+| `omzero drive files-download <token>` | Download through a short-lived link |
+| `omzero drive files-link <id>` | Get a short-lived download link |
+| `omzero drive files-replace <id>` | Replace a file's content |
+| `omzero drive files-text <id>` | Read a text file |
+| `omzero drive files-upload` | Upload a small file |
+| `omzero drive folders-create` | Create a folder |
+| `omzero drive handovers-assign <handover>` | Hand a deleted person's files to someone |
+| `omzero drive handovers-delete <handover>` | Delete a deleted person's files for good |
+| `omzero drive handovers-list` | List files you received from deleted people |
+| `omzero drive items-copy <id>` | Copy a file or folder |
+| `omzero drive items-delete <id>` | Move a file or folder to the trash |
+| `omzero drive items-get <id>` | Get a file or folder |
+| `omzero drive items-list` | List a folder |
+| `omzero drive items-update <id>` | Rename or move a file or folder |
+| `omzero drive links-create <id>` | Make a public link |
+| `omzero drive links-delete <id> <link>` | Delete a public link |
+| `omzero drive links-list <id>` | List an item's public links |
+| `omzero drive links-update <id> <link>` | Change a public link |
+| `omzero drive live-base <id>` | The content a file's live room is built on |
+| `omzero drive live-save <id>` | Save a file open in an editor now |
+| `omzero drive members-add <drive>` | Add a person or group to a shared drive |
+| `omzero drive members-list <drive>` | List the members of a shared drive |
+| `omzero drive members-remove <drive> <member>` | Remove a member from a shared drive |
+| `omzero drive members-update <drive> <member>` | Change a member's role or expiry |
+| `omzero drive previews-get <id>` | Get a preview image |
+| `omzero drive public-content <token>` | Download through a public link |
+| `omzero drive public-get <token>` | Open a public link |
+| `omzero drive public-upload <token>` | Upload through a public link |
+| `omzero drive quota-get` | Your personal drive's quota |
+| `omzero drive search` | Search files by name and content |
+| `omzero drive shared-list` | List what others shared with you |
+| `omzero drive shares-create <id>` | Share a file or folder with a person or group |
+| `omzero drive shares-delete <id> <share>` | Stop sharing with a person or group |
+| `omzero drive shares-list <id>` | List who an item is shared with |
+| `omzero drive shares-update <id> <share>` | Change a share's role or expiry |
+| `omzero drive sync-get` | How to connect the desktop and phone apps |
+| `omzero drive trash-delete <drive> <entry>` | Delete one item from the trash for good |
+| `omzero drive trash-empty <drive>` | Empty a drive's trash |
+| `omzero drive trash-list <drive>` | List a drive's trash |
+| `omzero drive trash-restore <drive> <entry>` | Restore from the trash |
+| `omzero drive uploads-cancel <upload>` | Cancel an upload |
+| `omzero drive uploads-create` | Start a large or resumable upload |
+| `omzero drive uploads-get <upload>` | Get an upload |
+| `omzero drive uploads-list` | List your unfinished uploads |
+| `omzero drive uploads-put <upload>` | Send the next chunk of an upload |
+| `omzero drive versions-content <id> <version>` | Download a version |
+| `omzero drive versions-list <id>` | List a file's versions |
+| `omzero drive versions-restore <id> <version>` | Restore a version |
+
+Lists are pages: `--limit` takes up to 200 and `--cursor <next_cursor>` gets the next page. `404 drive_not_installed` means an admin has not installed Drive, and `409 drive_off` that it is turned off. `403 drive_denied` means the engine refuses the change for you. `409 already_exists` means the name is taken (send `--replace true` to upload a new version), and `413 drive_too_large` that the file needs an upload session. `omzero people delete <person> --receiver <person>` picks who receives a deleted person's files.
+
+## Expenses
+
+`omzero expenses …` adds, reads and pays back expenses. The [Expenses module](../modules/expenses.md) explains receipts, policies and the CSV columns.
+
+```sh
+omzero expenses create --data '{"merchant": "Example Cafe", "amount": "18.40", "currency": "USD", "category": "Meals"}'
+omzero expenses receipts add <id> --data '{"name": "receipt.pdf", "data": "JVBERi0x..."}'
+omzero expenses list --month 2026-03 --status to_reimburse     # items and totals by currency
+omzero expenses export --month 2026-03
+omzero expenses import template
+omzero expenses import --data '{"csv": "..."}'
+omzero expenses reimburse <id> --data '{"provider": "manual", "reference": "TRF-1042"}'
+omzero expenses policy set --data '{"currency": "USD", "receipt_required_above": "25.00", "categories": []}'
+omzero expenses reading set --data '{"api_key": "your-anthropic-api-key"}'
+omzero expenses reading test --data '{}'
+```
 
 ## ERP
 

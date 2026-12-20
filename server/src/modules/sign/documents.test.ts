@@ -3,10 +3,13 @@ import "./test-support.ts";
 
 import { describe, expect, test } from "bun:test";
 
+import { HttpClient, OmzError } from "../../core/index.ts";
 import type { UpdateBody } from "./documents.ts";
 import { type Document, type FieldInput, type Person, type RecipientInput, document } from "./model.ts";
 
-const { engineFields, meta, number, planRecipients, unsendable, updateBodyDefault } = await import("./documents.ts");
+const { counts, engineFields, meta, number, planRecipients, unsendable, updateBodyDefault } = await import("./documents.ts");
+const { Caller } = await import("./api.ts");
+const { Documenso } = await import("./documenso.ts");
 
 function input(id: string | null, email: string): RecipientInput {
   return { id, name: "N", email, role: "signer", order: null };
@@ -136,5 +139,61 @@ describe("documents", () => {
     expect(number("42")).toBe(42);
     expect(() => number("0")).toThrow();
     expect(() => number("abc")).toThrow();
+  });
+});
+
+/** An engine whose count for each status takes `delay` ms, and answers `fail` with that status code. */
+function countingEngine(delay: Record<string, number>, fail: Record<string, number>) {
+  let running = 0;
+  let most = 0;
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      running += 1;
+      most = Math.max(most, running);
+      const status = new URL(request.url).searchParams.get("status") ?? "";
+      await new Promise((resolve) => setTimeout(resolve, delay[status] ?? 0));
+      running -= 1;
+      const code = fail[status];
+      if (code !== undefined) return new Response(`${status} failed`, { status: code });
+      return Response.json({ count: status.length });
+    },
+  });
+  const who = new Caller({
+    person: "0190b7a2-6c4e-7a00-8000-0000000000a1",
+    account: {} as never,
+    engine: new Documenso(new HttpClient({}), `http://127.0.0.1:${server.port}`, "tok"),
+    publicUrl: null,
+  });
+  return { server, who, most: () => most };
+}
+
+describe("counts", () => {
+  test("the five statuses are counted at once and keyed in sorted order", async () => {
+    const delay = { DRAFT: 40, PENDING: 30, COMPLETED: 20, REJECTED: 10, CANCELLED: 0 };
+    const engine = countingEngine(delay, {});
+    try {
+      const found = await counts(engine.who);
+      expect(Object.keys(found)).toEqual(["completed", "declined", "draft", "pending", "voided"]);
+      expect(found).toEqual({ completed: 9, declined: 8, draft: 5, pending: 7, voided: 9 });
+      expect(engine.most()).toBe(5);
+    } finally {
+      engine.server.stop(true);
+    }
+  });
+
+  test("the first failing status in order gives the error, as when they were counted one by one", async () => {
+    const engine = countingEngine({ PENDING: 40 }, { PENDING: 500, REJECTED: 409 });
+    try {
+      const error = await counts(engine.who).then(
+        () => null,
+        (thrown: unknown) => thrown,
+      );
+      expect(error).toBeInstanceOf(OmzError);
+      expect((error as OmzError).message).toBe("the signing engine answered 500: PENDING failed");
+    } finally {
+      engine.server.stop(true);
+    }
   });
 });

@@ -117,8 +117,13 @@ export const PairingCode = {
 
   /// The browser install page, with the token in the fragment so it never reaches a log.
   installUrl(code: PairingCode): string {
+    return `${PairingCode.origin(code)}/install#t=${code.t}`;
+  },
+
+  /// Where the server answers, at its first address: `https://<host>:<port>`, an IPv6 host in brackets.
+  origin(code: PairingCode): string {
     const host = code.h[0] ?? "127.0.0.1";
-    return `https://${host}:${code.p}/install#t=${code.t}`;
+    return `https://${host.includes(":") ? `[${host}]` : host}:${code.p}`;
   },
 };
 

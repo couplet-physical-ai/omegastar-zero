@@ -41,10 +41,10 @@ bun build/compile.ts --release v0.3.0 --outdir /tmp/x # fail unless server/packa
 - The compiled `--version` starts in about 8 ms, and `people --help` starts in about 30 ms.
   Earlier builds took about 215 ms and 265 ms, respectively. Bytecode adds about 16 MiB to the binary.
 - `--entry <file>` builds another entry point to test the pipeline.
-- A binary is kept when its inputs did not change since it was built and checked: a no-change build takes about
-  0.05 s instead of about 3.5 s. The inputs are the sources (tests left out), `contract/`, the package files,
-  `tsconfig.json`, `compile.ts`, Bun's version, the target and the entry. Their hash sits next to the binary in
-  `omzero.inputs`. A replaced binary is built again. `--force` always builds and checks.
+- A binary is kept when its inputs did not change since it was built and checked: a no-change build takes
+  about 0.05 s instead of about 3.5 s. The inputs are the sources (tests left out), `contract/`, the package files,
+  `tsconfig.json`, `compile.ts`, Bun's version, the target and the entry. Their hash sits next to the binary
+  in `omzero.inputs`. A replaced binary is built again. `--force` always builds and checks.
 
 ## package.ts
 

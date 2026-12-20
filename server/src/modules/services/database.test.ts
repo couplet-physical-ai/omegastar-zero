@@ -7,7 +7,17 @@ import postgres from "postgres";
 
 import { spec as testSpec, TempDb, testState } from "../../core/testing.ts";
 import { type AppState, parsePgUrl, type PgSystem } from "../../core/index.ts";
-import { Access, caFile, provision, purge, roleName, serverUrl, serviceUrl, tlsParams } from "./database.ts";
+import {
+  Access,
+  caFile,
+  provision,
+  purge,
+  roleName,
+  serverUrl,
+  serviceUrl,
+  tlsParams,
+  withRootCert,
+} from "./database.ts";
 import { EngineTls } from "./engines.ts";
 import { MIGRATOR } from "./migrations/index.ts";
 
@@ -53,6 +63,18 @@ describe("database", () => {
       ["sslrootcert", "/tmp/omz-hello-database-ca.pem"],
     ]);
     expect(tlsParams("hello", "libpq", EngineTls.Off)).toEqual([["sslmode", "disable"]]);
+  });
+
+  test("a_unit_url_names_the_certificate_the_server_wrote_and_keeps_the_rest", () => {
+    const server = new URL("postgres://omz:p%40ss@db.example.com:5432/omz?sslmode=verify-ca");
+    const tls = tlsParams("hello", "node-postgres", EngineTls.Verify("PEM", false));
+    const url = (serviceUrl(server, "hello", Access.Shared, "unused", tls) as URL).toString();
+    expect(withRootCert(url, "/srv/lib/hello/database-ca.pem")).toBe(
+      "postgres://omz:p%40ss@db.example.com:5432/omz?uselibpqcompat=true&sslmode=verify-ca" +
+        "&sslrootcert=%2Fsrv%2Flib%2Fhello%2Fdatabase-ca.pem&options=-c+search_path%3Dhello",
+    );
+    const plain = (serviceUrl(server, "hello", Access.Shared, "unused", [["sslmode", "require"]]) as URL).toString();
+    expect(withRootCert(plain, "/srv/lib/hello/database-ca.pem")).toBe(plain);
   });
 
   test("shared_access_sets_the_search_path", () => {

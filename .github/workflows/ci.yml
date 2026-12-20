@@ -20,6 +20,7 @@ jobs:
     timeout-minutes: 150
     env:
       CARGO_TERM_COLOR: always
+      OMZ_CHECK_RUST: "1"
       BASE: ${{ github.event_name == 'pull_request' && format('origin/{0}', github.base_ref) || 'HEAD~1' }}
     steps:
       - uses: actions/checkout@v4
@@ -72,6 +73,10 @@ jobs:
           sudo systemctl start postgresql
           sudo -u postgres psql -v ON_ERROR_STOP=1 -c "ALTER USER postgres PASSWORD 'postgres'"
           sudo -u postgres createdb omz_ci
+          # A test-only server, so fsync is off.
+          # With it on, a checkpoint syncs the files of the run's hundreds of databases, which took a minute and more.
+          # A test whose code drops a database waited for it past its time.
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "ALTER SYSTEM SET fsync = off" -c "SELECT pg_reload_conf()"
           pg_isready -h 127.0.0.1 -p 5432 -t 30
       - uses: oven-sh/setup-bun@v2
         with:
@@ -142,6 +147,72 @@ jobs:
       - name: examples/hello-service
         working-directory: examples/hello-service
         run: bun install --frozen-lockfile && bun run typecheck && bun test && bun run build
+
+  # create-module's output, checked the way a developer would.
+  # Two server modules keep the server and app checks green.
+  # A plugin and a service module install, test and build.
+  create-module:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      OMZ_TEST_DATABASE_URL: postgres://postgres:postgres@127.0.0.1:5432/omz_ci
+      # The scaffolded database tests fail here instead of skipping when the database is missing.
+      OMZ_GATE: "1"
+    steps:
+      - uses: actions/checkout@v4
+      - name: PostgreSQL
+        run: |
+          sudo apt-get update
+          sudo apt-get -y install postgresql-16
+          sudo systemctl start postgresql
+          sudo -u postgres psql -v ON_ERROR_STOP=1 -c "ALTER USER postgres PASSWORD 'postgres'"
+          sudo -u postgres createdb omz_ci
+          pg_isready -h 127.0.0.1 -p 5432 -t 30
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.3
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-${{ runner.arch }}-
+      - name: the scaffolder's tests
+        run: bun test ./packages/create-module/test/scaffold.test.mjs
+      - name: two server modules
+        run: |
+          node packages/create-module/bin/create-module.mjs inventory --kind server
+          node packages/create-module/bin/create-module.mjs assets --kind server
+          cd server
+          bun install --frozen-lockfile
+          bun run typecheck
+          bun run lint
+          bun test ./src/modules/inventory ./src/modules/assets ./src/core/openapi-zod.test.ts ./src/core/openapi-added.test.ts ./src/modules/mcp/added.test.ts ./src/modules/drive/announce.test.ts ./src/server/agent-surfaces.test.ts
+          cd ../app
+          bun install --frozen-lockfile
+          bun run typecheck
+          bun run lint
+          bun run test src/modules/inventory src/modules/assets src/shell/nav.test.ts
+          cd ..
+          bunx --bun nollm@0.9.0 server/src/modules/inventory app/src/modules/inventory
+      - name: a plugin on the checkout's SDK
+        run: |
+          (cd packages/sdk && bun install --frozen-lockfile && bun run build)
+          node packages/create-module/bin/create-module.mjs board --kind plugin --dir "$RUNNER_TEMP/board" --sdk "file:$GITHUB_WORKSPACE/packages/sdk"
+          cd "$RUNNER_TEMP/board"
+          bun install
+          bun run typecheck
+          bun run test
+          bun run lint
+          bun run bundle
+          bunx --bun nollm@0.9.0 src test vite.config.ts
+      - name: a service module
+        run: |
+          node packages/create-module/bin/create-module.mjs notes --kind service --dir "$RUNNER_TEMP/notes"
+          cd "$RUNNER_TEMP/notes"
+          bun install
+          bun run typecheck
+          bun test
+          bun run build
 
   scrub:
     runs-on: ubuntu-24.04

@@ -22,53 +22,18 @@
   order: -2;
 }
 
+/* the kit's tab strip (PeopleTabs in nav.tsx) as the bar's second band, as the kit does for a strip right under a page
+   bar. It comes before the page in the markup, so it places itself here. It never scrolls sideways: tabs that do not
+   fit open from its More menu. */
 .people-subnav {
   order: -1;
-  display: flex;
-  align-items: center;
-  gap: 2px;
   margin: calc(-1 * var(--s-5)) calc(-1 * var(--content-px)) var(--s-5);
-  flex-wrap: wrap;
   padding: 8px var(--content-px);
   border-bottom: var(--hair) solid var(--hairline-soft);
 }
 
 .people-module:not(:has(.ui-page-header)) .people-subnav {
   margin-top: calc(-1 * var(--s-6));
-}
-
-.people-subnav a {
-  display: inline-flex;
-  flex: none;
-  align-items: center;
-  height: var(--control-h-sm);
-  padding: 0 10px;
-  border: var(--hair) solid transparent;
-  border-radius: var(--r-sm);
-  color: var(--muted);
-  font-weight: var(--fw-medium);
-  text-decoration: none;
-  white-space: nowrap;
-  transition:
-    background-color var(--dur) var(--ease),
-    color var(--dur) var(--ease);
-}
-
-.people-subnav a:hover {
-  background: var(--hover);
-  color: var(--text);
-}
-
-.people-subnav a:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: -2px;
-}
-
-.people-subnav a[aria-current="page"] {
-  border-color: var(--hairline);
-  background: var(--raised);
-  box-shadow: var(--shadow-1);
-  color: var(--text);
 }
 
 .people-crumbs {
@@ -126,11 +91,6 @@
 
 .people-text-button:hover {
   color: var(--text);
-}
-
-.people-deactivate,
-.people-text-button.people-deactivate {
-  color: var(--error);
 }
 
 .people-hint,
@@ -208,6 +168,39 @@
 
 .people-filter .ui-select:focus {
   box-shadow: none;
+}
+
+/* wider screens: each filter keeps its own width and the search takes what is left, so the row is one line at 1280.
+   The selects get one fixed width.
+   Sized from their options, they leave no room for the caret and clip "All departments".
+   Field-sizing clips the same way in Chromium and is missing in WebKit.
+   Longer team and department names end in an ellipsis. */
+@media (min-width: 641px) {
+  .people-search {
+    flex: 1 1 160px;
+    min-width: 160px;
+  }
+
+  .people-filter {
+    flex: 0 0 auto;
+  }
+
+  .people-filter .ui-select {
+    width: 158px;
+    max-width: none;
+    text-overflow: ellipsis;
+  }
+
+  /* The manager input fits its "All managers" placeholder in every engine; 104 px is too narrow in WebKit.
+     Two classes, so these rules win over the picker's base rules further down the file. */
+  .people-filter.people-filter--person .ui-people {
+    flex: 0 0 auto;
+  }
+
+  .people-filter.people-filter--person .ui-people__input {
+    flex: 0 0 auto;
+    width: 8.5em;
+  }
 }
 
 /* the manager filter: the shared picker, flattened into the pill */
@@ -390,6 +383,20 @@
   box-shadow: 0 0 0 3px var(--raised);
 }
 
+/* the name keeps clear of the status dot, and of the actions button an admin gets; the dot then sits to its left */
+.people-card-main {
+  padding-right: var(--s-4);
+}
+
+.people-card:has(> .people-card-actions > *) .people-card-copy strong {
+  margin-right: calc(var(--control-h-sm) - 4px);
+}
+
+.people-card:has(> .people-card-actions > *) .ui-status {
+  top: calc(var(--s-2) + var(--control-h-sm) / 2 - 4px);
+  right: calc(var(--s-2) + var(--control-h-sm) + 2px);
+}
+
 .people-avatar {
   display: inline-flex;
   flex: none;
@@ -418,7 +425,6 @@
 
 .people-table-frame {
   min-width: 0;
-  overflow-x: auto;
   border-top: var(--hair) solid var(--hairline-soft);
 }
 
@@ -1166,9 +1172,15 @@
   font-size: var(--fs-sm);
 }
 
-/* a phone keeps the chart in the page's width at any depth.
-   Steps are smaller, rows shrink, long names end in an ellipsis, and the profile link is a full-size target. */
-@media (max-width: 640px) {
+/* "Level 8 · ", only where the chart stops indenting */
+.people-org-level {
+  display: none;
+}
+
+/* phones and tablets keep the chart in the page's width at any depth: rows shrink and names end in an ellipsis.
+   From ORG_FLAT_DEPTH (OrgChartPage.tsx) on, the indent stops growing. Those rows line up under their manager
+   without a connector and say their level */
+@media (max-width: 900px) {
   .people-org-chart {
     overflow-x: visible;
   }
@@ -1178,6 +1190,35 @@
     min-width: 0;
   }
 
+  /* the rows keep their width cap, but not the reports under them: they take the chart's width */
+  .people-org-branch details {
+    max-width: none;
+  }
+
+  .people-org-branch summary {
+    max-width: 420px;
+  }
+
+  .people-org-children[data-flat] {
+    margin-left: 0;
+  }
+
+  .people-org-children[data-flat] > .people-org-branch {
+    padding-left: 0;
+  }
+
+  .people-org-children[data-flat]::before,
+  .people-org-children[data-flat] > .people-org-branch::before {
+    display: none;
+  }
+
+  .people-org-level {
+    display: inline;
+  }
+}
+
+/* a phone takes smaller steps, and its profile link is a full-size target */
+@media (max-width: 640px) {
   .people-org-children {
     margin-left: 12px;
   }
@@ -1250,18 +1291,46 @@
     display: none;
   }
 
+  /* one two-column grid, so the team and department pills line up with the manager and inactive ones */
+  .people-toolbar {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
   .people-search {
-    flex-basis: 100%;
+    grid-column: 1 / -1;
     max-width: none;
   }
 
   .people-filter {
-    flex: 1 1 calc(50% - var(--s-2));
+    min-width: 0;
   }
+
+  /* three short rows: search; team and department; manager, inactive and the layout toggle. The pills' words stay
+     for screen readers; the values ("All teams", "All managers") say what each one picks */
+  .people-filter:not(.people-filter--switch) {
+    position: relative;
+    padding-left: 0;
+  }
+
+  .people-filter:not(.people-filter--switch) > span:first-child {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .people-filter--switch {
+    justify-content: space-between;
+  }
+
 
   .people-filter .ui-select,
   .people-filter--person .ui-people {
     flex: 1;
+    min-width: 0;
     max-width: none;
   }
 
@@ -1271,6 +1340,27 @@
 
   .people-card-grid {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  /* the list's row actions sit in the card's top corner, as on the grid's cards, not on a line of their own */
+  .people-table-frame .ui-table--cards tr {
+    position: relative;
+  }
+
+  .people-table-frame .ui-table--cards td:has(> .people-row-actions) {
+    position: absolute;
+    top: 2px;
+    right: 0;
+    width: auto;
+    padding: 0;
+  }
+
+  .people-table-frame .ui-table--cards tr:has(.people-row-actions > *) td.ui-cell--lead {
+    padding-right: calc(var(--control-h-sm) + var(--s-2));
+  }
+
+  .people-table-frame .ui-table--cards tr:has(.people-row-actions > :nth-child(2)) td.ui-cell--lead {
+    padding-right: calc(2 * var(--control-h-sm) + var(--s-3));
   }
 
   .people-profile-identity {
@@ -1400,6 +1490,49 @@
 .people-filter--switch {
   gap: var(--s-2);
   padding-right: 8px;
+}
+
+/* phones and touch screens: the filters, the switch pill and the layout toggle are 44 px targets */
+@media (max-width: 640px), (pointer: coarse) {
+  .people-search,
+  .people-filter {
+    height: var(--control-h);
+  }
+
+  .people-filter .ui-select {
+    height: calc(var(--control-h) - 2px);
+  }
+
+  .people-filter--person .ui-people {
+    min-height: calc(var(--control-h) - 2px);
+  }
+
+  .people-view-toggle .ui-btn {
+    width: 44px;
+    height: calc(var(--control-h) - 6px);
+  }
+
+  /* text buttons (Remove a member, Reload) get a full-height target without looking bigger */
+  .people-text-button:not(.ui-btn) {
+    min-height: 44px;
+    padding: 0 var(--s-2);
+  }
+
+  /* a profile's manager and email links: the whole line is the target */
+  .people-detail dd > a {
+    display: inline-block;
+    margin: -12px 0;
+    padding: 12px 0;
+  }
+
+  /* the 44 px actions button reaches down beside the title too */
+  .people-card:has(> .people-card-actions > *) .people-card-copy {
+    padding-right: calc(var(--control-h-sm) - 4px);
+  }
+
+  .people-card:has(> .people-card-actions > *) .people-card-copy strong {
+    margin-right: 0;
+  }
 }
 
 .people-card-actions {

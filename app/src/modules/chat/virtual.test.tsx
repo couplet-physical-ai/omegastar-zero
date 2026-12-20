@@ -9,7 +9,7 @@ import { layout, useVirtualRows, visibleRange } from "./virtual";
 class FakeObserver {
   static all: FakeObserver[] = [];
   readonly targets = new Set<Element>();
-  constructor(private readonly callback: ResizeObserverCallback) {
+  constructor(readonly callback: ResizeObserverCallback) {
     FakeObserver.all.push(this);
   }
   observe(el: Element) {

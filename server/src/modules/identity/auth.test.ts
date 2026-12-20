@@ -23,6 +23,9 @@ import {
   me,
   membership,
   permissions,
+  rememberGroups,
+  USER_MAX_AGE_MS,
+  USERS,
 } from "./auth.ts";
 import { spec } from "./index.ts";
 import { Enabled } from "./kc.ts";
@@ -336,7 +339,8 @@ test("users_come_from_keycloak_once_a_minute_and_missing_ones_sign_nobody_in", a
     const token = await createSession(state, ada);
     const expected = Actor.user({ id: ada, email: "ada@example.com", roles: ["member", "people:read"] }).data;
     expect((await auth(state, cookie(token))).data).toEqual(expected);
-    expect(keycloak.hits).toEqual([
+    // The user and their roles are asked for at once, so they may arrive in either order.
+    expect(keycloak.hits.toSorted()).toEqual([
       `/admin/realms/omz/users/${ada}`,
       `/admin/realms/omz/users/${ada}/role-mappings/realm/composite`,
     ]);
@@ -367,10 +371,10 @@ test("users_come_from_keycloak_once_a_minute_and_missing_ones_sign_nobody_in", a
     expect(keycloak.hits.length).toBe(6);
     forgetUser(`URN:UUID:${ada}`);
     await state.membership(`{${ada.toUpperCase()}}`);
-    expect(keycloak.hits.slice(6)).toEqual([
+    expect(keycloak.hits.slice(6).toSorted()).toEqual([
       `/admin/realms/omz/users/${ada}`,
-      `/admin/realms/omz/users/${ada}/role-mappings/realm/composite`,
       `/admin/realms/omz/users/${ada}/groups`,
+      `/admin/realms/omz/users/${ada}/role-mappings/realm/composite`,
     ]);
     expect((await auth(state, cookie(token))).data).toEqual(expected);
     expect(keycloak.hits.length).toBe(9);
@@ -383,11 +387,11 @@ test("users_come_from_keycloak_once_a_minute_and_missing_ones_sign_nobody_in", a
       const key = await createApiKey(state, person, "k", ["people:read"]);
       expect((await failure(auth(state, bearer(key.token)))).kind).toBe("unauthorized");
     }
-    // A missing user is asked about again; a disabled one is cached like any other.
+    // A missing user is asked about again (the user and their roles); a disabled one is cached like any other.
     const before = keycloak.hits.length;
     await auth(state, cookie(await createSession(state, ghost)));
     await auth(state, cookie(await createSession(state, off)));
-    expect(keycloak.hits.length).toBe(before + 1);
+    expect(keycloak.hits.length).toBe(before + 2);
     const lookup = await failure(me(state, Actor.user({ id: ghost, email: "g@example.com", roles: [] })));
     expect([lookup.kind, lookup.status(), lookup.message]).toEqual(["not_found", 404, "user not found"]);
 
@@ -416,6 +420,105 @@ test("users_come_from_keycloak_once_a_minute_and_missing_ones_sign_nobody_in", a
   }
 });
 
+/// A Keycloak that knows user `id`. Its admin answers wait until `together` admin requests are open at once,
+/// `release()` is called or two seconds pass. `most()` is the most it had open at once, `asked()` how many it got.
+function gatheringKeycloak(id: string, together: number) {
+  let open = 0;
+  let most = 0;
+  let asked = 0;
+  const { promise: gathered, resolve: release } = Promise.withResolvers<void>();
+  const server = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      const path = new URL(request.url).pathname;
+      if (path === "/realms/master/protocol/openid-connect/token") {
+        return Response.json({ access_token: "admin-token", expires_in: 300 });
+      }
+      open += 1;
+      asked += 1;
+      most = Math.max(most, open);
+      if (open >= together) release();
+      await Promise.race([gathered, Bun.sleep(2000)]);
+      open -= 1;
+      const user = `/admin/realms/omz/users/${id}`;
+      if (path === user) return Response.json({ id, email: "ada@example.com", enabled: true });
+      if (path === `${user}/role-mappings/realm/composite`) return Response.json([{ id: newId(), name: "member" }]);
+      if (path === `${user}/groups`) return Response.json([{ id: newId(), name: "platform", path: "/teams/platform" }]);
+      return new Response(null, { status: 404 });
+    },
+  });
+  return {
+    url: `http://127.0.0.1:${server.port}`,
+    most: () => most,
+    asked: () => asked,
+    release,
+    stop: () => server.stop(true),
+  };
+}
+
+/// What `promise` holds once the pending callbacks have run, or `waiting` while it waits on Keycloak.
+function atOnce<T>(promise: Promise<T>): Promise<T | "waiting"> {
+  return Promise.race([promise, Bun.sleep(0).then(() => "waiting" as const)]);
+}
+
+/// What `read` gives once it equals `want`, read again every 10 ms for up to two seconds.
+async function eventually<T>(read: () => Promise<T>, want: T): Promise<T> {
+  for (let tries = 0; tries < 200; tries += 1) {
+    const got = await read();
+    if (Bun.deepEquals(got, want)) return got;
+    await Bun.sleep(10);
+  }
+  return read();
+}
+
+test("a_user_their_roles_and_their_groups_are_asked_for_at_once", async () => {
+  const db = await TempDb.create();
+  if (db === null) return;
+  await using held = db;
+  const ada = newId();
+  const keycloak = gatheringKeycloak(ada, 3);
+  try {
+    const state = await stateWith(withKeycloak(keycloak.url), held, [spec(), people()]);
+    state.setMembership(membership());
+    expect(await state.membership(ada)).toEqual({ email: "ada@example.com", groups: ["/teams/platform"] });
+    expect(keycloak.most()).toBe(3);
+    await state.db().close();
+  } finally {
+    await keycloak.stop();
+    forgetUsers();
+  }
+});
+
+test("a_user_past_their_minute_is_served_at_once_while_keycloak_is_asked_again", async () => {
+  const db = await TempDb.create();
+  if (db === null) return;
+  await using held = db;
+  const ada = newId();
+  const keycloak = gatheringKeycloak(ada, Number.POSITIVE_INFINITY);
+  try {
+    const state = await stateWith(withKeycloak(keycloak.url), held, [spec(), people()]);
+    state.setMembership(membership());
+    const old = { email: "old@example.com", name: "Ada", enabled: true, roles: ["member"], photo: false };
+    USERS.put(ada, old, 1);
+    rememberGroups(ada, [{ id: newId(), name: "old", path: "/teams/old", parent_id: null }], 1);
+    await Bun.sleep(5);
+    // Keycloak holds its answers, yet every request gets the expired user and groups at once.
+    for (let i = 0; i < 3; i += 1) {
+      expect(await atOnce(state.membership(ada))).toEqual({ email: "old@example.com", groups: ["/teams/old"] });
+    }
+    keycloak.release();
+    const fresh = { email: "ada@example.com", groups: ["/teams/platform"] };
+    expect(await eventually(() => state.membership(ada), fresh)).toEqual(fresh);
+    // One refresh each for the user, their roles and their groups.
+    expect(keycloak.asked()).toBe(3);
+    await state.db().close();
+  } finally {
+    await keycloak.stop();
+    forgetUsers();
+  }
+});
+
 test("me_answers_for_people_and_keys_only", async () => {
   const state = testState([spec(), people()], { authenticator: authenticator() });
   for (const actor of [Actor.anonymous(), Actor.setup(), Actor.localRoot()]) {
@@ -435,4 +538,8 @@ test("me_answers_for_people_and_keys_only", async () => {
   forgetUser(owner);
   const error = await failure(me(state, Actor.apiKey({ key_id: newId(), owner, scopes: [] })));
   expect([error.kind, error.status()]).toEqual(["not_ready", 503]);
+});
+
+test("a role or account change made straight in Keycloak shows within a minute, as in v0.2.5", () => {
+  expect(USER_MAX_AGE_MS).toBeLessThanOrEqual(60_000);
 });

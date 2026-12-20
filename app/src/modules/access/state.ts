@@ -6,6 +6,62 @@ export interface PermissionCatalogItem {
   id: string;
   module: string;
   level: string;
+  /** What a module's own permission, such as `drive:share_public`, allows; absent for the three levels. */
+  description?: string;
+}
+
+/** Plain names for module ids, matching the sidebar and the Modules settings page. */
+const MODULE_NAMES: Record<string, string> = {
+  access: "Access",
+  audit: "Audit log",
+  crm: "CRM",
+  erp: "ERP",
+  identity: "Access",
+  mcp: "MCP",
+  meet: "Meetings",
+  nda: "NDA",
+  notify: "Notifications",
+  passwords: "Passwords",
+  platform: "Builder",
+  procure: "Procurement",
+  services: "Service modules",
+  ui: "Sidebar",
+  vault: "Passwords",
+};
+
+/** The names service modules give themselves in their manifests, as `GET /api/modules` lists them. */
+const SERVICE_NAMES = new Map<string, string>();
+
+/** Remembers the names of the server's service modules for [`moduleLabel`]. */
+export function knowModuleNames(modules: readonly { id: string; name: string; kind?: string }[]): void {
+  for (const module of modules) {
+    if (module.kind === "service" && module.name.trim() !== "") SERVICE_NAMES.set(module.id, module.name);
+  }
+}
+
+/** The name a person reads for a module id: `erp` is ERP, `x.vendor_list` is the Vendor list API. */
+export function moduleLabel(id: string): string {
+  if (Object.hasOwn(MODULE_NAMES, id)) return MODULE_NAMES[id] as string;
+  const named = SERVICE_NAMES.get(id);
+  if (named !== undefined) return named;
+  if (id.startsWith("x.") && id.length > 2) {
+    const words = id.slice(2).replace(/[_-]+/g, " ").trim();
+    return `${words.charAt(0).toUpperCase()}${words.slice(1)} API`;
+  }
+  return id ? id.charAt(0).toUpperCase() + id.slice(1) : id;
+}
+
+/** Whether a catalog entry is one of the three levels rather than a module's own permission. */
+export const isLevel = (level: string): boolean => (levels as readonly string[]).includes(level);
+
+/** A module's own permissions, such as `erp:approve` and `drive:share_public`, in id order. */
+export const ownPermissions = (catalog: readonly PermissionCatalogItem[]): PermissionCatalogItem[] =>
+  catalog.filter((item) => !isLevel(item.level)).toSorted((a, b) => a.id.localeCompare(b.id));
+
+/** What a role form submits: the highest level of each module, then the own permissions granted. */
+export function rolePermissions(catalog: readonly PermissionCatalogItem[], granted: readonly string[]): string[] {
+  const own = ownPermissions(catalog).filter((item) => granted.includes(item.id)).map((item) => item.id);
+  return [...selectedPermissions(permissionMatrix(catalog, granted)), ...own];
 }
 
 export interface PermissionMatrix {
@@ -127,4 +183,47 @@ export function mergeEffectiveAccess(
       sources: [...(sources.get(id) ?? [])].toSorted(),
     };
   });
+}
+
+const BUILT_IN_ROLE_TEXT: Record<string, string> = {
+  admin: "Can do everything, including who gets which access.",
+  member: "The everyday role: uses every module, changes no settings.",
+  guest: "Sees only what people share with them.",
+};
+
+/**
+ * The line under a role's name. A built-in role carries the identity server's own note (`omz admin`).
+ * That note means nothing to a person, so a built-in role gets a plain line; a custom role shows what its maker wrote.
+ */
+/**
+ * Whether a module that this server does not run made the role, such as `inventory:read`:
+ * its name is `<module>:<permission>` and the permission catalog has nothing of that module.
+ */
+export function leftByModule(role: Pick<AccessRole, "name" | "kind">, catalog: readonly PermissionCatalogItem[]): boolean {
+  const colon = role.name.indexOf(":");
+  if (role.kind !== "custom" || colon < 1 || catalog.length === 0) return false;
+  const module = role.name.slice(0, colon);
+  return !catalog.some((item) => item.module === module);
+}
+
+/** The names people read for the built-in roles, as Settings and the add-person form show them. */
+const BUILT_IN_TITLES: Record<string, string> = { admin: "Admin", member: "Member", guest: "Guest" };
+
+/** The name a role shows: Admin, Member or Guest for the built-in roles, a custom role's own name otherwise. */
+export function roleTitle(name: string): string {
+  return Object.hasOwn(BUILT_IN_TITLES, name) ? (BUILT_IN_TITLES[name] as string) : name;
+}
+
+/** The badge of a role in the roles list and its page. */
+export function roleBadge(role: Pick<AccessRole, "name" | "kind">, catalog: readonly PermissionCatalogItem[]): string {
+  if (role.kind === "builtin") return "Built-in";
+  return leftByModule(role, catalog) ? "Removed module" : "Custom";
+}
+
+export function roleDescription(role: Pick<AccessRole, "name" | "kind"> & { description?: string | null }): string {
+  const written = role.description?.trim() ?? "";
+  const own = written.startsWith("omz ") ? "" : written;
+  if (role.kind === "builtin" && Object.hasOwn(BUILT_IN_ROLE_TEXT, role.name)) return BUILT_IN_ROLE_TEXT[role.name] as string;
+  if (own) return own;
+  return role.kind === "custom" ? "Custom permission set." : "A built-in role.";
 }

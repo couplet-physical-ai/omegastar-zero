@@ -7,7 +7,7 @@ import type { PageRef } from "../../host/omega";
 import { docsHref, docsRef, isPlainClick } from "../nav";
 import { PageGlyph, Restricted } from "../ui";
 import type { Open } from "./here";
-import { cancelWarm, warmSoon } from "./tree/prefetch";
+import { cancelWarm, warmOnPress, warmSoon } from "./tree/prefetch";
 
 const cx = (...c: (string | false | null | undefined)[]) => c.filter(Boolean).join(" ");
 
@@ -55,6 +55,7 @@ export function RowLink({ to, on, via, warm, onOpen, className, tip, children }:
       aria-current={on || via ? "page" : undefined}
       onPointerEnter={enter}
       onPointerLeave={warm ? () => cancelWarm(warm) : undefined}
+      onPointerDown={warm ? (e) => warmOnPress(warm, e.pointerType) : undefined}
       onFocus={warm ? () => warmSoon(warm) : undefined}
       onBlur={warm ? () => cancelWarm(warm) : undefined}
       onClick={(e) => {

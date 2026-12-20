@@ -7,7 +7,7 @@ import type { Config } from "../core/index.ts";
 import { Secret } from "../lib/profile/index.ts";
 import { Client } from "./client.ts";
 import { withContext } from "./errors.ts";
-import { config } from "./pair.ts";
+import { loadServerConfig } from "./pair.ts";
 
 /** The setup module, loaded only when local root access is in play (it is heavier than the CLI's base). */
 function setup(): Promise<typeof import("../modules/setup/index.ts")> {
@@ -16,9 +16,9 @@ function setup(): Promise<typeof import("../modules/setup/index.ts")> {
 
 let forced = false;
 
-/** Makes every command use local root access, as `--local` asks. */
-export function force(): void {
-  forced = true;
+/** Makes every command use local root access, as `--local` asks; `force(false)` undoes it (tests share one process). */
+export function force(on = true): void {
+  forced = on;
 }
 
 /**
@@ -41,7 +41,7 @@ function set(name: string): boolean {
 async function tokenExists(): Promise<boolean> {
   let loaded: Config;
   try {
-    loaded = config();
+    loaded = await loadServerConfig();
   } catch {
     return false;
   }
@@ -57,8 +57,8 @@ function isRoot(): boolean {
 }
 
 /** A client for the server on this machine acting as local root. */
-export function loadLocalClient(): Promise<Client> {
-  return loadClientFor(config());
+export async function loadLocalClient(): Promise<Client> {
+  return loadClientFor(await loadServerConfig());
 }
 
 /** [`client`] for the server with `config`. */

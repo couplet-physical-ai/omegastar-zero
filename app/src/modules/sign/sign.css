@@ -87,7 +87,7 @@
   padding: var(--s-4);
 }
 
-/* toolbar: filter tabs and search wrap instead of scrolling */
+/* toolbar: the filter tabs (the ones that do not fit go under More) and the search, which wraps under them */
 
 .sign-toolbar {
   display: flex;
@@ -97,8 +97,7 @@
 }
 .sign-toolbar > .ui-tabs {
   flex: 1 1 auto;
-  flex-wrap: wrap;
-  overflow: visible;
+  min-width: 0;
 }
 .sign-toolbar .ui-search {
   flex: 1 1 200px;
@@ -402,6 +401,16 @@
 }
 .sign-back:hover {
   color: var(--text);
+}
+/* phones and touch screens: a 44 px tap for the back link without moving the title; no keyboard hints */
+@media (max-width: 640px), (pointer: coarse) {
+  .sign-back {
+    min-height: 44px;
+    margin-block: -12px -8px;
+  }
+  .sign-keyhint {
+    display: none;
+  }
 }
 .sign-detail__title-row {
   display: flex;
@@ -799,18 +808,18 @@
   background: var(--hover);
 }
 .sign-palette__item[aria-pressed="true"] {
-  border-color: var(--rc-l-ink, var(--focus));
+  border-color: transparent;
   background: var(--rc-l-tint, var(--accent-soft));
   color: var(--rc-l-ink, var(--text));
 }
 [data-theme="dark"] .sign-palette__item[aria-pressed="true"] {
-  border-color: var(--rc-d-ink, var(--focus));
+  border-color: transparent;
   background: var(--rc-d-tint, var(--accent-soft));
   color: var(--rc-d-ink, var(--text));
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) .sign-palette__item[aria-pressed="true"] {
-    border-color: var(--rc-d-ink, var(--focus));
+    border-color: transparent;
     background: var(--rc-d-tint, var(--accent-soft));
     color: var(--rc-d-ink, var(--text));
   }
@@ -824,6 +833,66 @@
   display: flex;
   flex-direction: column;
   gap: var(--s-3);
+}
+.sign-panel__head-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+
+/* one column (a phone, a narrow window): the selected field's settings dock at the bottom of the screen
+   over the pages, so the field stays where it was tapped. The settings scroll inside when they are taller than
+   the space */
+.sign-editor__pages {
+  position: relative;
+}
+.sign-dock {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  margin-top: var(--s-3);
+}
+.sign-dock > .sign-panel__block {
+  max-height: min(45dvh, 380px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-bottom: calc(var(--s-4) + env(safe-area-inset-bottom));
+  border-color: var(--hairline-strong);
+  background: var(--raised);
+  box-shadow: var(--shadow-pop);
+}
+.sign-props[hidden] {
+  display: none;
+}
+.sign-fold {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  min-height: 44px;
+  margin: -6px 0;
+  padding: 0;
+  border: none;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.sign-fold .ui-icon {
+  color: var(--muted);
+}
+.sign-fold:focus-visible {
+  border-radius: var(--r-xs);
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.sign-dock .sign-panel__head {
+  position: sticky;
+  top: calc(-1 * var(--s-4));
+  z-index: 1;
+  margin: calc(-1 * var(--s-4)) calc(-1 * var(--s-4)) 0;
+  padding: var(--s-3) var(--s-4) var(--s-2);
+  background: var(--raised);
 }
 .sign-props > p {
   margin: 0;
@@ -867,7 +936,8 @@
 .sign-field--selected {
   z-index: 1;
   background: var(--rc-l-tint);
-  box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px var(--rc-l-ink);
+  /* the page is always white: a neutral dark ring marks the chosen field, its recipient colour stays in the fill */
+  box-shadow: 0 0 0 2px #ffffff, 0 0 0 4px #3d3d3a;
 }
 .sign-field:focus-visible {
   z-index: 2;
@@ -914,7 +984,7 @@
   text-align: center;
 }
 .sign-drop--over {
-  border-color: var(--focus);
+  border-color: var(--hairline-strong);
   background: var(--accent-soft);
 }
 .sign-drop__label {

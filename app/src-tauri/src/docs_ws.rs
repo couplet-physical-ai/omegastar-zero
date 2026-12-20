@@ -1,10 +1,12 @@
 //! Live docs pages in the app.
-//! Base64 y-websocket frames travel between a page and `<server>/api/v1/docs/pages/{id}/live?ack=1`.
+//! Base64 y-websocket frames travel between a page and `<server>/api/v1/docs/pages/{id}/live?ack=1`,
+//! or the room path the page names, such as a Drive file's `/api/v1/drive/items/{id}/live?ack=1`.
 //! Rust adds the session Bearer and pins the server's certificate as `omz_request` does,
 //! so the session never reaches the web view.
 
 use std::collections::HashMap;
 use std::error::Error;
+use std::str;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -37,6 +39,9 @@ const CLOSE_WAIT: Duration = Duration::from_secs(2);
 /// The server's own message limit; images ride inside updates as `data:` URLs.
 const MAX_MESSAGE: usize = 8 << 20;
 const MAX_SOCKET_ID: usize = 64;
+const MAX_ROOM_PATH: usize = 512;
+const ROOM_PREFIX: &str = "/api/v1/";
+const ROOM_SUFFIX: &str = "/live?ack=1";
 const NORMAL: u16 = 1000;
 const NO_STATUS: u16 = 1005;
 /// A connection that ended without a close frame.
@@ -58,6 +63,8 @@ pub(crate) enum DocsWsError {
     SignedOut,
     #[error("{page} is not a docs page id")]
     Page { page: String },
+    #[error("{path} is not a live room path")]
+    Path { path: String },
     #[error("a socket id has 1 to {MAX_SOCKET_ID} bytes")]
     Socket,
     #[error("the server address {url} is neither http nor https")]
@@ -168,6 +175,70 @@ fn is_uuid(id: &str) -> bool {
         })
 }
 
+/// A live room path a page may name: `/api/v1/<segments>/live?ack=1`. It is at most [`MAX_ROOM_PATH`] bytes. Each
+/// segment is non-empty, not `.` or `..`, and holds unreserved URL characters and [`plain_segment`]'s escapes only.
+/// It may not hold `\`, whitespace, controls, or an escaped `/`, `\`, `.`, `%`, `?` or `#`.
+/// KEEP: security; the web view picks the path, and the session Bearer rides along, so nothing else may pass.
+fn valid_room_path(path: &str) -> bool {
+    let Some(middle) = path
+        .strip_prefix(ROOM_PREFIX)
+        .and_then(|rest| rest.strip_suffix(ROOM_SUFFIX))
+    else {
+        return false;
+    };
+    path.len() <= MAX_ROOM_PATH
+        && !path.contains("..")
+        && middle
+            .split('/')
+            .all(|segment| !segment.is_empty() && segment != "." && plain_segment(segment))
+}
+
+/// A path segment as `encodeURIComponent` writes it: unreserved characters, `!*'()` (which it leaves as they are),
+/// and `%XX` only for a sub-delimiter, `:` or `@`.
+/// Drive's file ids hold `$` and `!` (`<storage>$<space>!<node>`): the page sends `%24` and a raw `!`.
+fn plain_segment(segment: &str) -> bool {
+    // Split at `%` (no index arithmetic, so no loop can stall): the head is plain,
+    // and each later piece starts with the two hex digits of an allowed escape.
+    let mut pieces = segment.split('%');
+    let head = pieces.next().unwrap_or_default();
+    plain_chars(head)
+        && pieces.all(|piece| {
+            let (hex, rest) = (
+                piece.get(..2).unwrap_or_default(),
+                piece.get(2..).unwrap_or_default(),
+            );
+            hex.len() == 2
+                && hex.bytes().all(|b| b.is_ascii_hexdigit())
+                && u8::from_str_radix(hex, 16).is_ok_and(|c| b"!$&'()*+,;=:@".contains(&c))
+                && plain_chars(rest)
+        })
+}
+
+/// Unreserved characters and the ones `encodeURIComponent` leaves as they are (`!*'()`).
+fn plain_chars(text: &str) -> bool {
+    text.bytes().all(|b| {
+        b.is_ascii_alphanumeric()
+            || matches!(
+                b,
+                b'-' | b'.' | b'_' | b'~' | b'!' | b'*' | b'\'' | b'(' | b')'
+            )
+    })
+}
+
+/// `wss://…` for an `https` server, `ws://…` for `http`, without a trailing slash.
+fn socket_base(base: &str) -> Result<String, DocsWsError> {
+    let base = base.trim_end_matches('/');
+    if let Some(rest) = base.strip_prefix("https://") {
+        Ok(format!("wss://{rest}"))
+    } else if let Some(rest) = base.strip_prefix("http://") {
+        Ok(format!("ws://{rest}"))
+    } else {
+        Err(DocsWsError::Scheme {
+            url: base.to_owned(),
+        })
+    }
+}
+
 /// `wss://…/api/v1/docs/pages/{page}/live?ack=1` for an `https` server, `ws://…` for `http`.
 fn ws_url(base: &str, page: &str) -> Result<String, DocsWsError> {
     if !is_uuid(page) {
@@ -175,17 +246,21 @@ fn ws_url(base: &str, page: &str) -> Result<String, DocsWsError> {
             page: page.to_owned(),
         });
     }
-    let base = base.trim_end_matches('/');
-    let socket_base = if let Some(rest) = base.strip_prefix("https://") {
-        format!("wss://{rest}")
-    } else if let Some(rest) = base.strip_prefix("http://") {
-        format!("ws://{rest}")
-    } else {
-        return Err(DocsWsError::Scheme {
-            url: base.to_owned(),
-        });
-    };
-    Ok(format!("{socket_base}/api/v1/docs/pages/{page}/live?ack=1"))
+    Ok(format!(
+        "{}/api/v1/docs/pages/{page}/live?ack=1",
+        socket_base(base)?
+    ))
+}
+
+/// The room's socket URL: `path` on the server when the page names one, else the docs page's.
+fn room_url(base: &str, page: &str, path: Option<&str>) -> Result<String, DocsWsError> {
+    match path {
+        None => ws_url(base, page),
+        Some(path) if valid_room_path(path) => Ok(format!("{}{path}", socket_base(base)?)),
+        Some(path) => Err(DocsWsError::Path {
+            path: path.to_owned(),
+        }),
+    }
 }
 
 /// One page's socket: the page's id for it, where it connects, with which session and TLS.
@@ -198,12 +273,17 @@ struct Room {
 }
 
 impl Room {
-    fn new(server: &Server, socket: &str, page: &str) -> Result<Self, DocsWsError> {
+    fn new(
+        server: &Server,
+        socket: &str,
+        page: &str,
+        path: Option<&str>,
+    ) -> Result<Self, DocsWsError> {
         if !valid_id(socket) {
             return Err(DocsWsError::Socket);
         }
         let (base, session, fingerprint) = server.socket_parts();
-        let url = ws_url(base, page)?;
+        let url = room_url(base, page, path)?;
         let session = session.cloned().ok_or(DocsWsError::SignedOut)?;
         Ok(Self {
             socket: socket.to_owned(),
@@ -365,20 +445,26 @@ fn send_frames(sockets: &Sockets, socket: &str, frames: &[String]) -> bool {
 }
 
 /// Opens page `page`'s live socket under the page-chosen id `socket`; its events arrive on `channel`.
+/// A room that is not a docs page names its server `path` (checked by [`valid_room_path`]) instead.
 #[tauri::command]
 #[cfg_attr(test, mutants::skip)]
 #[expect(
     clippy::needless_pass_by_value,
     reason = "tauri hands command state over by value"
 )]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "tauri takes each field the page sends as its own argument"
+)]
 pub(crate) fn docs_ws_open(
     state: State<'_, AppState>,
     sockets: State<'_, Sockets>,
     socket: String,
     page: String,
+    path: Option<String>,
     channel: Channel<Event>,
 ) -> Result<(), DocsWsError> {
-    let room = Room::new(&state.server()?, &socket, &page)?;
+    let room = Room::new(&state.server()?, &socket, &page, path.as_deref())?;
     open(&sockets, room, move |event| channel.send(event).is_ok());
     Ok(())
 }
@@ -437,8 +523,9 @@ mod tests {
     use tokio_tungstenite::tungstenite::{Error as WsError, Message as WsMessage};
 
     use super::{
-        ABNORMAL, DocsWsError, Event, Incoming, MAX_MESSAGE, Out, Room, Sockets, connect, incoming,
-        is_uuid, open, refused, send_frames, valid_id, ws_url,
+        ABNORMAL, DocsWsError, Event, Incoming, MAX_MESSAGE, MAX_ROOM_PATH, Out, Room, Sockets,
+        connect, incoming, is_uuid, open, refused, room_url, send_frames, valid_id,
+        valid_room_path, ws_url,
     };
     use crate::server::{AppError, Server};
 
@@ -534,6 +621,7 @@ mod tests {
         let log = Log::default();
         let app = Router::new()
             .route("/api/v1/docs/pages/{page}/live", get(live))
+            .route("/api/v1/drive/items/{page}/live", get(live))
             .with_state(Arc::clone(&log));
         let tls = RustlsConfig::from_config(Arc::new(config));
         tokio::spawn(async move {
@@ -563,7 +651,7 @@ mod tests {
     fn pinned_room(fixture: &Fixture, socket: &str, page: &str) -> Room {
         let url = format!("https://{}/", fixture.addr);
         let server = server(&url, Some("omz_s_1"), Some(&fixture.fingerprint));
-        Room::new(&server, socket, page).unwrap()
+        Room::new(&server, socket, page, None).unwrap()
     }
 
     async fn next(events: &mut UnboundedReceiver<Event>) -> Event {
@@ -619,7 +707,7 @@ mod tests {
         let url = format!("https://{}", fixture.addr);
         for fingerprint in [Some("00".repeat(32)), None] {
             let server = server(&url, Some("omz_s_1"), fingerprint.as_deref());
-            let room = Room::new(&server, "ds1", ID).unwrap();
+            let room = Room::new(&server, "ds1", ID, None).unwrap();
             let Err((code, reason)) = connect(&room).await else {
                 panic!("connected to an unpinned certificate");
             };
@@ -702,19 +790,19 @@ mod tests {
             Some(&"ab".repeat(32)),
         );
         assert!(matches!(
-            Room::new(&pinned, "", ID),
+            Room::new(&pinned, "", ID, None),
             Err(DocsWsError::Socket)
         ));
         assert!(matches!(
-            Room::new(&pinned, "ds1", "personal"),
+            Room::new(&pinned, "ds1", "personal", None),
             Err(DocsWsError::Page { page }) if page == "personal"
         ));
         let signed_out = server("https://203.0.113.7:7443", None, None);
         assert!(matches!(
-            Room::new(&signed_out, "ds1", ID),
+            Room::new(&signed_out, "ds1", ID, None),
             Err(DocsWsError::SignedOut)
         ));
-        let room = Room::new(&pinned, "ds1", ID).unwrap();
+        let room = Room::new(&pinned, "ds1", ID, None).unwrap();
         assert_eq!(
             room.url,
             format!("wss://203.0.113.7:7443/api/v1/docs/pages/{ID}/live?ack=1")
@@ -747,6 +835,136 @@ mod tests {
             ws_url("ftp://docs.example.org/", ID),
             Err(DocsWsError::Scheme { url }) if url == "ftp://docs.example.org"
         ));
+    }
+
+    #[tokio::test]
+    async fn a_named_room_path_is_where_the_relay_connects() {
+        let fixture = tls_server();
+        let url = format!("https://{}/", fixture.addr);
+        let server = server(&url, Some("omz_s_1"), Some(&fixture.fingerprint));
+        let path = format!("/api/v1/drive/items/{ID}/live?ack=1");
+        let room = Room::new(&server, "ds4", ID, Some(&path)).unwrap();
+        let sockets = Sockets::default();
+        let (tx, mut events) = mpsc::unbounded_channel();
+        open(&sockets, room, move |event| tx.send(event).is_ok());
+        assert_eq!(to_json(&next(&mut events).await), event("ds4", "open"));
+        let log = fixture.log.lock().unwrap().clone();
+        assert_eq!(log[0], format!("path {path}"));
+        assert_eq!(log[1], "auth Bearer omz_s_1");
+        assert!(sockets.send("ds4", Out::Close));
+    }
+
+    #[test]
+    fn room_paths_are_api_live_paths_of_plain_segments() {
+        let drive = format!("/api/v1/drive/items/{ID}/live?ack=1");
+        let docs = format!("/api/v1/docs/pages/{ID}/live?ack=1");
+        assert!(valid_room_path(&drive) && valid_room_path(&docs));
+        assert!(valid_room_path("/api/v1/a-b_c.d~e/live?ack=1"));
+        // A Drive file id as `encodeURIComponent` sends it: `<storage>$<space>!<node>` becomes `…%24…!…`.
+        assert!(valid_room_path(
+            "/api/v1/drive/items/0190a000-0000-7000-8000-00000000000a%240190a000-0000-7000-8000-00000000000b!n-1/live?ack=1"
+        ));
+        assert!(valid_room_path(
+            "/api/v1/drive/items/0190a000-0000-7000-8000-00000000000a%240190a000-0000-7000-8000-00000000000b%21n-1/live?ack=1"
+        ));
+        assert!(valid_room_path("/api/v1/drive/items/a*b'c(d)/live?ack=1"));
+        assert!(valid_room_path(
+            "/api/v1/drive/items/a%2a%3A%40%3d/live?ack=1"
+        ));
+        assert!(valid_room_path("/api/v1/drive/items/%24a%21b/live?ack=1"));
+        let head = "/api/v1/";
+        let tail = "/live?ack=1";
+        let longest = format!(
+            "{head}{}{tail}",
+            "a".repeat(MAX_ROOM_PATH - head.len() - tail.len())
+        );
+        assert_eq!(longest.len(), MAX_ROOM_PATH);
+        assert!(valid_room_path(&longest));
+        let too_long = format!(
+            "{head}{}{tail}",
+            "a".repeat(MAX_ROOM_PATH + 1 - head.len() - tail.len())
+        );
+        for bad in [
+            "",
+            "/api/v1/live?ack=1",
+            "/api/v1//live?ack=1",
+            "/api/v2/drive/items/x/live?ack=1",
+            "api/v1/drive/items/x/live?ack=1",
+            "/api/v1/drive/items/x/live",
+            "/api/v1/drive/items/x/live?ack=1&x=1",
+            "/api/v1/drive/items/x/live?ack=0",
+            "/api/v1/drive/items/x/live?ack=1#f",
+            "/api/v1/drive/../x/live?ack=1",
+            "/api/v1/drive/a..b/live?ack=1",
+            "/api/v1/drive/./x/live?ack=1",
+            "/api/v1/drive//x/live?ack=1",
+            "/api/v1/drive/items/x//live?ack=1",
+            "/api/v1/drive\\items/x/live?ack=1",
+            "/api/v1/drive/it ems/x/live?ack=1",
+            "/api/v1/drive/items\t/x/live?ack=1",
+            "/api/v1/drive/items\n/x/live?ack=1",
+            "/api/v1/drive/items\u{7f}/x/live?ack=1",
+            "/api/v1/drive/items/%2e%2e/live?ack=1",
+            "/api/v1/drive/items/x%2Fy/live?ack=1",
+            "/api/v1/drive/items/xy%21%2F/live?ack=1",
+            "/api/v1/drive/items/x%5cy/live?ack=1",
+            "/api/v1/drive/items/x%2E/live?ack=1",
+            "/api/v1/drive/items/x%25/live?ack=1",
+            "/api/v1/drive/items/x%3f/live?ack=1",
+            "/api/v1/drive/items/x%23/live?ack=1",
+            "/api/v1/drive/items/x%00/live?ack=1",
+            "/api/v1/drive/items/x%20/live?ack=1",
+            "/api/v1/drive/items/x%2/live?ack=1",
+            "/api/v1/drive/items/x%/live?ack=1",
+            "/api/v1/drive/items/x%zz/live?ack=1",
+            "/api/v1/drive/items/x%+1/live?ack=1",
+            "/api/v1/drive/items/x%24$/live?ack=1",
+            "/api/v1/drive/items/x%24%/live?ack=1",
+            "/api/v1/drive/items/x$y/live?ack=1",
+            "/api/v1/drive/items/x?y=1/live?ack=1",
+            "/api/v1/drive/items/é/live?ack=1",
+            "/api/v1/drive/items/x:y/live?ack=1",
+            "/api/v1/drive/items/@x/live?ack=1",
+            &too_long,
+        ] {
+            assert!(!valid_room_path(bad), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn a_named_path_replaces_the_page_and_a_bad_one_is_refused() {
+        let drive = format!("/api/v1/drive/items/{ID}/live?ack=1");
+        assert_eq!(
+            room_url("https://files.example.org/", ID, Some(&drive)).unwrap(),
+            format!("wss://files.example.org{drive}")
+        );
+        assert_eq!(
+            room_url("http://127.0.0.1:8080", "not-a-page", Some(&drive)).unwrap(),
+            format!("ws://127.0.0.1:8080{drive}")
+        );
+        assert_eq!(
+            room_url("https://files.example.org", ID, None).unwrap(),
+            ws_url("https://files.example.org", ID).unwrap()
+        );
+        assert!(matches!(
+            room_url("https://files.example.org", ID, Some("/api/v1/../live?ack=1")),
+            Err(DocsWsError::Path { path }) if path == "/api/v1/../live?ack=1"
+        ));
+        assert!(matches!(
+            room_url("ftp://files.example.org", ID, Some(&drive)),
+            Err(DocsWsError::Scheme { .. })
+        ));
+        let pinned = server(
+            "https://203.0.113.7:7443",
+            Some("omz_s_1"),
+            Some(&"ab".repeat(32)),
+        );
+        assert!(matches!(
+            Room::new(&pinned, "ds1", ID, Some("/api/v1/x//live?ack=1")),
+            Err(DocsWsError::Path { .. })
+        ));
+        let room = Room::new(&pinned, "ds1", ID, Some(&drive)).unwrap();
+        assert_eq!(room.url, format!("wss://203.0.113.7:7443{drive}"));
     }
 
     #[test]

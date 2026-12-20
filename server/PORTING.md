@@ -1,7 +1,7 @@
 # Porting a module from Rust to TypeScript
 
-The Rust reference is the `v0.2.5` tag. View a file with `git show v0.2.5:crates/omz-<module>/…`.
-The tree no longer holds `crates/`. The server is one Bun package at `server/`.
+The Rust reference is the `v0.2.5` tag, where `git show v0.2.5:crates/omz-<module>/…` shows any of its files.
+Of the Rust crates only `crates/omz-profile` is still in the tree. The server is one Bun package at `server/`.
 
 Every module lives in `server/src/modules/<id>/` and imports its foundation from `server/src/core/index.ts`.
 The foundation corresponds to `omz-core`.
@@ -38,7 +38,7 @@ export function spec(): ModuleSpec {
   return {
     id: ID,
     name: "Tasks",
-    defaultEnabled: true,
+    defaultEnabled: false,
     migrations: MIGRATOR,          // null when the crate has no migrations
     routes,                        // (state: AppState) => Hono<OmzEnv>
     openapi,                       // () => OpenApi, generated from zod (see OpenAPI below)
@@ -47,7 +47,7 @@ export function spec(): ModuleSpec {
 ```
 
 `server/src/server/modules.ts` lists every module in the order of v0.2.5's `crates/omz-server/src/modules.rs`.
-Uncomment your own two lines there (the import and the entry) and change nothing else.
+Add your module's import and its entry there, and change nothing else.
 
 Copy migration `.sql` files byte for byte with `git show v0.2.5:<path> > <file>`. Never retype them.
 The runner uses sqlx's `omz._sqlx_migrations` table and SHA-384 checksums.

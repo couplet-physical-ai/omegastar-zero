@@ -37,8 +37,8 @@ export default function DocsHomePage(props: PageProps) {
   return (
     <div className="page dx-view dv-view">
       <div className="dv-wrap">
+        {/* The page header over Docs carries the title; the home view starts at its search. */}
         <header className="dv-head">
-          <h1 className="dv-h1">Docs</h1>
           <HomeSearch open={open} />
           <span className="dv-head-grow" />
           <button type="button" className="btn primary" onClick={create}>
@@ -46,7 +46,7 @@ export default function DocsHomePage(props: PageProps) {
           </button>
         </header>
         {firstRun ? (
-          <Welcome onCreate={create} />
+          <Welcome />
         ) : (
           <div className="dv-home-grid">
             <div>
@@ -75,15 +75,12 @@ function HomeSearch({ open }: { open: Open }) {
   );
 }
 
-function Welcome({ onCreate }: { onCreate(): void }) {
+function Welcome() {
   return (
     <section className="dv-welcome" aria-label="Welcome to Docs">
       <h2>Welcome to Docs</h2>
       <p>Docs is where your team writes things down: specs, procedures, decisions and notes, in shared spaces everyone can search.</p>
-      <p>Open a space below to start reading, or create one for your team.</p>
-      <button type="button" className="btn" onClick={onCreate}>
-        <Plus aria-hidden /> Create a space
-      </button>
+      <p>Open a space below to start reading, or make one for your team with Create a space above.</p>
     </section>
   );
 }

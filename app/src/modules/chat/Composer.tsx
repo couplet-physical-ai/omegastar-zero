@@ -4,7 +4,7 @@ import { type FieldBinding, FieldError, FormStatus, formKey, useForm } from "../
 import { type Trigger, applyCompletion, findTrigger, matchUsers, mentionMarkup, uploadMarkdown, wrapSelection } from "./autocomplete";
 import { EmojiPicker } from "./EmojiPicker";
 import { type EmojiCatalog, type EmojiEntry, emojiChar, loadCatalog, searchEmoji } from "./emoji";
-import { Avatar, Icon } from "./parts";
+import { Avatar, Icon, enterSends, useReturnAddsLine } from "./parts";
 import { type ComposeValues, composeRules } from "./rules";
 import { avatarUrl, type RewriteOptions } from "./sanitize";
 import type { SendTarget } from "./useChat";
@@ -55,6 +55,9 @@ export function Composer(props: Props) {
   const [trigger, setTrigger] = useState<Trigger | null>(null);
   const [selected, setSelected] = useState(0);
   const [picker, setPicker] = useState(false);
+  // Phones and touch screens keep the formatting buttons behind one button, so the rest can be 44 px wide.
+  const [formatting, setFormatting] = useState(false);
+  const returnAddsLine = useReturnAddsLine();
   const [uploads, setUploads] = useState(0);
   const [catalog, setCatalog] = useState<EmojiCatalog | null>(null);
   const [dragging, setDragging] = useState(false);
@@ -175,7 +178,7 @@ export function Composer(props: Props) {
         return;
       }
     }
-    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+    if (enterSends(event, returnAddsLine)) {
       event.preventDefault();
       void send();
       return;
@@ -210,7 +213,7 @@ export function Composer(props: Props) {
   return (
     <form
       {...form.formProps}
-      className={`chat-composer${dragging ? " dragging" : ""}`}
+      className={`chat-composer${dragging ? " dragging" : ""}${formatting ? " formatting" : ""}`}
       onDragOver={(e) => {
         if (e.dataTransfer.types.includes("Files")) {
           e.preventDefault();
@@ -255,6 +258,7 @@ export function Composer(props: Props) {
           rows={rows}
           placeholder={props.placeholder}
           aria-label={props.placeholder}
+          enterKeyHint={returnAddsLine ? "enter" : "send"}
           onChange={(e) => update(e.target.value, e.target.selectionStart)}
           onKeyDown={onKeyDown}
           onPaste={onPaste}
@@ -266,26 +270,48 @@ export function Composer(props: Props) {
         />
         <div className="chat-composer-bar">
           <div className="chat-composer-tools">
-            <button type="button" className="chat-icon-btn" title="Bold" aria-label="Bold" onClick={() => wrap("**")}>
-              <Icon name="bold" />
+            <button
+              type="button"
+              className="chat-icon-btn chat-format-toggle"
+              title="Formatting"
+              aria-label="Formatting"
+              aria-pressed={formatting}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => setFormatting((on) => !on)}
+            >
+              <Icon name="format" />
             </button>
-            <button type="button" className="chat-icon-btn" title="Italic" aria-label="Italic" onClick={() => wrap("*")}>
-              <Icon name="italic" />
-            </button>
-            <button type="button" className="chat-icon-btn" title="Code" aria-label="Code" onClick={() => wrap("`")}>
-              <Icon name="code" />
-            </button>
-            <button type="button" className="chat-icon-btn" title="Link" aria-label="Link" onClick={() => wrap("[", "](https://)", "link text")}>
-              <Icon name="link" />
-            </button>
-            <button type="button" className="chat-icon-btn" title="Quote" aria-label="Quote" onClick={() => wrap("> ", "", "quote")}>
-              <Icon name="quote" />
-            </button>
-            <span className="chat-sep" />
+            <span className="chat-format">
+              <button type="button" className="chat-icon-btn" title="Bold" aria-label="Bold" onClick={() => wrap("**")}>
+                <Icon name="bold" />
+              </button>
+              <button type="button" className="chat-icon-btn" title="Italic" aria-label="Italic" onClick={() => wrap("*")}>
+                <Icon name="italic" />
+              </button>
+              <button type="button" className="chat-icon-btn" title="Code" aria-label="Code" onClick={() => wrap("`")}>
+                <Icon name="code" />
+              </button>
+              <button type="button" className="chat-icon-btn" title="Link" aria-label="Link" onClick={() => wrap("[", "](https://)", "link text")}>
+                <Icon name="link" />
+              </button>
+              <button type="button" className="chat-icon-btn" title="Quote" aria-label="Quote" onClick={() => wrap("> ", "", "quote")}>
+                <Icon name="quote" />
+              </button>
+              <span className="chat-sep" />
+            </span>
             <button type="button" className="chat-icon-btn" title="Mention someone" aria-label="Mention someone" onClick={() => insertAtCaret("@")}>
               <Icon name="at" />
             </button>
-            <button type="button" className="chat-icon-btn" title="Emoji" aria-label="Emoji" onClick={() => setPicker(true)}>
+            <button
+              type="button"
+              className="chat-icon-btn"
+              title="Emoji"
+              aria-label="Emoji"
+              onClick={() => {
+                setTrigger(null);
+                setPicker(true);
+              }}
+            >
               <Icon name="smile" />
             </button>
             <button type="button" className="chat-icon-btn" title="Attach a file" aria-label="Attach a file" onClick={() => fileRef.current?.click()}>
@@ -337,7 +363,15 @@ export function Composer(props: Props) {
           <span className="chat-typing">{props.typingText}</span>
         )}
         <span className="chat-muted chat-small chat-hint">
-          <b>Enter</b> to send · <b>Shift+Enter</b> new line · Markdown supported
+          {returnAddsLine ? (
+            <>
+              <b>Return</b> new line · Markdown supported
+            </>
+          ) : (
+            <>
+              <b>Enter</b> to send · <b>Shift+Enter</b> new line · Markdown supported
+            </>
+          )}
         </span>
       </div>
     </form>

@@ -1,0 +1,40 @@
+diff --git a/dist/xlsx/collab/index.cjs b/dist/xlsx/collab/index.cjs
+index b3008012319d9cd0b51b4bdb0c2bf26b4daa0e80..79c39d310f0ab808e0013352437a2429e129aa8c 100644
+--- a/dist/xlsx/collab/index.cjs
++++ b/dist/xlsx/collab/index.cjs
+@@ -11066,8 +11066,13 @@ function applyMerges(sheet, merges) {
+     (a2, b) => a2.start.row - b.start.row || a2.start.col - b.start.col || a2.end.row - b.end.row || a2.end.col - b.end.col
+   );
+   const kept = [];
+-  for (const range of ranges)
+-    if (!kept.some((other) => rangesIntersect(other, range))) kept.push(range);
++  let open = [];
++  for (const range of ranges) {
++    open = open.filter((other) => other.end.row >= range.start.row);
++    if (open.some((other) => rangesIntersect(other, range))) continue;
++    kept.push(range);
++    open.push(range);
++  }
+   sheet.merges = kept;
+ }
+ var rowKey, spanKey, spanOf;
+diff --git a/dist/xlsx/loader-chunks/chunk-JKTQ4FZV.mjs b/dist/xlsx/loader-chunks/chunk-JKTQ4FZV.mjs
+index ec50e9d71ea4b1078d6f2f7553822f8e23688bda..0983f25d9a07502f7e774c56c3692294ceb18727 100644
+--- a/dist/xlsx/loader-chunks/chunk-JKTQ4FZV.mjs
++++ b/dist/xlsx/loader-chunks/chunk-JKTQ4FZV.mjs
+@@ -458,8 +458,13 @@ function applyMerges(sheet, merges) {
+     (a, b) => a.start.row - b.start.row || a.start.col - b.start.col || a.end.row - b.end.row || a.end.col - b.end.col
+   );
+   const kept = [];
+-  for (const range of ranges)
+-    if (!kept.some((other) => rangesIntersect(other, range))) kept.push(range);
++  let open = [];
++  for (const range of ranges) {
++    open = open.filter((other) => other.end.row >= range.start.row);
++    if (open.some((other) => rangesIntersect(other, range))) continue;
++    kept.push(range);
++    open.push(range);
++  }
+   sheet.merges = kept;
+ }
+ 

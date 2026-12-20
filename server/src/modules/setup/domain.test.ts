@@ -3,7 +3,7 @@ import net from "node:net";
 
 import { f64, type IpAddr, parseIpAddr, settings } from "../../core/index.ts";
 
-import type { DomainService, Found, Port, ServiceView } from "./domain.ts";
+import type { DomainService, Found, Port, Probes, ServiceView } from "./domain.ts";
 import type { Setup } from "./machine.ts";
 // testing.ts stands in for modules not in this tree yet, so the setup modules load after it.
 import { fixture, fixtureWithDb } from "./testing.ts";
@@ -20,6 +20,7 @@ const {
   judge,
   MEET,
   preflight,
+  PROBE_TIMEOUT_MS,
   probe443,
   redirectUri,
   resolve,
@@ -317,6 +318,69 @@ describe("domain", () => {
       await fx.cleanup();
     }
   }, 30_000);
+
+  test("the domain check waits for its slowest lookup, not for all of them in turn", async () => {
+    const fx = fixture([]);
+    try {
+      const prefixes = ["chat", "meet", "drive", "crm", "erp", "sign"];
+      fx.setup.setHostnames(prefixes.map((prefix, i) => ({ service: prefix, prefix, upstream: "10.0.0.5:8080", port: 7446 + i })));
+      // Every lookup and the port probe take the whole time a probe may take, and then find nothing.
+      const asked: string[] = [];
+      const slow: Probes = {
+        resolve: async (name) => {
+          asked.push(name);
+          await Bun.sleep(PROBE_TIMEOUT_MS);
+          return [];
+        },
+        probe443: async (target) => {
+          asked.push(`443 ${target}`);
+          await Bun.sleep(PROBE_TIMEOUT_MS);
+          return "unknown";
+        },
+      };
+      const started = performance.now();
+      const check = await preflight(fx.setup, "work.example.com", new Wanted([], []), undefined, slow);
+      const took = performance.now() - started;
+      expect(took).toBeGreaterThanOrEqual(PROBE_TIMEOUT_MS - 50);
+      expect(took).toBeLessThan(PROBE_TIMEOUT_MS * 1.5);
+      expect(asked.toSorted()).toEqual(
+        ["443 203.0.113.7", "work.example.com", ...prefixes.map((prefix) => `${prefix}.work.example.com`)].toSorted(),
+      );
+      expect(check.port_443).toBe("unknown");
+      expect(check.matches).toBe(false);
+      expect(check.hostnames.map((name) => [name.name, name.matches])).toEqual(
+        prefixes.map((prefix) => [`${prefix}.work.example.com`, false]),
+      );
+    } finally {
+      await fx.cleanup();
+    }
+  }, 60_000);
+
+  test("the port is probed on the address the domain points to", async () => {
+    const fx = fixture([]);
+    try {
+      fx.setup.hosts().push(ip("10.0.0.4"));
+      const probed: string[] = [];
+      const probes: Probes = {
+        resolve: (name) => Promise.resolve(name === "work.example.com" ? [ip("10.0.0.4")] : []),
+        probe443: (target) => {
+          probed.push(target);
+          return Promise.resolve(target === "10.0.0.4" ? "open" : "closed");
+        },
+      };
+      const check = await preflight(fx.setup, "work.example.com", new Wanted([], []), undefined, probes);
+      expect(check.port_443).toBe("open");
+      expect(probed.at(-1)).toBe("10.0.0.4");
+      // A domain that points nowhere here has the server's main address probed.
+      probed.length = 0;
+      const away: Probes = { ...probes, resolve: () => Promise.resolve([ip("198.51.100.1")]) };
+      const elsewhere = await preflight(fx.setup, "work.example.com", new Wanted([], []), undefined, away);
+      expect(elsewhere.port_443).toBe("closed");
+      expect(probed).toEqual(["203.0.113.7"]);
+    } finally {
+      await fx.cleanup();
+    }
+  });
 
   // The database returns settings as serde's `Value`; a stored `1.0` is an f64.
   // Google sign-in accepts only a JSON boolean, and the realm accepts only a string.

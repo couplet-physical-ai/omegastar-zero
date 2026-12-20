@@ -186,6 +186,8 @@ export interface OpenApiOptions {
   /** Label of the actual source and of the golden file, for the section title. */
   actualLabel: string;
   goldenLabel: string;
+  /** Modules new since v0.2.5 (golden/added-0.3.0.json): a slice of one selects no v0.2.5 operation. */
+  newModules?: string[];
 }
 
 class Diff {
@@ -506,6 +508,13 @@ function nameSet(d: Diff, group: string[], field: string, golden: string[], actu
   d.add({ severity, group, field, message: parts.join("; "), pointer: ptr });
 }
 
+/** The items both sides have must come in the same order. */
+function inOrder(d: Diff, group: string[], field: string, golden: string[], actual: string[], ptr: string): void {
+  if (deepEqual(golden, actual)) return;
+  const i = golden.findIndex((name, k) => actual[k] !== name);
+  d.add({ severity: "error", group, field, message: `first difference at ${i}`, golden: golden.slice(i, i + 3), actual: actual.slice(i, i + 3), pointer: ptr });
+}
+
 function componentNames(doc: Json, reachable?: Set<string>): Map<string, string[]> {
   const out = new Map<string, string[]>();
   const components = asObject(asObject(doc).components);
@@ -558,6 +567,13 @@ function compareDocument(d: Diff, gOps: Operation[], aOps: Operation[]): void {
   const gTags = asArray(g.tags).map(asObject).filter((t) => used === undefined || used.has(String(t.name)));
   const aTags = asArray(a.tags).map(asObject).filter((t) => used === undefined || used.has(String(t.name)));
   nameSet(d, group, "tags", gTags.map((t) => String(t.name)), aTags.map((t) => String(t.name)), "error", "/tags");
+  // Order is binding too: tags are a list (merge order), paths a map in key order; an addition may not move v0.2.5's.
+  const gTagNames = gTags.map((t) => String(t.name));
+  const aTagNames = aTags.map((t) => String(t.name));
+  inOrder(d, group, "tags order", gTagNames.filter((n) => aTagNames.includes(n)), aTagNames.filter((n) => gTagNames.includes(n)), "/tags");
+  const gPaths = [...new Set(gOps.map((o) => o.path))];
+  const aPaths = [...new Set(aOps.map((o) => o.path))];
+  inOrder(d, group, "paths order", gPaths.filter((p) => aPaths.includes(p)), aPaths.filter((p) => gPaths.includes(p)), "/paths");
   gTags.forEach((gt, i) => {
     const actualTag = aTags.find((t) => t.name === gt.name);
     if (!actualTag) return;
@@ -646,7 +662,9 @@ export function diffOpenApi(golden: Json, actual: Json, options: OpenApiOptions)
   };
   if (options.module !== undefined && gOps.length === 0 && aOps.length === 0) {
     const known = (BUILTIN_MODULES as readonly string[]).includes(canonicalModule(options.module));
-    if (known) section.notes.push(`module "${options.module}" has no operations on either side`);
+    if ((options.newModules ?? []).includes(canonicalModule(options.module))) {
+      section.notes.push(`module "${options.module}" is new since v0.2.5: every operation of it is a named addition`);
+    } else if (known) section.notes.push(`module "${options.module}" has no operations on either side`);
     else section.failure = `module "${options.module}" selects no operation on either side (built-in modules: ${BUILTIN_MODULES.join(", ")})`;
   }
   section.findings = sortFindings(d.findings, gOps);

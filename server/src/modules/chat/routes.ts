@@ -15,12 +15,14 @@ import {
   logger,
   OmzError,
   type OmzEnv,
+  parseJsonBytes,
   u32,
 } from "../../core/index.ts";
 import {
   authenticatedRequest,
   compareKeys,
   ensureUp,
+  externalHost,
   isHopHeader,
   proxyRequest,
   replyJson,
@@ -32,7 +34,7 @@ import {
 import * as channels from "./channels.ts";
 import { rawPath } from "./channels.ts";
 import * as storage from "./storage.ts";
-import { jsonFromSlice, jsonResponse, sendForm, sendJson, serverRealmName } from "./zulip.ts";
+import { jsonResponse, sendForm, sendJson, serverRealmName } from "./zulip.ts";
 
 const log = logger("omz_chat");
 
@@ -229,12 +231,13 @@ async function proxyApi(state: AppState, c: Context<OmzEnv>): Promise<Response> 
   actor.require(permissionFor(method));
   const person = actor.person();
   if (person === undefined) throw OmzError.unauthorized();
+  const host = hostAlongside(state);
   const account = await storage.account(state, person);
   const path = proxiedPath(rawPath(c.req.url), "/api/v1/chat/", "/api/v1/");
   const query = rawQuery(c.req.url);
   const headers = incomingHeaders(c.req.raw);
   const body = await prepareProxyBody(headers, c.req.raw);
-  const builder = (await proxyRequest(state, account, { method, path, query, headers })).abortOn(c.req.raw.signal);
+  const builder = (await proxyRequest(state, account, { method, path, query, headers }, host)).abortOn(c.req.raw.signal);
   switch (body.kind) {
     case "form":
       builder.form(body.fields);
@@ -256,19 +259,35 @@ async function proxyMedia(state: AppState, c: Context<OmzEnv>): Promise<Response
   actor.require("chat:read");
   const person = actor.person();
   if (person === undefined) throw OmzError.unauthorized();
+  const host = hostAlongside(state);
   const account = await storage.account(state, person);
   const path = proxiedMediaPath(rawPath(c.req.url));
   const query = rawQuery(c.req.url);
-  const builder = await proxyRequest(state, account, {
-    method: "GET",
-    path,
-    query,
-    headers: incomingHeaders(c.req.raw),
-  });
+  const builder = await proxyRequest(
+    state,
+    account,
+    {
+      method: "GET",
+      path,
+      query,
+      headers: incomingHeaders(c.req.raw),
+    },
+    host,
+  );
   builder.abortOn(c.req.raw.signal);
   builder.stream(c.req.raw.body ?? emptyStream());
   const response = await send(builder);
   return streamedResponse(ensureUp(response), "rewrite_media");
+}
+
+/**
+ * Starts reading the external host while the account is read. The proxy awaits it where it builds the request,
+ * so an account, path or body error still comes first, as when the host was read there.
+ */
+function hostAlongside(state: AppState): Promise<string> {
+  const host = externalHost(state);
+  host.catch(() => undefined);
+  return host;
 }
 
 async function send(builder: RequestBuilder): Promise<Response> {
@@ -338,7 +357,7 @@ export async function prepareProxyBody(headers: Headers, request: Request): Prom
   }
   let value: unknown;
   try {
-    value = jsonFromSlice(bytes);
+    value = parseJsonBytes(bytes);
   } catch {
     return { kind: "buffered", bytes };
   }

@@ -27,6 +27,7 @@ import { TimeUuidKey } from "./db/schemas.ts";
 import { pageNotFound } from "./error.ts";
 import { publishPurged, publishTree } from "./events.ts";
 import { pathUuid } from "./http.ts";
+import { pagesGone, pagesPurged } from "./live.ts";
 import { BULK_TIMEOUT, Below, beginPage, bound, busy, down, TREE_WRITE_TIMEOUT } from "./moves/lock.ts";
 import { apply, type Placed, type Placement, plan, slot } from "./moves.ts";
 import { type PageSummary, Paged, type PersonRef, personRefOf, summariesOn, summary } from "./page_reads.ts";
@@ -99,8 +100,10 @@ async function commitTrash(state: AppState, c: Caller, id: string, signal: Abort
     ).coalesce;
     await bound(tx, TREE_WRITE_TIMEOUT);
     await audit(tx, c, "docs.page_trashed", `page:${id}`, { pages: ids.length });
-    return { spaceId: a.space_id, at, visible: Number(visible) };
+    return { spaceId: a.space_id, at, visible: Number(visible), ids };
   }, signal);
+  // The trash committed: live sockets of these pages stop writing and close 4404.
+  await pagesGone(state, done.ids);
   await publishTree(state, done.spaceId, id, "trashed");
   return { id, deleted_at: done.at, trashed: done.visible };
 }
@@ -238,8 +241,9 @@ async function commitPurge(state: AppState, c: Caller, id: string, signal: Abort
     );
     await bound(tx, TREE_WRITE_TIMEOUT);
     await audit(tx, c, "docs.page_purged", `page:${id}`, { pages: all.length });
-    return { spaceId: a.space_id, viewers };
+    return { spaceId: a.space_id, viewers, all };
   }, signal);
+  pagesPurged(state, done.all);
   await publishPurged(state, done.spaceId, id, done.viewers);
 }
 

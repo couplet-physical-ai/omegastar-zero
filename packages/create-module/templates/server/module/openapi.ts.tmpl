@@ -1,7 +1,8 @@
 /**
- * The OpenAPI document of the __NAME__ module, generated from zod: the request bodies are the `model.ts`
- * schemas that validate them, so the document cannot drift from the code. Every operation here is a route in
- * `routes.ts` with the same method and path; the test checks that the two stay in step.
+ * The OpenAPI document of the __NAME__ module, generated from zod.
+ * The request bodies are the `model.ts` schemas that validate them, so the document cannot drift from the code.
+ * Every operation here is a route in `routes.ts` with the same method and path.
+ * The test checks that the two stay in step.
  */
 
 import { z } from "zod";
@@ -12,8 +13,10 @@ import { type Item, type ItemPage, ItemPatch, NewItem } from "./model.ts";
 const registry = new OpenApiRegistry();
 
 // Answers: `Item` and `ItemPage` are TypeScript interfaces; these describe them, and `satisfies` keeps them equal.
+// Schema names are global in the merged document, where the first module to use a name keeps it, so each carries
+// the module's name.
 const ItemSchema = registry.register(
-  "Item",
+  "__PASCAL__Item",
   z.object({
     id: z.uuid(),
     title: z.string(),
@@ -24,7 +27,7 @@ const ItemSchema = registry.register(
   }) satisfies z.ZodType<Item>,
 );
 const ItemPageSchema = registry.register(
-  "ItemPage",
+  "__PASCAL__ItemPage",
   z.object({
     items: z.array(ItemSchema),
     next_cursor: z.string().nullable().describe("Pass it as `cursor` for the next page; `null` on the last one."),
@@ -32,8 +35,8 @@ const ItemPageSchema = registry.register(
 );
 
 // Bodies: the model.ts schemas, as they validate.
-const NewItemSchema = registry.register("NewItem", NewItem);
-const ItemPatchSchema = registry.register("ItemPatch", ItemPatch);
+const NewItemSchema = registry.register("New__PASCAL__Item", NewItem);
+const ItemPatchSchema = registry.register("__PASCAL__ItemPatch", ItemPatch);
 
 const json = <S extends z.ZodType>(schema: S) => ({ content: { "application/json": { schema } } });
 const itemId = z.object({ id: z.uuid() });

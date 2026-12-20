@@ -61,7 +61,7 @@ describe("hooks", () => {
       directory(),
     );
     expect(about.reference).toBe("LAU-4");
-    expect([about.actor, about.assignee]).toEqual([ADA, CY]);
+    expect([about.actor, about.assignees]).toEqual([ADA, [CY]]);
     expect(about.mentioned).toEqual([BOB]);
     expect(about.text).toBe(`hi @[Bob](person:${BOB})\nsecond`);
     expect([about.taskId, about.projectId]).toEqual(["t1", "p1"]);
@@ -72,7 +72,7 @@ describe("hooks", () => {
       "LAU",
       directory(),
     );
-    expect([moved.actor, moved.assignee]).toEqual([null, BOB]);
+    expect([moved.actor, moved.assignees]).toEqual([null, [BOB]]);
     expect(moved.text).toBe("");
     const made = About.of(
       { event: "task.created", data: { description: span("Cy", "kCy"), newStatus: "to-do" } },
@@ -115,7 +115,7 @@ describe("hooks", () => {
     const data = (notice === undefined ? {} : notice.data) as Record<string, unknown>;
     expect(data["task_ref"]).toBe("LAU-4");
     expect(data["module"]).toBe("tasks");
-    about.assignee = CY;
+    about.assignees = [CY];
     const titles = notices(about).map(([who, n]) => [who, n.title]);
     expect(titles).toEqual([
       [BOB, "Ada Lovelace mentioned you on LAU-4"],
@@ -136,10 +136,10 @@ describe("hooks", () => {
     about.event = "task.deleted";
     expect(notices(about).length).toBe(0);
     about.event = "task.status_changed";
-    about.assignee = ADA;
+    about.assignees = [ADA];
     expect(notices(about).length, "no notice for your own change").toBe(0);
     about.title = "";
-    about.assignee = BOB;
+    about.assignees = [BOB];
     told = notices(about);
     expect(told[0]?.[1].subtitle).toBeNull();
   });
@@ -152,5 +152,49 @@ describe("hooks", () => {
     expect(read("9007199254740993")).toBe("LAU-9007199254740993");
     expect(read("9223372036854775808")).toBe("LAU-0");
     expect(read("null")).toBe("LAU-0");
+  });
+
+  // Several assignees: the engine keeps the first, the server the whole list.
+  test("every assignee hears about status changes and comments", () => {
+    const status = About.of(event("task.status_changed", "kAda", {}), { assigneeId: "kBob" }, "LAU", directory(), [
+      BOB,
+      CY,
+    ]);
+    expect(status.assignees).toEqual([BOB, CY]);
+    expect(notices(status).map(([who, n]) => [who, n.title])).toEqual([
+      [BOB, "Ada Lovelace moved LAU-4 to Done"],
+      [CY, "Ada Lovelace moved LAU-4 to Done"],
+    ]);
+    const comment = `**A** commented:\n> ${span("Cy", "kCy")}`;
+    const said = About.of(event("task.comment_created", "kAda", { comment }), { assigneeId: "kBob" }, "LAU", directory(), [
+      BOB,
+      CY,
+      ADA,
+    ]);
+    // Cy hears once, about the mention; the actor not at all.
+    expect(notices(said).map(([who, n]) => [who, n.title])).toEqual([
+      [CY, "Ada Lovelace mentioned you on LAU-4"],
+      [BOB, "Ada Lovelace commented on LAU-4"],
+    ]);
+  });
+
+  test("the engine's assignment events tell only the person the server did not", () => {
+    // A new task: the engine tells its one assignee; the server tells the others as it saves them.
+    const made = About.of(event("task.created", "kAda", {}), { assigneeId: "kBob" }, "LAU", directory(), [BOB, CY]);
+    expect(made.assignees).toEqual([BOB]);
+    // A new first assignee the server already keeps was told by the server.
+    const kept = About.of(event("task.assignee_changed", "kAda", { newAssigneeId: "kCy" }), {}, "LAU", directory(), [
+      CY,
+      BOB,
+    ]);
+    expect(notices(kept)).toEqual([]);
+    // One the server never saw, such as a change made in the engine itself, is told as before.
+    const outside = About.of(event("task.assignee_changed", "kAda", { newAssigneeId: "kCy" }), {}, "LAU", directory(), [
+      BOB,
+    ]);
+    expect(notices(outside).map(([who, n]) => [who, n.title])).toEqual([[CY, "Ada Lovelace assigned you LAU-4"]]);
+    // With no list kept, as for a task made before v0.3.0, every event reads as it did.
+    const old = About.of(event("task.status_changed", "kAda", {}), { assigneeId: "kCy" }, "LAU", directory());
+    expect(old.assignees).toEqual([CY]);
   });
 });

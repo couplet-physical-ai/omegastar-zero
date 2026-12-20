@@ -15,7 +15,7 @@ bun run bundle      # type-checks, builds dist/ and packs tasks-board.tar.gz
 
 1. Create the config API once: `omzero api POST /api/v1/platform/apis --data @apis/tasks.json`.
 2. In the app, open **Builder → Plugins → Register**. Use the id `example.tasks-board`, a name, and upload `tasks-board.tar.gz`.
-3. Turn the plugin on and choose who it reaches. A **Tasks** space with the board appears in their sidebar.
+3. Turn the plugin on and choose who it reaches. A **Task board** space with the board appears under More in their sidebar. Its space id is not `tasks`, so it does not meet the built-in Tasks module.
 
 From the CLI instead of step 2 and 3:
 

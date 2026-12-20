@@ -1,21 +1,8 @@
 // Determines who may use and approve a connection.
 
 import { type Actor, type AppState, nowTimestamp, OmzError, timestampMicros } from "../../core/index.ts";
-import { Keycloak } from "../identity/index.ts";
+import { rememberGroups, userGroups } from "../identity/index.ts";
 import type { AccessLevel } from "./types.ts";
-
-/// A person's Keycloak groups, kept for a minute (`GROUP_CACHE`, process-wide as the Rust `static`).
-interface GroupCacheEntry {
-  /// Nanoseconds of the monotonic clock (`process.hrtime.bigint()`), an integer as `tokio::time::Instant` is.
-  expiresAt: bigint;
-  /// When the groups were read, on the same clock. A read started earlier does not replace them.
-  readAt: bigint;
-  groups: string[];
-}
-
-const GROUP_CACHE = new Map<string, GroupCacheEntry>();
-/// The Keycloak read in flight for a person, shared by every caller that misses the cache meanwhile.
-const GROUP_LOADS = new Map<string, Promise<string[]>>();
 
 /// One grant's level and expiry (`timestamptz` as chrono text, `null` when it never expires).
 export interface GrantAccess {
@@ -96,40 +83,13 @@ export async function isApprover(state: AppState, actor: Actor, connectionId: st
   return grouped.length > 0;
 }
 
-/// The ids of the Keycloak groups `person` is a direct member of, cached for 60 seconds.
+/// The ids of the Keycloak groups `person` is a direct member of, from the cache every module shares.
 /// Concurrent callers that miss the cache share one Keycloak read for the same person.
 /// An aborted `signal` (the client disconnected) stops this caller only; the shared read goes on and fills the cache.
 export async function groupIds(state: AppState, person: string, signal?: AbortSignal): Promise<string[]> {
   signal?.throwIfAborted();
-  const cached = GROUP_CACHE.get(person);
-  if (cached !== undefined && cacheIsFresh(cached.expiresAt, instantNow())) return [...cached.groups];
-  let load = GROUP_LOADS.get(person);
-  if (load === undefined) {
-    load = loadGroups(state, person);
-    GROUP_LOADS.set(person, load);
-    const shared = load;
-    const settle = (): void => {
-      if (GROUP_LOADS.get(person) === shared) GROUP_LOADS.delete(person);
-    };
-    shared.then(settle, settle);
-  }
-  return [...(await untilAborted(load, signal))];
-}
-
-/// Reads `person`'s groups from Keycloak and caches them, unless the cache was written for them meanwhile.
-async function loadGroups(state: AppState, person: string): Promise<string[]> {
-  const started = instantNow();
-  const keycloak = await Keycloak.new(state);
-  const groups = (await keycloak.userGroups(person)).map((group: { id: string }) => group.id);
-  const now = instantNow();
-  for (const [key, entry] of GROUP_CACHE) {
-    if (!cacheIsFresh(entry.expiresAt, now)) GROUP_CACHE.delete(key);
-  }
-  const written = GROUP_CACHE.get(person);
-  if (written === undefined || written.readAt < started) {
-    GROUP_CACHE.set(person, { expiresAt: cacheExpiry(started), readAt: started, groups: [...groups] });
-  }
-  return groups;
+  const groups = await untilAborted(userGroups(state, person), signal);
+  return groups.map((group) => group.id);
 }
 
 /// `promise`, or the abort reason as soon as `signal` aborts.
@@ -159,24 +119,9 @@ export function hasLevel(grants: readonly GrantAccess[], level: string, now: big
   );
 }
 
-/// `Instant::now()`: nanoseconds of the monotonic clock, kept as an integer so durations are exact.
-export function instantNow(): bigint {
-  return process.hrtime.bigint();
-}
-
-/// When a group list read at `now` (nanoseconds of the monotonic clock) goes stale: 60 seconds later.
-export function cacheExpiry(now: bigint): bigint {
-  return now + 60_000_000_000n;
-}
-
-export function cacheIsFresh(expiresAt: bigint, now: bigint): boolean {
-  return expiresAt > now;
-}
-
-/// Puts `groups` in the cache for `person`, as if Keycloak had just listed them (tests only in Rust).
+/// Caches groups with the ids `groups` for `person`, as if Keycloak had just listed them (tests only in Rust).
 export function cacheGroupsForTest(person: string, groups: string[]): Promise<void> {
-  const now = instantNow();
-  GROUP_CACHE.set(person, { expiresAt: cacheExpiry(now), readAt: now, groups: [...groups] });
+  rememberGroups(person, groups.map((id) => ({ id, name: "", path: "", parent_id: null })));
   return Promise.resolve();
 }
 

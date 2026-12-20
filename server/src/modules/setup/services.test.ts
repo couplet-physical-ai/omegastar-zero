@@ -1,12 +1,24 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { Config, K3S_CONFIG, Secret } from "../../core/index.ts";
-import { K3s, Probe, type ServiceSpec, ServiceSpec as Spec } from "../../lib/runtime/index.ts";
+import { Config, HttpClient, K3S_CONFIG, Secret } from "../../core/index.ts";
+import { K3s, Probe, RuntimeError, type ServiceSpec, ServiceSpec as Spec } from "../../lib/runtime/index.ts";
 import { Dsn } from "./database.ts";
+import { SetupError } from "./error.ts";
 import { Secrets } from "./serverfile.ts";
-import { Bundled, chat, keycloak, Placement, Public, type ServiceEnv, shapes, vaultwarden } from "./services.ts";
+import {
+  Bundled,
+  chat,
+  keycloak,
+  Placement,
+  Public,
+  type ServiceEnv,
+  shapes,
+  vaultwarden,
+  waitHealthy,
+} from "./services.ts";
 
 function secretsOf(zulipKey: string, rabbitmq: string, redis: string, memcached: string): Secrets {
   return new Secrets(zulipKey, rabbitmq, redis, memcached);
@@ -317,6 +329,117 @@ describe("services", () => {
       const full = spec.containers.map((c) => [c.name, c.image]);
       expect(skeleton).toEqual(full);
       expect(shape.containers[0]!.env.length).toBe(0);
+    }
+  });
+});
+
+/// A chat pod at revision 2 whose containers have `statuses`, as `kubectl get pod -l … -o json` prints it.
+function chatPods(statuses: unknown[]): unknown {
+  return {
+    kind: "List",
+    items: [
+      {
+        metadata: { name: "omz-chat-5d4-x", labels: { "pod-template-hash": "5d4" } },
+        spec: { containers: [{ name: "zulip", resources: { limits: { memory: "4096Mi" } } }] },
+        status: { phase: "Running", conditions: [{ type: "Ready", status: "False" }], containerStatuses: statuses },
+      },
+    ],
+  };
+}
+
+/// A `k3s` that answers the rollout reads of `omz-chat` from files in `dir`.
+/// It logs every call's arguments to `dir/argv.log`.
+/// The Deployment rolls out revision 2, with no pod ready yet.
+function rolloutK3s(dir: string, pods: unknown): string {
+  const answers: Record<string, unknown> = {
+    deployment: {
+      metadata: { name: "omz-chat", generation: 2, annotations: { "deployment.kubernetes.io/revision": "2" } },
+      spec: { replicas: 1 },
+      status: { observedGeneration: 2, replicas: 1, updatedReplicas: 1 },
+    },
+    replicaset: {
+      kind: "List",
+      items: [{ metadata: { annotations: { "deployment.kubernetes.io/revision": "2" }, labels: { "pod-template-hash": "5d4" } } }],
+    },
+    pod: pods,
+    endpointslice: { kind: "List", items: [] },
+  };
+  for (const [kind, answer] of Object.entries(answers)) writeFileSync(join(dir, `${kind}.json`), JSON.stringify(answer));
+  const program = join(dir, "k3s");
+  writeFileSync(
+    program,
+    `#!/bin/sh\necho "$*" >> '${dir}/argv.log'\ncase "$*" in\n  *"get --kubeconfig"*) ;;\n  *) echo the last lines; exit 0 ;;\nesac\n` +
+      `for word in "$@"; do test -e '${dir}'/"$word".json && cat '${dir}'/"$word".json; done\nexit 0\n`,
+    { mode: 0o755 },
+  );
+  return program;
+}
+
+function scripted(program: string): Config {
+  const config = Config.default();
+  config.runtime.k3s = program;
+  config.runtime.namespace = "team";
+  return config;
+}
+
+describe("health waits", () => {
+  test("a pod that keeps stopping fails the wait at once, naming the container", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "omz-wait-"));
+    try {
+      const crashing = {
+        name: "zulip-rabbitmq",
+        image: "docker.io/library/rabbitmq:4.1.8",
+        restartCount: 4,
+        state: { waiting: { reason: "CrashLoopBackOff", message: "back-off 1m20s" } },
+        lastState: { terminated: { reason: "Error", exitCode: 1 } },
+      };
+      const config = scripted(rolloutK3s(dir, chatPods([crashing])));
+      const started = performance.now();
+      const failed = await waitHealthy(new HttpClient(), config, Bundled.Zulip).then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      expect(performance.now() - started).toBeLessThan(10_000);
+      expect(failed).toBeInstanceOf(SetupError);
+      const variant = (failed as SetupError).variant;
+      expect(variant.kind).toBe("Runtime");
+      const source = variant.kind === "Runtime" ? variant.source : undefined;
+      expect(source).toBeInstanceOf(RuntimeError);
+      expect(source?.variant).toMatchObject({ kind: "Failing", service: "Zulip", reason: "CrashLoop" });
+      // The log lines come from the container at fault.
+      const calls = readFileSync(join(dir, "argv.log"), "utf8").split("\n");
+      expect(calls.some((line) => line.startsWith("kubectl logs") && line.includes("-c zulip-rabbitmq"))).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("the wait tells what the pod waits for, and stops when its signal aborts", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "omz-wait-"));
+    try {
+      const creating = {
+        name: "zulip",
+        image: "docker.io/zulip/docker-zulip:11.6-0",
+        restartCount: 0,
+        state: { waiting: { reason: "ContainerCreating" } },
+      };
+      const config = scripted(rolloutK3s(dir, chatPods([creating])));
+      const controller = new AbortController();
+      const reason = new Error("the request went away");
+      const heard: string[] = [];
+      const progress = (detail: string): void => {
+        heard.push(detail);
+        controller.abort(reason);
+      };
+      const waited = await waitHealthy(new HttpClient(), config, Bundled.Zulip, { signal: controller.signal, progress }).then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      expect(waited).toBe(reason);
+      expect(heard).toHaveLength(1);
+      expect(heard[0]).toContain("ContainerCreating");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

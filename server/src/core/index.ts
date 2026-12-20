@@ -58,6 +58,7 @@ export {
   type ErrorKind,
   HINT_RETRY,
   HINT_STARTING,
+  isCallerAbort,
   isConnectOrTimeout,
   markConnectError,
   OmzError,
@@ -150,7 +151,7 @@ export { Base64Error, decodeBase64, decodeBase64Pem, decodeBase64UrlNoPad } from
 export type { PersonRef } from "./person.ts";
 export * as settings from "./settings.ts";
 export { SETUP_COMPLETE } from "./settings.ts";
-export { AppState, type Mode, WeakAppState } from "./state.ts";
+export { AppState, DRAIN_REASON, type Mode, WeakAppState } from "./state.ts";
 export {
   chronoNaive,
   chronoTimestamp,
@@ -166,6 +167,7 @@ export {
 } from "./time.ts";
 export {
   type Answer,
+  arrived,
   bodyOf,
   dial,
   Exchange,
@@ -176,9 +178,12 @@ export {
   MAX_HEADER_SIZE,
   openUpstream,
   type OutBody,
+  pause,
   rawPairs,
   Receiver,
   receiverCloseCode,
+  RETRY_WAIT_MS,
+  sendAgain,
   Sender,
   setLength,
   type Upstream,

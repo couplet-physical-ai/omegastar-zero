@@ -85,4 +85,23 @@
   .dx-req-msg { grid-column: 1 / -1; }
   .dx-req-scope { grid-column: 1 / -1; }
 }
+
+/* Phones: the dialog sits near the top (room for the keyboard under the picker), names wrap instead of being cut,
+   the level picker is narrower and every control is 44px. */
+@media (max-width: 640px) {
+  .osui-dialog.dx-share { margin-top: 0; max-height: 100%; }
+  .dx-grant { min-height: 52px; }
+  .dx-grant-name { white-space: normal; overflow-wrap: anywhere; }
+  .dx-level, .dx-level-word { width: 108px; }
+  .dx-grant-gap { width: 44px; }
+  /* A grant's name takes the whole line, and its level and remove button go on the line under it. */
+  .dx-grant { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: var(--s-2); row-gap: 2px; }
+  .dx-grant-who { grid-column: 2 / -1; }
+  .dx-grant .dx-level, .dx-grant .dx-level-word { grid-column: 2; justify-self: start; width: auto; }
+  .dx-grant .dx-level-word { padding-left: 0; }
+  .dx-grant > :nth-child(4) { grid-column: 3; }
+  .dx-req { grid-template-columns: auto minmax(0, 1fr); }
+  .dx-req-actions { grid-column: 2 / -1; }
+  .dx-req-only { min-height: 44px; }
+}
 /* nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written */

@@ -1,11 +1,13 @@
 // A person's picture over their initials (the initials stay visible when the picture is missing or fails).
 import { urlAllowed } from "../../../../schema/url";
+// The server's rule, as in every other avatar: the first letter of the first two words, uppercase.
 const initials = (name: string) =>
   name
-    .split(/[\s._@-]+/)
-    .filter(Boolean)
+    .split(/\s+/)
+    .filter((part) => part !== "")
+    .map((part) => String.fromCodePoint(part.codePointAt(0) ?? 0))
     .slice(0, 2)
-    .map((w) => w[0]!.toUpperCase())
+    .map((ch) => ch.toUpperCase())
     .join("");
 
 /** The host's people search supplies `src`: only https or a same-origin path is ever fetched. */

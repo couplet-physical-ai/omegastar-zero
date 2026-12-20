@@ -17,6 +17,6 @@ Text and answers to start from when you list your own build of the iPhone app. T
 | `metadata/copyright.txt` | Copyright | |
 | `app-privacy.md` | App Privacy | |
 | `review-notes.md` | App Review Information | |
-| `screenshots/6.9/` | iPhone 6.9" Display screenshots | 1320 × 2868, up to 10 |
+| PNGs from `scripts/ios/screenshots.sh` on an iPhone 17 Pro Max simulator | iPhone 6.9" Display screenshots | 1320 × 2868, up to 10 |
 
 Age rating: answer *None* to every content question, since the app has no unrestricted web access, no gambling and no public user-generated content (chat stays within your team). The rating comes out as 4+.

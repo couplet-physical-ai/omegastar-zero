@@ -2,7 +2,18 @@ import { describe, expect, test } from "bun:test";
 
 import { Actor, NIL_UUID, uuidFromU128 } from "../../core/index.ts";
 
-import { CACHE_SWEEP_AT, Level, LevelSchema, PRINCIPALS_TTL, PrincipalCache, type Principals, roleKeys } from "./caller.ts";
+import type { AppState } from "../../core/index.ts";
+
+import {
+  CACHE_SWEEP_AT,
+  Level,
+  LevelSchema,
+  PRINCIPALS_TTL,
+  PrincipalCache,
+  type Principals,
+  REFRESH_AHEAD,
+  roleKeys,
+} from "./caller.ts";
 
 // One nanosecond, in ms.
 const NANO = 1e-6;
@@ -83,5 +94,92 @@ describe("caller", () => {
     cache.put(uuidFromU128(max - 1n), principals(), now);
     const left = [...cache.lock().keys()].toSorted();
     expect(left).toEqual([uuidFromU128(max - 1n), uuidFromU128(max)]);
+  });
+
+  test("callers that miss at once share one load, and a fresh read starts its own", async () => {
+    let loads = 0;
+    const latch: { open?: () => void } = {};
+    const gate = new Promise<void>((resolve) => {
+      latch.open = resolve;
+    });
+    const cache = new PrincipalCache(async () => {
+      loads += 1;
+      await gate;
+      return principals();
+    });
+    const state = {} as AppState;
+    const person = uuidFromU128(1n);
+    const waiting = Array.from({ length: 6 }, () => cache.getOrLoad(state, person, PRINCIPALS_TTL));
+    expect(loads).toBe(1);
+    const fresh = cache.getOrLoad(state, person, 0);
+    expect(loads).toBe(2);
+    latch.open?.();
+    const answers: (Principals | null)[] = await Promise.all([...waiting, fresh]);
+    expect(answers).toEqual(Array.from({ length: 7 }, () => principals()));
+    await cache.getOrLoad(state, person, PRINCIPALS_TTL);
+    expect(loads).toBe(2);
+  });
+
+  test("a failed load is shared by its callers and the next miss loads again", async () => {
+    let loads = 0;
+    const cache = new PrincipalCache(async () => {
+      loads += 1;
+      await Promise.resolve();
+      if (loads === 1) {
+        throw new Error("database down");
+      }
+      return principals();
+    });
+    const state = {} as AppState;
+    const person = uuidFromU128(1n);
+    const first = await Promise.allSettled([
+      cache.getOrLoad(state, person, PRINCIPALS_TTL),
+      cache.getOrLoad(state, person, PRINCIPALS_TTL),
+    ]);
+    expect(first.map((r) => r.status)).toEqual(["rejected", "rejected"]);
+    expect(await cache.getOrLoad(state, person, PRINCIPALS_TTL)).toEqual(principals());
+    expect(loads).toBe(2);
+  });
+
+  test("a load that started before a clear caches nothing", async () => {
+    const latch: { open?: () => void } = {};
+    const gate = new Promise<void>((resolve) => {
+      latch.open = resolve;
+    });
+    let loads = 0;
+    const cache = new PrincipalCache(async () => {
+      loads += 1;
+      await gate;
+      return principals();
+    });
+    const state = {} as AppState;
+    const person = uuidFromU128(1n);
+    const before = cache.getOrLoad(state, person, PRINCIPALS_TTL);
+    cache.clear();
+    latch.open?.();
+    expect(await before).toEqual(principals());
+    expect(cache.lock().size).toBe(0);
+    await cache.getOrLoad(state, person, PRINCIPALS_TTL);
+    expect(loads).toBe(2);
+  });
+
+  test("a hit near the end of its life is served and loaded again meanwhile", async () => {
+    let loads = 0;
+    const cache = new PrincipalCache(async () => {
+      loads += 1;
+      return { ...principals(), name: `Ada ${loads}` };
+    });
+    const state = {} as AppState;
+    const person = uuidFromU128(1n);
+    const old = performance.now() - (PRINCIPALS_TTL - REFRESH_AHEAD) - 1;
+    cache.put(person, principals(), old);
+    expect(await cache.getOrLoad(state, person, PRINCIPALS_TTL)).toEqual(principals());
+    expect(loads).toBe(1);
+    // Every microtask runs before the next macrotask: the load ahead has put its answer by then.
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(cache.fresh(person, PRINCIPALS_TTL, performance.now())?.name).toBe("Ada 1");
+    // Served from the new entry, nothing loads again.
+    await cache.getOrLoad(state, person, PRINCIPALS_TTL);
+    expect(loads).toBe(1);
   });
 });

@@ -116,4 +116,22 @@ button.cm-react:hover { background: var(--hover); border-color: var(--line-2); }
 .cm-loading { padding: var(--s-2) 0; }
 @media (prefers-reduced-motion: reduce) { .cm-thread { transition: none; } }
 .cm-saved { margin: 0; font-size: var(--fs-sm); color: var(--ink-2); }
+
+/* Phones: the comments fill the page's panel (rail.css); every action is a 44px target and the field is roomy. */
+@media (max-width: 640px) {
+  .cm-head { min-height: 44px; }
+  .cm-toggle { height: 44px; padding: 0 10px; }
+  .cm-on-selection { min-height: 44px; }
+  .cm-acts .btn.icon { width: 44px; height: 44px; }
+  .cm-meta { min-height: 44px; }
+  button.cm-quote { min-height: 44px; }
+  .cm-react { height: 36px; padding: 0 10px; }
+  .cm-pick { width: 44px; height: 44px; font-size: 20px; }
+  .cm-picker { max-width: calc(100vw - 32px); flex-wrap: wrap; }
+  .cm-input { min-height: 44px; padding-top: 10px; padding-bottom: 10px; }
+  .cm-composer-actions .btn { height: 44px; padding: 0 14px; }
+  .cm-hint { display: none; }
+  .cm-mention-opt { min-height: 44px; }
+  .cm-viewonly .btn, .cm-confirm .btn { height: 44px; }
+}
 /* nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written */

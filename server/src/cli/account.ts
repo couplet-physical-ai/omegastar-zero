@@ -18,7 +18,7 @@ import {
 } from "../lib/profile/index.ts";
 import type { ApiRequest } from "../modules/mcp/index.ts";
 import { type Auth, Client, request, resolve, usage } from "./client.ts";
-import { ApiError, find } from "./errors.ts";
+import { ApiError, chain, context, find, withContextAsync } from "./errors.ts";
 import { jsonText, sortKeys } from "../core/json.ts";
 import * as local from "./local.ts";
 import { type Output, render } from "./render.ts";
@@ -59,6 +59,8 @@ export interface LoginArgs {
   passkey: boolean;
   // Sign in with Google in the system browser
   google: boolean;
+  // An API key made in the app, saved instead of signing in
+  apiKey?: string;
   // Profile name; the server's host by default
   profile?: string;
 }
@@ -254,11 +256,28 @@ async function confirm(trust: Trust): Promise<void> {
 
 // Signs in, makes a personal API key named after this machine's view of the host, saves the profile.
 export async function login(args: LoginArgs): Promise<void> {
+  if (args.fingerprint !== "") return signIn(args);
+  // `--fingerprint ""` pins nothing, as in v0.2.5; a certificate error then says why the pin did not apply.
+  try {
+    return await signIn(args);
+  } catch (error) {
+    if (!/certificate/i.test(chain(error))) throw error;
+    throw context("--fingerprint is empty, so no certificate is pinned: pass the SHA-256 fingerprint, or --yes", error);
+  }
+}
+
+async function signIn(args: LoginArgs): Promise<void> {
   const trust: Trust = args.yes ? "Yes" : "Ask";
   const target = args.target ?? args.url ?? "";
   const [url, fingerprint] = await server(target, args.fingerprint, trust);
   const base: Profile = { url: url.replace(/\/+$/, "") };
   if (fingerprint !== undefined && fingerprint !== "") base.fingerprint = fingerprint;
+  if (args.apiKey !== undefined) {
+    const key = args.apiKey === "-" ? await keyFromStdin() : args.apiKey;
+    const name = await saveKey(base, key, args.profile);
+    println(`Signed in to ${url} as profile ${name}.`);
+    return;
+  }
   const client = new Client({ ...base });
   let session: string;
   if (args.passkey || args.google) {
@@ -368,13 +387,35 @@ async function saveSession(
 ): Promise<string> {
   const host = hostOf(base.url);
   const signedIn: Profile = { ...base, session: new Secret(session) };
-  const key = await new Client({ ...signedIn }).send(
-    request("POST", "/api/keys", { name: `omzero ${host}` }),
-    BEST,
+  const key = await withContextAsync("signed in, but the server refused to make the profile's API key", () =>
+    new Client({ ...signedIn }).send(request("POST", "/api/keys", { name: `omzero ${host}` }), BEST),
   );
   const withKey: Profile = { ...signedIn, apiKey: new Secret(text(key, "/token")) };
   const chosen = name ?? host;
+  const before = Profiles.load();
+  const previous = before.currentProfile() === undefined ? undefined : before.currentName(new Overrides());
   save(chosen, withKey);
+  if (previous !== undefined && previous !== chosen) {
+    eprintln(`Commands now use profile ${chosen} (before: ${previous}). Switch back with \`omzero profile use ${previous}\`.`);
+  }
+  return chosen;
+}
+
+// `login --api-key`: checks `key` with `GET /api/me`, saves it in profile `name` (the host by default) and returns
+// the name. The profile becomes the current one only when the file names none. A key made for an agent must not
+// change the server a person's own commands and the desktop app, which share the file, use.
+export async function saveKey(base: Profile, key: string, name: string | undefined): Promise<string> {
+  const withKey: Profile = { ...base, apiKey: new Secret(key) };
+  await new Client({ ...withKey }).send(request("GET", "/api/me"), BEST);
+  const chosen = name ?? hostOf(base.url);
+  const profiles = Profiles.load();
+  const kept = profiles.currentProfile() === undefined ? undefined : profiles.currentName(new Overrides());
+  profiles.upsert(chosen, withKey);
+  if (kept !== undefined && kept !== chosen) {
+    profiles.current = kept;
+    eprintln(`The current profile stays ${kept}. Use this one with OMZ_PROFILE=${chosen}, or make it current with \`omzero profile use ${chosen}\`.`);
+  }
+  profiles.save();
   return chosen;
 }
 
@@ -537,4 +578,61 @@ export function profile(command: ProfileCommand): void {
       break;
     }
   }
+}
+
+/**
+ * `omzero logout [name]`: deletes the profile's own API key, then forgets the profile.
+ * The key is the one the server marks `current` for this very request, never one found by name.
+ * Without an answer from the server the profile is forgotten anyway, and the key may remain.
+ */
+export async function logout(name: string | undefined): Promise<void> {
+  const profiles = Profiles.load();
+  const chosen = name ?? profiles.currentName(Overrides.fromEnv());
+  const saved = profiles.profiles.get(chosen);
+  if (saved === undefined) {
+    throw usage(`no profile named ${chosen}`);
+  }
+  if (saved.apiKey !== undefined) {
+    eprintln(await revokeOwnKey({ url: saved.url, fingerprint: saved.fingerprint, apiKey: saved.apiKey }));
+  }
+  profiles.profiles.delete(chosen);
+  if (profiles.current === chosen) {
+    profiles.current = undefined;
+  }
+  profiles.save();
+  println(`Forgot profile ${chosen}.`);
+}
+
+const MAY_REMAIN = "It may remain: delete it in Settings → My API keys.";
+
+/** Deletes the key `keyed` signs in with and says what happened. */
+async function revokeOwnKey(keyed: Profile): Promise<string> {
+  const client = new Client({ ...keyed });
+  let listed: unknown;
+  try {
+    listed = await client.send(request("GET", "/api/keys"), BEST);
+  } catch (error) {
+    const refused = find(error, ApiError);
+    if (refused?.status === 401) return "The profile's API key no longer works, so there is nothing to delete.";
+    return `Could not reach the server to delete the profile's API key (${chain(error)}). ${MAY_REMAIN}`;
+  }
+  const items = Array.isArray(listed) ? listed : ((listed as { items?: unknown[] } | null)?.items ?? []);
+  const own = items.find((item): item is { id: string; name?: string } => (item as { current?: unknown }).current === true);
+  if (own === undefined) {
+    return `The server did not say which key this profile signs in with (a server older than v0.3.0). ${MAY_REMAIN}`;
+  }
+  try {
+    await client.send(request("DELETE", `/api/keys/${encodeURIComponent(own.id)}`), BEST);
+  } catch (error) {
+    return `Could not delete the profile's API key "${own.name ?? own.id}" (${chain(error)}). ${MAY_REMAIN}`;
+  }
+  return `Deleted the profile's API key "${own.name ?? own.id}" on the server.`;
+}
+
+/** `--api-key -`: the key on the first line of standard input, typed or piped. */
+async function keyFromStdin(): Promise<string> {
+  const line = stdinIsTerminal() ? await readLine("API key: ", true) : (await Bun.stdin.text()).split("\n")[0];
+  const key = (line ?? "").trim();
+  if (key === "") throw usage("--api-key -: standard input held no key");
+  return key;
 }

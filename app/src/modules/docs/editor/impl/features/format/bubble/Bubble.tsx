@@ -154,6 +154,11 @@ function CommentButton({ ctx, onDone }: { ctx: FeatureCtx; onDone(): void }) {
   );
 }
 
+/** Touch screens draw their own copy menu above a selection and its handles below it.
+ *  The bubble goes under the selection, past the handles, so neither covers the other. */
+const below = (): boolean => typeof matchMedia === "function" && matchMedia("(pointer: coarse), (max-width: 640px)").matches;
+const BELOW_GAP = 28;
+
 export function Bubble({ editor, ctx }: { editor: Editor; ctx: FeatureCtx }) {
   const storage = formatStorage(editor);
   const root = useRef<HTMLDivElement | null>(null);
@@ -178,7 +183,7 @@ export function Bubble({ editor, ctx }: { editor: Editor; ctx: FeatureCtx }) {
     setRootEl(el);
   };
   return (
-    <Popover open anchor={anchor} placement="top" gap={8} onClose={picker ? undefined : close} inside={[pickerEl]} className="os-fmt-layer os-fmt-bubblepop">
+    <Popover open anchor={anchor} placement={below() ? "bottom" : "top"} gap={below() ? BELOW_GAP : 8} onClose={picker ? undefined : close} inside={[pickerEl]} className="os-fmt-layer os-fmt-bubblepop">
       <div ref={ref} className="os-tb os-fmt-bubble" role="toolbar" aria-label={editable ? "Format selection" : "Selection actions"}>
         {editable ? <EditTools editor={editor} storage={storage} pickerRef={setPickerEl} picker={picker} setPicker={setPicker} /> : null}
         {comment && editable ? <span className="os-tb-sep" aria-hidden="true" /> : null}

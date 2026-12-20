@@ -4,11 +4,14 @@
 
 import { describe, expect, test } from "bun:test";
 import { Buffer } from "node:buffer";
-import { crc32, deflateRawSync, gzipSync } from "node:zlib";
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { crc32, deflateRawSync, gunzipSync, gzipSync } from "node:zlib";
 
 import { Actor } from "../../../core/index.ts";
 import { type Audience, defaultAudience } from "../audience.ts";
 import { registerHosted, removeHosted, setHostedState, type HostedPlugin } from "../index.ts";
+import { cacheControl, REVALIDATE } from "../plugins/cache.ts";
 import { type Manifest, ManifestSchema } from "../plugins/model.ts";
 import { ada, adaKey, type App, app as platformApp, pair, TempDb, user, type Value } from "./harness.ts";
 
@@ -151,6 +154,34 @@ function firstBundle(): Uint8Array {
   ]);
 }
 
+/// A bundle at `version` whose remote entry imports `assets/<chunk>`, with one chunk path every version has.
+function versionOf(version: string, chunk: string): Uint8Array {
+  return tgz([
+    ["omegastar-plugin.json", bytesOf(JSON.stringify({ ...manifest(), version }))],
+    ["remoteEntry.js", bytesOf(`import("./assets/${chunk}"); // ${version}`)],
+    [`assets/${chunk}`, bytesOf(`export const v = "${version}";`)],
+    ["assets/shared-Sh4r3d00.js", bytesOf(`export const shared = "${version}";`)],
+  ]);
+}
+
+/// The built tasks-board example: `OMZ_TEST_PLUGIN_BUNDLE`, else what `bun run bundle` leaves in its folder.
+function tasksBoard(): Uint8Array | null {
+  const path =
+    process.env["OMZ_TEST_PLUGIN_BUNDLE"] ??
+    join(import.meta.dir, "../../../../../examples/tasks-board/tasks-board.tar.gz");
+  return existsSync(path) ? new Uint8Array(readFileSync(path)) : null;
+}
+
+/// The warnings of an upload answer about a federation name another plugin has.
+const clashes = (answer: Value): string[] =>
+  (answer.warnings as string[]).filter((w) => w.includes("federation name"));
+
+/// A bundle of the manifest alone at `version`, with `remote.name` set or left out.
+function manifestOnly(name: string | null, version = "1.0.0"): [string, Uint8Array] {
+  const own = { ...manifest(), version, remote: name === null ? {} : { name } };
+  return ["application/gzip", tgz([["omegastar-plugin.json", bytesOf(JSON.stringify(own))]])];
+}
+
 async function registered(app: App, admin: Actor): Promise<void> {
   const made = await app.ok(admin, "PUT", BOARD, { name: "Board" });
   expect([made.enabled, made.current_version, made.versions]).toEqual([false, null, []]);
@@ -278,7 +309,8 @@ describe("plugins", () => {
       const bare = zip([["main.js", bytesOf("1")]]);
       await upload(app, admin, form("file", bare));
       expect(await fileStatus(app, builder, "main.js")).toBe(OK);
-      expect(await fileStatus(app, builder, "remoteEntry.js")).toBe(NOT_FOUND);
+      // The new version has no remoteEntry.js, so the older one's is served (0.3.0; v0.2.5 answered 404).
+      expect(await fileStatus(app, builder, "remoteEntry.js")).toBe(OK);
       await app.ok(admin, "PATCH", BOARD, { enabled: false });
       expect(await fileStatus(app, builder, "main.js")).toBe(NOT_FOUND);
       expect(await fileStatus(app, admin, "main.js")).toBe(OK);
@@ -286,6 +318,156 @@ describe("plugins", () => {
       expect(await fileStatus(app, admin, "main.js")).toBe(NOT_FOUND);
       expect(await app.status(admin, "DELETE", BOARD, null)).toBe(NOT_FOUND);
       expect((await app.actions("platform/plugins/%")).at(-1)).toBe("platform.plugin.delete");
+    });
+  });
+
+  test("an_open_session_gets_the_chunks_of_the_version_it_loaded", async () => {
+    await withApp(async (app) => {
+      const admin = user(["admin"]);
+      await registered(app, admin);
+      const add = async (version: string, chunk: string): Promise<void> => {
+        expect((await upload(app, admin, ["application/gzip", versionOf(version, chunk)]))[0]).toBe(CREATED);
+      };
+      await add("1.0.0", "Board-Aaaa1111.js");
+      await app.ok(admin, "PATCH", BOARD, { enabled: true, audience: { roles: ["builder"] } });
+      const builder = user(["builder"]);
+      const text = async (who: Actor, path: string): Promise<[number, string]> => {
+        const [status, , body] = await app.raw(who, "GET", `/plugins/acme.board/${path}`, null);
+        return [status, new TextDecoder().decode(body)];
+      };
+      // An update: the new entry and its chunk; the old chunk stays where the old entry finds it.
+      await add("2.0.0", "Board-Bbbb2222.js");
+      expect(await text(builder, "remoteEntry.js")).toEqual([OK, 'import("./assets/Board-Bbbb2222.js"); // 2.0.0']);
+      expect(await text(builder, "assets/Board-Aaaa1111.js")).toEqual([OK, 'export const v = "1.0.0";']);
+      expect(await text(builder, "assets/Board-Bbbb2222.js")).toEqual([OK, 'export const v = "2.0.0";']);
+      // A path every version has comes from the current one.
+      expect(await text(builder, "assets/shared-Sh4r3d00.js")).toEqual([OK, 'export const shared = "2.0.0";']);
+      // A rollback: the newest other version that has a path serves it.
+      await add("3.0.0", "Board-Cccc3333.js");
+      await app.ok(admin, "PATCH", BOARD, { current_version: "1.0.0" });
+      expect(await text(builder, "remoteEntry.js")).toEqual([OK, 'import("./assets/Board-Aaaa1111.js"); // 1.0.0']);
+      expect(await text(builder, "assets/shared-Sh4r3d00.js")).toEqual([OK, 'export const shared = "1.0.0";']);
+      expect(await text(builder, "assets/Board-Cccc3333.js")).toEqual([OK, 'export const v = "3.0.0";']);
+      expect(await text(builder, "assets/Board-Bbbb2222.js")).toEqual([OK, 'export const v = "2.0.0";']);
+      // The plugin's audience still applies, and a deleted version's own files go with it.
+      expect(await fileStatus(app, user(["member"]), "assets/Board-Bbbb2222.js")).toBe(NOT_FOUND);
+      expect(await app.status(admin, "DELETE", `${VERSIONS}/2.0.0`, null)).toBe(NO_CONTENT);
+      expect(await fileStatus(app, builder, "assets/Board-Bbbb2222.js")).toBe(NOT_FOUND);
+      expect(await fileStatus(app, builder, "assets/Board-Cccc3333.js")).toBe(OK);
+      await app.ok(admin, "PATCH", BOARD, { enabled: false });
+      expect(await fileStatus(app, builder, "assets/Board-Cccc3333.js")).toBe(NOT_FOUND);
+    });
+  });
+
+  test("plugin_files_carry_a_tag_a_cache_policy_and_gzip", async () => {
+    await withApp(async (app) => {
+      const admin = user(["admin"]);
+      await registered(app, admin);
+      const entry = 'import("./assets/Board-Aaaa1111.js");\n'.repeat(40);
+      const bundle = tgz([
+        ["omegastar-plugin.json", bytesOf(JSON.stringify(manifest()))],
+        ["remoteEntry.js", bytesOf(entry)],
+        ["assets/Board-Aaaa1111.js", bytesOf("export default 1;")],
+        ["assets/logo.png", new Uint8Array([0x89, 0x50, 0x4e, 0x47])],
+      ]);
+      expect((await upload(app, admin, ["application/gzip", bundle]))[0]).toBe(CREATED);
+      await app.ok(admin, "PATCH", BOARD, { enabled: true, audience: { roles: ["builder"] } });
+      const builder = user(["builder"]);
+      const get = (path: string, headers: Record<string, string> = {}, who: Actor = builder) =>
+        app.fetch(who, "GET", `/plugins/acme.board/${path}`, headers);
+      // The remote entry is revalidated on every load, and a named tag answers 304 with no body.
+      const plain = await get("remoteEntry.js");
+      const tag = plain.headers.get("etag") ?? "";
+      const control = plain.headers.get("cache-control");
+      expect([plain.status, control, plain.headers.get("content-encoding"), await plain.text()]).toEqual([
+        OK,
+        "no-cache",
+        null,
+        entry,
+      ]);
+      expect([tag, plain.headers.get("vary")]).toEqual([expect.stringMatching(/^"[0-9a-f]{32}"$/), "accept-encoding"]);
+      const again = await get("remoteEntry.js", { "if-none-match": tag });
+      expect([again.status, again.headers.get("etag"), (await again.arrayBuffer()).byteLength]).toEqual([304, tag, 0]);
+      // gzip when the request accepts it, under its own tag.
+      const zipped = await get("remoteEntry.js", { "accept-encoding": "gzip, deflate, br" });
+      const gzipTag = zipped.headers.get("etag") ?? "";
+      const packed = new Uint8Array(await zipped.arrayBuffer());
+      const type = zipped.headers.get("content-type");
+      expect([zipped.status, zipped.headers.get("content-encoding"), gzipTag, type]).toEqual([
+        OK,
+        "gzip",
+        `${tag.slice(0, -1)}-gzip"`,
+        "text/javascript; charset=utf-8",
+      ]);
+      expect([new TextDecoder().decode(gunzipSync(packed)), packed.byteLength < entry.length]).toEqual([entry, true]);
+      expect((await get("remoteEntry.js", { "accept-encoding": "gzip", "if-none-match": gzipTag })).status).toBe(304);
+      // A content-hashed chunk is kept for a year; an image is never gzip.
+      const chunk = await get("assets/Board-Aaaa1111.js");
+      expect([chunk.status, chunk.headers.get("cache-control")]).toEqual([OK, "private, max-age=31536000, immutable"]);
+      const png = await get("assets/logo.png", { "accept-encoding": "gzip" });
+      const pngHeaders = ["content-encoding", "vary", "cache-control"].map((name) => png.headers.get(name));
+      expect([png.status, ...pngHeaders]).toEqual([OK, null, null, "no-cache"]);
+      // The audience applies before any tag is read.
+      expect((await get("remoteEntry.js", { "if-none-match": tag }, user(["member"]))).status).toBe(NOT_FOUND);
+      // A new version's entry has another tag, so the old tag gets the new bytes.
+      const next = tgz([["remoteEntry.js", bytesOf("export const v = 2;")]]);
+      expect((await upload(app, admin, ["application/gzip", next]))[0]).toBe(CREATED);
+      const updated = await get("remoteEntry.js", { "if-none-match": tag });
+      expect([updated.status, await updated.text()]).toEqual([OK, "export const v = 2;"]);
+    });
+  });
+
+  test("the_tasks_board_bundle_loads_again_with_one_request_and_no_bytes", async () => {
+    const bundle = tasksBoard();
+    if (bundle === null) {
+      process.stderr.write("skipped: no built tasks-board bundle (examples/tasks-board: bun run bundle)\n");
+      return;
+    }
+    await withApp(async (app) => {
+      const admin = user(["admin"]);
+      await registered(app, admin);
+      expect((await upload(app, admin, ["application/gzip", bundle]))[0]).toBe(CREATED);
+      await app.ok(admin, "PATCH", BOARD, { enabled: true, audience: { everyone: true } });
+      const rows = await app.state
+        .db()
+        .pool()
+        .unsafe("SELECT path FROM omz.platform_plugin_files WHERE plugin_id = 'acme.board' ORDER BY path");
+      // A page load fetches the remote entry and every chunk: all the bundle's scripts.
+      const scripts = rows.map((r) => String(r["path"])).filter((path) => path.endsWith(".js"));
+      const member = user(["member", "x.tasks:read", "x.tasks:write"]);
+      const get = (path: string, headers: Record<string, string>) =>
+        app.fetch(member, "GET", `/plugins/acme.board/${path}`, headers);
+      // v0.2.5: no validator, so each load downloads every script whole.
+      let whole = 0;
+      for (const path of scripts) whole += (await (await get(path, {})).arrayBuffer()).byteLength;
+      const before = { requests: 2 * scripts.length, bytes: 2 * whole };
+      // Now: a first load in gzip, then a reload that revalidates what is not immutable.
+      const browser = new Map<string, [etag: string, control: string]>();
+      let first = 0;
+      for (const path of scripts) {
+        const answer = await get(path, { "accept-encoding": "gzip, deflate, br, zstd" });
+        first += (await answer.arrayBuffer()).byteLength;
+        browser.set(path, [answer.headers.get("etag") ?? "", answer.headers.get("cache-control") ?? ""]);
+      }
+      let reloads = 0;
+      let reloaded = 0;
+      for (const [path, [etag, control]] of browser) {
+        if (control.includes("immutable")) continue;
+        reloads += 1;
+        const answer = await get(path, { "accept-encoding": "gzip, deflate, br, zstd", "if-none-match": etag });
+        expect(answer.status).toBe(304);
+        reloaded += (await answer.arrayBuffer()).byteLength;
+      }
+      const after = { requests: scripts.length + reloads, bytes: first + reloaded };
+      process.stderr.write(
+        `tasks-board, two loads of ${scripts.length} scripts: v0.2.5 ${before.requests} requests, ` +
+          `${before.bytes} bytes; now ${after.requests} requests, ${after.bytes} bytes\n`,
+      );
+      // The remote entry and every chunk whose name is not surely a content hash are asked again; none sends bytes.
+      const revalidated = scripts.filter((path) => cacheControl(path) === REVALIDATE).length;
+      expect([reloads, reloaded]).toEqual([revalidated, 0]);
+      expect(reloads).toBeLessThan(scripts.length);
+      expect(first * 2).toBeLessThan(whole);
     });
   });
 
@@ -323,6 +505,42 @@ describe("plugins", () => {
       expect(next.remote.name).toBe("acme_board");
       expect((next.remote.entry as string).startsWith("/plugins/acme.board/x/remote.js?v=")).toBe(true);
       expect([next.version, (second.warnings as Value[]).length]).toEqual(["r2", 1]);
+    });
+  });
+
+  test("an_upload_sharing_another_plugins_remote_name_is_stored_with_a_warning", async () => {
+    await withApp(async (app) => {
+      const admin = user(["admin"]);
+      // Without remote.name both ids give the container name acme_board_x.
+      const add = async (id: string, body: [string, Uint8Array]): Promise<[number, Value]> => {
+        const [status, , bytes] = await app.raw(admin, "POST", `${PLUGINS}/${id}/versions`, body);
+        return [status, JSON.parse(new TextDecoder().decode(bytes))];
+      };
+      for (const id of ["acme.board-x", "acme.board.x", "acme.other"]) {
+        await app.ok(admin, "PUT", `${PLUGINS}/${id}`, { name: id });
+      }
+      const [first, firstAnswer] = await add("acme.board-x", manifestOnly(null));
+      expect([first, clashes(firstAnswer)]).toEqual([CREATED, []]);
+      // v0.2.5 stored these silently; 0.3.0 stores them too and says which plugin has the name.
+      for (const [name, version] of [[null, "1.0.0"], ["acme_board_x", "1.0.1"]] as const) {
+        const [status, answer] = await add("acme.board.x", manifestOnly(name, version));
+        expect(status).toBe(CREATED);
+        expect(clashes(answer)).toEqual([
+          "the plugin acme.board-x uses the federation name acme_board_x too, so only one of them loads in a " +
+            "window; set another remote.name in omegastar-plugin.json, build the bundle again and upload it",
+        ]);
+      }
+      const [own, ownAnswer] = await add("acme.board.x", manifestOnly("acme_board_dot_x", "2.0.0"));
+      expect([own, clashes(ownAnswer)]).toEqual([CREATED, []]);
+      // A remote entry by URL is checked too.
+      const remote = { name: "acme_board_dot_x" };
+      const byUrl = { url: "https://cdn.example.com/x/remoteEntry.js", manifest: { remote } };
+      const viaUrl = await app.ok(admin, "POST", `${PLUGINS}/acme.other/versions`, byUrl);
+      expect(clashes(viaUrl)).toHaveLength(1);
+      // Its own versions never count: once the other plugin is gone, acme.board-x uploads without a warning.
+      expect(await app.status(admin, "DELETE", `${PLUGINS}/acme.board.x`, null)).toBe(NO_CONTENT);
+      const [next, nextAnswer] = await add("acme.board-x", manifestOnly("acme_board_x", "2.0.0"));
+      expect([next, clashes(nextAnswer)]).toEqual([CREATED, []]);
     });
   });
 

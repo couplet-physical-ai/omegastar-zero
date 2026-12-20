@@ -112,9 +112,13 @@ describe("migrations", () => {
   });
 
   test("golden/migrations-added.json parses and pins every entry", () => {
-    const list = goldenMigrations(JSON.parse(readFileSync(join(import.meta.dir, "golden", "migrations-added.json"), "utf8")));
-    expect(list.map((m) => m.version)).toEqual([1001, 11001]);
+    const raw = JSON.parse(readFileSync(join(import.meta.dir, "golden", "migrations-added.json"), "utf8"));
+    const list = goldenMigrations(raw);
+    // v0.3.0's two come first; each later release adds its own entries after them, one per migration file.
+    expect(list.map((m) => m.version).slice(0, 2)).toEqual([1001, 11001]);
+    expect(new Set(list.map((m) => m.version)).size).toBe(list.length);
     for (const m of list) expect(m.sha384).toMatch(/^[0-9a-f]{96}$/);
+    for (const m of raw.migrations) expect(m).toMatchObject({ reason: expect.any(String), ref: expect.any(String) });
   });
 
   test("a missing directory is a failure, not a crash", () => {

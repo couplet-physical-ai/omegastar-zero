@@ -4,10 +4,21 @@ import type { ServerWebSocket } from "bun";
 import { Hono } from "hono";
 import * as encoding from "lib0/encoding";
 
-import { type OmzEnv, upgradeWebSocket, websocket } from "../../../core/index.ts";
+import { OmzError, type OmzEnv, upgradeWebSocket, websocket } from "../../../core/index.ts";
 import { type BroadcastSender, type WatchSender, broadcast, watch } from "../sync.ts";
 import { countMessage } from "./acks.ts";
-import type { Author, AwarenessUpdate, Durable, Frame, Gate, Room, StateVector, Taken } from "./index.ts";
+import {
+  type Author,
+  type AwarenessUpdate,
+  type Durable,
+  type Frame,
+  type Gate,
+  type Room,
+  type RoomStore,
+  Rooms,
+  type StateVector,
+  type Taken,
+} from "./index.ts";
 import {
   Conn,
   MAX_MESSAGE_BYTES,
@@ -68,7 +79,6 @@ class FakeRoom {
 
   async takeRemote(_peer: number, _a: Author, updates: Uint8Array[], gate: Gate, _owed: StateVector): Promise<Taken> {
     if (updates.some((u) => u.length === 1 && u[0] === 0xff)) {
-      const { OmzError } = await import("../../../core/index.ts");
       throw OmzError.domain(422, "room_too_deep", "too deep", "hint");
     }
     if (!gate.value) {
@@ -677,6 +687,54 @@ describe("ws", () => {
     expect(h.room.tx.receiverCount()).toBe(0);
     expect(h.room.durable.receiverCount()).toBe(0);
     expect(c.frames.length).toBe(0);
+  });
+
+  test("a socket whose room closed before it opened closes 4404 and holds no seat", async () => {
+    const store: RoomStore = {
+      KIND: "page",
+      DELETED: "page deleted",
+      MAX_STATE_BYTES: null,
+      TABLE_SPANS: false,
+      load: async () => ({ snapshot: null, updates: [] }),
+      appendBatch: async () => 1,
+      compact: async () => 0,
+      onUpdate: async () => {},
+    };
+    const rooms = Rooms.new(store);
+    const id = new FakeRoom().id;
+    const room = rooms.get(id);
+    await room.read();
+    rooms.close(id);
+    const conn = new Conn();
+    const sock = new FakeSocket(conn);
+    conn.attach(sock as unknown as ServerWebSocket<unknown>);
+    await serve({ ...fakePeer(new FakeRoom()), room }, conn);
+    expect(sock.closed).toEqual([close.DELETED, "page deleted"]);
+    expect(room.peerCount(), "the closed room keeps no seat").toBe(0);
+    const again = rooms.get(id);
+    expect(again, "the next open gets a new room").not.toBe(room);
+    const conn2 = new Conn();
+    const sock2 = new FakeSocket(conn2);
+    conn2.attach(sock2 as unknown as ServerWebSocket<unknown>);
+    const served = serve({ ...fakePeer(new FakeRoom()), room: again }, conn2);
+    await waitUntil(() => sock2.sent.length > 0);
+    expect(again.peerCount(), "a socket joins the new room").toBe(1);
+    conn2.ended();
+    await served;
+    expect(again.peerCount()).toBe(0);
+  });
+
+  test("a socket whose room closes during its greeting closes 4404", async () => {
+    const room = new FakeRoom();
+    room.greeting = async () => {
+      throw OmzError.notFound("page");
+    };
+    const conn = new Conn();
+    const sock = new FakeSocket(conn);
+    conn.attach(sock as unknown as ServerWebSocket<unknown>);
+    await serve(fakePeer(room), conn);
+    expect(sock.closed?.[0]).toBe(close.DELETED);
+    expect(room.peers).toBe(0);
   });
 
   test("a peer that may not write is never acknowledged", async () => {

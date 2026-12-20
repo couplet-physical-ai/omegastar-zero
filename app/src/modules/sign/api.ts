@@ -18,6 +18,7 @@ import type {
   Share,
   SignDocument,
   SigningLink,
+  WaitingDocument,
   SigningOrder,
   Template,
   TemplateSummary,
@@ -77,6 +78,7 @@ export const signApi = {
   setRecipients: (id: string, recipients: RecipientInput[]) => api.put<SignDocument>(`${doc(id)}/recipients`, { recipients }),
   setFields: (id: string, fields: FieldInput[]) => api.put<SignDocument>(`${doc(id)}/fields`, { fields }),
   send: (id: string, body: SendInput = {}) => api.post<SignDocument>(`${doc(id)}/send`, body),
+  waiting: () => api.get<{ items: WaitingDocument[] }>(`${SIGN_ROOT}/waiting`),
   links: (id: string) => api.get<{ items: SigningLink[] }>(`${doc(id)}/links`),
   remind: (id: string, recipientIds?: string[]) =>
     api.post<{ reminded: string[] }>(`${doc(id)}/remind`, recipientIds ? { recipient_ids: recipientIds } : {}),

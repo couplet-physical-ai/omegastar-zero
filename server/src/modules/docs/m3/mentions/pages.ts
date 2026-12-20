@@ -52,6 +52,6 @@ export async function searchPages(state: AppState, actor: Actor, query: PageQuer
 }
 
 /** Hands [`searchPages`] to the mentions module. */
-export function register(): void {
-  pages.register(searchPages);
+export function register(state: AppState): void {
+  pages.register(state, searchPages);
 }

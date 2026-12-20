@@ -353,9 +353,12 @@ export const updateRole = (state: AppState) => async (c: Context<OmzEnv>) => {
     return n === undefined ? [] : [n];
   });
   const [add, remove] = differences(current, patch.permissions);
-  await changeComposites(kc, name, add, "POST");
-  await changeComposites(kc, name, remove, "DELETE");
-  forgetUsers();
+  try {
+    await changeComposites(kc, name, add, "POST");
+    await changeComposites(kc, name, remove, "DELETE");
+  } finally {
+    forgetUsers();
+  }
   await record(state, actor, "access.role.update", name, { added: add, removed: remove });
   const view: RoleView = {
     name,
@@ -384,7 +387,11 @@ export const deleteRole = (state: AppState) => async (c: Context<OmzEnv>) => {
     throw OmzError.badRequest("builtin_role", `${name} is not a custom role`);
   }
   const kc = await Keycloak.new(state);
-  await kc.send(kc.request("DELETE", kc.url(["roles", name])), "role");
+  try {
+    await kc.send(kc.request("DELETE", kc.url(["roles", name])), "role");
+  } finally {
+    forgetUsers();
+  }
   await record(state, actor, "access.role.delete", name, {});
   return c.body(null, 204);
 };
@@ -415,9 +422,13 @@ export const setUserRoles = (state: AppState) => async (c: Context<OmzEnv>) => {
   const defaultRole = `default-roles-${kc.realm()}`;
   const current = await kc.userRoles(id);
   const [grant, revoke] = roleChanges(current, wanted, defaultRole);
-  await kc.grantRoles(id, grant);
-  await kc.revokeRoles(id, revoke);
-  forgetUser(id);
+  try {
+    await kc.grantRoles(id, grant);
+    await kc.revokeRoles(id, revoke);
+  } finally {
+    // Also when a step failed after another took effect.
+    forgetUser(id);
+  }
   await rolesGranted(state, actor, id, grant);
   await record(state, actor, "access.user_roles.set", `user:${id}`, {
     granted: grant,
@@ -488,7 +499,11 @@ export const deleteGroup = (state: AppState) => async (c: Context<OmzEnv>) => {
   const id = pathUuid(c, "id");
   const actor = actorOf(c);
   actor.require(ADMIN);
-  await (await Keycloak.new(state)).deleteGroup(id);
+  try {
+    await (await Keycloak.new(state)).deleteGroup(id);
+  } finally {
+    forgetUsers();
+  }
   await record(state, actor, "access.group.delete", `group:${id}`, {});
   return c.body(null, 204);
 };
@@ -507,8 +522,11 @@ export const addMember = (state: AppState) => async (c: Context<OmzEnv>) => {
   const [id, user] = pathUuids(c, ["id", "user_id"]) as [string, string];
   const actor = actorOf(c);
   actor.require(ADMIN);
-  await (await Keycloak.new(state)).addMember(id, user);
-  forgetUser(user);
+  try {
+    await (await Keycloak.new(state)).addMember(id, user);
+  } finally {
+    forgetUser(user);
+  }
   await record(state, actor, "access.group.member_add", `group:${id}`, { user });
   return c.body(null, 204);
 };
@@ -518,8 +536,11 @@ export const removeMember = (state: AppState) => async (c: Context<OmzEnv>) => {
   const [id, user] = pathUuids(c, ["id", "user_id"]) as [string, string];
   const actor = actorOf(c);
   actor.require(ADMIN);
-  await (await Keycloak.new(state)).removeMember(id, user);
-  forgetUser(user);
+  try {
+    await (await Keycloak.new(state)).removeMember(id, user);
+  } finally {
+    forgetUser(user);
+  }
   await record(state, actor, "access.group.member_remove", `group:${id}`, { user });
   return c.body(null, 204);
 };
@@ -551,9 +572,12 @@ export const setGroupRoles = (state: AppState) => async (c: Context<OmzEnv>) => 
   const kc = await Keycloak.new(state);
   const current = actorRoles(await kc.groupRoles(id));
   const [grant, revoke] = differences(current, wanted);
-  await kc.grantGroupRoles(id, grant);
-  await kc.revokeGroupRoles(id, revoke);
-  forgetUsers();
+  try {
+    await kc.grantGroupRoles(id, grant);
+    await kc.revokeGroupRoles(id, revoke);
+  } finally {
+    forgetUsers();
+  }
   await record(state, actor, "access.group_roles.set", `group:${id}`, {
     granted: grant,
     revoked: revoke,

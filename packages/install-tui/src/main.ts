@@ -117,10 +117,6 @@ async function main(): Promise<number> {
       keep.add(`step:${step.id}`);
       tweens.target(`step:${step.id}`, step.progress / 100);
     }
-    for (const pull of tracker.pulls) {
-      keep.add(`pull:${pull.name}`);
-      tweens.target(`pull:${pull.name}`, pull.done ? 1 : pull.total > 0 ? pull.fetched / pull.total : 0);
-    }
     tweens.retain(keep);
   };
 

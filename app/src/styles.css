@@ -39,6 +39,13 @@ pre {
 
 code {
   font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+
+/* code and commands wrap (long tokens too) and never scroll sideways */
+pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 a {
@@ -123,7 +130,8 @@ input[type="radio"] {
 
 .shell {
   display: grid;
-  grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
+  /* the safe-area insets keep the rail and panel clear of a notch and the home indicator in a standalone app; 0 elsewhere */
+  grid-template-columns: calc(var(--sidebar-w) + env(safe-area-inset-left)) minmax(0, 1fr);
   height: 100vh;
   height: 100dvh;
   background: var(--sidebar);
@@ -133,7 +141,7 @@ input[type="radio"] {
   display: flex;
   flex-direction: column;
   min-height: 0;
-  padding: 10px 10px 10px 12px;
+  padding: calc(10px + env(safe-area-inset-top)) 10px calc(10px + env(safe-area-inset-bottom)) calc(12px + env(safe-area-inset-left));
   background: var(--sidebar);
 }
 
@@ -387,10 +395,16 @@ input[type="radio"] {
 }
 
 .tabbar__link span {
+  /* a long name takes two short lines under its icon instead of being cut off */
+  display: -webkit-box;
   max-width: 100%;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.1;
+  text-align: center;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 .tabbar__link[aria-current="page"] {
@@ -455,7 +469,7 @@ input[type="radio"] {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  margin: 8px 8px 8px 0;
+  margin: calc(8px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) 0;
   overflow: hidden;
   border: var(--hair) solid var(--hairline);
   border-radius: var(--r-lg);
@@ -522,6 +536,9 @@ input[type="radio"] {
 }
 
 .content {
+  /* the scroller is also the box its pages' absolute children (visually hidden labels) count against, so a label
+     below the fold never makes the whole window scroll */
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
@@ -533,7 +550,8 @@ input[type="radio"] {
   max-width: none;
 }
 
-.page h1 {
+/* a page's own h1; the shared page header's title keeps its size, at the same specificity as before */
+.page h1:where(:not(.ui-page-header__title)) {
   margin: 0;
   font-size: var(--fs-xl);
   font-weight: var(--fw-semibold);
@@ -552,6 +570,7 @@ input[type="radio"] {
 
 .boot {
   min-height: 100vh;
+  min-height: 100dvh;
   color: var(--text);
 }
 
@@ -809,6 +828,15 @@ input[type="radio"] {
   font-size: var(--fs-sm);
 }
 
+/* phones and touch screens: a link in a fact row (About's source link) is a 44 px tap target */
+@media (max-width: 640px), (pointer: coarse) {
+  .settings__row dd a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+}
+
 /* Settings, Modules: grouped lists in raised panels */
 .settings__modules {
   display: flex;
@@ -898,6 +926,21 @@ input[type="radio"] {
   isolation: isolate;
   overflow: hidden;
   background: var(--bg);
+}
+
+/* In a standalone app or the iPhone app the status bar floats over the page.
+   Once the page scrolls, this strip keeps the card's text below the clock. It is 0 px elsewhere.
+   The keyboard opening scrolls the visible part instead, so the strip follows it (--vv-top, mobile/viewport.ts). */
+.moment::before {
+  content: "";
+  position: fixed;
+  z-index: var(--z-sticky);
+  top: var(--vv-top, 0px);
+  right: 0;
+  left: 0;
+  height: env(safe-area-inset-top);
+  background: var(--bg);
+  pointer-events: none;
 }
 
 .moment__mark {
@@ -1277,12 +1320,12 @@ input[type="radio"] {
   }
 
   .shell {
-    grid-template-columns: 60px minmax(0, 1fr);
+    grid-template-columns: calc(60px + env(safe-area-inset-left)) minmax(0, 1fr);
   }
 
   .sidebar {
     align-items: stretch;
-    padding: 10px 8px;
+    padding: calc(10px + env(safe-area-inset-top)) 8px calc(10px + env(safe-area-inset-bottom)) calc(8px + env(safe-area-inset-left));
   }
 
   .sidebar__head {
@@ -1337,6 +1380,22 @@ input[type="radio"] {
     height: 100dvh;
   }
 
+  /* The shell covers exactly the part of the screen the person sees (mobile/viewport.ts).
+     With the keyboard up the system scrolls the page.
+     This keeps the header below the status bar and the composer right above the keys. */
+  .shell {
+    position: fixed;
+    top: var(--vv-top, 0px);
+    right: 0;
+    left: 0;
+    height: var(--vv-height, 100dvh);
+  }
+
+  /* the keyboard covers the home indicator and needs the room: the tab bar steps aside while it is up */
+  html[data-keyboard="open"] .tabbar {
+    display: none;
+  }
+
   .shell__main {
     grid-row: 1;
     margin: 0;
@@ -1374,6 +1433,34 @@ input[type="radio"] {
     display: none;
   }
 
+  /* 44 px targets in the 52 px bar */
+  .topbar__search {
+    height: 44px;
+  }
+
+  .topbar .topbar__user {
+    flex: none;
+    align-items: center;
+    justify-content: center;
+    width: 44px;
+    height: 44px;
+    margin-right: -6px;
+  }
+
+  /* the palette sits near the top, so its list stays above the on-screen keyboard (--vv-height, mobile/viewport.ts) */
+  .palette {
+    width: calc(100vw - 16px);
+    margin-top: calc(8px + env(safe-area-inset-top));
+  }
+
+  .palette__list {
+    max-height: calc(var(--vv-height, 100dvh) - 54px - 24px - env(safe-area-inset-top));
+  }
+
+  .palette__item {
+    height: 44px;
+  }
+
   .content {
     padding: var(--s-4) calc(var(--content-px) + env(safe-area-inset-right)) var(--s-6) calc(var(--content-px) + env(safe-area-inset-left));
   }
@@ -1392,15 +1479,23 @@ input[type="radio"] {
     padding: var(--s-5);
   }
 
+  /* every step stays in view: the rail wraps onto a second line instead of running off the card */
   .rail {
-    flex-wrap: nowrap;
-    gap: 14px;
-    overflow-x: auto;
-    scrollbar-width: none;
+    gap: 6px 14px;
   }
 
   .rail__step {
     flex: none;
+  }
+
+  /* the buttons stack full width, the main one first; a long secondary label never runs off the card */
+  .wizard__actions {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+
+  .wizard__actions .ui-btn {
+    white-space: normal;
   }
 
   .login {
@@ -1417,8 +1512,26 @@ input[type="radio"] {
   .content[data-path^="/chat/"] .chat-sidebar {
     display: none;
   }
+}
 
-  /* iOS zooms into any focused field under 16px and leaves the page zoomed */
+/* phones: a settings row's description reads in full instead of being cut after one line */
+@media (max-width: 640px) {
+  .settings__panel .ui-list-item__meta {
+    white-space: normal;
+  }
+}
+
+/* phones and touch screens: a settings group's header grows around its 44 px action */
+@media (max-width: 640px), (pointer: coarse) {
+  .settings__group > .ui-group {
+    height: auto;
+    min-height: 40px;
+    padding-block: 4px;
+  }
+}
+
+/* iOS zooms into any focused field under 16px and leaves the page zoomed: phones, also held sideways, and tablets */
+@media (max-width: 640px), (pointer: coarse) {
   input,
   textarea,
   select {
@@ -1445,7 +1558,35 @@ input[type="radio"] {
 
 @media (max-width: 640px), (hover: none) {
   .palette__foot,
-  .palette__hint {
+  .palette__hint,
+  .palette__input .ui-kbd {
     display: none !important;
+  }
+}
+
+/* touch screens wider than a phone (a tablet): the sidebar's rows, search and header buttons are 44 px targets */
+@media (pointer: coarse) and (min-width: 641px) {
+  .sidebar__link {
+    height: 44px;
+  }
+
+  .sidebar__search {
+    height: 44px;
+  }
+
+  .sidebar__head {
+    height: 44px;
+  }
+
+  .sidebar__head .notify-bell,
+  .sidebar__head .topbar__user {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+@media (pointer: coarse) and (min-width: 641px) and (max-width: 900px) {
+  .sidebar__head {
+    height: auto;
   }
 }

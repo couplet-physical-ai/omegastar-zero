@@ -5,7 +5,7 @@
 # It covers sign-in, People, Chat, Docs, Notifications, Settings, Passwords with Face ID,
 # the dark theme and the Home Screen badge.
 # PNGs land in <out-dir> as 01-connect.png, 02-sign-in.png and so on.
-# Needs a Mac with Xcode and Maestro (https://maestro.dev).
+# Needs a Mac with Xcode, and Maestro (https://maestro.dev) with Java 17 or later (JAVA_HOME).
 #
 # Settings, from the environment:
 #   OMZ_SHOT_FINGERPRINT   the server's certificate fingerprint (SHA-256 hex).
@@ -42,10 +42,11 @@ for var in OMZ_SHOT_FINGERPRINT OMZ_SHOT_EMAIL OMZ_SHOT_PASSWORD OMZ_SHOT_VAULT;
   [[ -n "${!var:-}" || "$DRY_RUN" == 1 ]] || die "set $var (see the top of this script)"
 done
 
-export PATH="$HOME/.maestro/bin:$PATH" MAESTRO_CLI_NO_ANALYTICS=1 MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED=true
+export PATH="$HOME/.maestro/bin:$PATH" MAESTRO_CLI_NO_ANALYTICS=1 MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED=true MAESTRO_DISABLE_UPDATE_CHECK=true
 if [[ "$DRY_RUN" == 0 ]]; then
   need_macos
   need xcrun maestro
+  "${JAVA_HOME:+$JAVA_HOME/bin/}java" -version >/dev/null 2>&1 || die "Maestro needs Java 17 or later: set JAVA_HOME (see docs/mobile/ios.md)"
 fi
 
 udid="${OMZ_IOS_SIM_UDID:-}"
@@ -66,7 +67,7 @@ shot() {
 export MAESTRO_OMZ_PASSWORD="${OMZ_SHOT_PASSWORD:-}" MAESTRO_OMZ_VAULT="${OMZ_SHOT_VAULT:-}"
 # Runs one flow; its takeScreenshot steps are collected into the output directory afterwards.
 flow() {
-  run maestro test -p=ios --udid="$udid" --test-output-dir="$work/$1" \
+  run maestro test -p=ios --udid="$udid" --test-output-dir="$work/$1" --debug-output="$work/$1" \
     -e APP_ID="$IOS_BUNDLE_ID" -e SERVER="$server" -e FINGERPRINT="${OMZ_SHOT_FINGERPRINT:-}" -e EMAIL="${OMZ_SHOT_EMAIL:-}" \
     -e CHANNEL="${OMZ_SHOT_CHANNEL:-general}" -e PAGE="${OMZ_SHOT_PAGE:-How we work}" \
     "$IOS_ROOT/scripts/ios/flows/$1.yaml" || failed=$?
@@ -94,6 +95,8 @@ sim status_bar override --time 9:41 --batteryState charged --batteryLevel 100 --
 # A clean start: no app data, no keychain items, notifications not yet allowed.
 sim uninstall "$IOS_BUNDLE_ID" || true
 sim keychain reset
+# A fresh simulator explains swipe typing the first time the keyboard opens, over the app.
+sim spawn defaults write com.apple.keyboard.preferences DidShowContinuousPathIntroduction -bool true
 sim install "$app"
 
 flow screens-a

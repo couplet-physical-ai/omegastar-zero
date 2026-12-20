@@ -161,9 +161,10 @@
   gap: var(--s-4);
 }
 
+/* the matrix fits its panel: cells wrap, nothing scrolls sideways */
 .access-matrix-wrap {
   max-width: 100%;
-  overflow-x: auto;
+  min-width: 0;
 }
 
 .access-matrix,
@@ -181,6 +182,7 @@
   padding: 6px var(--s-3);
   border-bottom: var(--hair) solid var(--hairline-soft);
   text-align: left;
+  overflow-wrap: anywhere;
 }
 
 .access-matrix thead th,
@@ -197,6 +199,16 @@
 .access-matrix tbody tr:last-child > *,
 .access-permission-list tbody tr:last-child > * {
   border-bottom: none;
+}
+
+.access-own-permissions {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-2);
+  margin: var(--s-3) 0 0;
+  padding: var(--s-3) var(--s-3) 0;
+  list-style: none;
+  border-top: var(--hair) solid var(--hairline-soft);
 }
 
 .access-permission-list td:last-child code,
@@ -432,6 +444,12 @@
   color: var(--muted);
 }
 
+/* a hidden label stays inside its checkbox's label. Placed against the page instead, the ones far down a long
+   permission matrix made the whole app taller than the screen, and it scrolled under the top bar */
+.ui-check:has(.access-sr-only) {
+  position: relative;
+}
+
 .access-sr-only {
   position: absolute;
   width: 1px;
@@ -449,6 +467,17 @@
   .access-groups-layout {
     grid-template-columns: minmax(0, 1fr);
     gap: var(--s-5);
+  }
+
+  /* reveal.ts scrolls the panel to the top: it stops below the sticky page bar */
+  .access-detail-panel {
+    scroll-margin-top: calc(var(--topbar-h) + var(--s-3));
+  }
+
+  /* while a picked person or group loads, the panel keeps about a screen's height. So reveal.ts can bring its top
+     into view rather than stopping where the short loading panel ends */
+  .access-detail-panel:has(.access-loading) {
+    min-height: calc(100dvh - 140px);
   }
 
 }
@@ -488,7 +517,9 @@
   }
 
   .access-people-tools .ui-search,
-  .access-member-search .ui-search {
+  .access-member-search .ui-search,
+  .access-member-search .ui-person-search {
+    flex: 1;
     width: 100%;
   }
 
@@ -503,21 +534,22 @@
     width: 54px;
   }
 
+  /* a member: name and email, the status under them, Remove at the side */
   .access-member-list li {
-    align-items: flex-start;
-    flex-wrap: wrap;
-  }
-
-  .access-member-list li > .access-member-list__person {
-    flex-basis: calc(100% - 120px);
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 4px var(--s-2);
   }
 
   .access-member-list li > .ui-status {
-    align-self: center;
+    grid-row: 2;
+    grid-column: 1;
   }
 
   .access-member-list li > .ui-btn {
-    margin-left: auto;
+    grid-row: 1 / span 2;
+    grid-column: 2;
   }
 }
 
@@ -544,4 +576,62 @@
 
 .access-group-caret {
   color: var(--faint);
+}
+
+/* phones and touch screens: every row and box in the lists is a 44 px target */
+@media (max-width: 640px), (pointer: coarse) {
+  .access-role-item,
+  .access-group-item,
+  .access-person-select {
+    min-height: 44px;
+  }
+
+  .access-matrix th,
+  .access-matrix td {
+    height: 44px;
+  }
+
+  .access-matrix td {
+    padding: 0;
+  }
+
+  .access-matrix-check {
+    width: 100%;
+    min-height: 44px;
+  }
+
+  .access-section-head .ui-btn:not(.ui-btn--sm) {
+    height: var(--control-h);
+  }
+}
+
+/* the detail heading takes the focus after a pick on a phone (reveal.ts); it is not a control, so no ring */
+.access-detail-panel h2[tabindex="-1"]:focus {
+  outline: none;
+}
+
+@media (max-width: 640px) {
+  /* the page bar scrolls away on a phone */
+  .access-detail-panel {
+    scroll-margin-top: var(--s-3);
+  }
+}
+
+/* on a phone, Refresh sits beside the title instead of alone on a row of its own */
+@media (max-width: 640px) {
+  .access-page > .ui-page-header {
+    flex-wrap: nowrap;
+    align-items: flex-start;
+  }
+}
+
+.access-permission {
+  display: inline-flex;
+  flex-direction: column;
+}
+
+.access-permission__id {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
 }

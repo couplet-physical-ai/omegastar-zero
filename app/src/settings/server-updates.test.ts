@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { adminNotice, desktopNotice } from "../shell/UpdateNotices";
+import { adminNotice, desktopNotice, phoneAppNotice } from "../shell/UpdateNotices";
 import { intervalChange, intervalOptions, latestLine, runLine, sentence, type UpdateRun, type UpdateStatus, validWindow } from "./server-updates";
 
 const settings = { check: true, check_every_hours: 6, auto_install: false, window: "03:00" };
@@ -81,5 +81,20 @@ describe("server updates", () => {
     expect(desktopNotice("0.2.5", "0.2.5", "0.2.6")).toBe("Omegastar Zero 0.2.6 is available for this app.");
     expect(desktopNotice("0.2.5", "0.2.4", null)).toBeNull();
     expect(desktopNotice(null, "0.2.5", null)).toBeNull();
+  });
+});
+
+describe("the iPhone app's update line", () => {
+  it("tells a person to update the app when the server is newer", () => {
+    expect(phoneAppNotice("0.3.0", "0.4.0")).toBe(
+      "The server runs Omegastar Zero 0.4.0; this app is 0.3.0. Install the newer app from TestFlight, or ask your admin for it.",
+    );
+  });
+
+  it("says nothing when the app matches or is newer, or a version is unknown", () => {
+    expect(phoneAppNotice("0.3.0", "0.3.0")).toBeNull();
+    expect(phoneAppNotice("0.4.0", "0.3.0")).toBeNull();
+    expect(phoneAppNotice(null, "0.3.0")).toBeNull();
+    expect(phoneAppNotice("0.3.0", null)).toBeNull();
   });
 });

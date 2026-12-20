@@ -105,7 +105,8 @@ describe("Docs home", () => {
     expect(await screen.findByRole("region", { name: "Welcome to Docs" })).toBeTruthy();
     expect(screen.queryByRole("region", { name: /^Recent/ })).toBeNull();
     await waitFor(() => expect(within(section("Spaces")).getByText("Engineering")).toBeTruthy());
-    expect(screen.getAllByRole("button", { name: /Create a space/ })).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: /Create a space/ })).toHaveLength(1);
+    expect(screen.getByRole("region", { name: "Welcome to Docs" }).textContent).toContain("with Create a space above");
   });
 
   it("creates a space with a derived key, says when a key is taken, then opens it", async () => {

@@ -4,7 +4,8 @@ import { ApiError } from "../../api/client";
 import { isEnabled } from "../../shell/nav";
 import { Link, useRouter } from "../../shell/router";
 import { useSession } from "../../shell/session";
-import { Button, EmptyState, PageHeader, Select, Skeleton, Tabs } from "../../ui";
+import { Button, EmptyState, ModuleNotReady, NoAccess, PageHeader, Skeleton, Tabs } from "../../ui";
+import { useTurnModuleOn } from "../../ui/moduleSwitch";
 import { errorText, PveProvider, useOverview } from "./data";
 import { GuestsView } from "./Guests";
 import { AddHostDialog, EnrollPanel, ManualForm } from "./Hosts";
@@ -31,6 +32,9 @@ export function useCanAdmin(): boolean {
   const { me, isAdmin } = useSession();
   return isAdmin || me.permissions.includes("proxmox:admin");
 }
+
+/** What Proxmox does, in the line under its title. */
+const ABOUT = "Live health of your Proxmox hosts, their guests, storage and tasks.";
 
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
@@ -82,9 +86,6 @@ function Body({ view, id, admin, onWelcomeDone }: { view: View; id: string | nul
   const empty = overview.data !== undefined && overview.data.nodes.length === 0;
   if (empty && welcome === "idle") setWelcome("empty");
   if (overview.error && !overview.data) {
-    if (overview.error instanceof ApiError && overview.error.status === 403) {
-      return <EmptyState icon="lock" title="You cannot see Proxmox yet" body="Ask an admin for the Proxmox read permission in Access." />;
-    }
     return <LoadError text={errorText(overview.error)} onRetry={() => void overview.refetch()} />;
   }
   if (!overview.data) {
@@ -126,6 +127,9 @@ function Page() {
   const [firstRun, setFirstRun] = useState(false);
   if (overview.data && !hasNodes && !firstRun) setFirstRun(true);
   const chrome = hasNodes && !firstRun;
+  if (!overview.data && overview.error instanceof ApiError && overview.error.status === 403) {
+    return <NoAccess title="Proxmox" about={ABOUT} permission="Proxmox access" className="pve-page" />;
+  }
   return (
     <section className="page pve-page">
       <PageHeader
@@ -159,13 +163,7 @@ function Page() {
         }
       />
       {chrome ? (
-        <>
-          <Tabs label="Proxmox views" value={tab} onChange={(next) => navigate(viewPath(next as Exclude<View, "node">))} tabs={TABS} />
-          <label className="pve-view-pick">
-            <span className="pve-sr">Proxmox view</span>
-            <Select value={tab} onChange={(next) => navigate(viewPath(next as Exclude<View, "node">))} options={TABS.map((entry) => ({ value: entry.id, label: entry.label }))} />
-          </label>
-        </>
+        <Tabs label="Proxmox views" value={tab} onChange={(next) => navigate(viewPath(next as Exclude<View, "node">))} tabs={TABS} />
       ) : null}
       <div role={chrome ? "tabpanel" : undefined} aria-label={chrome ? (TABS.find((entry) => entry.id === tab)?.label ?? "Overview") : undefined} className="pve-body">
         <Body view={route.view} id={route.id} admin={admin} onWelcomeDone={() => setFirstRun(false)} />
@@ -178,20 +176,22 @@ function Page() {
 /** Proxmox: live health of every enrolled Proxmox host, their guests, storage and tasks. */
 export default function ProxmoxPage() {
   const { modules, isAdmin } = useSession();
+  const turnOn = useTurnModuleOn(PVE_MODULE, "Proxmox");
   const known = modules !== null;
   const installed = known ? modules.some((module) => module.id === PVE_MODULE) : true;
   const enabled = known ? isEnabled(modules, PVE_MODULE) : true;
   if (!installed || !enabled) {
     return (
-      <section className="page pve-page">
-        <PageHeader title="Proxmox" />
-        <EmptyState
-          icon="server"
-          title={installed ? "Proxmox monitoring is turned off" : "Proxmox monitoring is not on this server"}
-          body={installed ? "An admin can turn the Proxmox module on in Settings › Modules." : "This server's version has no Proxmox module yet. Update the server to add it."}
-          action={installed && isAdmin ? <Link to="/settings/modules">Open Settings › Modules</Link> : undefined}
-        />
-      </section>
+      <ModuleNotReady
+        title="Proxmox"
+        about={ABOUT}
+        icon="server"
+        className="pve-page"
+        state={installed ? "off" : "not_installed"}
+        admin={isAdmin}
+        action={installed ? turnOn : undefined}
+        note={installed ? undefined : isAdmin ? "This server's version has no Proxmox module yet. Update the server to add it." : undefined}
+      />
     );
   }
   return (

@@ -112,9 +112,9 @@ A fresh server starts in **setup mode**. It has no database, answers `503 not_re
 
 | Step | Phase | What happens |
 |------|-------|--------------|
-| `images` | images | Pull the service images; progress follows the bytes downloaded. Starts at once. |
+| `images` | images | Pull the service images, three at a time; the detail names each running download with its seconds so far. Starts at once. |
 | `database` | database | Waits for the connection string, checks it, creates the schemas, migrates. |
-| `keycloak`, `vaultwarden`, `zulip` | services | Create and start each container; 50 once it runs, 100 once it is healthy. |
+| `keycloak`, `vaultwarden`, `zulip` | services | Create and start each container once the database is ready and its own images are on the node; 50 once it runs, 100 once it is healthy. |
 | `identity`, `passwords`, `chat` | bootstrap | Create the realm, roles and clients; the Shared vault organization; the chat organization. |
 | `domain` | domain | Waits for a domain or a skip. |
 | `sso` | sso | Waits for Google settings or a skip. |

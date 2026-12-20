@@ -32,6 +32,7 @@ import { type ApnsConfig, type ApnsEnvironment, type Delivery, type Device, noti
 import { useNotifyEnabled } from "./Bell";
 import { storedDevice } from "./push";
 import { PushSwitch } from "./PushSwitch";
+import { usePushStatus } from "./runtime";
 
 /** One setting: its name and a line about it on the left, its control on the right. */
 function SettingRow({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
@@ -209,7 +210,9 @@ function RemoveDeviceDialog({ device, onClose, onRemoved }: { device: Device; on
 /** The phones that get this person's pushes, each with Remove, so a lost phone can be dropped. This one is turned off above. */
 function Devices() {
   const toast = useToast();
-  const loaded = useLoad(() => notifyApi.devices(), "notify-devices");
+  // This iPhone registering (or leaving) loads the list again, so it shows up here as soon as push is on.
+  const registered = usePushStatus().device?.id ?? "";
+  const loaded = useLoad(() => notifyApi.devices(), `notify-devices:${registered}`);
   const [removing, setRemoving] = useState<Device | null>(null);
   const here = storedDevice()?.id;
   if (loaded.loading && !loaded.data) return <Spinner />;
@@ -228,7 +231,9 @@ function Devices() {
           )}
         </SettingRow>
       ))}
-      <p className="notify-settings__foot">Remove a phone you lost or no longer use. To stop pushes on this one, use the switch above.</p>
+      <p className="notify-settings__foot">
+        {isIos() ? "Remove a phone you lost or no longer use. To stop pushes on this one, use the switch above." : "Remove a phone you lost or no longer use."}
+      </p>
       {removing ? (
         <RemoveDeviceDialog
           device={removing}

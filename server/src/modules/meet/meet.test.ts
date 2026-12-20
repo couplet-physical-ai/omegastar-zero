@@ -1,13 +1,15 @@
 // Module operations run against a throwaway database.
 // Pure room-status and slug tests live beside their implementations in handlers.test.ts.
 
-import { describe, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { describe, expect, spyOn, test } from "bun:test";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join as pathJoin } from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { Actor, type AppState, Config, newId, timestampMicros, uuidSimple } from "../../core/index.ts";
+import { Actor, type AppState, Config, newId, settings, timestampMicros, uuidSimple } from "../../core/index.ts";
+import { spec as chatSpec } from "../chat/index.ts";
+import { storeAccount } from "../chat/storage.ts";
 import { TempDb, moduleApp, testState } from "../../core/testing.ts";
 import { hostnames } from "../setup/index.ts";
 import { MeetError } from "./error.ts";
@@ -609,6 +611,44 @@ describe("meet", () => {
     }
   });
 
+  test("reading_the_status_while_meetings_are_off_changes_nothing_in_the_cluster", async () => {
+    const temp = await TempDb.create();
+    if (temp === null) return;
+    const dir = tempDir();
+    const config = Config.default();
+    config.dataDir = dir;
+    const [program, calls] = recordingK3s(dir);
+    config.runtime.k3s = program;
+    const server = await attachedWith(temp, config, dir);
+    const ada = user(newId(), ["meet:read"]);
+    for (let i = 0; i < 2; i++) {
+      const [status, reply] = await call(server, ada, "GET", "/api/v1/meet/status");
+      expect(status, JSON.stringify(reply)).toBe(200);
+      expect(reply).toEqual({
+        enabled: false,
+        domain: null,
+        url: null,
+        service: "missing",
+        web: false,
+        bridge: false,
+        conferences: null,
+        participants: null,
+        media_port: 10000,
+        turn: false,
+        advertise_ips: [],
+        advice: [],
+      });
+      const [listed] = await call(server, ada, "GET", "/api/v1/meet/rooms");
+      expect(listed).toBe(200);
+    }
+    const made = calls();
+    expect(made.length).toBeGreaterThan(0);
+    // Reads only: no apply, create, patch, scale, edit or delete reached the cluster.
+    const writes = made.filter((argv) => /\b(apply|create|patch|replace|scale|edit|delete|label|annotate)\b/.test(argv));
+    expect(writes).toEqual([]);
+    await finish(server, temp);
+  });
+
   test("a_link_for_chat_says_whether_it_was_posted", async () => {
     const temp = await TempDb.create();
     if (temp === null) return;
@@ -624,6 +664,68 @@ describe("meet", () => {
     expect(status2, JSON.stringify(later)).toBe(201);
     expect(later.chat_posted).toBe(false);
     await finish(server, temp);
+  });
+});
+
+describe("a client that leaves", () => {
+  test("a_link_for_chat_whose_caller_left_is_not_logged", async () => {
+    const temp = await TempDb.create();
+    if (temp === null) return;
+    // A chat that takes the post and never answers.
+    const arrived = Promise.withResolvers<void>();
+    const zulip = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      idleTimeout: 0,
+      fetch() {
+        arrived.resolve();
+        return new Promise<Response>(() => {});
+      },
+    });
+    const config = Config.default();
+    const dir = tempDir();
+    config.dataDir = dir;
+    config.zulip = { url: `http://127.0.0.1:${zulip.port}` };
+    // Chat's tables hold the person's chat account.
+    const who = { actor: Actor.anonymous() };
+    const state = testState([spec(), chatSpec()], { config, authenticator: () => Promise.resolve(who.actor) });
+    await state.attachDb(await temp.connect());
+    const server: Server = { state, app: moduleApp(state), who, dir };
+    try {
+      const ada = user(newId(), ["meet:read", "meet:write"]);
+      await turnOn(server, "work.example.com");
+      await settings.set(server.state.db().pool(), "chat.external_host", "chat.example.test");
+      await storeAccount(server.state, ada.person() as string, 7n, "ada@example.com", "key");
+      server.who.actor = ada;
+      const client = new AbortController();
+      let log = "";
+      const spy = spyOn(process.stderr, "write").mockImplementation((chunk: unknown) => {
+        log += typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk as Uint8Array);
+        return true;
+      });
+      try {
+        const answer = Promise.resolve(
+          server.app.request(
+            new Request("http://localhost/api/v1/meet/rooms", {
+              method: "POST",
+              headers: { "content-type": "application/json" },
+              body: JSON.stringify({ title: "Left early", chat_channel: "general" }),
+              signal: client.signal,
+            }),
+          ),
+        ).catch((error: unknown) => error);
+        await arrived.promise;
+        client.abort();
+        await answer;
+      } finally {
+        spy.mockRestore();
+      }
+      // axum dropped the handler future of a client that left: no `cannot post the meeting link`.
+      expect(log).not.toContain("cannot post the meeting link");
+    } finally {
+      await finish(server, temp);
+      await zulip.stop(true);
+    }
   });
 });
 
@@ -669,6 +771,21 @@ function fakeJicofo(debug: unknown): ReturnType<typeof Bun.serve> {
       return new Response(null, { status: 404 });
     },
   });
+}
+
+/**
+ * A `k3s` with nothing in the cluster that logs every call's arguments, one line each; the second value reads
+ * them back.
+ */
+function recordingK3s(dir: string): [string, () => string[]] {
+  const log = pathJoin(dir, "k3s-calls.log");
+  const script = `#!/bin/sh\necho "$*" >> '${log}'\ncat > /dev/null\n`;
+  const path = pathJoin(dir, "k3s");
+  writeFileSync(path, script);
+  chmodSync(path, 0o755);
+  const calls = (): string[] =>
+    existsSync(log) ? readFileSync(log, "utf8").split("\n").filter((line) => line !== "") : [];
+  return [path, calls];
 }
 
 /** A `k3s` that applies nothing and knows one Service, `omz-meet`, with Jicofo on the loopback at `jicofo`. */

@@ -103,6 +103,8 @@ describe("model", () => {
     expect(made.status).toBe("in-progress");
     expect(made.priority).toBe("high");
     expect([made.assignee_id, made.creator_id]).toEqual([BOB, null]);
+    // The engine has one assignee; the list starts as that one person.
+    expect(made.assignee_ids).toEqual([BOB]);
     const history = [
       { id: "a2", type: "status_changed", userId: "kBob", createdAt: "2026-12-16T09:00:00.000Z" },
       { id: "a1", type: "create", userId: "kAda", createdAt: "2026-12-16T08:47:21.162Z" },
@@ -118,6 +120,12 @@ describe("model", () => {
     expect(made.updated_at).toBe(made.created_at);
     const bare = task({ id: "t2", assigneeId: "kZed", updatedAt: "u" }, "X", directory());
     expect([bare.assignee_id, bare.labels.length, bare.links.length]).toEqual([null, 0, 0]);
+    expect(bare.assignee_ids).toEqual([]);
+    // The engine answers a create with its task row, where the assignee is `userId` and there is no `assigneeId`.
+    const created = task({ id: "t3", userId: "kBob" }, "X", directory());
+    expect([created.assignee_id, created.assignee_ids]).toEqual([BOB, [BOB]]);
+    const unassigned = task({ id: "t4", userId: "kBob", assigneeId: null }, "X", directory());
+    expect([unassigned.assignee_id, unassigned.assignee_ids]).toEqual([null, []]);
     expect(bare.updated_at).toBe("u");
   });
 
@@ -235,6 +243,7 @@ describe("model", () => {
       "status",
       "priority",
       "assignee_id",
+      "assignee_ids",
       "creator_id",
       "start_date",
       "due_date",

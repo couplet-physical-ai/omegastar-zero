@@ -1,10 +1,10 @@
 /// The migration gates for `core/migrate.ts`, against sqlx 0.9.1 itself (`oracle.rs`) on `TempDb` databases:
 ///
-/// 1. Resolution: every embedded migration (core's and every module's `spec().migrations`) against
-///    `tests/parity/golden/migrations.json` and against what sqlx resolves from the Rust crates' directories:
+/// 1. Resolution: every embedded migration (core's and every module's `spec().migrations`)
+///    against `tests/parity/golden/migrations.json` and against what sqlx resolves from the Rust crates' directories:
 ///    version, description, SHA-384 and no-transaction flag.
-/// 2. Upgrade: a database sqlx migrated (all but a few migrations) upgraded by `runMigrations`: nothing ran again,
-///    sqlx's rows are byte-identical, the rest applied with sqlx's rows and the schema equals a database sqlx
+/// 2. Upgrade: a database sqlx migrated (all but a few migrations) upgraded by `runMigrations`. Nothing ran again,
+///    sqlx's rows are byte-identical, the rest applied with sqlx's rows, and the schema equals a database sqlx
 ///    migrated whole. Then the reverse: sqlx reads a database `runMigrations` made, whole or partial: no checksum
 ///    error, nothing pending (or exactly the missing ones), and the rows untouched.
 /// 3. `tests/parity/check.ts --migrations-db` on the databases `runMigrations` migrated.
@@ -25,8 +25,8 @@ import { TempDb } from "../../testing.ts";
 
 const ROOT = join(import.meta.dir, "..", "..", "..", "..", "..");
 const ORACLE = process.argv[2] ?? "";
-/// Left out of the sqlx-made database, so that `runMigrations` has work to do: the newest migration of every
-/// module with more than one, and the whole of a module added later.
+/// Left out of the sqlx-made database, so that `runMigrations` has work to do. These are the newest migration
+/// of every module with more than one, and the whole of a module added later.
 const SKIP = [2001, 3001, 4001, 8023, 17000];
 
 let failures = 0;
@@ -65,8 +65,8 @@ const SNAPSHOT = `SELECT version::text AS version, description, (installed_on AT
   success, encode(checksum, 'hex') AS checksum, execution_time::text AS execution_time
   FROM omz._sqlx_migrations m ORDER BY m.version`;
 
-/// The definition of every relation, column, index, constraint, function and trigger in `omz`, and the row count of
-/// every table but the tracking table.
+/// The definition of every relation, column, index, constraint, function and trigger in `omz`, and the row count
+/// of every table but the tracking table.
 const CATALOG = `
 SELECT 'col ' || c.relname || '.' || a.attname || ' ' || format_type(a.atttypid, a.atttypmod)
        || CASE WHEN a.attnotnull THEN ' not null' ELSE '' END || COALESCE(' default ' || pg_get_expr(d.adbin, d.adrelid), '') AS line
@@ -135,8 +135,8 @@ const shape = (row: Record<string, unknown>) => [row["version"], row["descriptio
 const timed = (row: Record<string, unknown>): boolean =>
   typeof row["installed_on"] === "string" && BigInt(String(row["execution_time"])) > 0n;
 
-/// Runs `tests/parity/check.ts --migrations-db` with the password in `PGPASSWORD`, not on the command line, and
-/// prints its report with the connection string cut out.
+/// Runs `tests/parity/check.ts --migrations-db` with the password in `PGPASSWORD`, not on the command line,
+/// and prints its report with the connection string cut out.
 function parity(url: string, label: string): void {
   const target = new URL(url);
   const password = decodeURIComponent(target.password);

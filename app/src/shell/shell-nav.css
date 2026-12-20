@@ -1,39 +1,41 @@
-/* The sidebar's More row: the pinned pages sit above it, and it opens the rest of the nav in place below it. */
+/* The sidebar's folds: More, with the pinned pages above it, and the groups. Each opens its list in place below it. */
 
-.sidebar__more {
+.sidebar__fold {
   display: flex;
   flex-direction: column;
   gap: 1px;
 }
 
-.sidebar__more > .sidebar__link {
+.sidebar__fold > .sidebar__link {
   width: 100%;
   border: none;
   background: none;
   font: inherit;
+  font-size: var(--fs);
+  font-weight: var(--fw-medium);
   text-align: left;
   cursor: pointer;
 }
 
-.sidebar__more > .sidebar__link:hover {
+.sidebar__fold > .sidebar__link:hover {
   background: var(--hover);
 }
 
-.sidebar__more > .sidebar__link.is-current {
+.sidebar__fold > .sidebar__link.is-current {
   background: var(--nav-active);
   color: var(--text);
 }
 
-.sidebar__more > .sidebar__link.is-current .ui-icon {
+.sidebar__fold > .sidebar__link.is-current .ui-icon {
   color: var(--text);
 }
 
-.sidebar__more > .sidebar__link > span:nth-of-type(1) {
+.sidebar__fold > .sidebar__link > span:nth-of-type(1) {
   flex: none;
 }
 
 /* On the current row's tint in light mode, --muted is 4.2:1 and --text-2 is 7.2:1 */
-.sidebar__more-here {
+.sidebar__fold-here {
   min-width: 0;
   margin-left: auto;
   color: var(--text-2);
@@ -41,7 +43,7 @@
   font-weight: var(--fw-regular);
 }
 
-.sidebar__more .sidebar__more-chevron {
+.sidebar__fold .sidebar__fold-chevron {
   display: inline-flex;
   flex: none;
   margin-left: auto;
@@ -49,16 +51,16 @@
 }
 
 /* file-tree style: the chevron points right when closed and turns down when open */
-.sidebar__more > .sidebar__link[aria-expanded="true"] .sidebar__more-chevron {
+.sidebar__fold > .sidebar__link[aria-expanded="true"] .sidebar__fold-chevron {
   transform: rotate(90deg);
 }
 
-.sidebar__more-here + .sidebar__more-chevron {
+.sidebar__fold-here + .sidebar__fold-chevron {
   margin-left: 0;
 }
 
 /* the opened pages sit one step in under More, with a neutral indent guide running down from under its icon */
-.sidebar__more-list {
+.sidebar__fold-list {
   display: flex;
   flex-direction: column;
   gap: 1px;
@@ -67,7 +69,7 @@
   border-left: var(--hair) solid var(--hairline);
 }
 
-.sidebar__more-list[hidden] {
+.sidebar__fold-list[hidden] {
   display: none;
 }
 
@@ -92,13 +94,13 @@
 }
 
 @media (max-width: 900px) {
-  .sidebar__more > .sidebar__link {
+  .sidebar__fold > .sidebar__link {
     justify-content: center;
     padding: 0;
   }
 
   /* in the icon rail the opened pages sit slightly in, beside the same indent guide */
-  .sidebar__more-list {
+  .sidebar__fold-list {
     margin-left: 3px;
     padding-left: 3px;
   }
@@ -114,21 +116,105 @@
 }
 
 /* the phone's More list, in place between the page and the tab bar */
-.tabbar-more {
+.tabbar-more,
+.tabbar-more__backdrop {
+  display: none;
+}
+
+/* a group in the phone's More list: a row that opens its pages in place below it, as in the sidebar */
+.tabbar-sheet__fold {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.tabbar-sheet__fold > .tabbar-sheet__link {
+  width: 100%;
+  border: none;
+  background: none;
+  font: inherit;
+  font-weight: var(--fw-medium);
+  text-align: left;
+  cursor: pointer;
+}
+
+.tabbar-sheet__fold > .tabbar-sheet__link.is-current {
+  background: var(--nav-active);
+}
+
+.tabbar-sheet__fold > .tabbar-sheet__link > span:nth-of-type(1) {
+  flex: none;
+}
+
+.tabbar-sheet__fold-here {
+  min-width: 0;
+  margin-left: auto;
+  overflow: hidden;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-regular);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tabbar-sheet__fold-chevron {
+  display: inline-flex;
+  flex: none;
+  margin-left: auto;
+  transition: transform var(--dur) var(--ease);
+}
+
+.tabbar-sheet__fold-here + .tabbar-sheet__fold-chevron {
+  margin-left: 0;
+}
+
+.tabbar-sheet__fold > .tabbar-sheet__link[aria-expanded="true"] .tabbar-sheet__fold-chevron {
+  transform: rotate(90deg);
+}
+
+/* its pages sit one step in, beside a neutral indent guide running down from under its icon */
+.tabbar-sheet__fold-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  margin-left: calc(var(--s-2) + 7px);
+  padding-left: var(--s-1);
+  border-left: var(--hair) solid var(--hairline);
+}
+
+.tabbar-sheet__fold-list[hidden] {
   display: none;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .sidebar__more .sidebar__more-chevron {
+  .sidebar__fold .sidebar__fold-chevron,
+  .tabbar-sheet__fold-chevron {
     transition: none;
   }
 }
 
 @media (max-width: 640px) {
+  /* it lies over the bottom of the page instead of shrinking it. So the page's own bottom bars (a composer,
+     a sidebar footer) stay under the list rather than showing right above it as if they belonged to it */
   .tabbar-more {
     display: block;
-    grid-row: 2;
-    max-height: 60dvh;
+    position: relative;
+    /* above the page's sticky header, so the header dims with the page and never draws over the list */
+    z-index: calc(var(--z-sticky) + 2);
+    grid-row: 1 / 3;
+    grid-column: 1;
+    align-self: end;
+    /* as tall as its rows need, up to the top bar, so the last row (Settings) shows without scrolling the list */
+    max-height: calc(100% - var(--topbar-h) - env(safe-area-inset-top));
+  }
+
+  /* grid items only overlap when every one names its column: the page and the tab bar stay in the one column */
+  .shell > .shell__main,
+  .shell > .tabbar {
+    grid-column: 1;
+  }
+
+  .tabbar-more {
     padding: var(--s-2) calc(var(--s-3) + env(safe-area-inset-right)) 0 calc(var(--s-3) + env(safe-area-inset-left));
     overflow-x: hidden;
     overflow-y: auto;
@@ -138,6 +224,28 @@
 
   .tabbar-more[hidden] {
     display: none;
+  }
+
+  /* the page above the tab bar dims while the list is open; a tap on it closes the list */
+  .tabbar-more__backdrop {
+    display: block;
+    position: relative;
+    z-index: calc(var(--z-sticky) + 1);
+    grid-row: 1 / 3;
+    grid-column: 1;
+    background: var(--overlay);
+  }
+
+  .tabbar-more__title {
+    margin: 0;
+    padding: var(--s-2) var(--s-2) var(--s-1);
+    font-size: var(--fs-md, 1rem);
+    font-weight: var(--fw-semibold, 600);
+  }
+
+  /* the last row (Settings) scrolls fully clear of the tab bar and the home indicator */
+  .tabbar-more .tabbar-sheet {
+    padding-bottom: calc(var(--s-3) + env(safe-area-inset-bottom));
   }
 
   /* the pages under More sit one step in, as they do in the sidebar */

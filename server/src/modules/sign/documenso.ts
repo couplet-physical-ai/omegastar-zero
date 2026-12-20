@@ -12,6 +12,9 @@ import {
 } from "../../core/index.ts";
 
 const TIMEOUT_MS = 60_000;
+/** How often a call refused at connect is tried in all, and the pause between tries. */
+const REFUSED_TRIES = 4;
+const REFUSED_PAUSE_MS = 500;
 
 /** Query pairs, as reqwest's `.query(&[(&str, String)])` takes them. */
 export type Query = ReadonlyArray<readonly [string, string]>;
@@ -60,6 +63,16 @@ export function refused(status: number, body: string): OmzError {
         "services.logs sign shows what the engine wrote.",
       );
   }
+}
+
+/** True when `error`, or an error it wraps, is a refused TCP connection: nothing reached the engine. */
+export function refusedConnection(error: unknown): boolean {
+  for (let seen: unknown = error, depth = 0; seen !== null && typeof seen === "object" && depth < 4; depth += 1) {
+    const code = (seen as { code?: unknown }).code;
+    if (code === "ECONNREFUSED" || code === "ConnectionRefused") return true;
+    seen = (seen as { cause?: unknown }).cause;
+  }
+  return false;
 }
 
 function unreachableEngine(text: string): OmzError {
@@ -121,19 +134,27 @@ export class Documenso {
     // form adds its own Content-Type and Content-Length, as `RequestBuilder::multipart` does.
     if (typeof body === "string") headers.push(["content-type", "application/json"]);
     const url = this.#url(path, query);
-    let response: Response;
-    try {
-      // reqwest's `.timeout(TIMEOUT)` sets one deadline for the call and response body, then aborts both.
-      // A disconnect also aborts the call and body read.
-      response = await this.#http.fetch(url, {
-        method,
-        headers,
-        body,
-        timeoutMs: TIMEOUT_MS,
-        ...(this.#signal === null ? {} : { signal: this.#signal }),
-      });
-    } catch (error) {
-      throw unreachableEngine(error instanceof Error ? error.message : String(error));
+    let response: Response | undefined;
+    for (let attempt = 1; response === undefined; attempt += 1) {
+      try {
+        // reqwest's `.timeout(TIMEOUT)` sets one deadline for the call and response body, then aborts both.
+        // A disconnect also aborts the call and body read.
+        response = await this.#http.fetch(url, {
+          method,
+          headers,
+          body,
+          timeoutMs: TIMEOUT_MS,
+          ...(this.#signal === null ? {} : { signal: this.#signal }),
+        });
+      } catch (error) {
+        // While a new engine pod takes over, the old one may refuse a connection for a moment before K3s stops
+        // sending to it. A refused connection carried nothing, so it is safe to ask again.
+        if (attempt < REFUSED_TRIES && refusedConnection(error) && this.#signal?.aborted !== true) {
+          await Bun.sleep(REFUSED_PAUSE_MS);
+          continue;
+        }
+        throw unreachableEngine(error instanceof Error ? error.message : String(error));
+      }
     }
     if (response.ok) return response;
     let text = "";

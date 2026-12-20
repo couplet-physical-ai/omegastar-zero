@@ -100,7 +100,7 @@ export function RemovePhotoDialog({ person, self, onClose, onRemoved }: { person
       danger
       form={form}
       title={self ? "Remove your photo?" : `Remove ${person.name}'s photo?`}
-      description="Their initials show in its place. A new photo can be added at any time."
+      description={`${self ? "Your" : "Their"} initials show in its place. A new photo can be added at any time.`}
       submit="Remove photo"
       onClose={onClose}
     />

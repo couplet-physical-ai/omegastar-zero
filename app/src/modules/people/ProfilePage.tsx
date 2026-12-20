@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { Button } from "../../ui";
+import { Button, FormDialog, useForm } from "../../ui";
 import { useSession } from "../../shell/session";
 import { canAdminPeople, canWritePeople } from "./access";
 import { DeletePersonDialog } from "./delete-person";
@@ -15,11 +15,14 @@ export function ProfilePage({ id }: { id: string }) {
   const canWrite = canWritePeople(me.permissions);
   const [inviting, setInviting] = useState(false);
   const [deleting, setDeleting] = useState(false);
+  const [confirming, setConfirming] = useState<"deactivate" | "withdraw" | null>(null);
   const navigate = usePeopleNavigate();
   const [person, setPerson] = useState<Person | null>(null);
   const [manager, setManager] = useState<Person | null>(null);
   // Keyed by the person they belong to: the person and their reports load at the same time, in either order.
   const [reportsOf, setReportsOf] = useState<{ id: string; items: Person[]; error: string | null } | null>(null);
+  // Until they arrive the section shows the loading state, never a count or "No direct reports", so it never flashes a wrong 0.
+  const reportsLoaded = reportsOf?.id === id;
   const reports = reportsOf?.id === id ? reportsOf.items : [];
   const reportError = reportsOf?.id === id ? reportsOf.error : null;
   const [teams, setTeams] = useState<Team[]>([]);
@@ -72,32 +75,8 @@ export function ProfilePage({ id }: { id: string }) {
     return () => { cancelled = true; };
   }, [id]);
 
-  const deactivate = async () => {
-    if (!person || person.active === false || !window.confirm(`Deactivate ${person.name}? They will lose access to the workspace.`)) return;
-    setNotice(null);
-    try {
-      await peopleApi.deactivate(person.id);
-      setPerson({ ...person, active: false });
-      setNotice(`${person.name} has been deactivated.`);
-    } catch (reason) {
-      setNotice(messageFor(reason, "This person could not be deactivated."));
-    }
-  };
-
   const reload = () => {
     void peopleApi.get(id).then((record) => setPerson(record), () => undefined);
-  };
-
-  const withdraw = async () => {
-    if (!person || !window.confirm(`Withdraw ${person.name}'s invite link? It stops working at once.`)) return;
-    setNotice(null);
-    try {
-      await peopleApi.revokeInvite(person.id);
-      setPerson({ ...person, invite: null });
-      setNotice("The invite link no longer works.");
-    } catch (reason) {
-      setNotice(messageFor(reason, "The invite link could not be withdrawn."));
-    }
   };
 
   const emailsChanged = (items: PersonEmail[]) => {
@@ -134,9 +113,9 @@ export function ProfilePage({ id }: { id: string }) {
           <div className="people-profile-actions">
             {me.id === person.id ? <PeopleLink to="/people/me/edit" className="ui-btn people-button people-button--secondary">Edit my profile</PeopleLink> : null}
             {canWrite && invitable(person) ? <Button className="people-button people-button--secondary" icon="link" type="button" onClick={() => setInviting(true)}>{person.invite ? "Copy new invite link" : "Copy invite link"}</Button> : null}
-            {canWrite && person.invite ? <Button variant="ghost" className="people-text-button" type="button" onClick={() => void withdraw()}>Withdraw invite link</Button> : null}
+            {canWrite && person.invite ? <Button variant="ghost" className="people-text-button" type="button" onClick={() => setConfirming("withdraw")}>Withdraw invite link</Button> : null}
             {(me.id === person.id || canWrite) && hasPhoto ? <Button variant="ghost" className="people-text-button" type="button" onClick={() => setRemovingPhoto(true)}>Remove photo</Button> : null}
-            {canAdmin ? <Button variant="danger" className="people-text-button people-deactivate" type="button" onClick={() => void deactivate()} disabled={!active}>Deactivate person</Button> : null}
+            {canAdmin && me.id !== person.id ? <Button variant="danger" className="people-text-button people-deactivate" type="button" onClick={() => setConfirming("deactivate")} disabled={!active}>Deactivate person</Button> : null}
             {canAdmin && me.id !== person.id ? <Button variant="danger" className="people-text-button" icon="trash" type="button" onClick={() => setDeleting(true)}>Delete person…</Button> : null}
           </div>
           {notice ? <p className="people-inline-note" role="status">{notice}</p> : null}
@@ -169,9 +148,10 @@ export function ProfilePage({ id }: { id: string }) {
           ) : null}
           {person.bio ? <section className="people-detail-section"><SectionTitle title="About" /><p className="people-bio">{person.bio}</p></section> : null}
           <section className="people-detail-section">
-            <SectionTitle title="Direct reports" count={reports.length} />
+            <SectionTitle title="Direct reports" count={reportsLoaded ? reports.length : undefined} />
+            {reportsLoaded ? null : <Loading label="Loading reports…" />}
             {reportError ? <p className="people-inline-error" role="status">{reportError}</p> : null}
-            {!reportError && reports.length === 0 ? <p className="people-muted">No direct reports</p> : null}
+            {reportsLoaded && !reportError && reports.length === 0 ? <p className="people-muted">No direct reports</p> : null}
             {reports.length > 0 ? <ul className="people-report-list">{reports.map((report) => (
               <li key={report.id}><PeopleLink to={`/people/${report.id}`}><PersonAvatar id={report.id} name={report.name} size="small" /><span><strong>{report.name}</strong><small>{report.title || "Title not set"}</small></span><span aria-hidden="true">→</span></PeopleLink></li>
             ))}</ul> : null}
@@ -191,9 +171,43 @@ export function ProfilePage({ id }: { id: string }) {
         />
       ) : null}
       {inviting ? <InviteLinkDialog person={person} open onClose={() => setInviting(false)} onIssued={reload} /> : null}
+      {confirming === "deactivate" ? (
+        <ConfirmDialog
+          title={`Deactivate ${person.name}?`}
+          description="They will lose access to the workspace."
+          submit="Deactivate"
+          run={() => peopleApi.deactivate(person.id)}
+          onClose={() => setConfirming(null)}
+          onDone={() => {
+            setConfirming(null);
+            setPerson({ ...person, active: false });
+            setNotice(`${person.name} has been deactivated.`);
+          }}
+        />
+      ) : null}
+      {confirming === "withdraw" ? (
+        <ConfirmDialog
+          title="Withdraw the invite link?"
+          description={`${person.name}'s invite link stops working at once.`}
+          submit="Withdraw invite link"
+          run={() => peopleApi.revokeInvite(person.id)}
+          onClose={() => setConfirming(null)}
+          onDone={() => {
+            setConfirming(null);
+            setPerson({ ...person, invite: null });
+            setNotice("The invite link no longer works.");
+          }}
+        />
+      ) : null}
       {deleting ? <DeletePersonDialog person={person} onClose={() => setDeleting(false)} onDeleted={() => navigate("/people")} /> : null}
     </div>
   );
+}
+
+/** A titled confirm for a destructive action; a failure shows in the dialog. */
+function ConfirmDialog({ title, description, submit, run, onClose, onDone }: { title: string; description: string; submit: string; run: () => Promise<void>; onClose: () => void; onDone: () => void }) {
+  const form = useForm({ formKey: null, initial: {}, onSubmit: run, onSuccess: onDone });
+  return <FormDialog danger form={form} title={title} description={description} submit={submit} onClose={onClose} />;
 }
 
 function Detail({ label, children }: { label: string; children: React.ReactNode }) {

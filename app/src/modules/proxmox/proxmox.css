@@ -100,25 +100,6 @@
   color: var(--faint);
 }
 
-.pve-view-pick {
-  display: none;
-}
-
-@media (max-width: 640px) {
-  .pve-page > .ui-tabs {
-    display: none;
-  }
-
-  .pve-view-pick {
-    display: block;
-    margin-bottom: var(--s-4);
-  }
-
-  .pve-view-pick .ui-select {
-    width: 100%;
-  }
-}
-
 /* sections */
 
 .pve-section {
@@ -195,6 +176,11 @@
   .pve-filters .ui-select {
     flex: 1 1 140px;
   }
+
+  /* "VMs and containers" gets the whole line, so it is not cut off; status and node share the next one */
+  .pve-filters__search + .ui-select {
+    flex-basis: 100%;
+  }
 }
 
 .pve-chips {
@@ -254,6 +240,12 @@
   gap: var(--s-2) var(--s-3);
   margin: 0;
   font-size: var(--fs-sm);
+}
+
+/* a server message can hold a long path with no spaces: it breaks anywhere rather than running out of the box */
+.pve-error > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* alerts */
@@ -617,6 +609,29 @@
   overflow: hidden;
 }
 
+/* Phones: a long name keeps its tags; they wrap onto their own line instead of being cut to nothing. */
+@media (max-width: 640px) {
+  .pve-name {
+    flex-wrap: wrap;
+    row-gap: 4px;
+  }
+
+  .pve-name__text,
+  .pve-name__link {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .pve-tags {
+    flex: 1 1 100%;
+    flex-wrap: wrap;
+  }
+
+  .pve-tags:empty {
+    display: none;
+  }
+}
+
 .pve-tag {
   flex: none;
   padding: 0 6px;
@@ -772,6 +787,11 @@
     width: 100%;
   }
 
+  /* the cell lines its content up at the start, so a long guest name must be told the cell's width to end in "…" */
+  .pve-table td > * {
+    max-width: 100%;
+  }
+
   .pve-table td.pve-right {
     align-items: flex-start;
   }
@@ -814,7 +834,8 @@
     grid-template-columns: minmax(0, 1fr);
   }
 
-  .pve-guest-more {
+  .pve-row__more .pve-guest-more {
+    padding-right: 0;
     padding-left: 0;
   }
 }
@@ -1113,7 +1134,7 @@
   font-size: var(--fs-sm);
   line-height: 1.55;
   white-space: pre-wrap;
-  word-break: break-all;
+  overflow-wrap: anywhere;
 }
 
 .pve-command .ui-btn {
@@ -1125,6 +1146,11 @@
   .pve-command {
     flex-direction: column;
   }
+}
+
+/* In the "Added" row the link sits on the row's center line, like the text beside it. */
+.pve-enroll__state .pve-link-btn {
+  align-self: center;
 }
 
 .pve-enroll__state {
@@ -1254,10 +1280,45 @@
   gap: var(--s-2) var(--s-3);
 }
 
+/* The form stays a column (.ui-form), so a flex basis would set the field's height: cap its width instead. */
 .pve-enroll__address .ui-field {
-  flex: 0 1 320px;
+  flex: 0 0 auto;
+  width: min(320px, 100%);
 }
 
 .pve-nowrap {
   white-space: nowrap;
+}
+
+/* phones and touch screens: 44 px taps for the period switch and the chart and task links */
+@media (max-width: 640px), (pointer: coarse) {
+  .pve-segmented__btn {
+    height: 40px;
+    min-width: 44px;
+  }
+  .pve-link-btn {
+    min-height: 44px;
+    margin-block: -13px;
+  }
+  .pve-pick {
+    justify-content: center;
+    min-height: 44px;
+  }
+  .pve-trail a {
+    display: inline-block;
+    padding-block: 10px;
+    margin-block: -10px;
+  }
+  .pve-alert__where a {
+    display: inline-block;
+    padding-block: 14px;
+    margin-block: -14px;
+  }
+  .pve-pick--row {
+    align-content: center;
+  }
+  .pve-chart__head .pve-link-btn {
+    margin-right: -6px;
+    padding-inline: 6px;
+  }
 }

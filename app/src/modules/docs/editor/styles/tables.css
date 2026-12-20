@@ -1,28 +1,23 @@
 /* Docs content styles: tables (owner: tables worker). Imported by doc.css (static and live share them); tokens only. */
 
 /* Tables */
-.os-doc-body .tableWrapper { overflow-x: auto; position: relative; }
+/* A table is as wide as the page and wraps its cells; it never scrolls sideways. */
+.os-doc-body .tableWrapper { position: relative; max-width: 100%; }
 .os-doc-body table { border-collapse: collapse; table-layout: fixed; width: 100%; margin: 0; }
-.os-doc-body td, .os-doc-body th { position: relative; vertical-align: top; box-sizing: border-box; min-width: 1em; padding: 0.45em 0.65em; border: var(--hair) solid var(--line-2); text-align: left; overflow-wrap: break-word; word-break: normal; }
+.os-doc-body td, .os-doc-body th { position: relative; vertical-align: top; box-sizing: border-box; min-width: 1em; padding: 0.45em 0.65em; border: var(--hair) solid var(--line-2); text-align: left; overflow-wrap: anywhere; word-break: normal; }
 
-/* Unsized columns (the table carries an inline min-width) never go below --doc-col-min each: a wide table scrolls in
-   its wrapper instead of squeezing words. Columns a person sized keep their widths. */
-.os-doc-body { --doc-col-min: 16ch; }
-.os-doc-body table[style*="min-width"]:has(> colgroup > col:nth-child(2)) { min-width: calc(2 * var(--doc-col-min)) !important; }
-.os-doc-body table[style*="min-width"]:has(> colgroup > col:nth-child(3)) { min-width: calc(3 * var(--doc-col-min)) !important; }
-.os-doc-body table[style*="min-width"]:has(> colgroup > col:nth-child(4)) { min-width: calc(4 * var(--doc-col-min)) !important; }
-.os-doc-body table[style*="min-width"]:has(> colgroup > col:nth-child(5)) { min-width: calc(5 * var(--doc-col-min)) !important; }
-.os-doc-body table[style*="min-width"]:has(> colgroup > col:nth-child(6)) { min-width: calc(6 * var(--doc-col-min)) !important; }
-.os-doc-body table[style*="min-width"]:has(> colgroup > col:nth-child(7)) { min-width: calc(7 * var(--doc-col-min)) !important; }
-.os-doc-body table[style*="min-width"]:has(> colgroup > col:nth-child(8)) { min-width: calc(8 * var(--doc-col-min)) !important; }
-.os-doc-body table[style*="min-width"]:has(> colgroup > col:nth-child(9)) { min-width: calc(9 * var(--doc-col-min)) !important; }
-.os-doc-body table[style*="min-width"]:has(> colgroup > col:nth-child(10)) { min-width: calc(10 * var(--doc-col-min)) !important; }
-.os-doc-body table[style*="min-width"]:has(> colgroup > col:nth-child(11)) { min-width: calc(11 * var(--doc-col-min)) !important; }
-.os-doc-body table[style*="min-width"]:has(> colgroup > col:nth-child(12)) { min-width: calc(12 * var(--doc-col-min)) !important; }
-.os-doc-body table[style*="min-width"]:has(> colgroup > col:nth-child(13)) { min-width: calc(13 * var(--doc-col-min)) !important; }
-.os-doc-body table[style*="min-width"]:has(> colgroup > col:nth-child(14)) { min-width: calc(14 * var(--doc-col-min)) !important; }
-.os-doc-body table[style*="min-width"]:has(> colgroup > col:nth-child(15)) { min-width: calc(15 * var(--doc-col-min)) !important; }
-.os-doc-body table[style*="min-width"]:has(> colgroup > col:nth-child(16)) { min-width: calc(16 * var(--doc-col-min)) !important; }
+/* The table fits the text column: its inline min-width (unsized columns) never pushes it wider. On a phone the
+   columns a person sized share the width too, so cells wrap instead of the table scrolling sideways. */
+.os-doc-body table[style] { min-width: 0 !important; max-width: 100%; }
+/* Cells may wrap anywhere so a table always fits. A fixed layout ignores a cell's min-width, so on a phone a short
+   token (a date, an amount) stays whole through tighter cells instead: less side padding, and a smaller font from
+   four columns. Beyond four columns a phone has too little width per column for that. */
+@media (max-width: 640px) {
+  .os-doc-body table[style] { width: 100% !important; }
+  .os-doc-body col[style] { width: auto !important; }
+  .os-doc-body :is(td, th) { padding-inline: 0.45em; }
+  .os-doc-body table:has(> tbody > tr > :nth-child(4)) > tbody > tr > :is(td, th) { font-size: 0.8125em; }
+}
 .os-doc-body th { font-weight: var(--fw-semibold); background: var(--panel-2); }
 .os-doc-body td > * + *, .os-doc-body th > * + * { margin-top: 0.5em; }
 

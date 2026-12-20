@@ -71,6 +71,31 @@ describe("a request that goes away", () => {
     await answer;
   });
 
+  test("a client that left is not logged by the ERP's error handler", async () => {
+    const erp = silentErp();
+    // The module's own router, so its `onError` answers the ERP error the abandoned Frappe call throws.
+    const app = routes(testState([spec()]));
+    app.get("/api/v1/erp/test-call", async (c) => c.json(await new Frappe(erp.url, "key:secret").call("omz_bridge.api.info", {})));
+    const client = new AbortController();
+    let log = "";
+    const spy = spyOn(process.stderr, "write").mockImplementation((chunk: unknown) => {
+      log += typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk as Uint8Array);
+      return true;
+    });
+    let answered: unknown;
+    try {
+      const answer = Promise.resolve(app.request(new Request("http://erp.test/api/v1/erp/test-call", { signal: client.signal })));
+      await erp.arrived;
+      client.abort();
+      answered = await within5s(answer);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(answered instanceof Response).toBe(true);
+    // axum dropped the handler of a client that left: no `cannot reach the ERP`, no `request failed`.
+    expect(log).toBe("");
+  });
+
   test("kills the command it runs in the ERP's pod", async () => {
     const seen: Array<AbortSignal | undefined> = [];
     const place = new Place(Config.default());
@@ -155,11 +180,22 @@ describe("a request that goes away", () => {
     const answer = Promise.resolve(
       app.request(new Request("http://erp.test/api/v1/erp/admin/logs?process=worker&lines=5", { signal: client.signal })),
     );
-    await until(() => seen.length > 0);
-    expect(seen[0]?.aborted).toBe(false);
-    client.abort(new Error("gone"));
-    expect(seen[0]?.aborted).toBe(true);
-    expect((await within5s(answer)) === "late").toBe(false);
+    let log = "";
+    const spy = spyOn(process.stderr, "write").mockImplementation((chunk: unknown) => {
+      log += typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk as Uint8Array);
+      return true;
+    });
+    try {
+      await until(() => seen.length > 0);
+      expect(seen[0]?.aborted).toBe(false);
+      client.abort(new Error("gone"));
+      expect(seen[0]?.aborted).toBe(true);
+      expect((await within5s(answer)) === "late").toBe(false);
+    } finally {
+      spy.mockRestore();
+    }
+    // axum dropped the handler of a client that left: no `request failed` line.
+    expect(log).not.toContain("request failed");
   });
 
   test("the services engine passes its caller's signal to the log read", async () => {

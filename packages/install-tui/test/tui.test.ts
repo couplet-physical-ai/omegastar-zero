@@ -4,7 +4,7 @@ import { DEMO_CODE, DEMO_FACTS, DEMO_TOKEN } from "../dev/demo";
 import { end, PULLED, stateAt, timeline } from "../dev/scenario";
 import { GridCanvas, wrap } from "../src/canvas";
 import { describe as describeError, normalize, SseParser } from "../src/client";
-import { overall, stalledOn, Tracker } from "../src/model";
+import { overall, runningPulls, stalledOn, Tracker } from "../src/model";
 import { Tweens } from "../src/motion";
 import { balancedChunk, decodePairing, installUrl } from "../src/pairing";
 import { qrRows } from "../src/qr";
@@ -78,19 +78,23 @@ describe("state", () => {
 });
 
 describe("tracker", () => {
-  test("follows each image download with bytes and speed", () => {
+  test("follows each image download with its seconds", () => {
     const tracker = replay(40);
-    expect(tracker.pulls.map((pull) => pull.name)).toEqual(["keycloak", "server", "docker-zulip"]);
-    expect(tracker.pulls.slice(0, 2).every((pull) => pull.done && pull.fetched === pull.total)).toBe(true);
-    const zulip = tracker.pulls[2];
-    expect(zulip?.done).toBe(false);
-    expect(zulip?.total).toBe(1184);
-    expect(zulip?.speed).toBeGreaterThan(5);
-    expect(zulip?.speed).toBeLessThan(50);
-    const { fetched, total } = tracker.downloads();
-    expect(fetched).toBeGreaterThan(452 + 96);
-    expect(total).toBeGreaterThan(1800);
-    expect(total).toBeLessThan(1950);
+    expect(tracker.pulls.map((pull) => pull.name)).toEqual(["keycloak", "server", "docker-zulip", "memcached", "redis", "rabbitmq"]);
+    expect(tracker.pulls.filter((pull) => !pull.done).map((pull) => [pull.name, pull.seconds])).toEqual([
+      ["keycloak", 40],
+      ["docker-zulip", 40],
+    ]);
+    expect(tracker.downloads()).toEqual({ done: 4, running: 2 });
+  });
+  test("reads the images detail the daemon sends", () => {
+    expect(runningPulls("pulling keycloak 42s, docker-zulip 42s, redis 2s")).toEqual([
+      { name: "keycloak", seconds: 42 },
+      { name: "docker-zulip", seconds: 42 },
+      { name: "redis", seconds: 2 },
+    ]);
+    expect(runningPulls("pulling keycloak 0s")).toEqual([{ name: "keycloak", seconds: 0 }]);
+    for (const other of ["", "6 images pulled on the K3s node", "docker-zulip 412 of 974 MB", "pulling keycloak"]) expect(runningPulls(other)).toBeNull();
   });
   test("finished downloads are all marked done", () => {
     const tracker = replay(PULLED + 1);
@@ -100,8 +104,8 @@ describe("tracker", () => {
   test("logs one line per image and per step change, not per byte", () => {
     const tracker = replay(40);
     const texts = tracker.log.map((line) => line.text);
-    expect(texts).toContain("pulling keycloak · 452 MB");
-    expect(texts).toContain("pulling zulip · 1184 MB");
+    expect(texts).toContain("pulling keycloak");
+    expect(texts).toContain("pulling zulip");
     expect(texts).toContain("waiting for the PostgreSQL connection string");
     expect(texts.filter((text) => text.startsWith("pulling keycloak"))).toHaveLength(1);
   });
@@ -155,16 +159,15 @@ describe("screen", () => {
     const text = screen(40, 80, 24).toText();
     const compact = text.replace(/[\s│]/g, "");
     expect(compact).toContain(DEMO_CODE);
-    for (const label of ["Download service images", "Connect the database", "Start Keycloak", "3 more steps"]) expect(text).toContain(label);
-    expect(text).toMatch(/zulip .* \d+ \/ 1184 MB/);
+    for (const label of ["Download service images", "Connect the database", "Start Keycloak", "4 more steps"]) expect(text).toContain(label);
+    expect(text).toMatch(/zulip +downloading +40s/);
     expect(text).toContain("q quit");
     expect(text).toContain("waiting for you");
   });
   test("wide screens show downloads, system facts and activity side by side", () => {
     const text = screen(40, 140, 45).toText();
-    expect(text).toContain("zulip");
-    expect(text).toMatch(/\d+ \/ 1184 MB/);
-    expect(text).toContain("MB/s");
+    expect(text).toMatch(/keycloak +downloading +40s/);
+    expect(text).toMatch(/zulip +downloading +40s/);
     expect(text).toContain("SYSTEM");
     expect(text).toContain("work-server");
     expect(text).toContain("ACTIVITY");

@@ -112,13 +112,28 @@ export class Pending {
   }
 }
 
+const COMPLETIONS = Symbol("docs.completions");
+
+// The completions of `st` still running.
+function completions(st: AppState): Set<Promise<void>> {
+  return st.extension(COMPLETIONS, () => new Set<Promise<void>>());
+}
+
+/** Waits at most `within` ms for the completions of `st` still running (before its pool closes). */
+export async function drainCompletions(st: AppState, within: number): Promise<void> {
+  const running = [...completions(st)];
+  if (running.length > 0) {
+    await timeout(within, Promise.allSettled(running));
+  }
+}
+
 // A 202 write: waits (no time limit, one warning past COMPLETION_WARN) until the room stores it, then derives.
 function spawnCompletion(room: DocRoom, author: Author, ticket: number): void {
   const st = room.store().state();
   const counters = st === null ? null : health.counters(st);
   const pending = new Pending(room.id, counters);
   outsideRefreshLock(() => {
-    void (async () => {
+    const task = (async () => {
       try {
         const settled = room.settled(ticket);
         const first = await timeout(COMPLETION_WARN, settled);
@@ -142,6 +157,11 @@ function spawnCompletion(room: DocRoom, author: Author, ticket: number): void {
         pending.release();
       }
     })();
+    if (st !== null) {
+      const running = completions(st);
+      running.add(task);
+      void task.finally(() => running.delete(task));
+    }
   });
 }
 

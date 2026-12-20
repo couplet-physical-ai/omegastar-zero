@@ -22,25 +22,27 @@ type Json = unknown;
 class Fixture {
   private actor: Actor = Actor.anonymous();
   private readonly router: Hono<OmzEnv>;
+  private readonly docs: Hono<OmzEnv>;
 
   private constructor(
     readonly state: AppState,
     private readonly temp: TempDb,
   ) {
     this.router = moduleApp(state, [mentionsSpec()]);
+    this.docs = moduleApp(state, [docsSpec()]);
   }
 
   /** Mentions, identity, people and docs (enabled) on a fresh database, docs answering page searches. */
   static async create(): Promise<Fixture | null> {
     const temp = await TempDb.create();
     if (temp === null) return null;
-    register();
     const specs = [mentionsSpec(), identitySpec(), peopleSpec(), { ...docsSpec(), defaultEnabled: true }];
     let fixture: Fixture | null = null;
     const state = testState(specs, {
       authenticator: () => Promise.resolve(fixture?.actor ?? Actor.anonymous()),
     });
     await state.attachDb(await temp.connect());
+    register(state);
     fixture = new Fixture(state, temp);
     return fixture;
   }
@@ -107,6 +109,12 @@ class Fixture {
     this.actor = actor;
     const response = await this.router.request(`/api/v1/mentions/search?${query}`);
     return [response.status, (await response.json()) as Json];
+  }
+
+  /** The status docs answers when `actor` opens page `id`. */
+  async open(actor: Actor, id: string): Promise<number> {
+    this.actor = actor;
+    return (await this.docs.request(`/api/v1/docs/pages/${id}`)).status;
   }
 
   async labels(actor: Actor, query: string): Promise<string[]> {
@@ -209,6 +217,47 @@ describe("mentions pages follow docs access", () => {
           url: `/docs/pages/${id}`,
           markup: `@[Plan [v2\\]](doc:${id})`,
         });
+      }),
+    SLOW,
+  );
+
+  test(
+    "search_finds_exactly_the_pages_opening_them_allows",
+    () =>
+      withFixture(async (fx) => {
+        const ada = await fx.person("Ada");
+        const mara = await fx.person("Mara");
+        const [team, teamAcl] = await fx.space("TEAM", "Team", [
+          ["everyone", VIEW],
+          [`person:${ada}`, ADMIN_LEVEL],
+        ]);
+        const [board, boardAcl] = await fx.space("BOARD", "Board", [[`person:${ada}`, ADMIN_LEVEL]]);
+        const [mine, mineAcl] = await fx.space("~ada", "Ada's space", [[`person:${ada}`, ADMIN_LEVEL]], ada);
+        const hush = await fx.acl([[`person:${ada}`, ADMIN_LEVEL]]);
+        const lent = await fx.acl([
+          [`person:${ada}`, ADMIN_LEVEL],
+          [`person:${mara}`, VIEW],
+        ]);
+        const pages: Record<string, string> = {
+          "Plan open": await fx.page(team, teamAcl, "Plan open", 0),
+          // Restricted to Ada inside a space Mara reads.
+          "Plan hush": await fx.page(team, hush, "Plan hush", 1, true),
+          // A space only Ada administers.
+          "Plan admin only": await fx.page(board, boardAcl, "Plan admin only", 2),
+          // Shared with Mara on its own list in that space.
+          "Plan lent": await fx.page(board, lent, "Plan lent", 3, true),
+          "Plan mine": await fx.page(mine, mineAcl, "Plan mine", 4),
+        };
+        for (const actor of [user(mara, ["docs:read"]), user(ada, ["docs:read"])]) {
+          const found = new Set(await fx.labels(actor, "kinds=doc&q=plan"));
+          const opens: string[] = [];
+          for (const [title, id] of Object.entries(pages)) {
+            if ((await fx.open(actor, id)) === 200) opens.push(title);
+          }
+          expect([...found].toSorted()).toEqual(opens.toSorted());
+        }
+        // The member never sees the admin-only or restricted page.
+        expect(await fx.labels(user(mara, ["docs:read"]), "kinds=doc&q=plan")).toEqual(["Plan open", "Plan lent"]);
       }),
     SLOW,
   );

@@ -105,6 +105,18 @@ class Budget {
   }
 }
 
+/**
+ * The path an entry is stored under, or `null` for one that is left out (0.3.0).
+ * One leading `./` goes: `tar -C dist -czf x.tgz .` writes every entry that way.
+ * A zip made in the Finder carries macOS's `__MACOSX/` folder and `.DS_Store` files; they are skipped.
+ * Both happen before the path rule (v0.2.5 refused them).
+ */
+export function entryPath(name: string): string | null {
+  const path = name.startsWith("./") ? name.slice(2) : name;
+  const segments = path.split("/");
+  return segments[0] === "__MACOSX" || segments.at(-1) === ".DS_Store" ? null : path;
+}
+
 /** `^[A-Za-z0-9._/-]{1,200}$`, relative, without empty, `.` or `..` segments. */
 function checkPath(path: string): void {
   const charsOk = /^[A-Za-z0-9._/-]*$/.test(path);
@@ -235,8 +247,10 @@ async function zipFiles(body: Uint8Array, budget: Budget): Promise<File[]> {
       });
     }
     // UTF-8 or CP437 by the entry's flag, backslashes kept, so the path rule sees the name as stored.
-    const path = yauzl.getFileNameLowLevel(entry.generalPurposeBitFlag, entry.fileNameRaw, entry.extraFields, true);
-    if (path.endsWith("/") || path.endsWith("\\")) continue;
+    const name = yauzl.getFileNameLowLevel(entry.generalPurposeBitFlag, entry.fileNameRaw, entry.extraFields, true);
+    if (name.endsWith("/") || name.endsWith("\\")) continue;
+    const path = entryPath(name);
+    if (path === null) continue;
     const mode = unixMode(entry);
     if (mode !== null && (mode & 0o120000) === 0o120000) {
       throw bad(path, "is a symlink");
@@ -331,9 +345,14 @@ async function tarFiles(body: Uint8Array, budget: Budget): Promise<File[]> {
         break;
       }
       const entry = next.value;
-      const { name, size, type } = entry.header;
+      const { size, type } = entry.header;
       // pax global headers are read by tar-stream itself and never come out as entries.
       if (type === "directory") continue;
+      const name = entryPath(entry.header.name);
+      if (name === null) {
+        entry.resume();
+        continue;
+      }
       if (type !== "file" && type !== "contiguous-file") {
         throw bad(name, "is not a regular file");
       }

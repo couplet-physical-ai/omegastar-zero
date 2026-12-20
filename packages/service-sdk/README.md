@@ -2,9 +2,13 @@
 
 Build an Omegastar Zero [service module](../../docs/build/service.md) in TypeScript. The server runs your service next to itself and signs every request it passes on with a short-lived token in `X-Omz-Actor`. It also gives the service a token of its own to call the server with. This package checks the first and uses the second.
 
+The package is attached to each GitHub release; it is not published to a registry.
+
 ```sh
-npm install @omegastar-zero/service-sdk
+bun add https://github.com/couplet-physical-ai/omegastar-zero/releases/latest/download/omegastar-zero-service-sdk.tgz
 ```
+
+With npm, run `npm install` with the same URL.
 
 ## Who is calling
 
@@ -41,7 +45,7 @@ const ada = await omz().people.get(actor.id);
 await omz().notify.send({ to: [ada.id], title: "Your request was approved", url: "/p/procure.requests" });
 ```
 
-`omz()` reads `OMZ_URL` and `OMZ_MODULE_TOKEN`. It has `people.get`, `people.list`, `notify.send` and `chat.send`, which posts as the module's own chat account. `connections.request` and `connections.proxy` reach outside services through the Connections module, so your service never holds their credentials. `request(method, path, body)` covers anything else. Errors are `OmzError` with the server's `status`, `code`, `message` and `hint`.
+`omz()` reads `OMZ_URL` and `OMZ_MODULE_TOKEN`. It has `people.get`, `people.list`, `notify.send` and `chat.send`, which posts as the module's own chat account and throws when the chat server refuses the post. `connections.request` and `connections.proxy` reach outside services through the Connections module, so your service never holds their credentials. `request(method, path, body)` covers anything else. Errors are `OmzError` with the server's `status`, `code`, `message` and `hint`.
 
 ## Tests
 

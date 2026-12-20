@@ -1,7 +1,7 @@
 import { type DragEvent, type KeyboardEvent, useEffect, useRef, useState } from "react";
 
 import { cx, IconButton, type PersonRef } from "../../ui";
-import { Assignee, DueDate, LabelChips, PriorityIcon, StatusIcon } from "./parts";
+import { Assignees, DueDate, LabelChips, PriorityIcon, StatusIcon } from "./parts";
 import { adjacentStatus, type BoardColumn, gridMove } from "./state";
 import type { Status, Task } from "./types";
 
@@ -135,7 +135,7 @@ export function Board({
                     >
                       <span className="tasks-card__top">
                         <span className="tasks-ref">{task.ref}</span>
-                        <Assignee id={task.assignee_id} people={people} />
+                        <Assignees task={task} people={people} />
                       </span>
                       <span className="tasks-card__title">{task.title}</span>
                       {task.priority !== "no-priority" || task.due_date || task.labels.length ? (

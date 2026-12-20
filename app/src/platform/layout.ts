@@ -157,7 +157,9 @@ function holderAt(t: Tree, text: string): Holder | Warn {
   if (a.path.length === 0) return rootHolder(t, a);
   const s = find(t, a);
   if ("warn" in s) return { warn: s.warn === "kind" ? "kind_mismatch" : "parent_missing" };
-  return inner(t, s);
+  // A nav entry holds nothing, so nothing can go under it.
+  const h = inner(t, s);
+  return "warn" in h ? { warn: "kind_mismatch" } : h;
 }
 
 function nodeAt(t: Tree, text: string): Spot | Warn {
@@ -289,6 +291,15 @@ function applyAdd(t: Tree, op: Extract<LayoutOp, { op: "add" }>): string | null 
   return put(h.list, node, p) ? "anchor_missing" : null;
 }
 
+/** Whether `list` holds the children of `n`, or of a node below it. */
+function holds(n: LayoutNode, level: Level, list: LayoutNode[]): boolean {
+  const key = kidsKey(level);
+  const below = kidLevel(level);
+  const own = key ? n[key] : undefined;
+  if (!own || !below) return false;
+  return own === list || own.some((k) => holds(k, below, list));
+}
+
 function applyMove(t: Tree, op: Extract<LayoutOp, { op: "move" }>): string | null {
   const s = nodeAt(t, op.target);
   if ("warn" in s) return s.warn;
@@ -299,6 +310,8 @@ function applyMove(t: Tree, op: Extract<LayoutOp, { op: "move" }>): string | nul
   if (op.parent !== undefined) dest = holderAt(t, op.parent);
   if ("warn" in dest) return dest.warn;
   if ("pages" in dest || dest.level !== s.level) return "kind_mismatch";
+  // A node cannot go inside itself.
+  if (holds(node, s.level, dest.list)) return "invalid_op";
   if (dest.list !== s.list && dest.list.some((n) => n.id === node.id)) return "id_conflict";
   s.list.splice(s.index, 1);
   return put(dest.list, node, placementOf(op)) ? "anchor_missing" : null;
@@ -395,13 +408,16 @@ export const inputOverlays = (overlays: readonly OverlayInput[]): ResolveOverlay
 /** A plugin page's id: `plugin:<plugin-id>/<page>`. */
 export const pluginPageId = (plugin: string, page: string): string => `plugin:${plugin}/${page}`;
 
-/** A plugin's contributions as ops: its spaces, pages and nav entries. */
+/** The address of the space a plugin's nav entry goes in, escaped as the server does: only `:` and `/`. */
+const pluginSpace = (id: string): string => `space:${id.replaceAll(":", "%3A").replaceAll("/", "%2F")}`;
+
+/** A plugin's contributions as ops: its spaces, pages and nav entries. Icons are kept as sent, even empty. */
 export function pluginOps(p: PluginInput): LayoutOp[] {
   const ops: LayoutOp[] = [];
   const c = p.contributes;
   for (const s of c.spaces ?? []) {
     const node: LayoutNode = { id: s.id, title: s.name, home: pluginPageId(p.id, s.home), plugin: p.id, nav: [] };
-    if (s.icon) node.icon = s.icon;
+    if (typeof s.icon === "string") node.icon = s.icon;
     ops.push(s.index === undefined ? { op: "add", parent: "space", node } : { op: "add", parent: "space", node, index: s.index });
   }
   for (const page of c.pages ?? []) {
@@ -410,15 +426,16 @@ export function pluginOps(p: PluginInput): LayoutOp[] {
       title: page.title,
       source: "plugin",
       plugin: p.id,
-      component: pluginPageId(p.id, page.component.replace(/^\.\//, "")),
+      // Every leading `./` goes, as the server trims them.
+      component: pluginPageId(p.id, page.component.replace(/^(?:\.\/)+/, "")),
     };
-    if (page.icon) node.icon = page.icon;
+    if (typeof page.icon === "string") node.icon = page.icon;
     ops.push({ op: "add", parent: "page", node });
   }
   for (const n of c.nav ?? []) {
     const node: LayoutNode = { id: `${p.id}.${n.page}`, label: n.label ?? n.page, page: pluginPageId(p.id, n.page) };
-    if (n.icon) node.icon = n.icon;
-    const op: LayoutOp = { op: "add", parent: spaceAddress(n.space), node };
+    if (typeof n.icon === "string") node.icon = n.icon;
+    const op: LayoutOp = { op: "add", parent: pluginSpace(n.space), node };
     ops.push(n.index === undefined ? op : { ...op, index: n.index });
   }
   return ops;
@@ -435,17 +452,33 @@ export interface Who {
   groups: readonly string[];
 }
 
-const lower = (xs: readonly string[]) => xs.map((x) => x.trim().toLowerCase());
+/** Only ASCII letters fold, as the server compares names. */
+const fold = (text: string): string => text.replace(/[A-Z]/g, (c) => c.toLowerCase());
 
-/** Does `aud` reach `who`? Admins see everything they manage, but audiences themselves never special-case them. */
+/** Whether `name` is in `list`, ignoring surrounding whitespace and ASCII case. */
+const listed = (list: readonly string[], name: string): boolean => {
+  const wanted = fold(name.trim());
+  return list.some((item) => fold(item.trim()) === wanted);
+};
+
+/** Whether the audience's group `entry` names `path` (`/teams/design`): the whole path or its last part. */
+function namesGroup(entry: string, path: string): boolean {
+  const wanted = fold(entry.trim().replace(/^\/+/, ""));
+  const full = fold(path.replace(/^\/+/, ""));
+  return wanted === full || wanted === full.slice(full.lastIndexOf("/") + 1);
+}
+
+/**
+ * Does `aud` reach `who`? The server's rule: everyone, a listed email, a role or a group (`who.groups` are full
+ * paths). Admins see everything they manage, but audiences themselves never special-case them.
+ */
 export function audienceMatches(aud: Audience, who: Who): boolean {
-  if (aud.everyone) return true;
-  const email = who.email.trim().toLowerCase();
-  if (lower(aud.people).includes(email)) return true;
-  const roles = lower(who.roles);
-  if (lower(aud.roles).some((r) => roles.includes(r))) return true;
-  const groups = lower(who.groups);
-  return lower(aud.groups).some((g) => groups.includes(g));
+  return (
+    aud.everyone ||
+    listed(aud.people, who.email) ||
+    who.roles.some((role) => listed(aud.roles, role)) ||
+    who.groups.some((path) => aud.groups.some((entry) => namesGroup(entry, path)))
+  );
 }
 
 /** A short line naming who an audience reaches. */

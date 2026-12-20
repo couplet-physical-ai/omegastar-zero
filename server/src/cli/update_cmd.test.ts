@@ -18,6 +18,7 @@ import {
   runLine,
   selfUpdateRefusal,
   settingsLine,
+  rolledBackNote,
   statusSummary,
   toRequest,
 } from "./update_cmd.ts";
@@ -128,6 +129,12 @@ describe("update_cmd", () => {
     text = statusSummary(manual);
     expect(text).toContain("1.0.0 (needs the installer)");
     expect(text).toContain("why          1.0.0 is a new major version");
+    const handRolledBack = { current: "0.3.0", run: { phase: "done", from: "0.3.0", to: "0.3.1", outcome: "done", detail: "" } };
+    expect(statusSummary(handRolledBack)).toContain("update       0.3.0 → 0.3.1: done");
+    expect(rolledBackNote(handRolledBack)).toBe("note: the server runs 0.3.0, not 0.3.1: it went back to 0.3.0 after this update (a rollback)");
+    expect(rolledBackNote({ current: "0.3.1", run: { from: "0.3.0", to: "0.3.1", outcome: "done" } })).toBeUndefined();
+    expect(rolledBackNote(view)).toBeUndefined();
+    expect(rolledBackNote(fresh)).toBeUndefined();
     expect(settingsLine({ check: true, check_every_hours: 12, auto_install: true, window: "02:00" })).toBe(
       "checks every 12 h; installs on its own; window 02:00",
     );
@@ -202,7 +209,7 @@ describe("update_cmd", () => {
   test("only a cli of its own replaces itself and an older one hears about it", () => {
     expect(selfUpdateRefusal("/usr/local/lib/omegastar-zero/versions/0.2.4+aaaaaaaa/omzero")).toBeDefined();
     expect(selfUpdateRefusal("/home/me/.cache/omegastar-zero/bin/0.2.4/omzero")).toContain(
-      "npx omegastar-zero@latest",
+      "npx -y https://github.com/couplet-physical-ai/omegastar-zero/releases/latest/download/omegastar-zero.tgz",
     );
     expect(selfUpdateRefusal("/home/me/.local/bin/omzero")).toBeUndefined();
     const mine = "/home/me/.local/bin/omzero";
@@ -220,7 +227,7 @@ describe("update_cmd", () => {
     // the server's own omzero follows the server
     expect(olderHint(servers, "0.2.4", "0.2.5")).toBeUndefined();
     const npx = "/root/.cache/omegastar-zero/bin/0.2.4/omzero";
-    expect(olderHint(npx, "0.2.4", "0.2.5")?.endsWith("update it with `npx omegastar-zero@latest`")).toBe(true);
+    expect(olderHint(npx, "0.2.4", "0.2.5")?.endsWith("update it with `npx -y https://github.com/couplet-physical-ai/omegastar-zero/releases/latest/download/omegastar-zero.tgz`")).toBe(true);
   });
 
   test("the hint names the release base or both ways to update", () => {
@@ -230,7 +237,7 @@ describe("update_cmd", () => {
       delete process.env[update.release.BASE_ENV];
       expect(olderHint(mine, "v0.2.4", "0.2.5-rc.1+build")).toBe(
         "note: the server runs 0.2.5-rc.1 and this omzero is 0.2.4; update it with " +
-          "`omzero self-update` (or `npx omegastar-zero@latest`)",
+          "`omzero self-update` (or `npx -y https://github.com/couplet-physical-ai/omegastar-zero/releases/latest/download/omegastar-zero.tgz`)",
       );
       process.env[update.release.BASE_ENV] = "file:///srv/rel";
       expect(olderHint(mine, "0.2.4", "0.2.5")).toBe(
@@ -323,7 +330,7 @@ describe("replace", () => {
         .then(() => undefined)
         .catch((error: unknown) => error);
       expect(messageOf(failed)).toStartWith("the downloaded omzero does not run here (");
-      expect(messageOf(failed)).toContain("ENOEXEC");
+      expect(messageOf(failed)).toContain("exec format error");
       expect(fs.readFileSync(exe, "utf8")).toBe("old");
       expect(fs.existsSync(`${exe}.new`)).toBe(false);
     } finally {

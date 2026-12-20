@@ -29,15 +29,29 @@ function bytesOf(raw: Uint8Array): Uint8Array {
   return new Uint8Array(raw);
 }
 
+/** Bytes [`ownedBytes`] copies in one turn of the event loop, unless one value is larger. */
+const OWNED_STEP = 4 << 20;
+
 /**
  * Copies of postgres.js's raw values (see `bytesOf`). Large ones are copied a turn of the event loop later.
  * The driver joined their socket chunks in the turn that answered the query: the two copies do not add up.
+ * Many values (a row read in pieces) are copied [`OWNED_STEP`] bytes per turn.
  */
 export async function ownedBytes(views: readonly Uint8Array[]): Promise<Uint8Array[]> {
-  if (sizeOf(...views) > INLINE_BYTES) {
-    await nextTurn();
+  if (sizeOf(...views) <= INLINE_BYTES) {
+    return views.map(bytesOf);
   }
-  return views.map(bytesOf);
+  const out: Uint8Array[] = [];
+  let copied = OWNED_STEP;
+  for (const view of views) {
+    if (copied + view.byteLength > OWNED_STEP) {
+      await nextTurn();
+      copied = 0;
+    }
+    out.push(bytesOf(view));
+    copied += view.byteLength;
+  }
+  return out;
 }
 
 /** One column's text as core's pool options and postgres.js's defaults decode it. */

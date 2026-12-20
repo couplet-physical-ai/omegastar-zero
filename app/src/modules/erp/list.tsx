@@ -1,7 +1,7 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
 import type { ApiError } from "../../api/client";
-import { Button, Chip, EmptyState, SearchField, Skeleton } from "../../ui";
+import { Button, Chip, EmptyState, FromCode, SearchField, Skeleton } from "../../ui";
 import { type DocTypes, erpApi } from "./api";
 import { compareDecimals, formatDate, formatMoney, formatNumber, todayDate } from "./format";
 import { type ListKind, agentHint, listQuery } from "./kinds";
@@ -262,14 +262,7 @@ export function ListView({ kind, selected, version, onOpen, onCreate }: ListView
       <p className="erp-sr" role="status" aria-live="polite">
         {fresh && !page.loading ? `${page.items.length}${page.next ? "+" : ""} ${page.items.length === 1 ? kind.noun : plural}` : ""}
       </p>
-      <p className="erp-hint">
-        <span className="erp-hint__part">
-          CLI <code>{hint.cli}</code>
-        </span>
-        <span className="erp-hint__part">
-          MCP <code>{hint.mcp}</code>
-        </span>
-      </p>
+      <FromCode className="erp-hint" cli={hint.cli} mcp={hint.mcp} />
     </div>
   );
 }

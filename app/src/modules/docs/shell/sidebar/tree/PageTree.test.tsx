@@ -11,14 +11,14 @@ import { timed, WALL_SLACK, type Timed } from "../../../data/cpuClock";
 import { FakeDocsServer } from "../../../data/fake";
 import { cache, setDocsTransport } from "../../../data/store";
 import type { Level, SpaceTree, TreeNode } from "../../../data/types";
-import { loadEditor, loadStatic } from "../../editorApi";
+import { loadStatic, preloadEditor } from "../../editorApi";
 import { docsRef } from "../../nav";
 import { saveExpanded } from "./expanded";
 import { NewPageButton } from "./NewPageButton";
 import { PageTree } from "./PageTree";
 import { setDocsOwner } from "../../../host/docsHost";
 
-vi.mock("../../editorApi", () => ({ loadEditor: vi.fn(() => Promise.resolve({})), loadStatic: vi.fn(() => Promise.resolve({})), saveData: () => false }));
+vi.mock("../../editorApi", () => ({ loadEditor: vi.fn(() => Promise.resolve({})), loadStatic: vi.fn(() => Promise.resolve({})), preloadEditor: vi.fn(), saveData: () => false }));
 vi.mock("../../../host/shell", async (orig) => ({ ...(await orig<object>()), writeClipboard: vi.fn(async () => true) }));
 
 /** jsdom has no layout: rows sit at index × this (the tree's fallback row height) from the tree's top. */
@@ -527,12 +527,17 @@ describe("PageTree", () => {
     await new Promise((r) => setTimeout(r, 160));
     expect(s.calls.filter((c) => c === `GET /pages/${f.B.id}?visit=false`)).toHaveLength(1);
     expect(loadStatic).toHaveBeenCalled();
-    // The editor's entry: once per session (an earlier test may have been first), however many rows are warmed.
-    const once = vi.mocked(loadEditor).mock.calls.length;
-    expect(once).toBeLessThanOrEqual(1);
-    fireEvent.pointerEnter(row("Alpha").parentElement!);
-    await new Promise((r) => setTimeout(r, 160));
-    expect(vi.mocked(loadEditor).mock.calls.length).toBe(once);
+    // The editor's entry with its Tiptap chunk (each loads once; the loader keeps it).
+    expect(preloadEditor).toHaveBeenCalled();
+  });
+
+  it("a touch on a row warms its page at once, without the hover's wait", async () => {
+    const f = eng();
+    mount("ENG");
+    await screen.findByRole("tree");
+    fireEvent.pointerDown(row("Bravo"), { button: 0, pointerType: "touch", clientX: 40, clientY: 16 });
+    await waitFor(() => expect(s.calls).toContain(`GET /pages/${f.B.id}?visit=false`));
+    expect(s.calls).not.toContain(`GET /pages/${f.B.id}`);
   });
 });
 

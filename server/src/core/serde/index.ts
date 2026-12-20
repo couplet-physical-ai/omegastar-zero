@@ -331,8 +331,8 @@ function typeError(text: string, schema: z.ZodType, paths: boolean): SerdeError 
   return undefined;
 }
 
-/// `prefix` cut after the last complete member of its innermost open container, then closed (`complete`).
-/// A string or container value that ends right before the break is complete.
+/// `prefix` cut after the last complete member of its innermost open container, then closed (`complete`);
+/// a string or container value that ends right before the break is complete.
 /// `withKey` is the same plus the key that follows the cut in an object, read as `null`.
 /// `open` is the path of the open containers below the root.
 function closePrefix(prefix: string): { complete: string; withKey: string | undefined; open: (string | number)[] } | undefined {

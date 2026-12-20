@@ -1,0 +1,120 @@
+diff --git a/dist/xlsx/collab/index.cjs b/dist/xlsx/collab/index.cjs
+index b3008012319d9cd0b51b4bdb0c2bf26b4daa0e80..6983244824e775398da4dde38b6c7d08555c3da2 100644
+--- a/dist/xlsx/collab/index.cjs
++++ b/dist/xlsx/collab/index.cjs
+@@ -11066,8 +11066,13 @@ function applyMerges(sheet, merges) {
+     (a2, b) => a2.start.row - b.start.row || a2.start.col - b.start.col || a2.end.row - b.end.row || a2.end.col - b.end.col
+   );
+   const kept = [];
+-  for (const range of ranges)
+-    if (!kept.some((other) => rangesIntersect(other, range))) kept.push(range);
++  let open = [];
++  for (const range of ranges) {
++    open = open.filter((other) => other.end.row >= range.start.row);
++    if (open.some((other) => rangesIntersect(other, range))) continue;
++    kept.push(range);
++    open.push(range);
++  }
+   sheet.merges = kept;
+ }
+ var rowKey, spanKey, spanOf;
+@@ -90610,6 +90615,14 @@ function scopeOf(change) {
+     return { kind: "sheet", sheet: change.sheet, ranges: change.ranges };
+   return { kind: "sheet", sheet: change.sheet };
+ }
++// KEEP (omz): the sheet list and each sheet's keyed parts, and nothing of rows, columns, merges, settings or cells.
++// Applied over a workbook parsed from the bytes the room was seeded from, it changes nothing but the binding's keys.
++function knownDirty(shared) {
++  const dirty = emptyDirty();
++  dirty.list = true;
++  for (const key of shared.sheets.keys()) dirty.sheets.set(key, { full: false, rows: /* @__PURE__ */ new Set(), cols: false, merges: false, settings: false, cells: /* @__PURE__ */ new Set(), parts: void 0 });
++  return dirty;
++}
+ function bindWorkbookSession(host2, edit, options = {}) {
+   const { doc } = host2;
+   const shared = sharedWorkbook(doc);
+@@ -90642,8 +90655,9 @@ function bindWorkbookSession(host2, edit, options = {}) {
+     doc.transact(() => writeDeferredCalculation(shared, keys2, workbook), XLSX_SYNC_ORIGIN);
+     unsentCalculation = false;
+   };
+-  const apply = (all2, kind = "remote") => {
+-    const pending2 = all2 ? emptyDirty(true) : dirty;
++  // KEEP (omz): `known` applies only what teaches the binding the room's keys (knownDirty).
++  const apply = (all2, kind = "remote", known = false) => {
++    const pending2 = known ? knownDirty(shared) : all2 ? emptyDirty(true) : dirty;
+     dirty = emptyDirty();
+     const leftOut = [];
+     try {
+@@ -90672,7 +90686,9 @@ function bindWorkbookSession(host2, edit, options = {}) {
+       if (waiting) return;
+       write2({ kind: "all" }, XLSX_SYNC_ORIGIN);
+     } else if (settled && unsent && host2.canWrite()) write2({ kind: "all" }, XLSX_SYNC_ORIGIN);
+-    else if (!settled) apply(true);
++    // KEEP (omz): the host may say its room holds only the seed of the bytes this workbook was parsed from.
++    // The catch-up then skips comparing every cell, row and merge with what the parse already holds.
++    else if (!settled) apply(true, "remote", host2.holdsOnlySeed?.() === true);
+     settled = true;
+     waiting = false;
+     unsent = false;
+diff --git a/dist/xlsx/collab/index.mjs b/dist/xlsx/collab/index.mjs
+index 9bf93b17df9dcf4854e99f017a01d9e2475b3bb6..a04ca025a0736e3ff771b72cfef47f9edcdeab2c 100644
+--- a/dist/xlsx/collab/index.mjs
++++ b/dist/xlsx/collab/index.mjs
+@@ -100,6 +100,14 @@ function scopeOf(change) {
+     return { kind: "sheet", sheet: change.sheet, ranges: change.ranges };
+   return { kind: "sheet", sheet: change.sheet };
+ }
++// KEEP (omz): the sheet list and each sheet's keyed parts, and nothing of rows, columns, merges, settings or cells.
++// Applied over a workbook parsed from the bytes the room was seeded from, it changes nothing but the binding's keys.
++function knownDirty(shared) {
++  const dirty = emptyDirty();
++  dirty.list = true;
++  for (const key of shared.sheets.keys()) dirty.sheets.set(key, { full: false, rows: /* @__PURE__ */ new Set(), cols: false, merges: false, settings: false, cells: /* @__PURE__ */ new Set(), parts: void 0 });
++  return dirty;
++}
+ function bindWorkbookSession(host, edit, options = {}) {
+   const { doc } = host;
+   const shared = sharedWorkbook(doc);
+@@ -132,8 +140,9 @@ function bindWorkbookSession(host, edit, options = {}) {
+     doc.transact(() => writeDeferredCalculation(shared, keys, workbook), XLSX_SYNC_ORIGIN);
+     unsentCalculation = false;
+   };
+-  const apply = (all, kind = "remote") => {
+-    const pending = all ? emptyDirty(true) : dirty;
++  // KEEP (omz): `known` applies only what teaches the binding the room's keys (knownDirty).
++  const apply = (all, kind = "remote", known = false) => {
++    const pending = known ? knownDirty(shared) : all ? emptyDirty(true) : dirty;
+     dirty = emptyDirty();
+     const leftOut = [];
+     try {
+@@ -162,7 +171,9 @@ function bindWorkbookSession(host, edit, options = {}) {
+       if (waiting) return;
+       write({ kind: "all" }, XLSX_SYNC_ORIGIN);
+     } else if (settled && unsent && host.canWrite()) write({ kind: "all" }, XLSX_SYNC_ORIGIN);
+-    else if (!settled) apply(true);
++    // KEEP (omz): the host may say its room holds only the seed of the bytes this workbook was parsed from.
++    // The catch-up then skips comparing every cell, row and merge with what the parse already holds.
++    else if (!settled) apply(true, "remote", host.holdsOnlySeed?.() === true);
+     settled = true;
+     waiting = false;
+     unsent = false;
+diff --git a/dist/xlsx/loader-chunks/chunk-JKTQ4FZV.mjs b/dist/xlsx/loader-chunks/chunk-JKTQ4FZV.mjs
+index ec50e9d71ea4b1078d6f2f7553822f8e23688bda..0983f25d9a07502f7e774c56c3692294ceb18727 100644
+--- a/dist/xlsx/loader-chunks/chunk-JKTQ4FZV.mjs
++++ b/dist/xlsx/loader-chunks/chunk-JKTQ4FZV.mjs
+@@ -458,8 +458,13 @@ function applyMerges(sheet, merges) {
+     (a, b) => a.start.row - b.start.row || a.start.col - b.start.col || a.end.row - b.end.row || a.end.col - b.end.col
+   );
+   const kept = [];
+-  for (const range of ranges)
+-    if (!kept.some((other) => rangesIntersect(other, range))) kept.push(range);
++  let open = [];
++  for (const range of ranges) {
++    open = open.filter((other) => other.end.row >= range.start.row);
++    if (open.some((other) => rangesIntersect(other, range))) continue;
++    kept.push(range);
++    open.push(range);
++  }
+   sheet.merges = kept;
+ }
+ 

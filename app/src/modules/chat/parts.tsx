@@ -1,9 +1,14 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import {
+  type KeyboardEvent as ReactKeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+  type TouchEvent as ReactTouchEvent, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 
 import { useAuthedSrc } from "../../api/useAuthedSrc";
 import { useMedia } from "../../shell/useMedia";
-import { Avatar as KitAvatar, Dialog } from "../../ui";
+import { Avatar as KitAvatar, Dialog, Sheet } from "../../ui";
 
 import { emojiChar } from "./emoji";
 import type { PresenceState } from "./reducer";
@@ -104,6 +109,109 @@ export function usePhone(): boolean {
   return useMedia(PHONE);
 }
 
+/**
+ * A touch screen's on-screen keyboard has no Shift+Enter, so there Return adds a line and the Send button sends
+ * (Ctrl or Cmd+Enter also sends, for an attached keyboard).
+ */
+export function useReturnAddsLine(): boolean {
+  return useMedia("(hover: none) and (pointer: coarse)");
+}
+
+/** Whether this Enter key press sends the message (or saves the edit). */
+export function enterSends(event: ReactKeyboardEvent, returnAddsLine: boolean): boolean {
+  if (event.key !== "Enter" || event.nativeEvent.isComposing) return false;
+  return returnAddsLine ? event.metaKey || event.ctrlKey : !event.shiftKey;
+}
+
+export interface SheetAction {
+  label: string;
+  icon: string;
+  onSelect(): void;
+  danger?: boolean;
+}
+
+/** A phone's actions in a bottom sheet (the kit's Sheet): one 44 px row per action. Picking one closes the sheet first. */
+export function ActionSheet({ title, actions, onClose, children }: { title: string; actions: SheetAction[]; onClose(): void; children?: ReactNode }) {
+  return (
+    <Sheet open title={title} onClose={onClose}>
+      {children}
+      <div className="chat-sheet-actions">
+        {actions.map((action) => (
+          <button
+            key={action.label}
+            type="button"
+            className={`chat-sheet-action${action.danger ? " danger" : ""}`}
+            onClick={() => {
+              onClose();
+              action.onSelect();
+            }}
+          >
+            <Icon name={action.icon} />
+            {action.label}
+          </button>
+        ))}
+      </div>
+    </Sheet>
+  );
+}
+
+const HOLD_MS = 450;
+const HOLD_SLOP = 10;
+
+/**
+ * Touch and hold on a touch screen calls `onHold` (a message's actions). Moving the finger or scrolling cancels it,
+ * and the tap that ends a hold does not also click what is under the finger. Mouse and pen never start a hold.
+ */
+export function useLongPress(onHold: () => void) {
+  const timer = useRef<number | undefined>(undefined);
+  const start = useRef<{ x: number; y: number } | null>(null);
+  const held = useRef(false);
+  const latest = useRef(onHold);
+  useEffect(() => {
+    latest.current = onHold;
+  });
+  const cancel = () => {
+    window.clearTimeout(timer.current);
+    timer.current = undefined;
+    start.current = null;
+  };
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  return {
+    onPointerDown(event: ReactPointerEvent<HTMLElement>) {
+      if (event.pointerType !== "touch") return;
+      cancel();
+      held.current = false;
+      start.current = { x: event.clientX, y: event.clientY };
+      timer.current = window.setTimeout(() => {
+        timer.current = undefined;
+        start.current = null;
+        held.current = true;
+        latest.current();
+      }, HOLD_MS);
+    },
+    onPointerMove(event: ReactPointerEvent<HTMLElement>) {
+      const from = start.current;
+      if (from && Math.hypot(event.clientX - from.x, event.clientY - from.y) > HOLD_SLOP) cancel();
+    },
+    onPointerUp: cancel,
+    onPointerCancel: cancel,
+    onTouchEnd(event: ReactTouchEvent<HTMLElement>) {
+      // The finger lifts over the sheet that just opened: no click, so it does not land on the sheet's backdrop.
+      if (held.current) event.preventDefault();
+    },
+    onClickCapture(event: ReactMouseEvent<HTMLElement>) {
+      if (!held.current) return;
+      held.current = false;
+      event.preventDefault();
+      event.stopPropagation();
+    },
+    onContextMenu(event: ReactMouseEvent<HTMLElement>) {
+      // Android raises the context menu on a long touch: the hold shows the actions instead.
+      if (timer.current !== undefined || held.current) event.preventDefault();
+    },
+  };
+}
+
 export function Modal({
   title,
   onClose,
@@ -151,6 +259,8 @@ const PATHS: Record<string, string> = {
   archive: "M2 3h12v3H2zM3 6v7.5h10V6M6.5 9h3",
   users: "M6 7a2.5 2.5 0 100-5 2.5 2.5 0 000 5zM1.5 13.5c0-2.5 2-4 4.5-4s4.5 1.5 4.5 4M11 2.5a2.5 2.5 0 010 4.5M12.5 9.7c1.3.6 2 1.9 2 3.8",
   arrowDown: "M8 3v10M4 9l4 4 4-4",
+  copy: "M5.5 5.5V3h7.5v7.5h-2.5M3 5.5h7.5V13H3z",
+  format: "M4 12L8 3l4 9M5.6 8.5h4.8M3 14.5h10",
   camera: "M2 5h3l1.5-2h3L11 5h3v8H2zM8 11.5a2.5 2.5 0 100-5 2.5 2.5 0 000 5z",
 };
 

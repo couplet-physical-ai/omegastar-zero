@@ -10,6 +10,9 @@ import {
   fragmentBytes,
   GOLDEN_FRAGMENTS,
   goldenFragment,
+  MODULES_ADDED_SINCE_V025,
+  releaseSpecs,
+  withoutAdditions,
 } from "./openapi-testing.ts";
 import { adaptGenerated, MODULE_LICENSE, moduleOpenApi, named, OpenApiRegistry } from "./openapi-zod.ts";
 import {
@@ -482,13 +485,15 @@ describe("the built-in modules' fragments", () => {
   test("every module serves its golden fragment and they merge into the served document", async () => {
     if (!complete) return;
     const { all } = (await import("../server/modules.ts")) as { all: () => ModuleSpec[] };
-    const specs = all();
+    // Modules new since v0.2.5 have no golden; their whole document is a named addition, checked in their own tests.
+    // A module added in a checkout is not part of the release and is left out.
+    const specs = releaseSpecs(all()).filter((spec) => !MODULES_ADDED_SINCE_V025.includes(spec.id));
     const index = JSON.parse(readFileSync(new URL("index.json", GOLDEN_FRAGMENTS), "utf8")) as { id: string }[];
     expect(specs.map((spec) => spec.id)).toEqual(index.map((module) => module.id));
     const merged = newOpenApi("Omegastar Zero", "<version>");
     for (const spec of specs) {
       expectOpenApiMatchesGolden(spec);
-      mergeOpenApi(merged, spec.openapi());
+      mergeOpenApi(merged, withoutAdditions(spec.openapi(), spec.id));
     }
     expect(serializeOpenApi(merged)).toBe(compactJson(readFileSync(new URL("all-static.json", GOLDEN_FRAGMENTS), "utf8")));
   });

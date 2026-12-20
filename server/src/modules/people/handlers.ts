@@ -145,7 +145,7 @@ export function listPeople(state: AppState) {
     };
     const page = await store.list(state.db().sql, pageQuery(params), filters);
     const items = [...page.items];
-    await complete(state, items);
+    await complete(state, items, "keep");
     return c.json(serializePersonPage({ items, next_cursor: page.next_cursor ?? null }));
   };
 }
@@ -232,11 +232,18 @@ async function syncPersonTeamIds(state: AppState, person: Person): Promise<void>
 }
 
 /// Fills what a profile row lacks: teams from Keycloak, secondary emails and the waiting invite.
-async function complete(state: AppState, people: Person[]): Promise<void> {
-  await groups.syncTeamIds(state, people);
+/// The three run at once; a failure is the first one in this order, as when they ran one after another.
+/// Lists pass `keep`, so one person whose identity user is gone does not fail the whole answer.
+async function complete(state: AppState, people: Person[], missing: groups.MissingUser = "fail"): Promise<void> {
   const pool = state.db().sql;
-  await emails.fill(pool, people);
-  await invites.fill(pool, people);
+  const fills = await Promise.allSettled([
+    groups.syncTeamIds(state, people, missing),
+    emails.fill(pool, people),
+    invites.fill(pool, people),
+  ]);
+  for (const fill of fills) {
+    if (fill.status === "rejected") throw fill.reason;
+  }
 }
 
 export function authorizePersonUpdate(actor: Actor, id: string, update: UpdatePerson): void {
@@ -273,6 +280,7 @@ async function updateKeycloakName(state: AppState, id: string, name: string): Pr
   const [firstName, lastName] = splitName(name);
   const kc = await Keycloak.new(state);
   await kc.updateUser(id, { email: undefined, firstName, lastName, attributes: undefined });
+  forgetUser(id);
 }
 
 async function commitPersonUpdate(state: AppState, actor: Actor, id: string, update: UpdatePerson): Promise<void> {
@@ -301,7 +309,16 @@ export function removePerson(state: AppState) {
     const raw = pathParam(c, "id");
     actor.require("people:admin");
     const id = await resolvePerson(state, raw);
-    await deletePerson(state, actor, id);
+    const asked = c.req.query("receiver")?.trim();
+    let receiver: string | undefined;
+    if (asked !== undefined && asked !== "") {
+      try {
+        receiver = await resolvePerson(state, asked);
+      } catch {
+        throw OmzError.field("drive_receiver_invalid", "receiver", "No person has this id or email.");
+      }
+    }
+    await deletePerson(state, actor, id, receiver);
     return c.body(null, 204);
   };
 }
@@ -395,7 +412,7 @@ export function directReports(state: AppState) {
     actor.require("people:read");
     await store.findPerson(state.db().sql, id);
     const people = await store.reports(state.db().sql, id);
-    await complete(state, people);
+    await complete(state, people, "keep");
     return c.json(serializePersonPage({ items: people, next_cursor: null }));
   };
 }
@@ -405,7 +422,7 @@ export function orgChart(state: AppState) {
   return async (c: Ctx): Promise<Response> => {
     actorOf(c).require("people:read");
     const people = await store.all(state.db().sql);
-    await complete(state, people);
+    await complete(state, people, "keep");
     return c.json(serializeOrgChart({ items: buildOrgChart(people), next_cursor: null }));
   };
 }
@@ -549,7 +566,7 @@ export function teamMembers(state: AppState) {
     const teamId = pathUuid(c, "team_id");
     actor.require("people:read");
     const members = await groups.teamMembers(state, teamId);
-    await complete(state, members);
+    await complete(state, members, "keep");
     return c.json(serializeTeamMembers({ team_id: teamId, items: members, next_cursor: null }));
   };
 }

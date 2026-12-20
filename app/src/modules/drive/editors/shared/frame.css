@@ -1,0 +1,358 @@
+/* A file open in its editor: the whole content area, one slim bar on top, the editor below scrolling on its own.
+   Neutral hairlines; state is a word in its colour. */
+
+/* The editor takes the page: no Drive header or section nav above it, no page padding around it. */
+.content:has(.dfr) {
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+}
+.drive-page:has(> .dfr) {
+  flex: 1;
+  gap: 0;
+  min-height: 0;
+}
+.drive-page:has(> .dfr) > .ui-page-header,
+.drive-page:has(> .dfr) > .drive-top {
+  display: none;
+}
+/* Uploads (a new file, a kept copy) float over the editor instead of taking a row of it. */
+.drive-page:has(> .dfr) {
+  position: relative;
+}
+.drive-page:has(> .dfr) > .drive-uploads {
+  position: absolute;
+  right: var(--s-3);
+  bottom: var(--s-3);
+  margin: 0;
+}
+
+.dfr {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  background: var(--surface);
+}
+
+.dfr-bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-1) var(--s-2);
+  min-height: 44px;
+  padding: var(--s-1) var(--s-3);
+  border-bottom: var(--hair) solid var(--hairline);
+  background: var(--surface);
+}
+
+.dfr-bar__file {
+  display: flex;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+  max-width: 40%;
+}
+.dfr-bar__file > .ui-icon,
+.dfr-bar__file > svg {
+  flex: none;
+  color: var(--muted);
+}
+
+.dfr-name {
+  min-width: 0;
+  margin: 0;
+  overflow: hidden;
+  color: var(--text);
+  font-size: var(--fs-md, 14px);
+  font-weight: var(--fw-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.dfr-status {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+  white-space: nowrap;
+}
+.dfr-status--warn {
+  color: var(--warn);
+}
+
+.dfr-bar__people {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--s-1);
+  margin-left: auto;
+}
+
+.dfr-bar__gap {
+  flex: 1;
+}
+
+/* The editor's own tools: one row that never scrolls; what does not fit goes under More. */
+/* Nothing here clips: the choice lists and More open below the bar. Tools are fitted by measuring (Toolbar.tsx). */
+.dfr-tools {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
+}
+.dfr-tools__row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+/* The measuring copy: off the screen, at its own width, never scrolled to. */
+.dfr-tools__ruler {
+  position: fixed;
+  top: 0;
+  left: -10000px;
+  display: flex;
+  gap: 2px;
+  width: max-content;
+  visibility: hidden;
+  pointer-events: none;
+  white-space: nowrap;
+}
+.dfr-tools__ruler > * {
+  flex: none;
+}
+.dfr-tools__sep {
+  flex: none;
+  width: var(--hair);
+  height: 18px;
+  margin: 0 var(--s-1);
+  background: var(--hairline-strong);
+}
+
+.dfr-tool {
+  flex: none;
+}
+.dfr-tool--menu {
+  gap: 2px;
+  padding: 0 var(--s-2);
+}
+.dfr-tool__text {
+  max-width: 20ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dfr-tool--on,
+.dfr-tool[aria-pressed="true"] {
+  background: var(--active);
+  color: var(--text);
+}
+
+/* Who is here: small faces, each with a dot in their caret colour. */
+.dfr-faces {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  margin-right: var(--s-1);
+}
+.dfr-face {
+  position: relative;
+  display: inline-flex;
+}
+.dfr-face__dot {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px var(--surface);
+}
+.dfr-face__agent {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--surface-3);
+  color: var(--text-2);
+}
+.dfr-faces__more {
+  margin-left: 2px;
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+/* One plain line under the bar (a kept copy). */
+.dfr-notice {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-2);
+  margin: 0;
+  padding: var(--s-1) var(--s-3);
+  border-bottom: var(--hair) solid var(--hairline);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.dfr-main {
+  display: flex;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+}
+
+.dfr-editor {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+.dfr-editor > * {
+  flex: 1;
+  min-height: 0;
+}
+
+.dfr-message {
+  display: flex;
+  flex: none !important;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s-3);
+  padding: var(--s-6) var(--s-4);
+}
+
+.dfr-side {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  gap: var(--s-3);
+  width: 340px;
+  min-height: 0;
+  padding: var(--s-3);
+  overflow-y: auto;
+  border-left: var(--hair) solid var(--hairline);
+}
+.dfr-side__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.dfr-side__head h3 {
+  margin: 0;
+  font-size: var(--fs-md, 14px);
+  font-weight: var(--fw-medium);
+}
+
+/* Phones: the file and its people on one row, the tools on the next. */
+.dfr--compact .dfr-bar {
+  padding: var(--s-1) var(--s-2);
+}
+.dfr--compact .dfr-bar__file {
+  flex: 1 1 0;
+  max-width: none;
+}
+.dfr--compact .dfr-bar__gap {
+  display: none;
+}
+.dfr--compact .dfr-tools {
+  flex: 1 0 100%;
+  order: 3;
+}
+
+/* Comments with the number of open threads in the document beside the icon. */
+.dfr-comments {
+  display: inline-flex;
+  align-items: center;
+}
+
+.dfr-comments__count {
+  min-width: 1ch;
+  margin-left: -2px;
+  color: var(--muted);
+  font-size: var(--fs-xs, 12px);
+  font-variant-numeric: tabular-nums;
+}
+
+/* The first view while the editor opens: the file's picture, or its name over a plain page. */
+.dfr-first {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+  padding: var(--s-4);
+  min-width: 0;
+}
+.dfr-first__status {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+/* Why the file is not opening: read in full, so in the text's own colour, and wrapping on a phone. */
+.dfr-first__status--stalled {
+  align-items: baseline;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+.dfr-first__page {
+  width: 100%;
+  max-width: 820px;
+  margin: 0 auto;
+}
+.dfr-first__blank {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
+}
+.dfr-first__head {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  min-width: 0;
+}
+.dfr-first__name {
+  margin: 0;
+  overflow: hidden;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* An editor that opens early: it parses the file under the first view, which leaves once the room has synced. */
+.dfr-early {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.dfr-early__editor {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+.dfr-early__editor > * {
+  flex: 1;
+  min-height: 0;
+}
+.dfr-early--waiting > .dfr-early__editor {
+  visibility: hidden;
+}
+.dfr-early > .dfr-first {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  background: var(--surface);
+}

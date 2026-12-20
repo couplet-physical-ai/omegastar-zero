@@ -1,0 +1,17 @@
+// The client rules of the __NAME__ forms. They mirror `checkedTitle` in `server/src/modules/__ID__/model.ts`.
+// The server stays the source of truth, and its `error.fields` answer shows on the same field.
+// `index.test.tsx` fails when `MAX_TITLE` here and in `model.ts` drift apart.
+import type { FormRules } from "../../ui";
+
+/** The longest title, in characters, as `MAX_TITLE` in the server's `model.ts`. */
+export const MAX_TITLE = 200;
+
+/** What the add and edit forms hold. */
+export interface ItemValues {
+  title: string;
+}
+
+/** A title is required, and only spaces count as none. The page trims it before it sends it. */
+export const itemRules: FormRules<ItemValues> = {
+  title: { label: "Title", required: true, maxLength: MAX_TITLE },
+};

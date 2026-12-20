@@ -1,6 +1,6 @@
-# The extra test certificates of http.test.ts (test use only): a root of their own, and two leaves it signed for
-# localhost and 127.0.0.1, one long expired and one for another name. Regenerate with `bash mk.sh` in an empty
-# directory and copy root.pem, expired.pem and wronghost.pem (certificate, then key) here.
+# The extra test certificates of http.test.ts (test use only): a root of their own and two leaves it signed
+# for localhost and 127.0.0.1. One leaf is long expired, and one is for another name. Regenerate with `bash mk.sh`
+# in an empty directory and copy root.pem, expired.pem and wronghost.pem (certificate, then key) here.
 set -e
 key() { openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$1.key" 2>/dev/null; }
 key root

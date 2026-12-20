@@ -113,3 +113,12 @@
 .os-swatch:hover { background: var(--hover); }
 .os-swatch[aria-checked="true"] { background: var(--press); }
 .os-swatch:focus-visible { box-shadow: var(--doc-focus); }
+
+/* Phones: every menu row, popover button and field in the editor's chrome is a 44px target. */
+@media (max-width: 640px) {
+  .os-pop { max-width: calc(100vw - 16px); }
+  .os-menu { min-width: min(260px, calc(100vw - 32px)); }
+  .os-menu-item { min-height: 44px; }
+  .os-pop .os-ib { min-width: 44px; height: 44px; }
+  input.os-field { height: 44px; }
+}

@@ -1,19 +1,19 @@
 // The page's body: the cached content painted at once (DocStatic), then the live editor on the page's Y.Doc (local
 // copy + room, loaded after the paint: liveLayer.ts) taking over once the doc holds the page.
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { docsTransport, cache, docs } from "../../data/store";
-import { asConnectError } from "../../host/connect";
-import type { LiveDoc } from "../../data/liveDoc";
-import { paths } from "../../data/client";
+import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { KeptText, LiveDoc } from "../../data/liveDoc";
 import type { LiveState } from "../../data/live";
 import { atLeast, type Page } from "../../data/types";
 import { liveLayer, loadLiveLayer, type LiveLayer } from "./liveLayer";
 import { onDocLinkClick } from "./linkRoute";
 import { shareServer } from "../../host/shell";
-import { loadEditor, loadStatic, preloadEditor, saveData, type AnchorsResolved, type DocEditorApi, type DocServices, type DocUser, type EditorModule, type InlineThread, type OutlineItem, type SchemaMismatchInfo, type SelectionInfo, type StaticModule, type CommentSelection } from "../../shell/editorApi";
+import { loadEditor, loadStatic, preloadEditor, saveData, type AnchorsResolved, type DocEditorApi, type DocEditorProps, type DocServices, type DocUser, type EditorModule, type InlineThread, type OutlineItem, type SchemaMismatchInfo, type SelectionInfo, type StaticModule, type StaticPaint, type CommentSelection } from "../../shell/editorApi";
+import { Skeleton } from "../../shell/ui";
 import { REPLACED } from "../../data/liveCodes";
 import { useDocsPerson } from "../../data/person";
+import { ANONYMOUS, bodyHolds, bodyReady, liveOptions, markOnce, whenShown } from "./open";
+import { clickAt, keptClick, placeCaret, type QueuedClick } from "./caretQueue";
 
 export interface BodyProps {
   page: Page;
@@ -67,27 +67,6 @@ function useEditorModules(wantEditor: boolean, onFailed?: () => void): { editor:
   return { editor, still };
 }
 
-export const ANONYMOUS = "anonymous";
-
-/** 4409: the level is read again (the page refetches for everyone watching it); "read-only now"? */
-async function rereadLevel(pageId: string): Promise<boolean> {
-  const p = await docs().pageAs(pageId, "none");
-  cache.invalidate(paths.page(pageId));
-  return !atLeast(p.my_level, "edit");
-}
-
-const REFUSED: Record<number, number> = { 401: 4401, 403: 4403, 404: 4404 };
-
-/** A socket that never opened: the page's meta says whether that was a refusal (401/403/404) or the network. */
-async function refusalOf(pageId: string): Promise<number | null> {
-  try {
-    await docs().pageAs(pageId, "none");
-    return null;
-  } catch (e) {
-    return REFUSED[asConnectError(e).status] ?? null;
-  }
-}
-
 let online = false;
 function listenOnline(layer: LiveLayer) {
   if (online || typeof window === "undefined") return;
@@ -116,23 +95,26 @@ function useLiveDoc(layer: LiveLayer | null, page: Page, user: DocUser, visible:
   useEffect(() => {
     if (!layer) return;
     listenOnline(layer);
-    const l = layer.acquireLiveDoc(page.id, {
-      connect: docsTransport().socket,
-      readOnly,
-      owner: user.id,
-      onLevelChanged: () => rereadLevel(page.id),
-      probe: () => refusalOf(page.id),
-      noLocal: user.id === ANONYMOUS,
-      // oxlint-disable-next-line react/exhaustive-effect-dependencies -- dependencies chosen on purpose, as in the Folio source
-      epoch: page.doc_epoch ?? null,
-    });
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- dependencies chosen on purpose, as in the Folio source
+    const l = layer.acquireLiveDoc(page.id, liveOptions(page, user.id));
+    // The open may hold this doc already (open.ts): it lets go once this body holds it.
+    const shown = bodyHolds(page.id);
     // oxlint-disable-next-line react/set-state-in-effect -- resets local state when its input changes, as in the Folio source
     setLive(l);
-    setState(l.provider.current);
-    const off = l.onChange((s) => (s.gone === REPLACED ? setGeneration((g) => g + 1) : setState({ ...s })));
+    // The page renders only for what it reads: a keystroke's Saving and Saved change nothing here.
+    let given: PageView | null = null;
+    const give = (s: LiveState) => {
+      const next = pageView(l, s);
+      if (given && samePageView(given, next)) return;
+      given = next;
+      setState({ ...s });
+    };
+    give(l.provider.current);
+    const off = l.onChange((s) => (s.gone === REPLACED ? setGeneration((g) => g + 1) : give(s)));
     return () => {
       off();
       l.release();
+      shown();
       setLive(null);
     };
   }, [layer, page.id, user.id, generation]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -154,8 +136,6 @@ function useLiveDoc(layer: LiveLayer | null, page: Page, user: DocUser, visible:
 export function DocBody(props: BodyProps) {
   const { page, user, services, visible, comments, activeThread, readOnlyNotice, toolbarSlot, onReady, onOutline, onSelection, onCommentClick, onCommentSelection } = props;
   const { onSchemaMismatch, onSchemaRecovered, onLive, onEditorFailed, onAnchorsResolved, onUploadsPending } = props;
-  // The editor's multiplayer props (its collab series): a spread, so an editor without them ignores them.
-  const collab = { onFollowChange: props.onFollowChange };
   // View-level readers never load the editor: the static renderer follows the live doc instead.
   const viewer = !atLeast(page.my_level, "comment");
   const { editor, still } = useEditorModules(!viewer, onEditorFailed);
@@ -166,20 +146,32 @@ export function DocBody(props: BodyProps) {
   // oxlint-disable-next-line react/refs -- a latest-value ref read or written during render on purpose, as in the Folio source
   report.current = onLive;
   useEffect(() => report.current?.(live, state), [live, state]);
-  // oxlint-disable-next-line react/memo-dependencies -- dependencies chosen on purpose, as in the Folio source
-  const initial = useMemo(() => page.content, [page.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { initial, stale } = useInitial(page, synced);
   const person = useDocsPerson();
   useOpenTimings(page.id, readOnly);
   useDocLinkClicks(visible, services.openLink);
-  const ready = useRef<BodyProps["onReady"]>(undefined);
-  // oxlint-disable-next-line react/refs -- a latest-value ref read or written during render on purpose, as in the Folio source
-  ready.current = (api) => {
-    mark(`docs:live:${page.id}`);
-    if (!readOnly && !readOnlyNotice) mark(`docs:editable:${page.id}`);
-    onReady?.(api);
+  const ready = useBodyReady(page.id, onReady, atLeast(page.my_level, "edit") && !readOnlyNotice, readOnly || !!readOnlyNotice);
+  const onEditorReady = useCallback((api: DocEditorApi) => ready(api, true), [ready]);
+  // The page's callbacks as functions that keep their identity: the editor's slot renders only when its data changes.
+  const on = {
+    onOutline: useStable(onOutline),
+    onSelection: useStable(onSelection),
+    onCommentClick: useStable(onCommentClick),
+    onCommentSelection: useStable(onCommentSelection),
+    onSchemaMismatch: useStable(onSchemaMismatch),
+    onSchemaRecovered: useStable(onSchemaRecovered),
+    onAnchorsResolved: useStable(onAnchorsResolved),
+    onUploadsPending: useStable(onUploadsPending),
+    // The editor's multiplayer props (its collab series): an editor without them ignores them.
+    onFollowChange: useStable(props.onFollowChange),
   };
+  // Commenters and up: one static copy at one place, from the first paint until the editor beside it is on screen.
+  const editorKey = editor && live && !viewer && known ? `${page.id}:${user.id}:${live.doc.guid}` : null;
+  const { paint, tell } = useStaticPaint(editorKey, initial);
   // The editor's own per-person state (its recover notices, keyed by user.id) waits for the person (GET /docs/me).
-  if ((viewer || !known) && still && live && layer) {
+  // A page read from disk without its body (a large page) shows the loading look until its body or its doc is in.
+  const bodyless = initial === undefined && !synced;
+  if ((viewer || !known) && still && live && layer && !bodyless) {
     const LiveStatic = layer.LiveStatic;
     return (
       <LiveStatic
@@ -191,7 +183,7 @@ export function DocBody(props: BodyProps) {
         base={{ width: page.width, services, pageId: page.id, person }}
         comments={comments}
         activeThread={activeThread}
-        onReady={(api) => ready.current?.(api)}
+        onReady={(api) => ready(api, false)}
         onOutline={onOutline}
         onHighlightClick={onCommentClick}
         onAnchorsResolved={onAnchorsResolved}
@@ -200,43 +192,111 @@ export function DocBody(props: BodyProps) {
       />
     );
   }
-  if (editor && live && !viewer && known) {
-    const Editor = editor.DocEditor;
-    return (
-      <Editor
-        key={`${page.id}:${user.id}:${live.doc.guid}`}
-        ydoc={live.doc}
-        awareness={live.provider.awareness}
-        readOnly={readOnly || !!readOnlyNotice}
-        user={user}
-        width={page.width}
-        initial={initial}
-        services={services}
-        visible={visible}
-        synced={synced}
-        pageId={page.id}
-        comments={comments}
-        activeThread={activeThread ?? null}
-        toolbarSlot={toolbarSlot}
-        onReady={(api) => ready.current?.(api)}
-        onOutline={onOutline}
-        onSelection={onSelection}
-        onCommentClick={onCommentClick}
-        onCommentSelection={onCommentSelection}
-        onSchemaMismatch={onSchemaMismatch}
-        onSchemaRecovered={onSchemaRecovered}
-        onAnchorsResolved={onAnchorsResolved}
-        onUploadsPending={onUploadsPending}
-        {...collab}
-      />
-    );
+  const Static = still?.DocStatic;
+  if (viewer || !known) {
+    if (bodyless) return <Skeleton rows={6} className="dx-page-loading" />;
+    return Static ? <Static doc={initial} width={page.width} services={services} pageId={page.id} person={person} /> : <StaticFirstPaint doc={initial} width={page.width} />;
   }
-  if (still) {
-    const Static = still.DocStatic;
-    return <Static doc={initial} width={page.width} services={services} pageId={page.id} person={person} />;
-  }
-  return <StaticFirstPaint doc={initial} width={page.width} />;
+  return (
+    <>
+      {!Static && !bodyless && <StaticFirstPaint doc={initial} width={page.width} />}
+      <div className="os-doc-host">
+        {paint && (paint.doc === undefined ? <Skeleton rows={6} className="dx-page-loading" /> : Static && <Static {...paint} width={page.width} services={services} pageId={page.id} person={person} />)}
+        {editorKey && (
+          <EditorSlot
+            Editor={editor!.DocEditor}
+            key={editorKey}
+            ydoc={live!.doc}
+            awareness={live!.provider.awareness}
+            readOnly={readOnly || !!readOnlyNotice}
+            user={user}
+            width={page.width}
+            initial={initial}
+            initialStale={stale}
+            services={services}
+            visible={visible}
+            synced={synced}
+            pageId={page.id}
+            comments={comments}
+            activeThread={activeThread ?? null}
+            toolbarSlot={toolbarSlot}
+            onReady={onEditorReady}
+            onStatic={tell}
+            {...on}
+          />
+        )}
+      </div>
+    </>
+  );
 }
+
+/** The page JSON the static copy starts from.
+ *  It follows each newer read of the page until the doc holds the page, so a fresh read replaces a disk copy.
+ *  `stale`: a read after that carries a newer content_rev. */
+function useInitial(page: Page, synced: boolean): { initial: unknown; stale: boolean } {
+  const now = { id: page.id, rev: page.content_rev, content: page.content };
+  const [kept, setKept] = useState(now);
+  const moved = kept.id !== now.id || kept.rev !== now.rev || (kept.content === undefined && now.content !== undefined);
+  // Render-time update of this component's own state (React's pattern for state that follows a prop).
+  if (moved && !synced) setKept(now);
+  const shown = moved && !synced ? now : kept;
+  return { initial: shown.content, stale: synced && page.content_rev > shown.rev };
+}
+
+/** What the body's static copy paints: the page JSON, until the editor says otherwise (DocEditor onStatic).
+ *  Then what that editor says, and nothing once it is on screen. `tell` is how the editor says it. */
+function useStaticPaint(editorKey: string | null, initial: unknown): { paint: StaticPaint | null; tell?: (p: StaticPaint | null) => void } {
+  const [told, setTold] = useState<{ from: string; paint: StaticPaint | null } | null>(null);
+  const first = useRef(initial);
+  // oxlint-disable-next-line react/refs -- a latest-value ref written during render on purpose, read in the callback
+  first.current = initial;
+  const tell = useMemo(
+    () =>
+      editorKey
+        ? (paint: StaticPaint | null) =>
+            setTold((prev) => {
+              // The paint on screen: an equal one changes nothing, and nothing renders.
+              const now = prev?.from === editorKey ? prev.paint : { doc: first.current };
+              return samePaint(now, paint) ? prev : { from: editorKey, paint };
+            })
+        : undefined,
+    [editorKey],
+  );
+  return { paint: told && told.from === editorKey ? told.paint : { doc: initial }, tell };
+}
+
+const PAINT_KEYS = ["doc", "highlights", "threads", "activeThread", "onHighlightClick", "onAnchorsResolved"] as const;
+const samePaint = (a: StaticPaint | null, b: StaticPaint | null) => a === b || (!!a && !!b && PAINT_KEYS.every((k) => a[k] === b[k]));
+
+/** What the page and the body read of a room. Saving and unsent edits move on every keystroke; the Saved word and the
+ *  room line follow those themselves (useRoomState). */
+interface PageView {
+  state: LiveState;
+  synced: boolean;
+  kept: KeptText | null;
+  keptSent: boolean;
+}
+
+const pageView = (l: LiveDoc, state: LiveState): PageView => ({ state, synced: l.synced(), kept: l.kept(), keptSent: l.keptSent() });
+
+const PAGE_FIELDS = ["status", "synced", "readOnly", "gone", "goneAsked", "busy", "refused", "resyncing"] as const;
+
+const samePageView = (a: PageView, b: PageView) =>
+  a.synced === b.synced && a.kept === b.kept && a.keptSent === b.keptSent && PAGE_FIELDS.every((k) => a.state[k] === b.state[k]);
+
+/** A function that keeps its identity and calls the latest `fn`; none while `fn` is none (the editor tells those apart). */
+function useStable<A extends unknown[], R>(fn: ((...a: A) => R) | undefined): ((...a: A) => R) | undefined {
+  const latest = useRef(fn);
+  // oxlint-disable-next-line react/refs -- a latest-value ref written during render on purpose
+  latest.current = fn;
+  const stable = useCallback((...a: A) => latest.current!(...a), []);
+  return fn ? stable : undefined;
+}
+
+/** The editor, rendered again only when one of its props changed. */
+const EditorSlot = memo(function EditorSlot({ Editor, ...props }: DocEditorProps & { Editor: EditorModule["DocEditor"] }) {
+  return <Editor {...props} />;
+});
 
 /** While shown: links in the body follow linkRoute's rules, not the browser's (see onDocLinkClick). */
 function useDocLinkClicks(visible: boolean, openLink: (url: string) => void) {
@@ -252,15 +312,38 @@ function useDocLinkClicks(visible: boolean, openLink: (url: string) => void) {
   }, [visible, openLink]);
 }
 
-/** User Timing marks for page-open QA: docs:static (first content), docs:live (follows the room), docs:editable. */
-function mark(name: string) {
-  if (typeof performance !== "undefined" && !performance.getEntriesByName(name).length) performance.mark(name);
+/** The body takes input once its live editor is on screen (a reader's live body is at once). Then the open's marks
+ *  and measure (open.ts), and for editors the caret where they clicked before that. */
+function useBodyReady(pageId: string, onReady: BodyProps["onReady"], mayType: boolean, readOnly: boolean) {
+  const queued = useRef<QueuedClick | null>(null);
+  useEffect(() => {
+    if (!mayType) return;
+    const click = (e: MouseEvent) => void (keptClick(e.target) && (queued.current = clickAt(e.clientX, e.clientY)));
+    document.addEventListener("click", click, true);
+    return () => document.removeEventListener("click", click, true);
+  }, [mayType]);
+  const latest = useRef({ onReady, readOnly });
+  // oxlint-disable-next-line react/refs -- a latest-value ref written during render on purpose, read in callbacks
+  latest.current = { onReady, readOnly };
+  const waiting = useRef<() => void>(() => {});
+  useEffect(() => () => waiting.current(), []);
+  return useCallback((api: DocEditorApi, editor: boolean) => {
+    latest.current.onReady?.(api);
+    waiting.current();
+    waiting.current = whenShown(() => {
+      const editable = editor && !latest.current.readOnly;
+      bodyReady(pageId, editable);
+      const q = queued.current;
+      queued.current = null;
+      if (q && editable) placeCaret(q);
+    });
+  }, [pageId]);
 }
 
 /** After the first paint: mark it, and for editors warm the Tiptap chunk at idle (never for viewers or Save-Data). */
 function useOpenTimings(pageId: string, readOnly: boolean) {
   useEffect(() => {
-    mark(`docs:static:${pageId}`);
+    markOnce(`docs:static:${pageId}`);
     if (readOnly || saveData()) return;
     const idle = (window as { requestIdleCallback?: (f: () => void, o?: object) => number }).requestIdleCallback;
     const h = idle ? idle(preloadEditor, { timeout: 4000 }) : window.setTimeout(preloadEditor, 1500);

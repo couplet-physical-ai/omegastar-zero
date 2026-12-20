@@ -41,12 +41,6 @@ export function spinnerFrame(seconds: number): string {
   return SPINNER[Math.floor(Math.max(0, seconds) * SPINNER_FPS) % SPINNER.length] ?? "⠋";
 }
 
-/** `1.2 GB`, `640 MB`. Input in megabytes. */
-export function megabytes(mb: number): string {
-  if (mb >= 1000) return `${(mb / 1000).toFixed(mb >= 10_000 ? 0 : 2)} GB`;
-  return `${Math.round(mb)} MB`;
-}
-
 /** `1m 05s`, `42s`, `1h 02m`. */
 export function duration(seconds: number): string {
   const s = Math.max(0, Math.round(seconds));

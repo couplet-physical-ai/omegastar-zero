@@ -4,7 +4,7 @@
 // Once the server stops answering (a restart), the tab asks every two seconds until it answers again.
 //
 // When the version changes, a web tab says so and reloads to the new bundle.
-// Form drafts live in sessionStorage, so they survive.
+// Form drafts live in sessionStorage, so they survive, and an open dialog holds the reload until it closes.
 // A bundle older than the server's API reloads at once.
 // The desktop app keeps its own bundle and offers to update itself instead (../settings/updates.ts).
 import { useSyncExternalStore } from "react";
@@ -95,6 +95,8 @@ interface Deps {
   session: Pick<Storage, "getItem" | "setItem">;
   reload: () => void;
   later: (run: () => void, ms: number) => void;
+  /** True while a dialog is open: the reload waits for it, so what the person is typing stays on screen. */
+  busy?: () => boolean;
 }
 
 /** One tab's view of the server's version; `deps` stand in for the browser in tests. */
@@ -110,7 +112,8 @@ export function createServerVersion(deps: Deps) {
     if (why.kind === "stale" && deps.session.getItem(RELOADED_KEY) === server) return;
     deps.session.setItem(RELOADED_KEY, server);
     set({ reloading: why });
-    deps.later(deps.reload, RELOAD_DELAY_MS);
+    const when = () => (deps.busy?.() ? deps.later(when, RELOAD_DELAY_MS) : deps.reload());
+    deps.later(when, RELOAD_DELAY_MS);
   };
   return {
     get: (): ServerVersionState => state,
@@ -139,6 +142,7 @@ const store = createServerVersion({
   dev: Boolean(import.meta.env?.DEV),
   session: typeof sessionStorage === "undefined" ? { getItem: () => null, setItem: () => undefined } : sessionStorage,
   reload: () => window.location.reload(),
+  busy: () => typeof document !== "undefined" && document.querySelector("dialog[open], [role='dialog'][aria-modal='true']") !== null,
   later: (run, ms) => {
     setTimeout(run, ms);
   },

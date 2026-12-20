@@ -10,7 +10,7 @@
 
 import type { Config, SocketAddr } from "../../core/index.ts";
 import type { Output } from "./command.ts";
-import { K3s } from "./k3s.ts";
+import { K3s, type StreamOptions } from "./k3s.ts";
 import type { ServiceSpec, Target } from "./spec.ts";
 
 /// The Zulip server container of the bundled chat pod, which the chat module runs `manage.py` in.
@@ -84,6 +84,9 @@ export interface Backend {
   /// Removes the service but not its volumes or claims.
   remove(spec: ServiceSpec, options?: { signal?: AbortSignal | undefined }): Promise<void>;
 
+  /// Removes the volumes and claims of `spec`, and only those, for a purge after `remove`.
+  removeVolumes(spec: ServiceSpec, options?: { signal?: AbortSignal | undefined }): Promise<void>;
+
   health(spec: ServiceSpec, options?: { signal?: AbortSignal | undefined }): Promise<Health>;
 
   /// Runs `argv` in a container, with `input` on its standard input. A non-zero exit is not an error.
@@ -94,6 +97,15 @@ export interface Backend {
     options?: { signal?: AbortSignal | undefined },
   ): Promise<Output>;
 
+  /// Runs `argv` in a container and streams its standard output into the file `file` (created or truncated,
+  /// owner-only) without holding it in memory. The answer has the exit code and the end of standard error.
+  /// A non-zero exit is not an error; a failed call removes `file`.
+  execToFile(target: Target, argv: readonly string[], file: string, options?: StreamOptions): Promise<Output>;
+
+  /// Runs `argv` in a container with the file `file` streamed to its standard input without holding it
+  /// in memory. The answer has the exit code and the last MiB of standard output and error.
+  execFromFile(target: Target, argv: readonly string[], file: string, options?: StreamOptions): Promise<Output>;
+
   /// The last `lines` lines of a container's output, or why they cannot be read.
   logs(target: Target, lines: number, options?: { signal?: AbortSignal | undefined }): Promise<string>;
 
@@ -102,6 +114,10 @@ export interface Backend {
 
   /// Where the daemon reaches each port of `spec`; on K3s this creates or updates its Service.
   endpoints(spec: ServiceSpec, options?: { signal?: AbortSignal | undefined }): Promise<Endpoint[]>;
+
+  /// Where the daemon reaches each port of `spec`, read only: creates and changes nothing; a missing Service
+  /// has no endpoints.
+  findEndpoints(spec: ServiceSpec, options?: { signal?: AbortSignal | undefined }): Promise<Endpoint[]>;
 }
 
 /// The K3s namespace of `config.runtime` (Rust's `K3s::from_config`).
@@ -124,3 +140,5 @@ export type Runtime = K3s;
 export const Runtime = {
   fromConfig,
 } as const;
+
+export type { StreamOptions } from "./k3s.ts";

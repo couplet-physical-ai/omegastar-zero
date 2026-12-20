@@ -1,6 +1,6 @@
 // Builds the plugin as a Module Federation remote: dist/remoteEntry.js, its chunks, and omegastar-plugin.json.
-// React, React DOM and the SDK come from the app at runtime (shared singletons with `import: false`), so the
-// bundle never carries its own copy.
+// React, React DOM and the SDK come from the app at runtime, as shared singletons with `import: false`.
+// So the bundle never carries its own copy.
 import { readFileSync } from "node:fs";
 
 import { federation } from "@module-federation/vite";

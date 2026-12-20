@@ -91,7 +91,9 @@ for (const [name, method, path, body] of [
           await zulip.dropped;
           // Well before the chat timeouts (30 s for typed calls, 90 s for the long poll).
           expect(performance.now() - started).toBeLessThan(5000);
-          await answer;
+          const answered = await answer;
+          // The client is gone: whatever the handler made of it, it is no `503 chat_starting` (no refusal, no timeout).
+          if (answered instanceof Response) expect(answered.status).not.toBe(503);
         });
         // v0.2.5 dropped the handler: no `chat is not answering yet` (api.rs:166), no `request failed` (error.rs:257).
         expect(log).not.toContain("chat is not answering yet");
@@ -138,5 +140,4 @@ test(
       await temp.drop();
     }
   },
-  30_000,
 );

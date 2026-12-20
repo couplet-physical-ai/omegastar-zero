@@ -7,6 +7,7 @@ import * as ReactDomClient from "react-dom/client";
 import * as JsxRuntime from "react/jsx-runtime";
 import { getInstance, init, loadRemote, registerRemotes } from "@module-federation/runtime";
 
+import { serverAssetUrl } from "../mobile/native";
 import * as Sdk from "./sdk";
 import type { PluginInput } from "./types";
 
@@ -66,7 +67,7 @@ export async function loadPluginComponent(plugin: PluginInput, expose: string): 
   if (!plugin.exposes[`./${key}`] && !plugin.exposes[key]) {
     throw new PluginLoadError("no_expose", `${plugin.id} has no ./${key}.`);
   }
-  registerRemote(plugin.remote.name, plugin.remote.entry);
+  registerRemote(plugin.remote.name, serverAssetUrl(plugin.remote.entry));
   let mod: { default?: unknown } | null;
   try {
     mod = await loadRemote<{ default?: unknown }>(`${plugin.remote.name}/${key}`);

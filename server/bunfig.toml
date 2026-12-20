@@ -1,4 +1,5 @@
 [test]
 root = "src"
-# Database tests share one PostgreSQL server with other suites; give them room.
-timeout = 30000
+# No `timeout` here: bun 1.4.3 does not read `test.timeout` from bunfig, so every test runs with bun's 5 s default.
+# That 5 s is the bound every gate and CI run enforced. A test near it gets its cause fixed, not a longer bound.
+# build/bunfig.test.ts checks both.

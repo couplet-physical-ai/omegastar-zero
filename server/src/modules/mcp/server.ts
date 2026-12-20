@@ -22,7 +22,7 @@ import {
   untypedBody,
   VERSION,
 } from "../../core/index.ts";
-import { JsonError, parseJsonBytes } from "../../core/json.ts";
+import { JsonError, parseJson, parseJsonBytes } from "../../core/json.ts";
 import { type Described, describe } from "./merge.ts";
 import {
   type ApiRequest,
@@ -465,7 +465,8 @@ export class Mcp {
     if (cached !== null && this.cache.source === described) {
       return cached;
     }
-    const catalog = refreshText(this.cache, described.text, () => oas.openApiValue(described.doc));
+    // `described.text` is the document serialized, so its value is the text parsed (`openApiValue` would serialize it again).
+    const catalog = refreshText(this.cache, described.text, () => parseJson(described.text));
     this.cache.source = described;
     return catalog;
   }

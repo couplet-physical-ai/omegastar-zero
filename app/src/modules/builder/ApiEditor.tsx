@@ -1,11 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 
 import { ApiError } from "../../api/client";
+import { usePlatform } from "../../platform/nav";
 import { navigate } from "../../platform/PlatformRoutes";
 import { archiveApi, createApi, getApi, listApis, updateApi, validateApi } from "../../platform/api";
 import { openapiFor, typesFor } from "../../platform/typegen";
 import { pathFields } from "../../platform/formErrors";
-import { FIELD_TYPES, type ApiDetail, type ApiSpec, type FieldKind, type FieldSchema, type Rules, type SpecIssue, type TableChange } from "../../platform/types";
+import { FIELD_TYPES, type ApiDetail, type ApiSpec, type FieldKind, type FieldSchema, type Layout, type LayoutNode, type Rules, type SpecIssue, type TableChange } from "../../platform/types";
 import { useAsync } from "../../platform/useAsync";
 import { forgetSpecs } from "../../platform/views/sections";
 import {
@@ -15,6 +16,7 @@ import {
   EmptyState,
   FieldGroup,
   fieldAria,
+  FormDialog,
   FormStatus,
   type FormRules,
   formKey,
@@ -158,10 +160,22 @@ function OptionsCell({ f, onChange, apis }: { f: FieldSchema; onChange: (f: Fiel
   }
 }
 
+/** A field's flag box. Its column header names it in the table; when the fields stack as cards the word shows beside the box and the whole word is the target. */
+function FlagBox({ word, children }: { word: string; children: ReactNode }) {
+  return (
+    <label className="bd-flag__box">
+      {children}
+      <span className="bd-flag__word" aria-hidden="true">
+        {word}
+      </span>
+    </label>
+  );
+}
+
 function FieldsEditor({ spec, onChange, apis, stored }: { spec: ApiSpec; onChange: (s: ApiSpec) => void; apis: string[]; stored: ReadonlySet<string> }) {
   return (
     <div className="bd-fields">
-      <table className="ui-table ui-table--cards bd-fields__table">
+      <table className="ui-table bd-fields__table">
         <thead>
           <tr>
             <th scope="col">Field</th>
@@ -196,27 +210,35 @@ function FieldsEditor({ spec, onChange, apis, stored }: { spec: ApiSpec; onChang
                   onChange={(e) => onChange(setField(spec, name, parseDefault(f, e.target.value)))}
                 />
               </td>
-              <td className="bd-flag" data-label="Required">
-                <input
-                  type="checkbox"
-                  aria-label={`${name} required`}
-                  checked={f.required === true}
-                  onChange={(e) => {
-                    const next = { ...f };
-                    if (e.target.checked) next.required = true;
-                    else delete next.required;
-                    onChange(setField(spec, name, next));
-                  }}
-                />
+              <td className="bd-flag">
+                <FlagBox word="Required">
+                  <input
+                    type="checkbox"
+                    aria-label={`${name} required`}
+                    checked={f.required === true}
+                    onChange={(e) => {
+                      const next = { ...f };
+                      if (e.target.checked) next.required = true;
+                      else delete next.required;
+                      onChange(setField(spec, name, next));
+                    }}
+                  />
+                </FlagBox>
               </td>
-              <td className="bd-flag" data-label="Unique">
-                <input type="checkbox" aria-label={`${name} unique`} disabled={f.type === "json" || f.type === "array"} checked={isUnique(spec, name)} onChange={(e) => onChange(setUnique(spec, name, e.target.checked))} />
+              <td className="bd-flag">
+                <FlagBox word="Unique">
+                  <input type="checkbox" aria-label={`${name} unique`} disabled={f.type === "json" || f.type === "array"} checked={isUnique(spec, name)} onChange={(e) => onChange(setUnique(spec, name, e.target.checked))} />
+                </FlagBox>
               </td>
-              <td className="bd-flag" data-label="Search">
-                <input type="checkbox" aria-label={`${name} search`} disabled={!canSearch(f)} checked={(spec.search ?? []).includes(name)} onChange={(e) => onChange(setSearch(spec, name, e.target.checked))} />
+              <td className="bd-flag">
+                <FlagBox word="Search">
+                  <input type="checkbox" aria-label={`${name} search`} disabled={!canSearch(f)} checked={(spec.search ?? []).includes(name)} onChange={(e) => onChange(setSearch(spec, name, e.target.checked))} />
+                </FlagBox>
               </td>
-              <td className="bd-flag" data-label="Locked">
-                <input type="checkbox" aria-label={`${name} locked`} checked={(spec.rules?.immutable ?? []).includes(name)} onChange={(e) => onChange(setImmutable(spec, name, e.target.checked))} />
+              <td className="bd-flag">
+                <FlagBox word="Locked">
+                  <input type="checkbox" aria-label={`${name} locked`} checked={(spec.rules?.immutable ?? []).includes(name)} onChange={(e) => onChange(setImmutable(spec, name, e.target.checked))} />
+                </FlagBox>
               </td>
               <td className="bd-fields__remove">
                 <IconButton icon="trash" label={`Remove ${name}`} size="sm" onClick={() => onChange(removeField(spec, name))} />
@@ -289,6 +311,45 @@ function Preview({ slug, spec, issues, changes }: { slug: string; spec: ApiSpec;
       />
       <pre className="bd-code-block">{text}</pre>
     </aside>
+  );
+}
+
+const LIST = new Intl.ListFormat("en", { type: "conjunction" });
+
+/** Whether a section, or one inside it, shows records of the API `slug` (its `api` prop). */
+const showsApi = (section: LayoutNode, slug: string): boolean => section.props?.api === slug || (section.children ?? []).some((child) => showsApi(child, slug));
+
+/** The titles of the layout's pages with a section that shows records of the API `slug`. */
+export function pagesShowing(layout: Layout, slug: string): string[] {
+  return Object.values(layout.pages)
+    .filter((page) => (page.sections ?? []).some((section) => showsApi(section, slug)))
+    .map((page) => page.title ?? page.label ?? page.id);
+}
+
+/** Archiving takes a live API's endpoints away, so it asks first and says what stops and what stays. */
+function ArchiveApiDialog({ slug, title, onClose, onArchived }: { slug: string; title: string; onClose: () => void; onArchived: () => void }) {
+  const { layout } = usePlatform();
+  const pages = pagesShowing(layout, slug);
+  const form = useForm({
+    formKey: null,
+    initial: {},
+    onSubmit: () => archiveApi(slug),
+    onSuccess: () => {
+      forgetSpecs();
+      onArchived();
+    },
+  });
+  return (
+    <FormDialog danger form={form} title={`Archive ${title}?`} description="Its records are kept. Save it again to restore it, with its records as they were." submit="Archive API" onClose={onClose}>
+      <span className="bd-label">What stops</span>
+      <ul className="bd-issues" aria-label="What stops">
+        <li>
+          The record routes at <code className="bd-code">/api/v1/x/{slug}</code>
+        </li>
+        <li>Its agent tools and CLI commands</li>
+        <li>{pages.length > 0 ? `${pages.length === 1 ? "The page" : "The pages"} ${LIST.format(pages)}, and plugin pages that need its records` : "Plugin pages that need its records"}</li>
+      </ul>
+    </FormDialog>
   );
 }
 
@@ -395,16 +456,7 @@ function Editor({ slug, initial }: { slug: string; initial: ApiDetail | ApiSpec 
     if (drop.length > 0) setConfirm(true);
     else void form.submit();
   };
-  const archive = async () => {
-    try {
-      await archiveApi(slug);
-      forgetSpecs();
-      toast({ message: `Archived ${spec.title}`, hint: "Its records are kept. Save it again to restore it.", tone: "ok" });
-      navigate(routePath({ tab: "apis" }));
-    } catch (e) {
-      toast({ message: "Could not archive", hint: errorText(e), tone: "error" });
-    }
-  };
+  const [archiving, setArchiving] = useState(false);
   const [purging, setPurging] = useState(false);
   const titleOptions = Object.keys(spec.fields);
   return (
@@ -432,7 +484,7 @@ function Editor({ slug, initial }: { slug: string; initial: ApiDetail | ApiSpec 
             </Button>
           ) : null}
           {detail?.status === "live" ? (
-            <Button variant="ghost" onClick={archive}>
+            <Button variant="ghost" onClick={() => setArchiving(true)}>
               Archive
             </Button>
           ) : null}
@@ -487,6 +539,18 @@ function Editor({ slug, initial }: { slug: string; initial: ApiDetail | ApiSpec 
         </section>
       </form>
       <Preview slug={slug} spec={spec} issues={issues} changes={check?.changes ?? null} />
+      {archiving && detail ? (
+        <ArchiveApiDialog
+          slug={slug}
+          title={detail.spec.title}
+          onClose={() => setArchiving(false)}
+          onArchived={() => {
+            setArchiving(false);
+            toast({ message: `Archived ${detail.spec.title}`, hint: "Its records are kept. Save it again to restore it.", tone: "ok" });
+            navigate(routePath({ tab: "apis" }));
+          }}
+        />
+      ) : null}
       {purging && detail ? (
         <PurgeApiDialog
           api={detail}

@@ -1,6 +1,7 @@
 //! Seeded inputs for the differential checks of the date, time and UUID parsers (`serde/chrono.test.ts`).
-//! `time-fuzz.json` holds what the earlier line-by-line ports of chrono 0.4.45 and uuid 1.29.3 (checked against
-//! the Rust oracle) answered for them: per block of 1000 inputs, the number accepted and a hash of the answers.
+//! `time-fuzz.json` holds what the earlier line-by-line ports of chrono 0.4.45 and uuid 1.29.3 (checked
+//! against the Rust oracle) answered for them: per block of 1000 inputs, the number accepted and a hash
+//! of the answers.
 
 import { createHash } from "node:crypto";
 

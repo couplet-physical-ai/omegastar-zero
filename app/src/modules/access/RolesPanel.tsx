@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import { api } from "../../api/client";
 import {
@@ -14,9 +14,10 @@ import {
   useForm,
   useToast,
 } from "../../ui";
-import { capitalize, PermissionsField } from "./fields";
+import { PermissionCell, PermissionsField } from "./fields";
 import { newRoleRules, roleServerCodes, type RoleValues } from "./rules";
-import { permissionMatrix, selectedPermissions, type AccessRole, type PermissionCatalogItem } from "./state";
+import { revealDetail } from "./reveal";
+import { leftByModule, moduleLabel, roleBadge, roleDescription, rolePermissions, roleTitle, type AccessRole, type PermissionCatalogItem } from "./state";
 
 interface RolesPanelProps {
   roles: AccessRole[];
@@ -39,11 +40,13 @@ export function RolesPanel({ roles, catalog, canAdmin, onRolesChanged, onError }
     [roles],
   );
   const selectedRole = roleList.find((role) => role.name === selectedName) ?? null;
+  const detail = useRef<HTMLElement>(null);
 
   function beginCreate() {
     setEditing(false);
     setSelectedName(null);
     setCreating(true);
+    revealDetail(detail.current);
   }
 
   function beginEdit() {
@@ -106,11 +109,12 @@ export function RolesPanel({ roles, catalog, canAdmin, onRolesChanged, onError }
                   setCreating(false);
                   setEditing(false);
                   setSelectedName(role.name);
+                  revealDetail(detail.current);
                 }}
               >
-                <span className="access-role-item__name">{role.name}</span>
+                <span className="access-role-item__name">{roleTitle(role.name)}</span>
                 <span className="access-role-item__meta">
-                  <Badge>{role.kind === "builtin" ? "Built-in" : "Custom"}</Badge>
+                  <Badge>{roleBadge(role, catalog)}</Badge>
                   <span>{role.permissions.length} permissions</span>
                 </span>
               </button>
@@ -119,7 +123,7 @@ export function RolesPanel({ roles, catalog, canAdmin, onRolesChanged, onError }
         </ul>
       </section>
 
-      <section className="access-detail-panel" aria-live="polite">
+      <section ref={detail} className="access-detail-panel" aria-live="polite">
         {creating || (editing && selectedRole) ? (
           <>
             <div className="access-section-head">
@@ -143,15 +147,21 @@ export function RolesPanel({ roles, catalog, canAdmin, onRolesChanged, onError }
             <div className="access-section-head">
               <div>
                 <div className="access-title-line">
-                  <h2>{selectedRole.name}</h2>
-                  <Badge>{selectedRole.kind === "builtin" ? "Built-in" : "Custom"}</Badge>
+                  <h2>{roleTitle(selectedRole.name)}</h2>
+                  <Badge>{roleBadge(selectedRole, catalog)}</Badge>
                 </div>
-                <p>{selectedRole.description || (selectedRole.kind === "builtin" ? "A built-in role." : "Custom permission set.")}</p>
+                <p>
+                  {leftByModule(selectedRole, catalog)
+                    ? "A module this server no longer runs made this role. Delete it, or keep it for when the module comes back."
+                    : roleDescription(selectedRole)}
+                </p>
               </div>
               {canAdmin && selectedRole.kind === "custom" ? (
                 <div className="access-form-actions">
                   <Button onClick={beginEdit}>Edit permissions</Button>
-                  <Button variant="danger" onClick={() => setDeleteDialogOpen(true)}>Delete role</Button>
+                  <Button variant="ghost" icon="trash" onClick={() => setDeleteDialogOpen(true)}>
+                    Delete role
+                  </Button>
                 </div>
               ) : null}
             </div>
@@ -163,8 +173,7 @@ export function RolesPanel({ roles, catalog, canAdmin, onRolesChanged, onError }
         ) : (
           <EmptyState
             title="Select a role"
-            body="Choose a role to review its permissions, or create a custom role."
-            action={canAdmin ? <Button variant="primary" onClick={beginCreate}>Create role</Button> : null}
+            body={canAdmin ? "Choose a role to review its permissions, or make a custom one with Create role." : "Choose a role to review its permissions."}
           />
         )}
       </section>
@@ -200,7 +209,7 @@ function RoleForm({ role, catalog, canAdmin, onSaved, onCancel }: RoleFormProps)
     initial: {
       name: role?.name ?? "",
       description: role?.description ?? "",
-      permissions: role ? selectedPermissions(permissionMatrix(catalog, role.permissions)) : [],
+      permissions: role ? rolePermissions(catalog, role.permissions) : [],
     },
     rules: role ? {} : newRoleRules,
     serverCodes: roleServerCodes,
@@ -234,8 +243,8 @@ function PermissionList({ permissions, catalog }: { permissions: string[]; catal
             const item = catalog.find((entry) => entry.id === permission);
             return (
               <tr key={permission}>
-                <th scope="row">{capitalize(item?.module ?? permission.split(":")[0] ?? permission)}</th>
-                <td>{capitalize(item?.level ?? permission.split(":")[1] ?? "access")}</td>
+                <th scope="row">{moduleLabel(item?.module ?? permission.split(":")[0] ?? permission)}</th>
+                <td><PermissionCell id={permission} level={item?.level ?? permission.split(":")[1] ?? "access"} catalog={catalog} /></td>
               </tr>
             );
           })}

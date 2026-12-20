@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
-// Per remote keystroke on the ~600-block QA long page, p50/p95 over 200: CPU, renders, fibers reached, DOM churn.
-// DOCS_PERF=1 types a character, DOCS_PERF=enter a new paragraph after paragraph 10; skipped otherwise.
+// Per remote keystroke on the ~600-block QA long page, p50/p95 over 60: CPU, renders, fibers reached, DOM churn.
+// One test types a character into paragraph 10, the other adds a new paragraph after it.
+// A keystroke must re-render a fixed handful of components and touch the DOM only where it changed.
 
 import { act, cleanup, render } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -105,8 +106,10 @@ const rank = (xs: number[], q: number) => [...xs].sort((a, b) => a - b)[Math.cei
 const frame = () => act(() => new Promise<void>((r) => requestAnimationFrame(() => r())));
 const STABLE: Partial<DocServices> = {};
 const TEXT = "Typing as a remote peer, one character at a time, into the tenth paragraph of the long page. ";
-const KEYSTROKES = 200;
-const ENTER = process.env.DOCS_PERF === "enter";
+const KEYSTROKES = 60;
+
+type Mode = "char" | "enter";
+type Metric = "cpuUs" | "renders" | "fibers" | "added" | "removed" | "textEdits";
 
 afterEach(() => {
   cleanup();
@@ -114,45 +117,70 @@ afterEach(() => {
   releaseAllLiveDocs();
 });
 
-describe.skipIf(!process.env.DOCS_PERF)("view-level reader: one remote keystroke on the long page", () => {
-  it("prints medians and p95 over 200 keystrokes", async () => {
-    const d = new Y.Doc();
-    d.getXmlFragment("default").insert(0, longHandbook().map(toY));
-    const peer = new Y.Doc();
-    Y.applyUpdate(peer, Y.encodeStateAsUpdate(d));
-    const last: { update: Uint8Array } = { update: new Uint8Array() };
-    peer.on("update", (u: Uint8Array) => (last.update = u));
-    const { container } = render(<LiveStatic Static={DocStatic} ydoc={d} synced visible initial={null} base={{ width: "narrow", services: STABLE }} />);
-    const pending: MutationRecord[] = [];
-    const mo = new MutationObserver((rs) => pending.push(...rs));
-    mo.observe(container, { childList: true, subtree: true, characterData: true });
-    const typed = paragraphText(peer, 10);
-    const frag = peer.getXmlFragment("default");
-    const at = frag.toArray().indexOf(typed.parent as Y.XmlElement) + 1;
-    const m: Record<"cpuUs" | "renders" | "fibers" | "added" | "removed" | "textEdits", number[]> = { cpuUs: [], renders: [], fibers: [], added: [], removed: [], textEdits: [] };
-    for (let i = 0; i < KEYSTROKES; i++) {
-      if (ENTER) frag.insert(at, [toY({ type: "paragraph", attrs: { blockId: bid() } })]);
-      else typed.insert(typed.length, TEXT[i % TEXT.length]!);
-      Object.assign(probe, { renders: 0, fibers: 0, hookCpu: 0 });
-      const c0 = process.cpuUsage();
-      act(() => Y.applyUpdate(d, last.update, "peer"));
-      await frame();
-      const c = process.cpuUsage(c0);
-      m.cpuUs.push(c.user + c.system - probe.hookCpu);
-      m.renders.push(probe.renders);
-      m.fibers.push(probe.fibers);
-      const ch = churn(pending.splice(0).concat(mo.takeRecords()));
-      m.added.push(ch.added);
-      m.removed.push(ch.removed);
-      m.textEdits.push(ch.textEdits);
-    }
-    mo.disconnect();
-    const blocks = container.querySelectorAll(".os-doc-body > [data-block-id]").length;
-    const stats = Object.entries(m).map(([k, xs]) => `${k} p50=${rank(xs, 0.5)} p95=${rank(xs, 0.95)}`);
-    // Straight to stderr: Vitest hides console output of passing tests.
-    process.stderr.write(`[keystroke-perf] mode=${ENTER ? "enter" : "char"} n=${KEYSTROKES} blocks=${blocks} ${stats.join(" | ")}\n`);
-    expect(blocks).toBe(601 + (ENTER ? KEYSTROKES : 0));
-    expect(container.textContent).toContain(ENTER ? "week 3." : `week 3.${TEXT.slice(0, 40)}`);
-  }, 900_000);
+/** Types `KEYSTROKES` remote keystrokes in `mode` and answers each metric per keystroke. */
+async function measure(mode: Mode): Promise<{ m: Record<Metric, number[]>; container: HTMLElement }> {
+  const d = new Y.Doc();
+  d.getXmlFragment("default").insert(0, longHandbook().map(toY));
+  const peer = new Y.Doc();
+  Y.applyUpdate(peer, Y.encodeStateAsUpdate(d));
+  const last: { update: Uint8Array } = { update: new Uint8Array() };
+  peer.on("update", (u: Uint8Array) => (last.update = u));
+  const { container } = render(<LiveStatic Static={DocStatic} ydoc={d} synced visible initial={null} base={{ width: "narrow", services: STABLE }} />);
+  const pending: MutationRecord[] = [];
+  const mo = new MutationObserver((rs) => pending.push(...rs));
+  mo.observe(container, { childList: true, subtree: true, characterData: true });
+  const typed = paragraphText(peer, 10);
+  const frag = peer.getXmlFragment("default");
+  const at = frag.toArray().indexOf(typed.parent as Y.XmlElement) + 1;
+  const m: Record<Metric, number[]> = { cpuUs: [], renders: [], fibers: [], added: [], removed: [], textEdits: [] };
+  for (let i = 0; i < KEYSTROKES; i++) {
+    if (mode === "enter") frag.insert(at, [toY({ type: "paragraph", attrs: { blockId: bid() } })]);
+    else typed.insert(typed.length, TEXT[i % TEXT.length]!);
+    Object.assign(probe, { renders: 0, fibers: 0, hookCpu: 0 });
+    const c0 = process.cpuUsage();
+    act(() => Y.applyUpdate(d, last.update, "peer"));
+    await frame();
+    const c = process.cpuUsage(c0);
+    m.cpuUs.push(c.user + c.system - probe.hookCpu);
+    m.renders.push(probe.renders);
+    m.fibers.push(probe.fibers);
+    const ch = churn(pending.splice(0).concat(mo.takeRecords()));
+    m.added.push(ch.added);
+    m.removed.push(ch.removed);
+    m.textEdits.push(ch.textEdits);
+  }
+  mo.disconnect();
+  const stats = Object.entries(m).map(([k, xs]) => `${k} p50=${rank(xs, 0.5)} p95=${rank(xs, 0.95)} max=${Math.max(...xs)}`);
+  // Straight to stderr: Vitest hides console output of passing tests.
+  process.stderr.write(`[keystroke-perf] mode=${mode} n=${KEYSTROKES} ${stats.join(" | ")}\n`);
+  return { m, container };
+}
+
+describe("view-level reader: one remote keystroke on the long page", () => {
+  it("a typed character re-renders two components and edits one text node", async () => {
+    const { m, container } = await measure("char");
+    expect(container.querySelectorAll(".os-doc-body > [data-block-id]").length).toBe(601);
+    expect(container.textContent).toContain(`week 3.${TEXT.slice(0, 40)}`);
+    expect(Math.max(...m.renders)).toBeLessThanOrEqual(2);
+    expect(Math.max(...m.fibers)).toBeLessThanOrEqual(610);
+    expect(Math.max(...m.added)).toBe(0);
+    expect(Math.max(...m.removed)).toBe(0);
+    expect(Math.max(...m.textEdits)).toBeLessThanOrEqual(1);
+    // A loose ceiling: a keystroke that re-renders the page takes far longer.
+    expect(rank(m.cpuUs, 0.5)).toBeLessThan(25_000);
+  });
+
+  it("a new paragraph re-renders two components and adds only its own nodes", async () => {
+    const { m, container } = await measure("enter");
+    expect(container.querySelectorAll(".os-doc-body > [data-block-id]").length).toBe(601 + KEYSTROKES);
+    expect(container.textContent).toContain("week 3.");
+    expect(Math.max(...m.renders)).toBeLessThanOrEqual(2);
+    // The page grows by a block per keystroke: 601 blocks and 60 new ones keep the fibers reached under 700.
+    expect(Math.max(...m.fibers)).toBeLessThanOrEqual(700);
+    expect(Math.max(...m.added)).toBeLessThanOrEqual(2);
+    expect(Math.max(...m.removed)).toBe(0);
+    expect(Math.max(...m.textEdits)).toBe(0);
+    expect(rank(m.cpuUs, 0.5)).toBeLessThan(25_000);
+  });
 });
 // nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

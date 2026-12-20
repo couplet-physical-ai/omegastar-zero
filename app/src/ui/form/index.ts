@@ -14,7 +14,6 @@ export {
   FieldGroup,
   FieldHelp,
   FieldLabel,
-  FieldMark,
   FileField,
   Form,
   FormActions,
@@ -44,5 +43,6 @@ export type {
   TextAreaFieldProps,
   TextFieldProps,
 } from "./Form";
+export { FieldMark } from "./mark";
 export { holds, mapCreator, PermissionsProvider, useCan, useCreateEntries, useCreateEntry } from "./create";
 export type { Can, CreateEntry, CreateFormProps, CreateRow, Creator } from "./create";

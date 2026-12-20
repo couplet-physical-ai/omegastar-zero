@@ -68,6 +68,7 @@ describe("Edit my profile", () => {
     let dialog = host.querySelector("dialog[open]") as HTMLElement;
     expect(dialog.getAttribute("role")).toBe("alertdialog");
     expect(dialog.textContent).toContain("Remove your photo?");
+    expect(dialog.textContent).toContain("Your initials show in its place.");
     await click(button(dialog, "Cancel"));
     expect(removals()).toHaveLength(0);
     expect(host.querySelector("dialog[open]")).toBeNull();
@@ -167,5 +168,18 @@ describe("Edit my profile", () => {
     await unmount();
     host = await render(page());
     expect(field(host, "location").value).toBe("Lisbon");
+  });
+});
+
+describe("Edit my profile, loading", () => {
+  it("reads my profile and the departments at once, with my id from the session", async () => {
+    const calls = profileApi(() => ({ status: 200, body: PERSON }));
+    const host = await render(page({ ...ME, permissions: ["people:read", "people:write"] }));
+    await settle();
+    const paths = calls.map((call) => call.path);
+    expect(paths).not.toContain("/api/me");
+    expect(paths).toContain("/api/v1/people/p1");
+    expect(paths).toContain("/api/v1/people/departments");
+    expect(field(host, "name").value).toBe("Lin Wu");
   });
 });

@@ -5,7 +5,8 @@
  *   (everyone, people, departments, teams, groups, roles, agents) by their keys, the list grouped by kind.
  * - `PersonSearch` is the search field alone, for "add someone" actions.
  * - `MentionInput` is a textarea where `@` mentions people; its value stores mentions as
- *   `@[Name](person:<id>)` (see `contract/mentions.md`).
+ *   `@[Name](person:<id>)` (see `contract/mentions.md`). Below the people it offers the kinds modules add
+ *   to `mentions.search`, one group per kind, stored as `@[Label](<kind>:<id>)`.
  * - `PeopleMenu` is the list they share, also used by the Docs editor.
  * - `MentionText` shows stored text with each mention as a link.
  *
@@ -27,7 +28,8 @@ import {
 import { cx } from "./controls";
 import { Avatar, Kbd, Spinner } from "./feedback";
 import { type CreateEntry, type CreateRow, type Creator, useCreateEntries, useCreateEntry } from "./form/create";
-import { Icon } from "./Icon";
+import { Icon, type IconName } from "./Icon";
+import { type MentionHit, type MentionSource, hitPath, menuHits, rememberHits, searchMentionKinds } from "./mentionSearch";
 import {
   type Mention,
   type MentionTrigger,
@@ -103,6 +105,39 @@ export function usePeopleResults(query: string, { active = true, exclude, source
   return { people: current ? found.people.filter(keep) : [], loading: !current, failed: current && found.failed, recent: false };
 }
 
+/**
+ * The hits of the modules' mention kinds for `query`, a debounced search like the people's.
+ * It gives nothing while the query is empty or the search is turned off, and a failed search adds nothing.
+ * It never holds the people back: the two searches run apart.
+ */
+export function useMentionKinds(query: string, { active = true, source = searchMentionKinds }: { active?: boolean; source?: MentionSource | null } = {}): MentionHit[] {
+  const q = query.trim();
+  const [found, setFound] = useState<{ query: string; hits: MentionHit[] }>({ query: "", hits: [] });
+  useEffect(() => {
+    if (!active || !q || !source) return undefined;
+    let live = true;
+    const timer = window.setTimeout(() => {
+      source(q).then(
+        (hits) => {
+          if (!live) return;
+          const shown = menuHits(hits);
+          rememberHits(shown);
+          setFound({ query: q, hits: shown });
+        },
+        () => live && setFound({ query: q, hits: [] }),
+      );
+    }, PEOPLE_DEBOUNCE_MS);
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [active, q, source]);
+  return active && q && source && found.query === q ? found.hits : [];
+}
+
+/** Marks for the modules' kinds; any other kind shows a link. */
+const HIT_MARK: Readonly<Record<string, IconName>> = { file: "doc" };
+
 export interface PeopleMenuProps {
   /** The listbox id; option ids are `<id>-<index>`. */
   id: string;
@@ -115,6 +150,12 @@ export interface PeopleMenuProps {
   style?: CSSProperties;
   /** The last row, "Add new person…", and what it does; its index is `results.people.length`. */
   create?: { label: string; onSelect: () => void };
+  /**
+   * Hits of the modules' mention kinds, grouped by kind, shown below the people with the kind as heading.
+   * Their indexes follow the people's and the create row's.
+   */
+  others?: readonly MentionHit[];
+  onPickOther?: (hit: MentionHit) => void;
 }
 
 /** The option id of row `index` in the list `id`, for `aria-activedescendant`. */
@@ -124,7 +165,7 @@ export const optionId = (id: string, index: number) => `${id}-${index}`;
  * The list of people under a search field or at an `@`. Rows keep the focus where it is.
  * Near the bottom of a dialog or page, the list scrolls its container just enough to show itself whole.
  */
-export function PeopleMenu({ id, query, results, active, onActive, onPick, className, style, create }: PeopleMenuProps) {
+export function PeopleMenu({ id, query, results, active, onActive, onPick, className, style, create, others = [], onPickOther }: PeopleMenuProps) {
   const { people, loading, failed, recent } = results;
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -136,13 +177,31 @@ export function PeopleMenu({ id, query, results, active, onActive, onPick, class
   else if (!people.length && !q) status = "Type a name or email.";
   else if (!people.length && loading) status = "Searching…";
   else if (!people.length) status = `No one matches “${q}”.`;
+  const first = people.length + (create ? 1 : 0);
+  const groups: { kind: string; rows: { hit: MentionHit; index: number }[] }[] = [];
+  for (const [offset, hit] of others.entries()) {
+    const row = { hit, index: first + offset };
+    const group = groups.find((known) => known.kind === hit.kind);
+    if (group) group.rows.push(row);
+    else groups.push({ kind: hit.kind, rows: [row] });
+  }
+  const statusRow = status ? (
+    <div className="ui-people-menu__status" role="status">
+      {status}
+    </div>
+  ) : null;
+  // With nobody in the list, what the people search says comes before the other kinds' groups.
+  const statusFirst = !first && others.length > 0;
   return (
     <div ref={box} className={cx("ui-people-menu", className)} style={style}>
-      <div className="ui-people-menu__head">
-        <span>{recent ? "Recent" : "People"}</span>
-        {loading && people.length ? <Spinner size={11} label="Searching" /> : null}
-      </div>
-      {people.length || create ? (
+      {recent && !people.length ? null : (
+        <div className="ui-people-menu__head">
+          <span>{recent ? "Recent" : "People"}</span>
+          {loading && people.length ? <Spinner size={11} label="Searching" /> : null}
+        </div>
+      )}
+      {statusFirst ? statusRow : null}
+      {people.length || create || others.length ? (
         <ul className="ui-people-menu__list" role="listbox" id={id} aria-label={recent ? "Recent people" : "Matching people"}>
           {people.map((person, index) => (
             <li
@@ -178,13 +237,36 @@ export function PeopleMenu({ id, query, results, active, onActive, onPick, class
               <span className="ui-people-menu__name">{create.label}</span>
             </li>
           ) : null}
+          {groups.map((group) => (
+            <li key={group.kind} role="group" aria-labelledby={`${id}-kind-${group.kind}`} className="ui-people-menu__group">
+              <div id={`${id}-kind-${group.kind}`} className="ui-people-menu__head" aria-hidden="true">
+                {group.kind}
+              </div>
+              {group.rows.map(({ hit, index }) => (
+                <div
+                  key={hit.id}
+                  id={optionId(id, index)}
+                  role="option"
+                  aria-selected={index === active}
+                  className="ui-people-menu__option"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onMouseMove={() => index !== active && onActive(index)}
+                  onClick={() => onPickOther?.(hit)}
+                >
+                  <span className="ui-avatar ui-principal-mark" style={{ width: 26, height: 26 }} aria-hidden="true">
+                    <Icon name={HIT_MARK[hit.kind] ?? "link"} size={14} />
+                  </span>
+                  <span className="ui-people-menu__text">
+                    <span className="ui-people-menu__name">{hit.label}</span>
+                    {hit.detail ? <span className="ui-people-menu__detail">{hit.detail}</span> : null}
+                  </span>
+                </div>
+              ))}
+            </li>
+          ))}
         </ul>
       ) : null}
-      {status ? (
-        <div className="ui-people-menu__status" role="status">
-          {status}
-        </div>
-      ) : null}
+      {statusFirst ? null : statusRow}
       <div className="ui-people-menu__keys" aria-hidden="true">
         <span>
           <Kbd>↑</Kbd>
@@ -394,7 +476,8 @@ function PickedPerson({ value, by, known, onRemove, disabled }: { value: string;
     };
   }, [value, by, known]);
   const shown = person ?? known;
-  const name = shown?.name ?? (by === "email" ? value : `${value.slice(0, 8)}…`);
+  // Never an id: while the lookup runs the chip waits, and a person who left the directory is "Unknown person".
+  const name = shown?.name ?? (by === "email" ? value : person === null ? "Unknown person" : "…");
   return (
     <li className="ui-person-chip" title={shown?.email ?? value}>
       <Avatar name={name} src={shown?.photo_url ?? null} size={18} />
@@ -791,13 +874,18 @@ export interface MentionInputProps extends Omit<TextareaHTMLAttributes<HTMLTextA
   value: string;
   onChange: (value: string) => void;
   source?: PeopleSource;
+  /**
+   * Looks up the kinds modules add to `mentions.search`, offered below the people; null offers people only.
+   * The default asks `GET /api/v1/mentions/search`.
+   */
+  kindSource?: MentionSource | null;
 }
 
 const MENU_WIDTH = 320;
 const MENU_ROOM = 300;
 
 /** A textarea where typing `@` offers people; picking one puts a mention in the text. */
-export function MentionInput({ value, onChange, source, className, onKeyDown, onSelect, onScroll, onBlur, ...rest }: MentionInputProps) {
+export function MentionInput({ value, onChange, source, kindSource, className, onKeyDown, onSelect, onScroll, onBlur, ...rest }: MentionInputProps) {
   const area = useRef<HTMLTextAreaElement>(null);
   const backdrop = useRef<HTMLDivElement>(null);
   const listId = useId();
@@ -815,7 +903,8 @@ export function MentionInput({ value, onChange, source, className, onKeyDown, on
   const open = trigger !== null && trigger.start !== dismissed;
   const query = trigger?.query ?? "";
   const results = usePeopleResults(query, { active: open, source });
-  const count = results.people.length;
+  const others = useMentionKinds(query, { active: open, source: kindSource });
+  const count = results.people.length + others.length;
   const active = highlight.query === query ? Math.min(highlight.index, Math.max(0, count - 1)) : 0;
 
   useLayoutEffect(() => {
@@ -847,15 +936,22 @@ export function MentionInput({ value, onChange, source, className, onKeyDown, on
     if (markup !== value) onChange(markup);
   };
 
-  const pick = (person: PersonRef) => {
+  const putMention = (mention: Mention) => {
     const element = area.current;
     if (!trigger || !element) return;
-    rememberPerson(person);
-    const next = insertMention(current.text, current.mentions, trigger, element.selectionStart, { kind: "person", id: person.id, label: person.name });
+    const next = insertMention(current.text, current.mentions, trigger, element.selectionStart, mention);
     commit(next.text, next.mentions);
     caret.current = next.caret;
     setTrigger(null);
   };
+
+  const pick = (person: PersonRef) => {
+    if (!trigger || !area.current) return;
+    rememberPerson(person);
+    putMention({ kind: "person", id: person.id, label: person.name });
+  };
+
+  const pickOther = (hit: MentionHit) => putMention({ kind: hit.kind, id: hit.id, label: hit.label });
 
   const keys = (event: KeyboardEvent<HTMLTextAreaElement>) => {
     const element = event.currentTarget;
@@ -867,7 +963,9 @@ export function MentionInput({ value, onChange, source, className, onKeyDown, on
         if ("move" in action) setHighlight({ query, index: action.move });
         else if ("pick" in action) {
           const person = results.people[action.pick];
+          const other = others[action.pick - results.people.length];
           if (person) pick(person);
+          else if (other) pickOther(other);
         } else if (trigger) setDismissed(trigger.start);
         return;
       }
@@ -924,18 +1022,26 @@ export function MentionInput({ value, onChange, source, className, onKeyDown, on
         onKeyDown={keys}
       />
       {open && place ? (
-        <PeopleMenu id={listId} query={query} results={results} active={active} onActive={(index) => setHighlight({ query, index })} onPick={pick} style={place} className="ui-people-menu--at" />
+        <PeopleMenu id={listId} query={query} results={results} active={active} onActive={(index) => setHighlight({ query, index })} onPick={pick} others={others} onPickOther={pickOther} style={place} className="ui-people-menu--at" />
       ) : null}
     </div>
   );
 }
 
-/** Where a mention leads in the app: a person's profile or a page; null for kinds the app cannot open. */
+/**
+ * Where a mention leads in the app: a person's profile, a page, a task or a Drive item.
+ * Another module's kind leads where a search hit on this page load said it does.
+ * Null for kinds the app cannot open.
+ */
 export function mentionPath(mention: Mention): string | null {
   const id = encodeURIComponent(mention.id);
   if (mention.kind === "person") return `/people/${id}`;
   if (mention.kind === "doc") return `/docs/pages/${id}`;
   if (mention.kind === "task") return `/tasks/${id}`;
+  const found = hitPath(mention);
+  if (found) return found;
+  // A Drive item's mention id writes the engine's `$` and `!` as `--s` and `--n` (contract/mentions.md).
+  if (mention.kind === "file") return `/drive/items/${encodeURIComponent(mention.id.replaceAll("--s", "$").replaceAll("--n", "!"))}`;
   return null;
 }
 

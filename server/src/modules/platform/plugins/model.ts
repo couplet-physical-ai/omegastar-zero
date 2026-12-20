@@ -108,6 +108,11 @@ export interface ContributedSpace {
   home: string;
   /** An `i64`. */
   index?: number | bigint | null;
+  /**
+   * Added in 0.3.0, optional: `true` shows the space as its own collapsible group in the sidebar, `false` as
+   * a titled list under More. Absent, the app makes the spaces of a service module's plugin (`service.<id>`) groups.
+   */
+  group?: boolean | null;
 }
 
 export const ContributedSpaceSchema: z.ZodType<ContributedSpace> = serde(
@@ -117,6 +122,7 @@ export const ContributedSpaceSchema: z.ZodType<ContributedSpace> = serde(
     icon: z.string().nullish(),
     home: z.string(),
     index: i64Exact().nullish(),
+    group: z.boolean().nullish(),
   }),
   { name: "ContributedSpace" },
 ) as unknown as z.ZodType<ContributedSpace>;
@@ -128,6 +134,7 @@ export function serializeContributedSpace(space: ContributedSpace): unknown {
     ["icon", opt(space.icon)],
     ["home", space.home],
     ["index", opt(space.index, intValue)],
+    ["group", opt(space.group)],
   ]);
 }
 

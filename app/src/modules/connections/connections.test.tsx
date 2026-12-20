@@ -153,7 +153,7 @@ describe("Withdraw a request", () => {
     expect(withdraws).toHaveLength(1);
     await click(withdraws[0] ?? null);
     const confirm = document.querySelector('dialog[role="alertdialog"]');
-    expect(confirm?.textContent).toContain("Withdraw your request for files?");
+    expect(confirm?.textContent).toContain("Withdraw your request for Files?");
     await submit(confirm?.querySelector("form") ?? null);
     await settle();
     expect(calls.filter((call) => call.method === "DELETE").map((call) => call.path)).toEqual(["/api/v1/connections/requests/r1"]);
@@ -180,5 +180,73 @@ describe("Request access", () => {
     expect(fieldError(field("reason"))).toBe("Reason must contain 1 to 2000 characters.");
     expect(field("reason").value).toBe("Monthly report");
     expect(calls.find((call) => call.method === "POST")?.body).toEqual({ connection_slug: "files", level: "read", reason: "Monthly report" });
+  });
+});
+
+const row = (id: string, slug: string) => ({ id, requester: "p2", connection_id: "c1", connection_slug: slug, level: "read", reason: "Reports", status: "pending", created_at: "2026-12-01T10:00:00Z", can_decide: true, can_withdraw: false });
+const services = () => [...document.querySelectorAll(".ui-table tbody tr")].map((tr) => tr.querySelector("td")?.textContent);
+
+describe("A linked request", () => {
+  const requests = [row("r1", "files"), row("r2", "billing"), row("r3", "files")];
+  const serve = () => fakeApi(({ path }) => {
+    if (path === "/api/v1/connections/requests") return { status: 200, body: { items: requests, next_cursor: null } };
+    if (path === "/api/v1/connections/grants") return { status: 200, body: { items: [{ id: "g1", connection_slug: "billing", target_kind: "person", target_id: "p2", level: "read", expires_at: null, revoked_at: null, can_revoke: false }], next_cursor: null } };
+    return lists(path);
+  });
+  afterEach(() => window.history.replaceState(null, "", "/"));
+
+  it("opens Requests with the linked request first and marked, and shows names where the catalogue knows them", async () => {
+    window.history.replaceState(null, "", "/connections?section=approvals&request=r2");
+    serve();
+    await render(<ConnectionsPage />);
+    await settle();
+    expect(services()).toEqual(["billing", "Files", "Files"]);
+    const marked = document.querySelectorAll("[data-linked-request]");
+    expect(marked).toHaveLength(1);
+    expect(marked[0]?.getAttribute("data-linked-request")).toBe("r2");
+    expect(marked[0]?.closest("tr")).toBe(document.querySelector(".ui-table tbody tr"));
+  });
+
+  it("changes nothing for an unknown request, and grants show the name too", async () => {
+    window.history.replaceState(null, "", "/connections?section=approvals&request=nope");
+    serve();
+    const host = await render(<ConnectionsPage />);
+    await settle();
+    expect(services()).toEqual(["Files", "billing", "Files"]);
+    expect(document.querySelector("[data-linked-request]")).toBeNull();
+    await click(button(host, "Grants"));
+    expect(services()).toEqual(["billing"]);
+  });
+});
+
+describe("An empty catalogue", () => {
+  it("offers Add connection once, in the header, and the empty state points to it", async () => {
+    fakeApi(({ path }) => (path === "/api/v1/connections" ? { status: 200, body: { items: [], can_admin: true } } : lists(path)));
+    const host = await render(<ConnectionsPage />);
+    await settle();
+    expect(host.textContent).toContain("No connections yet");
+    expect(host.textContent).toContain("Add a service with Add connection above");
+    expect([...host.querySelectorAll("button")].filter((item) => item.textContent === "Add connection")).toHaveLength(1);
+    // nothing to call yet, so no developer example either
+    expect(host.textContent).not.toContain("curl");
+  });
+
+  it("keeps the code examples folded away once there is a connection to call", async () => {
+    fakeApi(({ path }) => lists(path));
+    const host = await render(<ConnectionsPage />);
+    await settle();
+    const howto = host.querySelector<HTMLDetailsElement>("details.connections-howto");
+    expect(howto?.querySelector("summary")?.textContent).toBe("Call a connection from code");
+    expect(howto?.open).toBe(false);
+  });
+
+  it("fills the examples in with this server's address and a real connection's slug", async () => {
+    fakeApi(({ path }) => lists(path));
+    const host = await render(<ConnectionsPage />);
+    await settle();
+    const code = [...host.querySelectorAll("details.connections-howto pre")].map((pre) => pre.textContent ?? "");
+    expect(code[0]).toContain(`${window.location.origin}/api/v1/connections/files/proxy/v1/items`);
+    expect(code[1]).toBe("omzero connections proxy path files v1/items");
+    expect(code.join(" ")).not.toMatch(/your-server|<slug>/);
   });
 });

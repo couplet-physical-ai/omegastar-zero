@@ -3,7 +3,18 @@
 import { describe, expect, test } from "bun:test";
 
 import { Actor, newId } from "../../../core/index.ts";
-import { ada, adaKey, type App, app as newApp, pair, seeded, TempDb, user, type Value } from "./harness.ts";
+import {
+  ada,
+  adaKey,
+  type App,
+  app as newApp,
+  pair,
+  partsSpec,
+  seeded,
+  TempDb,
+  user,
+  type Value,
+} from "./harness.ts";
 
 const LAYOUT = "/api/v1/platform/layout";
 const BASE = "/api/v1/platform/layout/base";
@@ -96,6 +107,17 @@ async function overlaysForReach(app: App, admin: Actor): Promise<void> {
   await putOverlay(app, admin, "builders", overlay("audience", 0, { roles: ["builder"] }, parts));
   const off = { name: "Off", scope: "org", enabled: false, ops: [{ op: "hide", target: "space:ops" }] };
   await putOverlay(app, admin, "off", off);
+}
+
+/** An op adding the page `id` with a table of the `parts` API. */
+function page(id: string, title: string): Value {
+  const table = { id: "t", component: "os.table", props: { api: "parts", fields: ["name"] } };
+  return { op: "add", parent: "page", node: { id, title, sections: [table] } };
+}
+
+/** An org overlay named `name`. */
+function box(name: string, ops: Value[]): Value {
+  return { name, scope: "org", ops };
 }
 
 function myOps(): Value {
@@ -269,6 +291,85 @@ describe("layout", () => {
     await finish(app, temp);
   });
 
+  test("a_layer_whose_page_names_an_archived_api_still_saves_its_other_edits", async () => {
+    const temp = await TempDb.create();
+    if (temp === null) return;
+    const app = await newApp(temp.url);
+    const admin = user(["admin"]);
+    await withBase(app, admin);
+    const rename = { op: "set", target: "space:ops", values: { title: "Operations" } };
+    await putOverlay(app, admin, "box", box("Box", [page("parts-table", "Parts")]));
+    const builder = user(["builder"]);
+    await app.ok(builder, "PUT", ME, { ops: [page("my-parts", "Mine")] });
+    /** The status, code and path of a refused save. */
+    const refused = async (who: Actor, uri: string, body: Value): Promise<[number, string, string]> => {
+      const [status, error] = await app.send(who, "PUT", uri, body);
+      return [status, error.error.code, String(error.error.message).split(": ")[0] as string];
+    };
+    const api = "node.sections[0].props.api";
+    for (const mode of ["archive", "purge"]) {
+      expect(await app.status(admin, "DELETE", `/api/v1/platform/apis/parts?mode=${mode}`, null)).toBe(204);
+      // The stored op stays as it was, wherever it now sits: the layer saves with a rename and a new name.
+      const kept = await putOverlay(app, admin, "box", box(`Box ${mode}`, [rename, page("parts-table", "Parts")]));
+      expect([kept.name, kept.ops.length]).toEqual([`Box ${mode}`, 2]);
+      const mine = await app.ok(builder, "PUT", ME, { ops: [rename, page("my-parts", "Mine")] });
+      expect(mine.ops.length).toBe(2);
+      // A changed or newly added op naming the API is refused, at its own index, as before.
+      const changed = box("Box", [rename, page("parts-table", "Parts renamed")]);
+      expect(await refused(admin, `${OVERLAYS}/box`, changed)).toEqual([400, "invalid_spec", `ops[1].${api}`]);
+      const added = box("Box", [rename, page("parts-table", "Parts"), page("parts-table", "Parts")]);
+      expect(await refused(admin, `${OVERLAYS}/box`, added)).toEqual([400, "invalid_spec", `ops[2].${api}`]);
+      const more = { ops: [rename, page("my-parts", "Mine"), page("more", "More")] };
+      expect(await refused(builder, ME, more)).toEqual([400, "invalid_spec", `ops[2].${api}`]);
+      expect(await refused(admin, `${OVERLAYS}/fresh`, box("Fresh", [page("parts-table", "Parts")]))).toEqual([
+        400,
+        "invalid_spec",
+        `ops[0].${api}`,
+      ]);
+      // The resolved layout still answers, with the dangling page.
+      expect(Object.keys((await app.get(admin, `${LAYOUT}/resolved`)).pages)).toContain("parts-table");
+      if (mode === "archive") await app.ok(admin, "PUT", "/api/v1/platform/apis/parts", { spec: partsSpec() });
+    }
+    await finish(app, temp);
+  });
+
+  test("a_base_whose_page_names_an_archived_api_still_saves_its_other_edits", async () => {
+    const temp = await TempDb.create();
+    if (temp === null) return;
+    const app = await newApp(temp.url);
+    const admin = user(["admin"]);
+    await withBase(app, admin);
+    /** The status, code and message of a refused base. */
+    const refused = async (layout: Value): Promise<[number, string, string]> => {
+      const [status, error] = await app.send(admin, "PUT", BASE, layout);
+      return [status, error.error.code, error.error.message];
+    };
+    const live = "must name a live config API";
+    for (const mode of ["archive", "purge"]) {
+      expect(await app.status(admin, "DELETE", `/api/v1/platform/apis/parts?mode=${mode}`, null)).toBe(204);
+      // The view is bound as in the stored base: the base saves with a renamed space and a view put before it.
+      const renamed = base();
+      renamed.spaces[0].title = `Ops ${mode}`;
+      renamed.pages.tasks.sections.unshift({ id: "intro", component: "os.text" });
+      const saved = await app.ok(admin, "PUT", BASE, renamed);
+      expect([saved.spaces[0].title, saved.pages.tasks.sections[1].props.api]).toEqual([`Ops ${mode}`, "parts"]);
+      // A changed, moved or new binding to the API is refused at its own path, as before.
+      const changed = base();
+      changed.pages.tasks.sections[0].props.fields = ["name"];
+      expect(await refused(changed)).toEqual([400, "invalid_spec", `pages.tasks.sections[0].props.api: ${live}`]);
+      const moved = base();
+      moved.pages.board.sections = moved.pages.tasks.sections;
+      moved.pages.tasks.sections = [];
+      expect(await refused(moved)).toEqual([400, "invalid_spec", `pages.board.sections[0].props.api: ${live}`]);
+      const added = base();
+      added.pages.more = { id: "more", sections: [{ id: "list", component: "os.form", props: { api: "parts" } }] };
+      expect(await refused(added)).toEqual([400, "invalid_spec", `pages.more.sections[0].props.api: ${live}`]);
+      if (mode === "archive") await app.ok(admin, "PUT", "/api/v1/platform/apis/parts", { spec: partsSpec() });
+    }
+    expect((await app.get(admin, BASE)).base).toEqual("stored-3");
+    await finish(app, temp);
+  });
+
   test("each_caller_gets_the_overlays_that_reach_them", async () => {
     const temp = await TempDb.create();
     if (temp === null) return;
@@ -323,6 +424,31 @@ describe("layout", () => {
     for (const actor of [user(["member"]), outsider]) {
       expect(nav(await app.get(actor, resolved)), JSON.stringify(actor.data)).toEqual(["tasks", "board"]);
     }
+    await finish(app, temp);
+  });
+
+  test("layout_reads_reserve_no_connection_across_audience_lookups", async () => {
+    const temp = await TempDb.create();
+    if (temp === null) return;
+    const app = await newApp(temp.url);
+    const admin = user(["admin"]);
+    await withBase(app, admin);
+    await putOverlay(app, admin, "eng", overlay("audience", 0, { groups: ["Engineering"] }, add("eng")));
+    // Count the connections the handlers reserve from the pool.
+    const db = app.state.db();
+    const pool = db.pool();
+    let reserved = 0;
+    const counting = new Proxy(pool, {
+      get(target, property) {
+        if (property === "reserve") reserved += 1;
+        return Reflect.get(target, property) as unknown;
+      },
+    });
+    db.pool = () => counting;
+    // Ada's group is looked up between the reads; the reads run on the pool, so nothing stays pinned meanwhile.
+    expect((await app.get(ada(), LAYOUT)).overlays[0].slug).toBe("eng");
+    expect(nav(await app.get(ada(), `${LAYOUT}/resolved`))).toEqual(["eng", "tasks", "board"]);
+    expect(reserved).toBe(0);
     await finish(app, temp);
   });
 

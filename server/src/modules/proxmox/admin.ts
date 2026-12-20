@@ -287,7 +287,7 @@ export async function enrollCode(state: AppState, c: C): Promise<Response> {
 
 export async function enrollScript(state: AppState, c: C): Promise<Response> {
   return answering(async () => {
-    const base = enrollment.base(state, hostHeader(c), null);
+    const base = enrollment.base(state, hostHeader(c), null, true);
     return c.body(enrollment.script(base), 200, {
       "content-type": "text/x-shellscript; charset=utf-8",
     });

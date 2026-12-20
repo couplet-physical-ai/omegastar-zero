@@ -188,6 +188,46 @@ describe("startEventLoop", () => {
     stop();
   });
 
+  it("says when each registration starts and settles stop() once the queue is deleted", async () => {
+    replies["POST /api/v1/chat/register"] = [registerReply("q1"), registerReply("q2")];
+    replies["GET /api/v1/chat/events"] = [
+      () => {
+        throw new ApiError(400, "http_400", '{"code":"BAD_EVENT_QUEUE_ID","msg":"Bad event queue ID"}');
+      },
+    ];
+    replies["DELETE /api/v1/chat/events"] = [() => ({ result: "success" })];
+    const seen: string[] = [];
+    const stop = startEventLoop({
+      onRegistering: () => seen.push("registering"),
+      onInit: (d) => seen.push(d.queue_id),
+      onEvents: () => undefined,
+      onStatus: () => undefined,
+    });
+    for (let i = 0; i < 10; i++) await flush();
+    expect(seen).toEqual(["registering", "q1", "registering", "q2"]);
+    let settled = false;
+    const done = stop().then(() => (settled = true));
+    expect(calls.at(-1)).toEqual({ method: "DELETE", path: "/api/v1/chat/events?queue_id=q2", body: undefined });
+    await done;
+    expect(settled).toBe(true);
+  });
+
+  it("deletes a queue whose registration finishes after stop", async () => {
+    let release: (() => void) | null = null;
+    replies["POST /api/v1/chat/register"] = [() => new Promise((resolve) => (release = () => resolve(registerReply("late")())))];
+    replies["DELETE /api/v1/chat/events"] = [() => ({ result: "success" })];
+    const inits: string[] = [];
+    const stop = startEventLoop({ onInit: (d) => inits.push(d.queue_id), onEvents: () => undefined, onStatus: () => undefined });
+    await flush();
+    const done = stop();
+    expect(calls.filter((c) => c.method === "DELETE")).toEqual([]);
+    (release as (() => void) | null)?.();
+    await done;
+    expect(inits).toEqual([]);
+    expect(calls.filter((c) => c.method === "DELETE")).toEqual([{ method: "DELETE", path: "/api/v1/chat/events?queue_id=late", body: undefined }]);
+    expect(calls.filter((c) => c.method === "GET")).toEqual([]);
+  });
+
   it("stops quietly without a queue", async () => {
     const stop = startEventLoop({ onInit: () => undefined, onEvents: () => undefined, onStatus: () => undefined });
     stop();

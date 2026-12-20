@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { useTransport } from "../../api/client";
 import { type Transport, webTransport } from "../../api/transport";
+import { forgetGates } from "../../shell/gate";
 import type { ServerModule } from "../../shell/nav";
 import { RouterProvider } from "../../shell/router";
 import { type Me, SessionProvider } from "../../shell/session";
@@ -138,6 +139,7 @@ beforeEach(() => {
     HTMLDialogElement.prototype.close = closeDialog;
   }
   sessionStorage.clear();
+  forgetGates();
   fake = createFakeErp({ today: new Date().toISOString().slice(0, 10) });
   useTransport(transport(fake, ERP_ON));
 });
@@ -149,27 +151,62 @@ afterEach(() => {
   document.body.innerHTML = "";
 });
 
-describe("ERP is not set up", () => {
-  it("gives admins the install steps and members someone to ask", async () => {
+describe("ERP is not installed yet", () => {
+  it("gives admins Install ERP, the terminal steps folded, and members someone to ask", async () => {
     useTransport(transport(fake, []));
     const host = await render("/erp");
-    await until(() => byText("h2", "ERP is not set up on this server"), "setup title");
+    await until(() => byText("h2", "ERP is not installed yet"), "setup title");
+    expect(host.querySelector(".ui-page-header__title")?.textContent).toBe("ERP");
+    expect(byText("button", "Install ERP")).not.toBeNull();
+    expect(byText("details summary", "From a terminal")).not.toBeNull();
+    expect(host.querySelector("details")?.open).toBe(false);
     expect(host.textContent).toContain("omzero erp admin-install");
     expect(host.textContent).not.toMatch(/ERPNext/);
     expect(await violations(host)).toEqual([]);
     act(() => root?.unmount());
     document.body.innerHTML = "";
     const member = await render("/erp", MEMBER);
-    await until(() => byText("h2", "ERP is not set up on this server"), "member setup title");
-    expect(member.textContent).toContain("Ask an admin");
+    await until(() => byText("h2", "ERP is not installed yet"), "member setup title");
+    expect(member.textContent).toContain("Ask an admin to install it.");
+    expect(byText("button", "Install ERP")).toBeNull();
     expect(member.textContent).not.toContain("omzero erp admin-install");
+  });
+
+  it("installs from a titled dialog that asks for the company name", async () => {
+    const notInstalled = { status: 404, body: { error: { code: "erp_not_installed", message: "the ERP is not installed" } } };
+    const sent: unknown[] = [];
+    let started = false;
+    const inner = transport(fake, ERP_ON, (_m, path) => (path === "/api/v1/erp/info" ? (started ? { status: 200, body: { ...fake.info, configured: false, status: "installing" } } : notInstalled) : null));
+    useTransport({
+      ...inner,
+      request: (method, path, headers, body) => {
+        if (method === "POST" && path === "/api/v1/erp/admin/install") {
+          sent.push(JSON.parse(new TextDecoder().decode(body)));
+          started = true;
+          return Promise.resolve(answer(202, { phase: "installing" }));
+        }
+        return inner.request(method, path, headers, body);
+      },
+    });
+    await render("/erp");
+    await click(await until(() => byText("button", "Install ERP"), "install button"));
+    const open = await until(dialog, "the dialog");
+    expect(open.querySelector("h2")?.textContent).toBe("Install ERP");
+    await click(byText("button", "Install", open) as Element);
+    expect(sent).toEqual([]);
+    await type(open.querySelector("input[name=name]") as HTMLInputElement, "Example Supply Co");
+    await click(byText("button", "Install", open) as Element);
+    await until(() => sent.length === 1, "the install call");
+    expect(sent[0]).toEqual({ company: { name: "Example Supply Co" } });
+    await until(() => byText("h2", "ERP is being installed…"), "installing");
+    expect(dialog()).toBeNull();
   });
 
   it("reads 404 erp_not_installed from erp.info as not installed, and any other 404 as an error", async () => {
     const notInstalled = { status: 404, body: { error: { code: "erp_not_installed", message: "the ERP is not installed" } } };
     useTransport(transport(fake, ERP_ON, (_m, path) => (path === "/api/v1/erp/info" ? notInstalled : null)));
     const host = await render("/erp");
-    await until(() => byText("h2", "ERP is not set up on this server"), "not installed");
+    await until(() => byText("h2", "ERP is not installed yet"), "not installed");
     expect(host.textContent).toContain("omzero erp admin-install");
     act(() => root?.unmount());
     document.body.innerHTML = "";
@@ -189,19 +226,127 @@ describe("ERP is not set up", () => {
 
     useTransport(transport(fake, ERP_ON, (_m, path) => (path === "/api/v1/erp/info" ? { status: 200, body: { ...fake.info, configured: false, status: "installing" } } : null)));
     await render("/erp");
-    await until(() => byText("h2", "ERP is still being set up"), "installing");
+    await until(() => byText("h2", "ERP is being installed…"), "installing");
     act(() => root?.unmount());
     document.body.innerHTML = "";
 
     useTransport(transport(fake, ERP_ON, (_m, path) => (path === "/api/v1/erp/info" ? { status: 502, body: { error: { code: "erp_unavailable", message: "down" } } } : null)));
     await render("/erp");
-    await until(() => byText("h2", "ERP is not answering"), "unreachable");
+    await until(() => byText("h2", "ERP does not answer"), "unreachable");
     act(() => root?.unmount());
     document.body.innerHTML = "";
 
     useTransport(transport(fake, ERP_ON, (_m, path) => (path === "/api/v1/erp/info" ? { status: 403, body: { error: { code: "forbidden", message: "no" } } } : null)));
     await render("/erp");
-    await until(() => byText(".ui-empty__title", "You have no ERP role yet"), "denied");
+    await until(() => byText(".ui-empty__title", "You have no ERP access yet"), "denied");
+    expect(document.body.textContent).toContain("Ask an admin to give you a Purchase, Accounts or Approver role in Access.");
+  });
+});
+
+/** Holds erp.info until `open`, then answers it with `reply` (or the fake's own answer); records each path. */
+function holdInfo(reply?: { status: number; body: unknown }) {
+  const inner = transport(fake, ERP_ON);
+  const asked: string[] = [];
+  const gate: { open: () => void } = { open: () => undefined };
+  const held = new Promise<void>((resolve) => {
+    gate.open = resolve;
+  });
+  useTransport({
+    ...inner,
+    request: async (method, path, headers, body) => {
+      const bare = path.split("?")[0] ?? path;
+      asked.push(bare);
+      if (bare === "/api/v1/erp/info") {
+        await held;
+        if (reply) return answer(reply.status, reply.body);
+      }
+      return inner.request(method, path, headers, body);
+    },
+  });
+  return { asked, open: () => act(async () => gate.open()) };
+}
+
+async function firstVisit(me = ADMIN) {
+  await render("/erp/bills", me);
+  await until(() => rows().length === 4, "the first visit's rows");
+  act(() => root?.unmount());
+  root = null;
+  document.body.innerHTML = "";
+}
+
+/** Watches the page from now on; `seen()` says whether `text` was ever on it. */
+function watchFor(text: string) {
+  let seen = document.body.textContent?.includes(text) ?? false;
+  const observer = new MutationObserver(() => {
+    if (document.body.textContent?.includes(text)) seen = true;
+  });
+  observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+  return {
+    seen: () => {
+      observer.disconnect();
+      return seen;
+    },
+  };
+}
+
+describe("a second visit in the session", () => {
+  it("paints the ERP frame with skeletons at once, never the last visit's company, then this visit's info and list", async () => {
+    await firstVisit();
+    const held = holdInfo();
+    const company = watchFor("Example Works");
+    await render("/erp/bills");
+    expect(document.querySelector(".ui-page-header__title")?.textContent).toBe("ERP");
+    expect(document.querySelector(".erp-skeleton")).not.toBeNull();
+    expect(document.body.textContent).not.toContain("Example Works");
+    expect(rows()).toHaveLength(0);
+    expect(held.asked).toContain("/api/v1/erp/info");
+    expect(company.seen()).toBe(false);
+    await held.open();
+    await until(() => rows().length === 4, "rows from this visit's info");
+    expect(document.body.textContent).toContain("Example Works");
+  });
+
+  it("switches to what info now says: being installed, not installed, or no access", async () => {
+    const states: [{ status: number; body: unknown }, string][] = [
+      [{ status: 200, body: { ...fake.info, configured: false, status: "installing" } }, "ERP is being installed…"],
+      [{ status: 404, body: { error: { code: "erp_not_installed", message: "the ERP is not installed" } } }, "ERP is not installed yet"],
+      [{ status: 403, body: { error: { code: "forbidden", message: "no" } } }, "You have no ERP access yet"],
+    ];
+    for (const [reply, title] of states) {
+      useTransport(transport(fake, ERP_ON));
+      await firstVisit();
+      const held = holdInfo(reply);
+      const company = watchFor("Example Works");
+      await render("/erp/bills");
+      expect(document.querySelector(".erp-skeleton")).not.toBeNull();
+      await held.open();
+      await until(() => byText("h2", title), title);
+      expect(company.seen()).toBe(false);
+      act(() => root?.unmount());
+      root = null;
+      document.body.innerHTML = "";
+    }
+  });
+
+  it("lands on no access after the grant is revoked, without showing the last visit's data", async () => {
+    await firstVisit();
+    // The grant is gone: every ERP call now answers 403.
+    useTransport(transport(fake, ERP_ON, (_m, path) => (path.startsWith("/api/v1/erp/") ? { status: 403, body: { error: { code: "forbidden", message: "no" } } } : null)));
+    const company = watchFor("Example Works");
+    await render("/erp/bills");
+    await until(() => byText(".ui-empty__title", "You have no ERP access yet"), "no access");
+    expect(company.seen()).toBe(false);
+    expect(rows()).toHaveLength(0);
+  });
+
+  it("shows the off screen, and no data, when ERP was turned off between visits", async () => {
+    await firstVisit();
+    useTransport(transport(fake, [{ id: "erp", name: "ERP", enabled: false, kind: "service" }]));
+    const company = watchFor("Example Works");
+    await render("/erp/bills");
+    await until(() => byText("h2", "ERP is turned off"), "off");
+    expect(company.seen()).toBe(false);
+    expect(rows()).toHaveLength(0);
   });
 });
 
@@ -255,6 +400,11 @@ describe("the workspace", () => {
     expect(chip.getAttribute("aria-pressed")).toBe("true");
     expect(host.textContent).toContain("omzero erp bills-list --status unpaid");
     expect(host.textContent).toContain("erp_bills_list");
+    // the command and the agent tool stay folded under one quiet line until someone opens it
+    const fold = host.querySelector<HTMLDetailsElement>("details.ui-from-code");
+    expect(fold?.open).toBe(false);
+    expect(fold?.querySelector("summary")?.textContent).toBe("Use from a terminal or an agent");
+    expect(fold?.textContent).toContain("omzero erp bills-list --status unpaid");
     await click(byText("button.ui-chip", "Paid") as Element);
     await until(() => rows().length === 2, "paid rows");
     await click(byText("button.ui-chip", "Overdue") as Element);

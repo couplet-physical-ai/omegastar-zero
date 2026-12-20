@@ -47,12 +47,14 @@ export interface PageActionsProps {
   commentCount?: number;
   /** Move… / Copy… call this when the page renders MoveCopyDialog itself; else the row shows its own. */
   onMoveCopy?(mode: MoveCopyMode): void;
+  /** Opens the editor's find bar ("Find in page…"; phones have no Ctrl-F). */
+  onFind?(): void;
 }
 
 const WIDTHS: [Width, string][] = [["narrow", "Narrow"], ["wide", "Wide"], ["full", "Full width"]];
 const MENU_W = 240;
 
-export function PageActions({ page, me, rail, setRail, onShare, open, commentCount, onMoveCopy }: PageActionsProps) {
+export function PageActions({ page, me, rail, setRail, onShare, open, commentCount, onMoveCopy, onFind }: PageActionsProps) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const [dialog, setDialog] = useState<MoveCopyMode | null>(null);
   const [trashing, setTrashing] = useState(false);
@@ -68,7 +70,7 @@ export function PageActions({ page, me, rail, setRail, onShare, open, commentCou
   };
   const moveCopy = (m: MoveCopyMode) => (onMoveCopy ? onMoveCopy(m) : setDialog(m));
   const items = menuItems(page, {
-    attempt, setRail, moveCopy, trash: () => setTrashing(true), template: scopes.length ? () => setTemplating(true) : undefined,
+    attempt, setRail, moveCopy, trash: () => setTrashing(true), template: scopes.length ? () => setTemplating(true) : undefined, find: onFind,
     export: (f) => {
       setNote(f === "pdf" ? "Preparing the PDF…" : null);
       void exportPage(page, f).then(
@@ -142,6 +144,8 @@ interface MenuDeps {
   verify(): void;
   /** Set when this person may add templates somewhere (edit on the page is checked here). */
   template?(): void;
+  /** Set when the page has an editor to search. */
+  find?(): void;
 }
 
 /** "More actions": what this level allows, in the order people look for it. */
@@ -165,6 +169,7 @@ export function menuItems(page: Page, d: MenuDeps): MenuEntry[] {
     { label: "Export", icon: "download", items: [{ label: "Markdown", run: () => d.export("markdown") }, { label: "HTML", run: () => d.export("html") }, { label: "PDF", note: "Print", run: () => d.export("pdf") }] },
     ...only(edit && !!d.template, { label: "Save as template…", ...tooLarge(page), run: () => d.template?.() }),
     "sep",
+    ...only(!!d.find, { label: "Find in page…", icon: "search", run: () => d.find?.() }),
     { label: "Page history", icon: "rotate-ccw", run: () => d.setRail("history") },
     { label: "Page info", run: () => d.setRail("info") },
     ...only(edit, "sep", { label: "Move to trash", icon: "trash", danger: true, run: d.trash }),

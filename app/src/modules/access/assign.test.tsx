@@ -44,7 +44,7 @@ describe("A person's roles", () => {
     const list = [...host.querySelectorAll("fieldset")].find((item) => item.querySelector("legend")?.textContent === "Direct rolesOptional") ?? null;
     expect(fieldError(list)).toBe("Writer cannot be granted.");
     expect(checkbox(host, "writer").checked).toBe(true);
-    expect(checkbox(host, "member").checked).toBe(true);
+    expect(checkbox(host, "Member").checked).toBe(true);
     expect(calls.filter((call) => call.method === "PUT").map((call) => call.body)).toEqual([{ roles: ["member", "writer"] }]);
     expect(storedDrafts()).toContain("writer");
     expect(button(host, "Add new role…")).not.toBeNull();

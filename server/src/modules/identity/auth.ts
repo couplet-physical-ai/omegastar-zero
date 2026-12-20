@@ -13,12 +13,20 @@ import {
   setupActor,
 } from "../../core/index.ts";
 import { LoadingCache } from "./cache.ts";
-import { Keycloak } from "./kc.ts";
+import { type KcGroup, Keycloak } from "./kc.ts";
+import { forgetRoleGrants, withRoleGrants } from "./key-roles.ts";
 import { addedCatalog } from "./modules.ts";
-import { sessionUser, useKey } from "./store.ts";
+import { FOLLOWS_OWNER, ROLE_GRANTS, sessionUser, useKey } from "./store.ts";
 import { credential } from "./token.ts";
 
-const USER_TTL_MS = 60_000;
+/// How long a user is fresh. With [`USER_STALE_MS`], a change made straight in Keycloak (a role, a switched-off
+/// account) shows within a minute at most, as in v0.2.5. Changes made through the app drop the user at once.
+const USER_TTL_MS = 30_000;
+/// How long a user past [`USER_TTL_MS`] is still served while one load refreshes them, so a request rarely waits
+/// on Keycloak. A user older than both waits for the load.
+const USER_STALE_MS = 30_000;
+/// The oldest a cached user or their groups can be when served.
+export const USER_MAX_AGE_MS = USER_TTL_MS + USER_STALE_MS;
 /// Permission levels every module has, from weakest to strongest.
 export const LEVELS = ["read", "write", "admin"] as const;
 const PHOTO_ATTRIBUTE = "photo_version";
@@ -32,9 +40,15 @@ export interface UserInfo {
   photo: boolean;
 }
 
-export const USERS = new LoadingCache<UserInfo, AppState>(loadUser, USER_TTL_MS);
-/// Group paths per user id, kept as long as [`USERS`] entries.
-const GROUPS = new LoadingCache<string[], AppState>(loadGroups, USER_TTL_MS);
+export const USERS = new LoadingCache<UserInfo, AppState>(loadUser, USER_TTL_MS, undefined, USER_STALE_MS);
+/// What loading a user's groups needs: the state, and an admin client that the misses of one call share.
+interface GroupsLoad {
+  state: AppState;
+  client: () => Promise<Keycloak>;
+}
+
+/// The groups of each user id, kept as long as [`USERS`] entries. Every module reads them through [`userGroups`].
+const GROUPS = new LoadingCache<KcGroup[], GroupsLoad>(loadGroups, USER_TTL_MS, undefined, USER_STALE_MS);
 
 /// The signed-in person, as `GET /api/me` returns it (serde field order; `photo_url` is `null` when absent).
 export interface Me {
@@ -98,11 +112,18 @@ export async function keyActor(state: AppState, token: string): Promise<Actor | 
   const owner = await liveUser(state, key.owner);
   if (owner === undefined) return undefined;
   const holder = Actor.user({ id: key.owner, email: owner.email, roles: owner.roles });
-  return Actor.apiKey({
-    key_id: key.id,
-    owner: key.owner,
-    scopes: key.scopes.filter((scope) => holder.can(scope)),
-  });
+  // A key without scopes holds what its owner holds now.
+  // Any other key holds the scopes it was given that its owner still holds.
+  // On a key made on v0.3.0 (marked), a built-in role stands for the permissions it grants,
+  // counting only the modules that were there when the key was made.
+  // Any other key holds a role's name: as on v0.2.5, that opens nothing.
+  let given: string[] = [];
+  if (!key.scopes.includes(FOLLOWS_OWNER)) {
+    const named = key.scopes.filter((scope) => scope !== ROLE_GRANTS);
+    given = key.scopes.includes(ROLE_GRANTS) ? await withRoleGrants(state, named, key.later) : named;
+  }
+  const scopes = key.scopes.includes(FOLLOWS_OWNER) ? [...owner.roles] : given.filter((scope) => holder.can(scope));
+  return Actor.apiKey({ key_id: key.id, owner: key.owner, scopes });
 }
 
 /// The user when it exists and may sign in.
@@ -124,10 +145,10 @@ export function userInfo(state: AppState, id: string): Promise<UserInfo> {
 
 async function loadUser(key: string, state: AppState): Promise<UserInfo> {
   const kc = await Keycloak.new(state);
-  const user = await kc.getUser(key);
+  const [user, realmRoles] = await both(kc.getUser(key), kc.effectiveRoles(key));
   const name = user.displayName();
   const enabled = user.enabled;
-  const roles = actorRoles(await kc.effectiveRoles(key));
+  const roles = actorRoles(realmRoles);
   const info: UserInfo = {
     email: user.email,
     name,
@@ -148,6 +169,7 @@ export function forgetUser(id: string): void {
 export function forgetUsers(): void {
   USERS.clear();
   GROUPS.clear();
+  forgetRoleGrants();
 }
 
 /// The lookup the server installs with `AppState.setMembership`.
@@ -159,14 +181,41 @@ export function membership(): MembershipLookup {
 const lookup: MembershipLookup = (state, person) => membershipOf(state, person);
 
 async function membershipOf(state: AppState, person: string): Promise<Membership> {
-  const email = (await userInfo(state, person)).email;
-  const groups = await GROUPS.get(uuidText(person), state);
-  return { email, groups };
+  const [info, groups] = await both(userInfo(state, person), userGroups(state, person));
+  return { email: info.email, groups: groups.map((group) => group.path) };
 }
 
-async function loadGroups(key: string, state: AppState): Promise<string[]> {
-  const kc = await Keycloak.new(state);
-  return (await kc.userGroups(key)).map((group) => group.path);
+/// Both answers, asked at once.
+/// A failure is the first one in argument order, as when they were asked one after the other.
+async function both<A, B>(first: Promise<A>, second: Promise<B>): Promise<[A, B]> {
+  const [a, b] = await Promise.allSettled([first, second]);
+  if (a.status === "rejected") throw a.reason;
+  if (b.status === "rejected") throw b.reason;
+  return [a.value, b.value];
+}
+
+/// The Keycloak groups user `id` is a direct member of, from the one-minute cache or from Keycloak.
+/// `forgetUser` drops them for every module at once.
+export function userGroups(state: AppState, id: string): Promise<KcGroup[]> {
+  return GROUPS.get(uuidText(id), { state, client: () => Keycloak.new(state) });
+}
+
+/// The groups of each user in `ids`, asked for at once, as [`userGroups`] answers each.
+/// The users that are not cached share one admin client.
+export function usersGroups(state: AppState, ids: readonly string[]): Promise<PromiseSettledResult<KcGroup[]>[]> {
+  let client: Promise<Keycloak> | undefined;
+  const load: GroupsLoad = { state, client: () => (client ??= Keycloak.new(state)) };
+  return Promise.allSettled(ids.map((id) => GROUPS.get(uuidText(id), load)));
+}
+
+/// Keeps `groups` as user `id`'s groups, as if Keycloak had just listed them, for `ttlMs` when given (for tests).
+export function rememberGroups(id: string, groups: KcGroup[], ttlMs?: number): void {
+  GROUPS.put(uuidText(id), groups, ttlMs);
+}
+
+async function loadGroups(key: string, load: GroupsLoad): Promise<KcGroup[]> {
+  const kc = await load.client();
+  return kc.userGroups(key);
 }
 
 /// Realm roles as actor roles: Keycloak's own bookkeeping roles dropped, sorted, no duplicates.

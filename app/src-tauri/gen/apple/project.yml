@@ -50,7 +50,8 @@ targets:
           - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER)
             CFBundleURLSchemes: [omegastarzero]
         ITSAppUsesNonExemptEncryption: true
-        NSCameraUsageDescription: Take a profile photo.
+        NSCameraUsageDescription: Take a profile photo or show your video in a meeting.
+        NSMicrophoneUsageDescription: Talk in meetings.
         NSFaceIDUsageDescription: Unlock Passwords with Face ID.
         NSPhotoLibraryUsageDescription: Choose a profile photo or attach a picture to a message.
         UILaunchStoryboardName: LaunchScreen
@@ -64,8 +65,8 @@ targets:
           - UIInterfaceOrientationPortraitUpsideDown
           - UIInterfaceOrientationLandscapeLeft
           - UIInterfaceOrientationLandscapeRight
-        CFBundleShortVersionString: 0.1.0
-        CFBundleVersion: "0.1.0"
+        CFBundleShortVersionString: 0.3.0
+        CFBundleVersion: "0.3.0"
     entitlements:
       path: omz-app_iOS/omz-app_iOS.entitlements
       properties:

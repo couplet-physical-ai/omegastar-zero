@@ -3,10 +3,13 @@ import {
   type ReactNode,
   useCallback,
   useContext,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
 } from "react";
+
+import { createPortal } from "react-dom";
 
 import { useAuthedSrc } from "../api/useAuthedSrc";
 import { Icon, type IconName } from "./Icon";
@@ -77,11 +80,16 @@ export function Count({ value }: { value: number }) {
   return <span className="ui-count">{value}</span>;
 }
 
+/** The server's rule for the initials photo: the first letter of the first two words, uppercase, "?" for none. */
 export function initials(name: string): string {
-  const words = name.trim().split(/[\s@._-]+/).filter(Boolean);
-  const first = words[0]?.[0] ?? "";
-  const last = words.length > 1 ? (words[words.length - 1]?.[0] ?? "") : "";
-  return (first + last).toUpperCase() || "?";
+  const text = name
+    .split(/\s+/)
+    .filter((part) => part !== "")
+    .map((part) => String.fromCodePoint(part.codePointAt(0) ?? 0))
+    .slice(0, 2)
+    .map((ch) => ch.toUpperCase())
+    .join("");
+  return text === "" ? "?" : text;
 }
 
 /** A round photo, or initials while there is none. `src` may be an API path; it loads with the session. */
@@ -126,6 +134,8 @@ export interface ToastInput {
   message: ReactNode;
   hint?: ReactNode;
   tone?: Tone;
+  /** A button on the toast, such as Undo; a press runs it and closes the toast. */
+  action?: { label: string; onClick: () => void };
 }
 
 interface ToastItem extends ToastInput {
@@ -137,6 +147,8 @@ type ShowToast = (toast: ToastInput) => void;
 const ToastContext = createContext<ShowToast>(() => undefined);
 
 const TOAST_MS = 4500;
+/** A toast with a button (Undo) stays long enough to reach it. */
+const ACTION_TOAST_MS = 10000;
 
 export function ToastProvider({ children }: { children: ReactNode }) {
   const [items, setItems] = useState<ToastItem[]>([]);
@@ -147,15 +159,46 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       const id = next.current;
       next.current += 1;
       setItems((all) => [...all.slice(-3), { ...toast, id }]);
-      setTimeout(() => dismiss(id), TOAST_MS);
+      setTimeout(() => dismiss(id), toast.action ? ACTION_TOAST_MS : TOAST_MS);
     },
     [dismiss],
   );
   const value = useMemo(() => show, [show]);
-  return (
-    <ToastContext.Provider value={value}>
-      {children}
-      <div className="ui-toasts" role="status" aria-live="polite">
+  const layer = useRef<HTMLDivElement>(null);
+  // A modal dialog makes everything outside it inert, so the toasts live inside the top open dialog while one is.
+  // There their buttons can be pressed, and a press on them is no press on the dialog's backdrop.
+  const [host, setHost] = useState<HTMLDialogElement | null>(null);
+  const showing = items.length > 0;
+  useLayoutEffect(() => {
+    if (!showing) return;
+    const find = () => {
+      const open = [...document.querySelectorAll<HTMLDialogElement>("dialog[open]")];
+      setHost(open.at(-1) ?? null);
+    };
+    find();
+    const watch = new MutationObserver(find);
+    watch.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["open"] });
+    return () => watch.disconnect();
+  }, [showing]);
+  // An open dialog sits in the browser's top layer, above any z-index. The toasts join that layer as a popover,
+  // entering it again with each new toast, so they show above the dialog or drawer that was open when they came.
+  useLayoutEffect(() => {
+    const element = layer.current;
+    if (element === null || typeof element.showPopover !== "function") return;
+    // Moved into or out of a dialog, the stack is a new element: it enters the top layer from where it now is.
+    if (host !== null && !host.contains(element)) return;
+    // A dialog that closed or left the page takes the stack with it: the next render puts it back in the body.
+    // The popover calls throw on an element that is not in the page, so they never run there.
+    if (!element.isConnected) return;
+    try {
+      if (element.matches(":popover-open")) element.hidePopover();
+      if (items.length > 0) element.showPopover();
+    } catch {
+      // The stack still shows, under an open dialog at worst.
+    }
+  }, [items, host]);
+  const stack = (
+      <div ref={layer} className="ui-toasts" role="status" aria-live="polite" popover="manual">
         {items.map((item) => (
           <div className="ui-toast" key={item.id}>
             <span className={`ui-tone--${item.tone ?? "neutral"}`}>
@@ -165,12 +208,29 @@ export function ToastProvider({ children }: { children: ReactNode }) {
               <div>{item.message}</div>
               {item.hint ? <div className="ui-toast__hint">{item.hint}</div> : null}
             </div>
+            {item.action ? (
+              <button
+                type="button"
+                className="ui-btn ui-btn--ghost ui-btn--sm"
+                onClick={() => {
+                  dismiss(item.id);
+                  item.action?.onClick();
+                }}
+              >
+                {item.action.label}
+              </button>
+            ) : null}
             <button type="button" className="ui-btn ui-btn--ghost ui-btn--icon ui-btn--sm" aria-label="Dismiss" onClick={() => dismiss(item.id)}>
               <Icon name="close" size={14} />
             </button>
           </div>
         ))}
       </div>
+  );
+  return (
+    <ToastContext.Provider value={value}>
+      {children}
+      {showing && host !== null && host.isConnected && host.open ? createPortal(stack, host) : stack}
     </ToastContext.Provider>
   );
 }

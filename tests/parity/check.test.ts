@@ -4,7 +4,9 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } f
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { parseArgs, UsageError } from "./check.ts";
+import { migrationsNotRead, parseArgs, UsageError } from "./check.ts";
+import { applyOpenApiAdded, loadOpenApiAdded } from "./lib/added.ts";
+import type { Json } from "./lib/json.ts";
 
 const HERE = import.meta.dir;
 const CHECK = join(HERE, "check.ts");
@@ -15,6 +17,16 @@ function run(args: string[], cwd = HERE): { code: number | null; stdout: string;
   const r = spawnSync(BUN, [CHECK, ...args], { cwd, encoding: "utf8", timeout: 60000, env: { ...process.env, NO_COLOR: "1", OMZ_API_KEY: "" } });
   return { code: r.status, stdout: r.stdout, stderr: r.stderr };
 }
+
+describe("a live run without --migrations-db", () => {
+  test("is reported as a skip, so it never reads as a full pass", () => {
+    expect(migrationsNotRead({ live: "https://h:1", migrationsDb: undefined })?.skipped).toEqual([
+      { id: "migrations-db", reason: "--live without --migrations-db: the server's applied migrations were not checked" },
+    ]);
+    expect(migrationsNotRead({ live: "https://h:1", migrationsDb: "postgres://u@h/db" })).toBeUndefined();
+    expect(migrationsNotRead({ live: undefined, migrationsDb: undefined })).toBeUndefined();
+  });
+});
 
 describe("arguments", () => {
   test("values, --flag=value, repeats and environment defaults", () => {
@@ -161,16 +173,56 @@ describe("the command", () => {
     }
   }, 60_000);
 
+  test("--cli reads the key cli of golden/added-0.3.0.json and nothing else of it", () => {
+    const named = join(golden, "added-0.3.0.json");
+    const cli = ["--golden", golden, "--cases", "^help--cat$", "--cli", `FAKE_CLI_VARIANT=extra '${BUN}' '${join(FIXTURES, "fake-omzero.ts")}'`];
+    const option = { command: "cat", option: "--verbose", reason: "say more", ref: "v0 abc123" };
+    try {
+      expect(run(cli).code).toBe(1);
+      writeFileSync(named, JSON.stringify({ openapi: { options: [option] } }));
+      expect(run(cli).code).toBe(1);
+      writeFileSync(named, JSON.stringify({ openapi: {}, cli: { options: [option] } }));
+      const ok = run(cli);
+      expect(ok.code).toBe(0);
+      expect(ok.stdout).toContain("cat: added since v0.2.5: --verbose (v0 abc123)");
+      writeFileSync(named, JSON.stringify({ cli: { options: [{ command: "cat" }] } }));
+      const bad = run(cli);
+      expect(bad.code).toBe(2);
+      expect(bad.stderr).toContain("added-0.3.0.json");
+    } finally {
+      rmSync(named, { force: true });
+    }
+  });
+
   test("a server that cannot be reached is a failure (exit 1), not a crash", () => {
     const r = run(["--golden", golden, "--openapi", "http://127.0.0.1:1/api/openapi.json", "--timeout", "5"]);
     expect(r.code).toBe(1);
     expect(r.stdout).toContain("could not run");
   });
 
-  test("the real golden against itself, by default and per module", () => {
-    expect(run(["--openapi", join(HERE, "golden", "openapi.json")], "/").code).toBe(0);
+  test("the real golden against itself, by default and per module: only the named 0.3.0 additions are missing", () => {
+    // golden/added-0.3.0.json names what 0.3.0 adds; the v0.2.5 document lacks exactly those (added.test.ts puts them in).
+    type Out = { sections: { stats: Record<string, string>; findings: { message?: string }[] }[] };
+    // The count follows added-0.3.0.json: a module's additions are expected only where its part is in the document.
+    const added = loadOpenApiAdded(join(HERE, "golden"));
+    if (added === undefined) throw new Error("golden/added-0.3.0.json has no openapi key");
+    const missing = (file: string, module?: string): number => {
+      const doc = JSON.parse(readFileSync(join(HERE, "golden", file), "utf8")) as Json;
+      return applyOpenApiAdded(doc, doc, added, module).findings.filter((f) => f.message === "named addition missing").length;
+    };
+    const expectedAll = missing("openapi.json");
+    expect(expectedAll).toBeGreaterThan(0);
+    const all = run(["--openapi", join(HERE, "golden", "openapi.json"), "--json"], "/");
+    expect(all.code).toBe(1);
+    const allOut = JSON.parse(all.stdout) as Out;
+    expect(allOut.sections[0]?.findings.length).toBe(expectedAll);
+    expect(allOut.sections[0]?.findings.every((f) => f.message === "named addition missing")).toBe(true);
     const people = run(["--openapi", join(HERE, "golden", "openapi-people.json"), "--against", "module", "--module", "people", "--json"]);
-    expect(people.code).toBe(0);
-    expect(JSON.parse(people.stdout).sections[0].stats.operations).toMatch(/^(\d+) golden \/ \1 actual \/ \1 compared$/);
+    expect(people.code).toBe(1);
+    const out = JSON.parse(people.stdout) as Out;
+    expect(out.sections[0]?.stats.operations).toMatch(/^(\d+) golden \/ \1 actual \/ \1 compared$/);
+    const expectedPeople = missing("openapi-people.json", "people");
+    expect(expectedPeople).toBeGreaterThan(0);
+    expect(out.sections[0]?.findings.map((f) => f.message)).toEqual(Array(expectedPeople).fill("named addition missing"));
   });
 });

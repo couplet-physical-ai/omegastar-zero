@@ -16,6 +16,7 @@ import { Icon } from "../Icon";
 import { Dialog } from "../overlays";
 import { PeoplePicker, type PeoplePickerProps } from "../people";
 import type { Creator } from "./create";
+import { FieldMark } from "./mark";
 import { type FormValues, humanize } from "./rules";
 import { type FieldBinding, type FieldInfo, type FormApi, type UseFormOptions, useForm } from "./useForm";
 
@@ -169,18 +170,6 @@ export function FormField({ name, label, hint, className, form: explicit, secret
       {children(field)}
       <FieldHelp field={field} hint={hint} />
     </div>
-  );
-}
-
-/**
- * "Required" or "Optional" beside every label, read from the same rule that validates the field.
- * It stays out of the field's accessible name: a screen reader hears "required" from the control's own attribute.
- */
-export function FieldMark({ required }: { required: boolean }) {
-  return (
-    <span className="ui-field__mark" aria-hidden="true">
-      {required ? "Required" : "Optional"}
-    </span>
   );
 }
 

@@ -17,9 +17,9 @@ export interface ModuleSpec {
   migrations: Migrator | null;
   /// Builds the module's routes. The server answers 404 `module_disabled` on them while the module is disabled.
   routes: (state: AppState) => Hono<OmzEnv>;
-  /// Every operation the module serves, exactly as the Rust module's utoipa document.
+  /// Every operation the module serves, exactly as v0.2.5 described them.
   /// The MCP server and the CLI generate their tools and commands from it.
-  /// Like the Rust `fn() -> OpenApi`, it answers the same document on every call,
+  /// It answers the same document on every call,
   /// so the server merges the fragments again only when a module is switched on or off.
   openapi: () => OpenApi;
 }

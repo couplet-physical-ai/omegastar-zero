@@ -98,3 +98,34 @@ describe("composer toolbar", () => {
     expect(rule(".chat-composer-tools")).toMatch(/min-width: 0;/);
   });
 });
+
+/** How many classes a selector names, a stand-in for its specificity here. */
+const classes = (selector: string) => (selector.match(/\./g) ?? []).length;
+
+describe("phones (640 px and narrower)", () => {
+  const phone = block("@media (max-width: 640px)");
+  const hide = ".chat-head-title .chat-head-desc,\n  .chat-head-label,\n  .chat-members,\n  .chat-thread-close";
+  const show = ".chat-head-title.chat-head-title--sub .chat-head-desc";
+
+  it("hides a channel's description but shows a search's query and result count under its title", () => {
+    expect(inner(phone, hide)).toMatch(/display: none;/);
+    expect(inner(phone, show)).toMatch(/display: block;/);
+    // The showing rule must outweigh the hiding one, whatever their order.
+    expect(classes(show)).toBeGreaterThan(classes(".chat-head-title .chat-head-desc"));
+    expect(phone.indexOf(show)).toBeGreaterThan(phone.indexOf(hide));
+  });
+
+  it("puts the search result count in the header the phone rule shows", () => {
+    const source = readFileSync(new URL("index.tsx", import.meta.url), "utf8");
+    expect(source).toMatch(/<div className="chat-head-title chat-head-title--sub">\s*<h2>\s*<Icon name="search" \/> Search\s*<\/h2>\s*<span className="chat-head-desc[^"]*">[^\n]*resultCount\(/);
+  });
+
+  it("keeps a long composer placeholder on one line, ending in an ellipsis", () => {
+    const placeholder = rule(".chat-composer-box textarea::placeholder");
+    expect(placeholder).toMatch(/white-space: nowrap;/);
+    expect(placeholder).toMatch(/overflow: hidden;/);
+    expect(placeholder).toMatch(/text-overflow: ellipsis;/);
+    // No narrower rule lets the placeholder wrap again.
+    expect(css.match(/::placeholder\s*\{[^}]*white-space: (?!nowrap)/)).toBeNull();
+  });
+});

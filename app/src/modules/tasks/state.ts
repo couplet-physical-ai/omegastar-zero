@@ -1,6 +1,7 @@
 /** Pure data rules of the Tasks screens: columns, filters, due dates, keyboard moves. */
 import { mentionsToPlainText } from "../../ui";
 import type { Label, Priority, Status, Task, TaskPatch } from "./types";
+import { formatAgo } from "../erp/format";
 
 export interface PriorityInfo {
   id: Priority;
@@ -75,11 +76,18 @@ export function matchesQuery(task: Task, q: string): boolean {
   return wanted.every((word) => haystack.includes(word));
 }
 
+/** Everyone `task` is assigned to, in order; a server before 0.3.0 sends `assignee_id` alone. */
+export const assigneesOf = (task: Pick<Task, "assignee_id" | "assignee_ids">): string[] =>
+  task.assignee_ids ?? (task.assignee_id ? [task.assignee_id] : []);
+
+/** Whether `person` is one of the people `task` is assigned to. */
+export const isAssigned = (task: Task, person: string): boolean => assigneesOf(task).includes(person);
+
 export function matchesFilter(task: Task, filter: Filter, me: string): boolean {
   if (!matchesQuery(task, filter.q)) return false;
-  if (filter.assignee === "me" && task.assignee_id !== me) return false;
-  if (filter.assignee === "none" && task.assignee_id !== null) return false;
-  if (!["any", "me", "none"].includes(filter.assignee) && task.assignee_id !== filter.assignee) return false;
+  if (filter.assignee === "me" && !isAssigned(task, me)) return false;
+  if (filter.assignee === "none" && assigneesOf(task).length > 0) return false;
+  if (!["any", "me", "none"].includes(filter.assignee) && !isAssigned(task, filter.assignee)) return false;
   if (filter.priorities.length && !filter.priorities.includes(task.priority)) return false;
   if (filter.label && !task.labels.some((label) => label.id === filter.label)) return false;
   return true;
@@ -226,7 +234,13 @@ export function applyPatch(task: Task, patch: TaskPatch, labels: readonly Label[
   if (patch.description !== undefined) next.description = patch.description;
   if (patch.status !== undefined) next.status = patch.status;
   if (patch.priority !== undefined) next.priority = patch.priority;
-  if (patch.assignee_id !== undefined) next.assignee_id = patch.assignee_id;
+  if (patch.assignee_ids !== undefined) {
+    next.assignee_ids = [...new Set(patch.assignee_ids)];
+    next.assignee_id = next.assignee_ids[0] ?? null;
+  } else if (patch.assignee_id !== undefined) {
+    next.assignee_id = patch.assignee_id;
+    next.assignee_ids = patch.assignee_id ? [patch.assignee_id] : [];
+  }
   if (patch.due_date !== undefined) next.due_date = patch.due_date;
   if (patch.label_ids !== undefined) {
     const known = [...labels, ...task.labels];
@@ -305,15 +319,8 @@ export function isTyping(target: EventTarget | null): boolean {
 
 /** When something happened, as a short phrase: "just now", "5 min ago", "3 h ago", "yesterday", else the date. */
 export function timeAgo(at: string, now: Date, locale?: string): string {
-  const then = new Date(at);
-  if (Number.isNaN(then.getTime())) return "";
-  const minutes = Math.floor((now.getTime() - then.getTime()) / 60_000);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes} min ago`;
-  if (minutes < 24 * 60) return `${Math.floor(minutes / 60)} h ago`;
-  const days = daysBetween(isoDay(then), isoDay(now));
-  if (days === 1) return "yesterday";
-  return then.toLocaleDateString(locale, { month: "short", day: "numeric", ...(then.getFullYear() === now.getFullYear() ? {} : { year: "numeric" }) });
+  if (Number.isNaN(new Date(at).getTime())) return "";
+  return formatAgo(at, locale, now);
 }
 
 /** Colors offered for a new label; each reads on light and dark surfaces. */

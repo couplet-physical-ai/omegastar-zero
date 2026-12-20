@@ -35,6 +35,40 @@ omzero sign admin reconfigure --data '{"public_url": ""}'      # back to the Sig
 
 Links already sent keep the old address; send them again with `documents-links`.
 
+## NDA and MNDA in one click
+
+The NDAs tab holds two agreements: the NDA (one-way, only the other party signs) and the MNDA (mutual, both parties sign). Anyone who may send documents clicks Send NDA, enters the other party's name, email and company, picks NDA or MNDA and clicks Send. The server fills in the agreement and makes the PDF. It places a signature, name, title, email and date field for each signer on the signature block, and sends it. It then shows in the Documents list like any other document, with the same links, reminders, voiding and deleting.
+
+Admins edit the wording on the NDAs tab, as rich text. The Field button inserts a fill-in field: counterparty name, company and email, effective date, our signer and our company. The Block button adds the signature block (once) and page breaks. The preview shows the PDF as it will go out, filled with sample values or the ones you type. Reset to starter brings back the shipped wording, Delete removes an agreement until someone creates it again, from the starter or blank.
+
+Our side comes from Our side on the same tab:
+
+- Our company: printed on the agreement and in the signature block. When empty, the workspace name (`platform.workspace.name`) is used; with neither, sending is refused until an admin sets one.
+- Our signer: signs the MNDA for us. When empty, the person who sends signs. The one-way NDA is signed by the other party only, as its signature block has a single Recipient column.
+
+Every document sent this way keeps a copy of the wording and the values exactly as sent, shown on the document as Sent as NDA or Sent as MNDA. Editing the wording later changes only what is sent next. Deleting the document deletes its copy.
+
+### Starters and their licence
+
+Both agreements start as standard forms from [Common Paper](https://commonpaper.com/), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), which allows using, changing and sharing them with attribution:
+
+- MNDA: [Common Paper Mutual Non-Disclosure Agreement, Version 1.0](https://commonpaper.com/standards/mutual-nda/), cover page and standard terms.
+- NDA: [Common Paper One-Way Non-Disclosure Agreement](https://commonpaper.com/documents/one-way-nda/).
+
+The publisher's files ship unmodified in `server/src/modules/sign/nda/starters`, each with a manifest of its source, licence and SHA-256. The editable wording comes from the publisher's DOCX through [mammoth](https://github.com/mwilliamson/mammoth.js), words unchanged. The cover page's effective date became a fill-in field, as did the one-way NDA's discloser; the other blanks, such as governing law, stay as text to complete. Every PDF made from a starter carries the publisher's attribution line on each page, with the CC BY 4.0 link, and adds "This document was changed from the original." once the wording differs from the starter. Common Paper does not endorse OMZ or any agreement made with it. Wording of your own carries no attribution.
+
+PDFs are made with [pdfmake](https://pdfmake.github.io/) in US Letter with the Roboto font.
+
+```sh
+omzero sign nda-send mnda --data '{"counterparty_name": "Jordan Example", "counterparty_email": "jordan@example.com", "counterparty_company": "Example Corp"}'
+omzero sign nda-get nda                          # the wording as HTML, with <span data-field="..."></span>
+omzero sign nda-update nda --data '{"html": "<h1>NDA</h1><p>Between <span data-field=\"our_company\"></span> and ...</p>"}'
+omzero sign nda-preview mnda --data '{}' > mnda-preview.pdf
+omzero sign nda-reset mnda
+omzero sign nda-settings-set --data '{"company": "Example Corp", "signer_name": "Sam Example", "signer_email": "sam@example.com"}'
+omzero sign nda-sent-get 7                       # the copy kept of document 7, as sent
+```
+
 ## Install
 
 The module is on by default, but nothing runs until an admin installs it. Until then `sign.info` answers `404 sign_not_installed` and the app shows how to install.
@@ -102,8 +136,8 @@ omzero services logs --id sign --lines 200
 | Permission | Allows |
 |------------|--------|
 | `sign:read` | Your own documents and templates: lists, details, PDFs, audit trails, links and share links. |
-| `sign:write` | Upload, edit, send, remind, void and delete documents; templates and their public links; share links. |
-| `sign:admin` | The `sign.admin_*` operations, and backups and restores of Sign. |
+| `sign:write` | Upload, edit, send, remind, void and delete documents; send an NDA or MNDA; templates and their public links; share links. |
+| `sign:admin` | The `sign.admin_*` operations, and backups and restores of Sign. Editing, resetting, deleting and creating the NDA and MNDA, and Our side. |
 
 The built-in `member` role holds `sign:read` and `sign:write`, and `admin` everything. Each person sees only the documents and templates they made: the engine keeps each person's work in their own team.
 

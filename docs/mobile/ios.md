@@ -6,8 +6,8 @@ The project does not publish the app to the App Store. This page shows how to bu
 
 ## What you need
 
-- A Mac with Xcode 26 or later, and its command line tools (`xcode-select --install`).
-- [Bun](https://bun.sh) and [Rust](https://rustup.rs). Add the iOS targets and the LLVM tools once:
+- A Mac with Xcode 26 or later. Xcode 27.1 with the iOS 26.5 simulator is known to work. The scripts use the Xcode that `xcode-select -p` names, or `/Applications/Xcode.app` when that is only the command line tools; set `DEVELOPER_DIR` to use another Xcode.
+- [Bun](https://bun.sh) 1.4 (CI uses 1.4.3) and [Rust](https://rustup.rs) 1.100 or later. Add the iOS targets and the LLVM tools once:
 
     ```sh
     rustup target add aarch64-apple-ios aarch64-apple-ios-sim
@@ -15,6 +15,8 @@ The project does not publish the app to the App Store. This page shows how to bu
     ```
 
     The LLVM tools keep the app's Swift plugin linkable with recent Xcode versions.
+
+- About 8 GB of free disk. The simulator build needs about 3 GB (Rust 2 GB, web packages 1 GB). A release archive needs 2 GB more, and a new simulator about 2 GB.
 
 - A running Omegastar Zero server (see [Install](../install.md)).
 - For TestFlight: a membership in the [Apple Developer Program](https://developer.apple.com/programs/). An individual membership works.
@@ -26,9 +28,14 @@ The simulator works without an Apple account:
 ```sh
 scripts/ios/sim.sh                      # first available iPhone
 scripts/ios/sim.sh --device "iPhone 17 Pro"
+OMZ_IOS_SIM_UDID=<udid> scripts/ios/sim.sh
 ```
 
-The script builds the app, boots the simulator, installs and starts it. Connect it to your server with the address and the certificate fingerprint, as on the desktop. Simulators get real push tokens, and you can deliver a notification to one by hand with a payload in the server's format (see [Payload](#payload)):
+The script builds the app, boots the simulator, opens its window (Simulator, or DeviceHub from Xcode 27), installs and starts the app. The first build takes a few minutes, mostly downloads; later ones take under a minute.
+
+On the first screen, tap **Connect to a running server** and enter the server's address and its certificate fingerprint: 64 hex digits, the SHA-256 of the server's certificate. `omzero profile show` prints it on a computer that already connects. With a pairing code from the installer, tap **I have a pairing code** instead. The simulator uses the Mac's network, so a server on the same Mac is `https://127.0.0.1:7443`.
+
+Simulators get real push tokens, and you can deliver a notification to one by hand with a payload in the server's format (see [Payload](#payload)):
 
 ```sh
 xcrun simctl push booted org.omegastarzero.app payload.json
@@ -75,7 +82,7 @@ TestFlight needs an app record.
 1. In [App Store Connect](https://appstoreconnect.apple.com), open **Apps**, click **+**, then **New App**.
 2. Choose **iOS**, a name (it must be unique on the App Store; for example *Omegastar Zero (Your team)*), the primary language, your bundle ID and a SKU of your choice.
 
-If you later submit the app for review, start from `app/ios-store/`: the listing text, keywords, privacy answers and 6.9-inch screenshots.
+If you later submit the app for review, start from `app/ios-store/`: the listing text, keywords and privacy answers. Make the 6.9-inch screenshots with `scripts/ios/screenshots.sh` (see [Screenshots](#screenshots)).
 
 ## 6. Create an App Store Connect API key
 
@@ -144,7 +151,7 @@ The vault key then lives in the iPhone's keychain and never leaves the device. A
 
 ## Screenshots
 
-`scripts/ios/screenshots.sh` takes the whole screenshot set in one go against a running server, for an App Store listing or a review. It builds the app and installs it fresh on a simulator. Then it walks through sign-in, People, Chat, Docs, the notification permission, a banner, Settings → Notifications, Passwords with Face ID, the dark theme and the Home Screen badge. It needs [Maestro](https://maestro.dev) besides Xcode.
+`scripts/ios/screenshots.sh` takes the whole screenshot set in one go against a running server, for an App Store listing or a review. It builds the app and installs it fresh on a simulator. Then it walks through sign-in, People, Chat, Docs, the notification permission, a banner, Settings → Notifications, Passwords with Face ID, the dark theme and the Home Screen badge. It needs [Maestro](https://maestro.dev) besides Xcode, and Maestro needs Java 17 or later: install a JDK (for example Temurin 21) and set `JAVA_HOME` to it.
 
 ```sh
 export OMZ_SHOT_FINGERPRINT=<the server's certificate fingerprint>
@@ -152,7 +159,7 @@ export OMZ_SHOT_EMAIL=you@example.com OMZ_SHOT_PASSWORD=… OMZ_SHOT_VAULT=<Pass
 scripts/ios/screenshots.sh https://your-server:7443 ~/omz-shots
 ```
 
-The PNGs come out numbered in the order above, at the simulator's full resolution, with the status bar at 9:41. The App Store's 6.9-inch size is 1320 × 2868, which an iPhone 17 Pro Max simulator gives; pick it with `OMZ_IOS_SIM_UDID`. Run the script from the Mac's own session or boot the simulator there first: a simulator booted over SSH only renders black screenshots.
+The PNGs come out numbered in the order above, at the simulator's full resolution, with the status bar at 9:41. The App Store's 6.9-inch size is 1320 × 2868, which an iPhone 17 Pro Max simulator gives; pick it with `OMZ_IOS_SIM_UDID`. If the screenshots come out black, which some Xcode versions do for a simulator booted over SSH, boot it from the Mac's own session first.
 
 ## Build in GitHub Actions
 
@@ -183,7 +190,7 @@ This is the usual path for apps with end-to-end encryption; check it against you
 
 - `PrivacyInfo.xcprivacy` declares no tracking and no collected data, and gives the reasons for the system APIs the app's libraries use (user defaults, file timestamps, boot time for timers).
 - The app sends data only to the server you connect it to, which you run. For the App Store privacy questions that means **Data Not Collected**: you, the developer, receive nothing. `app/ios-store/app-privacy.md` lists the answers.
-- Usage strings: Face ID (unlock Passwords), camera and photo library (profile photos and chat pictures).
+- Usage strings: Face ID (unlock Passwords), camera (profile photos and video in meetings), microphone (talking in meetings) and photo library (profile photos and chat pictures).
 
 ## Payload
 
@@ -214,4 +221,7 @@ The server sends this payload; the app reads `omz` and the system reads `aps`:
 | *403: InvalidProviderToken* | The Team ID or Key ID does not belong to the `.p8` key. |
 | *400: DeviceTokenNotForTopic* or *TopicDisallowed* | The bundle ID in Apple push setup is not the one the app was built with. |
 | Linking fails with *Undefined symbols: _init_plugin_native* | Run `rustup component add llvm-tools` and build again. |
+| *tool 'xcodebuild' requires Xcode, but active developer directory '/Library/Developer/CommandLineTools'* | You ran the Tauri CLI yourself while the command line tools are selected. Use the scripts, which find Xcode, or run `sudo xcode-select -s /Applications/Xcode.app` once. |
+| *Unable to find application named 'Simulator'* | Xcode 27 shows simulators in DeviceHub: `open -a /Applications/Xcode.app/Contents/Applications/DeviceHub.app`. |
+| Screenshots or Maestro steps hit *Speed up your typing* | A new simulator explains swipe typing the first time the keyboard opens. Tap Continue once; `screenshots.sh` turns it off for you. |
 | No banner while the app is open | Check **Settings → Notifications** on the iPhone, and that the kind is switched on in the app's Settings → Notifications. |

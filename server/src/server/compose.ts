@@ -155,12 +155,16 @@ export function routesOf(owner: Owner): [Segment[], Route][] {
   const { groups, entryGroups } = groupsOf(owner.app);
   const entries = owner.app.routes;
   return groups.map((group, index) => {
-    const sub = wrap(owner.app, (entry, handler) => {
-      const belongs = entryGroups[entry] ?? [];
-      if (belongs.length === 0 || belongs.includes(index)) return true;
-      return entries[entry]?.method.toUpperCase() === "ALL" && arity(handler) >= 2;
-    });
+    // Built on the route's first request, so a start does not build a router for every path.
+    let sub: Hono<OmzEnv> | undefined;
+    const build = (): Hono<OmzEnv> =>
+      wrap(owner.app, (entry, handler) => {
+        const belongs = entryGroups[entry] ?? [];
+        if (belongs.length === 0 || belongs.includes(index)) return true;
+        return entries[entry]?.method.toUpperCase() === "ALL" && arity(handler) >= 2;
+      });
     const forward = async (c: Context<OmzEnv>): Promise<Response | null> => {
+      sub ??= build();
       const env = carrier(c);
       const response = await sub.fetch(c.req.raw, env);
       // A HEAD request gets the GET answer with its body, as axum's layers saw it; the top strips it.

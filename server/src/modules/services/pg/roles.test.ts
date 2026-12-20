@@ -12,7 +12,7 @@ import { AppState, Config, Db, OmzError, Secret, settings } from "../../../core/
 import { bootstrap, kc, spec as identitySpec } from "../../identity/index.ts";
 import { spec as platformSpec } from "../../platform/index.ts";
 import * as install from "../install.ts";
-import { registerInstalled, spec as servicesSpec } from "../index.ts";
+import { spec as servicesSpec, start } from "../index.ts";
 import * as store from "../store.ts";
 import { authenticate, manifest, TempDb } from "./harness.ts";
 
@@ -115,21 +115,24 @@ describe("service module roles (PostgreSQL and Keycloak)", () => {
     });
   }, 60_000);
 
-  test("grants_v0_2_5_dropped_at_restart_come_back_at_start", async () => {
+  test("a_start_gives_back_no_grant_that_is_gone", async () => {
     await withInstalled(async (state) => {
       const made = await grants(state);
-      // A server upgraded from v0.2.5, whose restarts took these away.
+      // An admin took the member grant away; v0.2.5's restarts took the other two.
       await strip(state, "member", ["zzhello:read"]);
       await strip(state, "admin", ["zzhello:admin"]);
       await strip(state, "notify:admin", ["notify:send"]);
-      // The first v0.3.0 start: the bootstrap, then the services module's start.
+      const gone = await grants(state);
+      expect(gone).not.toEqual(made);
+      // The next start: the bootstrap, then the services module's start. Nothing comes back.
       await bootstrap(state);
-      await registerInstalled(state);
-      expect(await grants(state)).toEqual(made);
-      // Every later start finds them in place and changes nothing.
-      await bootstrap(state);
-      await registerInstalled(state);
-      expect(await grants(state)).toEqual(made);
+      start(state);
+      try {
+        await Bun.sleep(3_000);
+        expect(await grants(state)).toEqual(gone);
+      } finally {
+        state.startDrain();
+      }
     });
   }, 60_000);
 });

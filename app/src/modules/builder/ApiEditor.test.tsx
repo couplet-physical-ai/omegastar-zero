@@ -2,6 +2,8 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { activeTransport, useTransport } from "../../api/client";
+import { emptyLayout } from "../../platform/layout";
+import { setPlatformState } from "../../platform/nav";
 import type { ApiDetail } from "../../platform/types";
 import { button, click, fakeApi, fieldError, invalid, render, settle, storedDrafts, submit, type, unmarkedFields, unmount } from "../../ui/form/testing";
 import { ApiEditor } from "./ApiEditor";
@@ -131,6 +133,46 @@ describe("API editor", () => {
     await submit(button(host, "Save"));
     expect(fieldError(field(host, "title"))).toBe("Title is required.");
     expect(calls.some((call) => call.method === "PUT")).toBe(false);
+  });
+});
+
+/** A no-code table section that shows the records of `api`. */
+const table = (api: string) => [{ id: `${api}-table`, component: "os.table", props: { api } }];
+
+describe("Archive an API", () => {
+  it("asks first, names what stops and that the records stay, and archives only once confirmed", async () => {
+    const pages = {
+      board: { id: "board", title: "Task board", sections: [{ id: "cols", component: "os.stack", children: table("tasks") }] },
+      orders: { id: "orders", title: "Orders", sections: table("orders") },
+    };
+    setPlatformState({ status: "ready", layout: { ...emptyLayout(), pages }, plugins: [], error: null });
+    const calls = fakeApi(({ method, path }) => {
+      if (method === "GET" && path === "/api/v1/platform/apis/tasks") return { status: 200, body: TASKS };
+      if (method === "GET" && path === "/api/v1/platform/apis") return { status: 200, body: { items: [TASKS], next_cursor: null } };
+      if (method === "DELETE" && path === "/api/v1/platform/apis/tasks") return { status: 204 };
+      return undefined;
+    });
+    const host = await render(<ApiEditor slug="tasks" />);
+    await settle();
+    await click(button(host, "Archive"));
+    expect(calls.some((call) => call.method === "DELETE")).toBe(false);
+    const dialog = document.querySelector("dialog[open]") as HTMLElement;
+    expect(dialog.getAttribute("role")).toBe("alertdialog");
+    expect(dialog.querySelector(".ui-dialog__title")?.textContent).toContain("Tasks");
+    expect(dialog.querySelector(".ui-dialog__description")?.textContent).not.toBe("");
+    const stops = dialog.querySelector('[aria-label="What stops"]')?.textContent ?? "";
+    expect(stops).toContain("/api/v1/x/tasks");
+    expect(stops).toContain("Task board");
+    expect(stops).not.toContain("Orders");
+
+    await click(button(dialog, "Cancel"));
+    expect(calls.some((call) => call.method === "DELETE")).toBe(false);
+
+    await click(button(host, "Archive"));
+    await submit(button(document.querySelector("dialog[open]") as HTMLElement, "Archive API"));
+    await settle();
+    expect(calls.filter((call) => call.method === "DELETE").map((call) => call.path)).toEqual(["/api/v1/platform/apis/tasks"]);
+    expect(document.querySelector("dialog[open]")).toBeNull();
   });
 });
 

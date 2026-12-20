@@ -7,7 +7,7 @@
 // Nothing runs on the hosts.
 //
 // A host joins with one command run as root on any of its nodes.
-// The script makes the `OMZMonitor` role, the `omz@pve` user and its `omz@pve!omz` token.
+// The script makes the `OMZMonitor` role, the `omz@pve` user and a token `omz@pve!omz-<random hex>`.
 // It sends them back with the node's certificate fingerprint, which the daemon pins:
 // self-signed node certificates work as they are.
 

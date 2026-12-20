@@ -1,0 +1,707 @@
+{
+  "_doc": [
+    "Shared golden cases for sidebar layout resolution: the base layout, then the org, audience and person overlays,",
+    "then each plugin's contributions as a layer after every overlay. The server test",
+    "(server/src/modules/platform/layout/golden.test.ts) and the app test (app/src/platform/layout.golden.test.ts)",
+    "read this file, and both must give `selected` and `resolved` for every case. The server is the reference.",
+    "",
+    "Input. `base` is the stored base layout, shared by every case. Per case: `actor` is the signed-in caller (email,",
+    "realm roles, full group paths). `overlays` are the stored overlays in the order the server's query returns them",
+    "(org first, audience overlays by priority then slug, the caller's own last; all enabled). `audience` defaults to",
+    "reaching nobody, `locked` to false. `plugins` are the enabled plugins with a current version in id order, each",
+    "with its `audience`, the permissions it `requires` and its manifest's `contributes`.",
+    "",
+    "Output. `selected` names the overlays (slugs) and plugins (ids) that reach the caller, in resolution order, as",
+    "GET /api/v1/platform/layout lists them. `resolved` is GET /api/v1/platform/layout/resolved without schema,",
+    "revision and base, in serde's form: false flags, empty lists and empty props left out.",
+    "",
+    "Server side: the test runs the real getInputs and getResolved handlers on a fake database that returns these",
+    "rows, so audiences, requires, the plugin layers, resolution and serialization are the server's own code.",
+    "App side: the app never chooses overlays or plugins; the server sends only those that reach the caller, and",
+    "the app's plugin inputs carry no `requires`. So the app test feeds `selected` through the live app's pipeline",
+    "(inputOverlays, pluginOverlays, resolve, as platform/nav.ts does), drops the same empty fields serde drops",
+    "(the app keeps `nav: []` and `hidden: false` on nodes it touched) and compares. It also checks that the app's",
+    "audienceMatches picks the same audience overlays as the server."
+  ],
+  "base": {
+    "schema": "omegastar-layout/1",
+    "revision": "1",
+    "base": "stored-1",
+    "global": [{"id": "home", "label": "Home", "page": "home"}],
+    "spaces": [
+      {
+        "id": "work",
+        "title": "Work",
+        "nav": [
+          {"id": "tasks", "label": "Tasks", "page": "tasks"},
+          {"id": "notes", "label": "Notes", "page": "notes"}
+        ]
+      },
+      {"id": "ops", "title": "Ops", "nav": [{"id": "board", "label": "Board", "page": "board"}]},
+      {"id": "sales", "title": "Sales", "nav": [{"id": "leads", "label": "Leads", "page": "leads"}]}
+    ],
+    "pages": {
+      "board": {"id": "board", "title": "Board"},
+      "home": {"id": "home", "title": "Home"},
+      "leads": {"id": "leads", "title": "Leads"},
+      "notes": {"id": "notes", "title": "Notes"},
+      "tasks": {
+        "id": "tasks",
+        "title": "Tasks",
+        "sections": [
+          {"id": "list", "kind": "section", "component": "os.table", "props": {"api": "tasks"}},
+          {"id": "side", "kind": "column", "children": [{"id": "note", "kind": "section", "component": "os.text"}]}
+        ]
+      }
+    },
+    "warnings": []
+  },
+  "cases": [
+    {
+      "name": "a plugin adds a space, pages and nav entries",
+      "actor": {"email": "ada@example.com", "roles": ["member"], "groups": []},
+      "overlays": [],
+      "plugins": [
+        {
+          "id": "acme.board",
+          "audience": {"everyone": true},
+          "contributes": {
+            "spaces": [{"id": "board", "name": "Board", "icon": "grid", "home": "main", "index": 0}],
+            "pages": [
+              {"id": "main", "title": "Main board", "icon": "grid", "component": "./Board"},
+              {"id": "week", "title": "This week", "component": "./Week"}
+            ],
+            "nav": [
+              {"space": "board", "page": "main", "label": "Main"},
+              {"space": "board", "page": "week"},
+              {"space": "work", "page": "week", "label": "Week", "icon": "star", "index": 1}
+            ]
+          }
+        }
+      ],
+      "selected": {"overlays": [], "plugins": ["acme.board"]},
+      "resolved": {
+        "global": [{"id": "home", "label": "Home", "page": "home"}],
+        "spaces": [
+          {
+            "id": "board",
+            "title": "Board",
+            "icon": "grid",
+            "home": "plugin:acme.board/main",
+            "plugin": "acme.board",
+            "nav": [
+              {"id": "acme.board.main", "label": "Main", "page": "plugin:acme.board/main"},
+              {"id": "acme.board.week", "label": "week", "page": "plugin:acme.board/week"}
+            ]
+          },
+          {
+            "id": "work",
+            "title": "Work",
+            "nav": [
+              {"id": "tasks", "label": "Tasks", "page": "tasks"},
+              {"id": "acme.board.week", "label": "Week", "icon": "star", "page": "plugin:acme.board/week"},
+              {"id": "notes", "label": "Notes", "page": "notes"}
+            ]
+          },
+          {"id": "ops", "title": "Ops", "nav": [{"id": "board", "label": "Board", "page": "board"}]},
+          {"id": "sales", "title": "Sales", "nav": [{"id": "leads", "label": "Leads", "page": "leads"}]}
+        ],
+        "pages": {
+          "board": {"id": "board", "title": "Board"},
+          "home": {"id": "home", "title": "Home"},
+          "leads": {"id": "leads", "title": "Leads"},
+          "notes": {"id": "notes", "title": "Notes"},
+          "plugin:acme.board/main": {
+            "id": "plugin:acme.board/main",
+            "title": "Main board",
+            "icon": "grid",
+            "component": "plugin:acme.board/Board",
+            "source": "plugin",
+            "plugin": "acme.board"
+          },
+          "plugin:acme.board/week": {
+            "id": "plugin:acme.board/week",
+            "title": "This week",
+            "component": "plugin:acme.board/Week",
+            "source": "plugin",
+            "plugin": "acme.board"
+          },
+          "tasks": {
+            "id": "tasks",
+            "title": "Tasks",
+            "sections": [
+              {"id": "list", "kind": "section", "component": "os.table", "props": {"api": "tasks"}},
+              {
+                "id": "side",
+                "kind": "column",
+                "children": [{"id": "note", "kind": "section", "component": "os.text"}]
+              }
+            ]
+          }
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "plugin contributions the server trims, keeps as sent or refuses",
+      "actor": {"email": "ada@example.com", "roles": ["member"], "groups": []},
+      "overlays": [],
+      "plugins": [
+        {
+          "id": "acme.notes",
+          "audience": {"everyone": true},
+          "contributes": {
+            "pages": [{"id": "log", "title": "Log", "icon": "", "component": "././Log"}],
+            "nav": [
+              {"space": "work", "page": "log", "icon": ""},
+              {"space": "gone", "page": "log"},
+              {"space": "Team Space", "page": "log"}
+            ]
+          }
+        }
+      ],
+      "selected": {"overlays": [], "plugins": ["acme.notes"]},
+      "resolved": {
+        "global": [{"id": "home", "label": "Home", "page": "home"}],
+        "spaces": [
+          {
+            "id": "work",
+            "title": "Work",
+            "nav": [
+              {"id": "tasks", "label": "Tasks", "page": "tasks"},
+              {"id": "notes", "label": "Notes", "page": "notes"},
+              {"id": "acme.notes.log", "label": "log", "icon": "", "page": "plugin:acme.notes/log"}
+            ]
+          },
+          {"id": "ops", "title": "Ops", "nav": [{"id": "board", "label": "Board", "page": "board"}]},
+          {"id": "sales", "title": "Sales", "nav": [{"id": "leads", "label": "Leads", "page": "leads"}]}
+        ],
+        "pages": {
+          "board": {"id": "board", "title": "Board"},
+          "home": {"id": "home", "title": "Home"},
+          "leads": {"id": "leads", "title": "Leads"},
+          "notes": {"id": "notes", "title": "Notes"},
+          "plugin:acme.notes/log": {
+            "id": "plugin:acme.notes/log",
+            "title": "Log",
+            "icon": "",
+            "component": "plugin:acme.notes/Log",
+            "source": "plugin",
+            "plugin": "acme.notes"
+          },
+          "tasks": {
+            "id": "tasks",
+            "title": "Tasks",
+            "sections": [
+              {"id": "list", "kind": "section", "component": "os.table", "props": {"api": "tasks"}},
+              {
+                "id": "side",
+                "kind": "column",
+                "children": [{"id": "note", "kind": "section", "component": "os.text"}]
+              }
+            ]
+          }
+        },
+        "warnings": [
+          {"overlay": "plugin:acme.notes", "op": 2, "code": "parent_missing", "target": "space:gone"},
+          {"overlay": "plugin:acme.notes", "op": 3, "code": "invalid_op", "target": "space:Team Space"}
+        ]
+      }
+    },
+    {
+      "name": "the org overlay hides, moves, renames, adds and removes",
+      "actor": {"email": "ada@example.com", "roles": ["member"], "groups": []},
+      "overlays": [
+        {
+          "slug": "org",
+          "scope": "org",
+          "ops": [
+            {"op": "hide", "target": "space:ops/nav:board"},
+            {"op": "move", "target": "space:sales", "before": "ops"},
+            {"op": "move", "target": "space:work/nav:notes", "parent": "space:sales", "index": 0},
+            {"op": "set", "target": "space:ops", "values": {"title": "Operations", "icon": "gear"}},
+            {
+              "op": "add",
+              "parent": "page",
+              "node": {
+                "id": "reports",
+                "title": "Reports",
+                "sections": [{"id": "table", "component": "os.table", "props": {"api": "reports"}}]
+              }
+            },
+            {
+              "op": "add",
+              "parent": "space:sales",
+              "node": {"id": "reports", "label": "Reports", "page": "reports"},
+              "after": "leads"
+            },
+            {"op": "remove", "target": "page:notes"},
+            {"op": "move", "target": "page:tasks/column:side", "index": 0},
+            {"op": "set", "target": "page:tasks/section:list", "values": {"props": {"api": null, "view": "grid"}}},
+            {"op": "add", "parent": "global", "node": {"id": "help", "label": "Help", "page": "home"}},
+            {"op": "remove", "target": "global/nav:help"}
+          ]
+        }
+      ],
+      "plugins": [],
+      "selected": {"overlays": ["org"], "plugins": []},
+      "resolved": {
+        "global": [{"id": "home", "label": "Home", "page": "home"}],
+        "spaces": [
+          {"id": "work", "title": "Work", "nav": [{"id": "tasks", "label": "Tasks", "page": "tasks"}]},
+          {
+            "id": "sales",
+            "title": "Sales",
+            "nav": [
+              {"id": "notes", "label": "Notes", "page": "notes"},
+              {"id": "leads", "label": "Leads", "page": "leads"},
+              {"id": "reports", "label": "Reports", "page": "reports"}
+            ]
+          },
+          {
+            "id": "ops",
+            "title": "Operations",
+            "icon": "gear",
+            "nav": [{"id": "board", "label": "Board", "page": "board", "hidden": true}]
+          }
+        ],
+        "pages": {
+          "board": {"id": "board", "title": "Board"},
+          "home": {"id": "home", "title": "Home"},
+          "leads": {"id": "leads", "title": "Leads"},
+          "notes": {"id": "notes", "title": "Notes", "hidden": true},
+          "reports": {
+            "id": "reports",
+            "title": "Reports",
+            "sections": [{"id": "table", "component": "os.table", "props": {"api": "reports"}}]
+          },
+          "tasks": {
+            "id": "tasks",
+            "title": "Tasks",
+            "sections": [
+              {
+                "id": "side",
+                "kind": "column",
+                "children": [{"id": "note", "kind": "section", "component": "os.text"}]
+              },
+              {"id": "list", "kind": "section", "component": "os.table", "props": {"view": "grid"}}
+            ]
+          }
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "a locked overlay's hides stick against the person's own overlay",
+      "actor": {"email": "ada@example.com", "roles": ["member"], "groups": []},
+      "overlays": [
+        {
+          "slug": "org",
+          "scope": "org",
+          "locked": true,
+          "ops": [{"op": "hide", "target": "space:sales"}, {"op": "hide", "target": "page:tasks/column:side"}]
+        },
+        {
+          "slug": "person-0190f0e0-0000-7000-8000-000000000001",
+          "scope": "person",
+          "ops": [
+            {"op": "show", "target": "space:sales"},
+            {"op": "show", "target": "page:tasks/column:side/section:note"},
+            {"op": "hide", "target": "space:work/nav:notes"},
+            {"op": "remove", "target": "space:ops"}
+          ]
+        }
+      ],
+      "plugins": [],
+      "selected": {"overlays": ["org", "person-0190f0e0-0000-7000-8000-000000000001"], "plugins": []},
+      "resolved": {
+        "global": [{"id": "home", "label": "Home", "page": "home"}],
+        "spaces": [
+          {
+            "id": "work",
+            "title": "Work",
+            "nav": [
+              {"id": "tasks", "label": "Tasks", "page": "tasks"},
+              {"id": "notes", "label": "Notes", "page": "notes", "hidden": true}
+            ]
+          },
+          {"id": "ops", "title": "Ops", "hidden": true, "nav": [{"id": "board", "label": "Board", "page": "board"}]},
+          {
+            "id": "sales",
+            "title": "Sales",
+            "hidden": true,
+            "locked": true,
+            "nav": [{"id": "leads", "label": "Leads", "page": "leads"}]
+          }
+        ],
+        "pages": {
+          "board": {"id": "board", "title": "Board"},
+          "home": {"id": "home", "title": "Home"},
+          "leads": {"id": "leads", "title": "Leads"},
+          "notes": {"id": "notes", "title": "Notes"},
+          "tasks": {
+            "id": "tasks",
+            "title": "Tasks",
+            "sections": [
+              {"id": "list", "kind": "section", "component": "os.table", "props": {"api": "tasks"}},
+              {
+                "id": "side",
+                "kind": "column",
+                "hidden": true,
+                "locked": true,
+                "children": [{"id": "note", "kind": "section", "component": "os.text"}]
+              }
+            ]
+          }
+        },
+        "warnings": [
+          {
+            "overlay": "person-0190f0e0-0000-7000-8000-000000000001",
+            "op": 0,
+            "code": "locked",
+            "target": "space:sales"
+          },
+          {
+            "overlay": "person-0190f0e0-0000-7000-8000-000000000001",
+            "op": 1,
+            "code": "locked",
+            "target": "page:tasks/column:side/section:note"
+          }
+        ]
+      }
+    },
+    {
+      "name": "audience overlays reach the caller by group path, role or email",
+      "actor": {"email": "ada@example.com", "roles": ["member"], "groups": ["/teams/design"]},
+      "overlays": [
+        {"slug": "org", "scope": "org", "ops": [{"op": "hide", "target": "space:ops"}]},
+        {
+          "slug": "design",
+          "scope": "audience",
+          "audience": {"groups": ["design"]},
+          "ops": [
+            {"op": "show", "target": "space:ops"},
+            {"op": "set", "target": "space:ops", "values": {"title": "Studio ops"}}
+          ]
+        },
+        {
+          "slug": "finance",
+          "scope": "audience",
+          "audience": {"roles": ["finance"]},
+          "ops": [{"op": "hide", "target": "space:work"}]
+        },
+        {
+          "slug": "members",
+          "scope": "audience",
+          "audience": {"roles": [" Member "]},
+          "ops": [{"op": "add", "parent": "space:sales", "node": {"id": "board", "label": "Board", "page": "board"}}]
+        },
+        {
+          "slug": "named",
+          "scope": "audience",
+          "audience": {"people": ["ADA@Example.com"]},
+          "ops": [{"op": "move", "target": "space:sales", "index": 0}]
+        },
+        {
+          "slug": "person-0190f0e0-0000-7000-8000-000000000001",
+          "scope": "person",
+          "ops": [{"op": "hide", "target": "space:sales/nav:leads"}]
+        }
+      ],
+      "plugins": [],
+      "selected": {
+        "overlays": ["org", "design", "members", "named", "person-0190f0e0-0000-7000-8000-000000000001"],
+        "plugins": []
+      },
+      "resolved": {
+        "global": [{"id": "home", "label": "Home", "page": "home"}],
+        "spaces": [
+          {
+            "id": "sales",
+            "title": "Sales",
+            "nav": [
+              {"id": "leads", "label": "Leads", "page": "leads", "hidden": true},
+              {"id": "board", "label": "Board", "page": "board"}
+            ]
+          },
+          {
+            "id": "work",
+            "title": "Work",
+            "nav": [
+              {"id": "tasks", "label": "Tasks", "page": "tasks"},
+              {"id": "notes", "label": "Notes", "page": "notes"}
+            ]
+          },
+          {"id": "ops", "title": "Studio ops", "nav": [{"id": "board", "label": "Board", "page": "board"}]}
+        ],
+        "pages": {
+          "board": {"id": "board", "title": "Board"},
+          "home": {"id": "home", "title": "Home"},
+          "leads": {"id": "leads", "title": "Leads"},
+          "notes": {"id": "notes", "title": "Notes"},
+          "tasks": {
+            "id": "tasks",
+            "title": "Tasks",
+            "sections": [
+              {"id": "list", "kind": "section", "component": "os.table", "props": {"api": "tasks"}},
+              {
+                "id": "side",
+                "kind": "column",
+                "children": [{"id": "note", "kind": "section", "component": "os.text"}]
+              }
+            ]
+          }
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "plugins reach the caller by audience and by the permissions they require",
+      "actor": {"email": "ada@example.com", "roles": ["member", "x.tasks:read"], "groups": []},
+      "overlays": [],
+      "plugins": [
+        {
+          "id": "acme.finance",
+          "audience": {"roles": ["finance"]},
+          "contributes": {
+            "spaces": [{"id": "finance", "name": "Finance", "home": "main"}],
+            "pages": [{"id": "main", "title": "Finance", "component": "./Finance"}]
+          }
+        },
+        {
+          "id": "acme.ledger",
+          "audience": {"everyone": true},
+          "requires": ["x.ledger:read"],
+          "contributes": {
+            "spaces": [{"id": "ledger", "name": "Ledger", "home": "main"}],
+            "pages": [{"id": "main", "title": "Ledger", "component": "./Ledger"}]
+          }
+        },
+        {
+          "id": "acme.plan",
+          "audience": {"everyone": true},
+          "requires": ["x.tasks:read"],
+          "contributes": {
+            "spaces": [{"id": "plan", "name": "Plan", "home": "main"}],
+            "pages": [{"id": "main", "title": "Plan", "component": "./Plan"}],
+            "nav": [{"space": "plan", "page": "main", "label": "Plan"}]
+          }
+        }
+      ],
+      "selected": {"overlays": [], "plugins": ["acme.plan"]},
+      "resolved": {
+        "global": [{"id": "home", "label": "Home", "page": "home"}],
+        "spaces": [
+          {
+            "id": "work",
+            "title": "Work",
+            "nav": [
+              {"id": "tasks", "label": "Tasks", "page": "tasks"},
+              {"id": "notes", "label": "Notes", "page": "notes"}
+            ]
+          },
+          {"id": "ops", "title": "Ops", "nav": [{"id": "board", "label": "Board", "page": "board"}]},
+          {"id": "sales", "title": "Sales", "nav": [{"id": "leads", "label": "Leads", "page": "leads"}]},
+          {
+            "id": "plan",
+            "title": "Plan",
+            "home": "plugin:acme.plan/main",
+            "plugin": "acme.plan",
+            "nav": [{"id": "acme.plan.main", "label": "Plan", "page": "plugin:acme.plan/main"}]
+          }
+        ],
+        "pages": {
+          "board": {"id": "board", "title": "Board"},
+          "home": {"id": "home", "title": "Home"},
+          "leads": {"id": "leads", "title": "Leads"},
+          "notes": {"id": "notes", "title": "Notes"},
+          "plugin:acme.plan/main": {
+            "id": "plugin:acme.plan/main",
+            "title": "Plan",
+            "component": "plugin:acme.plan/Plan",
+            "source": "plugin",
+            "plugin": "acme.plan"
+          },
+          "tasks": {
+            "id": "tasks",
+            "title": "Tasks",
+            "sections": [
+              {"id": "list", "kind": "section", "component": "os.table", "props": {"api": "tasks"}},
+              {
+                "id": "side",
+                "kind": "column",
+                "children": [{"id": "note", "kind": "section", "component": "os.text"}]
+              }
+            ]
+          }
+        },
+        "warnings": []
+      }
+    },
+    {
+      "name": "plugin layers come after every overlay",
+      "actor": {"email": "ada@example.com", "roles": ["member"], "groups": []},
+      "overlays": [
+        {
+          "slug": "org",
+          "scope": "org",
+          "ops": [
+            {"op": "hide", "target": "space:board"},
+            {
+              "op": "add",
+              "parent": "space:work",
+              "node": {"id": "board-link", "label": "Board", "page": "plugin:acme.board/main"}
+            }
+          ]
+        }
+      ],
+      "plugins": [
+        {
+          "id": "acme.board",
+          "audience": {"everyone": true},
+          "contributes": {
+            "spaces": [
+              {"id": "board", "name": "Board", "home": "main"},
+              {"id": "ops", "name": "Operations", "icon": "gear", "home": "main", "index": 0}
+            ],
+            "pages": [{"id": "main", "title": "Main board", "component": "./Board"}],
+            "nav": [{"space": "board", "page": "main", "label": "Main"}]
+          }
+        }
+      ],
+      "selected": {"overlays": ["org"], "plugins": ["acme.board"]},
+      "resolved": {
+        "global": [{"id": "home", "label": "Home", "page": "home"}],
+        "spaces": [
+          {
+            "id": "ops",
+            "title": "Operations",
+            "icon": "gear",
+            "nav": [{"id": "board", "label": "Board", "page": "board"}]
+          },
+          {
+            "id": "work",
+            "title": "Work",
+            "nav": [
+              {"id": "tasks", "label": "Tasks", "page": "tasks"},
+              {"id": "notes", "label": "Notes", "page": "notes"},
+              {"id": "board-link", "label": "Board", "page": "plugin:acme.board/main"}
+            ]
+          },
+          {"id": "sales", "title": "Sales", "nav": [{"id": "leads", "label": "Leads", "page": "leads"}]},
+          {
+            "id": "board",
+            "title": "Board",
+            "home": "plugin:acme.board/main",
+            "plugin": "acme.board",
+            "nav": [{"id": "acme.board.main", "label": "Main", "page": "plugin:acme.board/main"}]
+          }
+        ],
+        "pages": {
+          "board": {"id": "board", "title": "Board"},
+          "home": {"id": "home", "title": "Home"},
+          "leads": {"id": "leads", "title": "Leads"},
+          "notes": {"id": "notes", "title": "Notes"},
+          "plugin:acme.board/main": {
+            "id": "plugin:acme.board/main",
+            "title": "Main board",
+            "component": "plugin:acme.board/Board",
+            "source": "plugin",
+            "plugin": "acme.board"
+          },
+          "tasks": {
+            "id": "tasks",
+            "title": "Tasks",
+            "sections": [
+              {"id": "list", "kind": "section", "component": "os.table", "props": {"api": "tasks"}},
+              {
+                "id": "side",
+                "kind": "column",
+                "children": [{"id": "note", "kind": "section", "component": "os.text"}]
+              }
+            ]
+          }
+        },
+        "warnings": [{"overlay": "org", "op": 0, "code": "target_missing", "target": "space:board"}]
+      }
+    },
+    {
+      "name": "ops that cannot apply are skipped with a warning",
+      "actor": {"email": "ada@example.com", "roles": ["member"], "groups": []},
+      "overlays": [
+        {
+          "slug": "org",
+          "scope": "org",
+          "ops": [
+            {"op": "move", "target": "page:tasks/column:side", "parent": "page:tasks/column:side"},
+            {"op": "add", "parent": "space:work/nav:tasks", "node": {"id": "x", "label": "X"}},
+            {"op": "hide", "target": "space:nowhere"},
+            {"op": "add", "parent": "space", "node": {"id": "Bad Id", "title": "Bad"}},
+            {"op": "move", "target": "space:work", "before": "nowhere"},
+            {"op": "add", "parent": "space:ops", "node": {"id": "tasks", "label": "Ops tasks", "page": "tasks"}},
+            {"op": "move", "target": "space:work/nav:tasks", "parent": "space:ops"},
+            {"op": "hide", "target": "page:tasks/section:side"},
+            {"op": "add", "parent": "page:nowhere", "node": {"id": "s"}},
+            {"op": "move", "target": "page:tasks/section:list", "parent": "page:tasks/column:side"},
+            {"op": "move", "target": "page:tasks/column:side", "parent": "page:tasks/column:side/section:note"}
+          ]
+        }
+      ],
+      "plugins": [],
+      "selected": {"overlays": ["org"], "plugins": []},
+      "resolved": {
+        "global": [{"id": "home", "label": "Home", "page": "home"}],
+        "spaces": [
+          {
+            "id": "ops",
+            "title": "Ops",
+            "nav": [
+              {"id": "board", "label": "Board", "page": "board"},
+              {"id": "tasks", "label": "Ops tasks", "page": "tasks"}
+            ]
+          },
+          {"id": "sales", "title": "Sales", "nav": [{"id": "leads", "label": "Leads", "page": "leads"}]},
+          {
+            "id": "work",
+            "title": "Work",
+            "nav": [
+              {"id": "tasks", "label": "Tasks", "page": "tasks"},
+              {"id": "notes", "label": "Notes", "page": "notes"}
+            ]
+          }
+        ],
+        "pages": {
+          "board": {"id": "board", "title": "Board"},
+          "home": {"id": "home", "title": "Home"},
+          "leads": {"id": "leads", "title": "Leads"},
+          "notes": {"id": "notes", "title": "Notes"},
+          "tasks": {
+            "id": "tasks",
+            "title": "Tasks",
+            "sections": [
+              {
+                "id": "side",
+                "kind": "column",
+                "children": [
+                  {"id": "note", "kind": "section", "component": "os.text"},
+                  {"id": "list", "kind": "section", "component": "os.table", "props": {"api": "tasks"}}
+                ]
+              }
+            ]
+          }
+        },
+        "warnings": [
+          {"overlay": "org", "op": 0, "code": "invalid_op", "target": "page:tasks/column:side"},
+          {"overlay": "org", "op": 1, "code": "kind_mismatch", "target": "space:work/nav:tasks"},
+          {"overlay": "org", "op": 2, "code": "target_missing", "target": "space:nowhere"},
+          {"overlay": "org", "op": 3, "code": "invalid_op", "target": "space"},
+          {"overlay": "org", "op": 4, "code": "anchor_missing", "target": "space:work"},
+          {"overlay": "org", "op": 6, "code": "id_conflict", "target": "space:work/nav:tasks"},
+          {"overlay": "org", "op": 7, "code": "kind_mismatch", "target": "page:tasks/section:side"},
+          {"overlay": "org", "op": 8, "code": "parent_missing", "target": "page:nowhere"},
+          {"overlay": "org", "op": 10, "code": "invalid_op", "target": "page:tasks/column:side"}
+        ]
+      }
+    }
+  ]
+}

@@ -11,13 +11,13 @@ The `ui` module keeps the sidebar's layout: one server default and one layout pe
 - `pinned`: module ids at the top of the sidebar and, the first four of them, in the phone's tab bar, in order.
 - `more`: module ids under More, in order. Optional, default `[]`.
 - Ids are lowercase letters, digits, `-` and `_`, start with a letter, and are at most 64 characters. Each id appears once across both lists, at most 200 in all. Anything else answers `400 invalid_sidebar`; unknown fields answer `400`.
-- Ids are the app's page ids: a module's id, as in `GET /api/modules`, or `builder` for the Builder.
+- Ids are the app's page ids: a module's id, as in `GET /api/modules`, or `builder` for the Builder. Since 0.3.0 an id may also name a space the app shows as a sidebar group, such as `procure`. A space is a group when its plugin's manifest says `"group": true`, or, without a word, when it comes from a service module's plugin (`service.<id>`); see [the plugin manifest](../docs/build/plugin.md#sidebar-groups).
 
 ## Resolution
 
 1. The server default is the saved one, or the built-in `{"pinned": ["tasks", "chat", "docs"], "more": []}`.
 2. A person's own layout wins. Ids it leaves out keep their place from the default, after its own ids in each list.
-3. A module neither names goes under More, after the listed ones, in nav order.
+3. A module neither names goes under More, after the listed ones, in nav order. A group neither names sits after the pinned ones.
 4. The app shows only the pages the person may open, whatever the layout lists.
 
 ## Operations

@@ -3,7 +3,7 @@ import "./passwords.css";
 import { api } from "../../api/client";
 import { useSession } from "../../shell/session";
 import { useLoad } from "../../shell/useLoad";
-import { Button, EmptyState, Form, PageHeader, SecretField, Spinner, SubmitButton, useForm } from "../../ui";
+import { Button, EmptyState, Form, ModuleNotReady, PageHeader, SecretField, Spinner, SubmitButton, useForm } from "../../ui";
 import { BiometricUnlockButton } from "./BiometricControls";
 import { masterServerCodes, MIN_MASTER, setupRules, type SetupValues, unlockRules, type UnlockValues } from "./rules";
 import { deviceId, newVaultApi, setVault, useVault } from "./session";
@@ -84,11 +84,22 @@ function UnlockForm({ email }: { email: string }) {
 export default function Passwords() {
   const status = useLoad(() => api.get<PasswordsStatus>("/api/v1/passwords/status"), "status");
   const vault = useVault();
+  const { isAdmin } = useSession();
   let body;
   if (status.loading && !status.data) {
     body = <Spinner />;
   } else if (status.error?.code === "vault_not_configured") {
-    body = <EmptyState icon="key" title="The password vault is not set up on this server yet" body="An admin finishes it in setup." />;
+    return (
+      <ModuleNotReady
+        title="Passwords"
+        about="Your own vault and the Shared vault, encrypted end to end."
+        icon="lock"
+        className="pw"
+        state="not_installed"
+        admin={isAdmin}
+        note={isAdmin ? "The vault is installed with the server's setup. Finish the setup to turn it on." : undefined}
+      />
+    );
   } else if (status.error || !status.data) {
     body = (
       <EmptyState

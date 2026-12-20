@@ -353,13 +353,25 @@ function isHttpError(error: unknown): boolean {
 
 /// reqwest's `is_connect() || is_timeout()`: the service did not answer at all. A reset after the connection
 /// was made (an unmarked `ECONNRESET`) is neither, as in reqwest.
+/// An `AbortError` counts only through its cause: a `TimeoutError` (node:http wraps `AbortSignal.timeout`'s reason
+/// so) or a connect error. An abort by the caller's own signal is neither (see [`isCallerAbort`]).
 export function isConnectOrTimeout(error: unknown): boolean {
   if (typeof error !== "object" || error === null) return false;
   if (Reflect.get(error, CONNECT_PHASE) === true) return true;
   const { name, code, cause } = error as { name?: unknown; code?: unknown; cause?: unknown };
-  if (name === "TimeoutError" || name === "AbortError") return true;
+  if (name === "TimeoutError") return true;
   if (typeof code === "string" && CONNECT_CODES.has(code)) return true;
   return cause !== undefined && cause !== error && isConnectOrTimeout(cause);
+}
+
+/// Whether a failure is the caller going away: `signal`, the handler's own (`c.req.raw.signal`), aborted,
+/// or `error` is an `AbortError` that is no timeout or connect failure. Bun aborts a request's signal
+/// with "The connection was closed." when its client leaves. axum dropped the handler future then, so v0.2.5 answered
+/// nobody and logged nothing: a handler skips its log for it.
+export function isCallerAbort(error: unknown, signal?: AbortSignal | null): boolean {
+  if (signal?.aborted === true) return true;
+  if (typeof error !== "object" || error === null) return false;
+  return (error as { name?: unknown }).name === "AbortError" && !isConnectOrTimeout(error);
 }
 
 /// Status codes Hono accepts for `c.json`.

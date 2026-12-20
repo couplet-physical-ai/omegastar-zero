@@ -2,6 +2,8 @@
 //! `services.install` takes a catalog id as its `source`: `omzero modules install procure` needs no image reference.
 //!
 
+import semver from "semver";
+
 /** One add-on of the catalog. */
 export interface Addon {
   /** The module id it installs as. */
@@ -24,10 +26,10 @@ export const ADDONS: readonly Addon[] = [
     id: "procure",
     name: "Procurement",
     summary: "Purchase requests, approvals, purchase orders, vendors and invoices",
-    image: "ghcr.io/couplet-physical-ai/omz-procure:0.2.4",
+    image: "ghcr.io/couplet-physical-ai/omz-procure:0.2.5",
     license: "Apache-2.0",
     source: "openprocure",
-    revision: "3fe9787b3fc8e968ea3e69430a6c44b44b26d29d",
+    revision: "86ade856080de604d18b992a53b6601308aa27a8",
   },
 ];
 
@@ -65,19 +67,23 @@ export function image(source: string): string {
   return ADDONS.find((addon) => addon.id === source)?.image ?? source;
 }
 
-/** `image.rsplit_once(':')`'s name part, or the whole reference. */
-function repository(reference: string): string {
+/** `image.rsplit_once(':')`: the name part and the tag, or the whole reference and no tag. */
+function split(reference: string): [string, string | null] {
   const colon = reference.lastIndexOf(":");
-  return colon < 0 ? reference : reference.slice(0, colon);
+  return colon < 0 ? [reference, null] : [reference.slice(0, colon), reference.slice(colon + 1)];
 }
 
 /**
  * The image an add-on pinned at `installed` moves to.
- * That is the catalog's pin when `installed` is an older tag of the same image, else `null`.
+ * That is the catalog's pin when `installed` is an older version of the same image, else `null`.
+ * A pin only moves an add-on forward. One at a newer tag stays, as after the server went back to an older release.
+ * So does one whose tag is no version, such as an untagged reference.
  */
 export function newerPin(installed: string): string | null {
-  return (
-    ADDONS.find((addon) => repository(addon.image) === repository(installed) && addon.image !== installed)?.image ??
-    null
-  );
+  const [name, tag] = split(installed);
+  const addon = ADDONS.find((candidate) => split(candidate.image)[0] === name);
+  if (addon === undefined || tag === null) return null;
+  const at = semver.parse(tag);
+  const pinned = semver.parse(split(addon.image)[1]);
+  return at !== null && pinned !== null && semver.gt(pinned, at) ? addon.image : null;
 }

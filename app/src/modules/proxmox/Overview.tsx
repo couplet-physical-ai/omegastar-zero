@@ -95,7 +95,7 @@ export function nodeColumns(
   alerts: readonly Alert[],
   t: Thresholds,
   samples: ReturnType<typeof useLiveState>["samples"],
-  options: { cluster?: boolean; guestNode?: ReadonlyMap<string, string> } = {},
+  options: { cluster?: boolean; guestNode?: ReadonlyMap<string, string>; waiting?: boolean } = {},
 ): VColumn<PveNode>[] {
   const mine = (node: PveNode) => alertsFor(alerts, node, options.guestNode);
   const columns: VColumn<PveNode>[] = [
@@ -212,7 +212,7 @@ export function nodeColumns(
       descFirst: true,
       width: 68,
       align: "right",
-      cell: (node) => <AlertCount alerts={mine(node)} />,
+      cell: (node) => (options.waiting ? <span className="pve-muted">…</span> : <AlertCount alerts={mine(node)} />),
     },
   );
   return columns;
@@ -237,7 +237,12 @@ export function OverviewView({ overview }: { overview: Overview }) {
     );
   }, [overview, query, cluster, attention, t, guestNode]);
   const attentionCount = useMemo(() => overview.nodes.filter((node) => needsAttention(node, overview.alerts, t, guestNode)).length, [overview, t, guestNode]);
-  const columns = useMemo(() => nodeColumns(overview.alerts, t, samples, { guestNode }), [overview.alerts, t, samples, guestNode]);
+  // Guest alerts count for the node a guest runs on, so the counts wait for the guest list.
+  const guestsKnown = guests.data !== undefined || !overview.alerts.some((alert) => alert.target.startsWith("guest:"));
+  const columns = useMemo(
+    () => nodeColumns(overview.alerts, t, samples, { guestNode, waiting: !guestsKnown }),
+    [overview.alerts, t, samples, guestNode, guestsKnown],
+  );
 
   return (
     <div className="pve-stack">
@@ -251,7 +256,7 @@ export function OverviewView({ overview }: { overview: Overview }) {
           </h2>
           <div className="pve-toolbar" role="toolbar" aria-label="Filter nodes">
             <Chip pressed={attention} onClick={() => setAttention((value) => !value)}>
-              Needs attention <span className="pve-num">{attentionCount}</span>
+              Needs attention <span className="pve-num">{guestsKnown ? attentionCount : "…"}</span>
             </Chip>
             {clusters.length > 1 ? (
               <Select

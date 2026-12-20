@@ -2,19 +2,26 @@ import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } fro
 
 import { isEnabled } from "../../shell/nav";
 import { Link, useRouter } from "../../shell/router";
+import { startEarly, takeEarly } from "../../shell/early";
+import { useGate } from "../../shell/gate";
 import { useSession } from "../../shell/session";
 import { useLoad } from "../../shell/useLoad";
-import { Button, EmptyState, PageHeader, Skeleton, Tabs } from "../../ui";
+import { Button, EmptyState, ModuleNotReady, NoAccess, type NotReadyState, PageHeader, Skeleton, Tabs, useRetryWhile, useToast } from "../../ui";
+import { useTurnModuleOn } from "../../ui/moduleSwitch";
 import { AdminPage } from "./admin";
 import { errorText, isNotInstalled, signApi } from "./api";
 import { DocumentDetail } from "./detail";
 import { DocumentEditor, TemplateEditor } from "./editor";
-import { DocumentList } from "./list";
+import { DocumentList, firstDocuments } from "./list";
+import { NdaEditPage, NdaList } from "./nda/pages";
+import { SendNdaDialog } from "./nda/send";
+import type { NdaKind } from "./nda/types";
 import { SignContext, type SignContextValue } from "./parts";
 import { type SignRoute, parseRoute, paths, sectionOf } from "./routes";
 import { TemplateDetail, TemplateList } from "./templates";
 import type { Info, SignEvent } from "./types";
 import { UploadDialog } from "./upload";
+import { WaitingList } from "./waiting";
 import "./sign.css";
 
 /** The id of the server module that serves Sign. */
@@ -31,33 +38,16 @@ function Frame({ children, header = true, actions, busy }: { children: ReactNode
   );
 }
 
-/** A calm explanation when Sign cannot be used yet, with the way forward for admins. */
-function Notice({ title, body, admin, action }: { title: string; body: string; admin: boolean; action?: ReactNode }) {
-  const { navigate } = useRouter();
-  return (
-    <Frame>
-      <div className="sign-card sign-setup" role="region" aria-labelledby="sign-setup-title">
-        <h2 className="sign-setup__title" id="sign-setup-title">
-          {title}
-        </h2>
-        <p>{body}</p>
-        <div className="sign-actions">
-          {admin ? (
-            <Button variant="primary" onClick={() => navigate(paths.admin())}>
-              Open Sign admin
-            </Button>
-          ) : null}
-          {action}
-        </div>
-      </div>
-    </Frame>
-  );
-}
+/** What Sign does, in the line under its title while it cannot open. */
+const ABOUT = "PDFs out for electronic signature, kept with their signed copy.";
+/** How often a Sign that is installing or not answering is asked again; tests shorten it. */
+export const readyTiming = { retryMs: 5000 };
 
-function notReadyText(info: Info): { title: string; body: string } | null {
-  if (info.status === "installing") return { title: "Sign is being installed", body: "The signing service is still starting. Documents and templates appear here when it is ready, usually within a few minutes." };
-  if (!info.enabled || info.status === "stopped") return { title: "Sign is turned off", body: "An admin turned Sign off. Documents and templates are kept and come back when it is turned on again." };
-  if (info.status === "failed") return { title: "Sign is not working", body: "The signing service stopped with an error. An admin can see what happened on the Sign admin page." };
+/** The state an `Info` puts Sign in when it cannot be used yet, or null when it is ready. */
+function notReadyState(info: Info): NotReadyState | null {
+  if (info.status === "installing") return "installing";
+  if (!info.enabled || info.status === "stopped") return "off";
+  if (info.status === "failed") return "down";
   return null;
 }
 
@@ -66,6 +56,8 @@ function Workspace({ info, route, reload }: { info: Info; route: SignRoute; relo
   const [version, setVersion] = useState(0);
   const [touched, setTouched] = useState<string[]>([]);
   const [creating, setCreating] = useState<"document" | "template" | null>(null);
+  const [sendingNda, setSendingNda] = useState<NdaKind | null>(null);
+  const [focusCompany, setFocusCompany] = useState(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   const changed = useCallback(() => {
@@ -87,6 +79,9 @@ function Workspace({ info, route, reload }: { info: Info; route: SignRoute; relo
   }, [changed]);
 
   const value = useMemo<SignContextValue>(() => ({ info, version, touched, changed }), [info, version, touched, changed]);
+  const waitingLoad = useLoad(() => takeEarly("sign/waiting", () => signApi.waiting()), `${version}`);
+  const waiting = { items: waitingLoad.data?.items ?? null, error: waitingLoad.error, reload: waitingLoad.reload };
+  const waitingCount = waiting.items?.length ?? 0;
   const section = sectionOf(route);
   const write = info.can.write;
   const newDoc = write ? () => setCreating("document") : null;
@@ -98,8 +93,18 @@ function Workspace({ info, route, reload }: { info: Info; route: SignRoute; relo
     case "documents":
       body = <DocumentList onNew={newDoc} />;
       break;
+    case "waiting":
+      body = <WaitingList waiting={waiting} />;
+      break;
     case "templates":
       body = <TemplateList onNew={newTemplate} />;
+      break;
+    case "ndas":
+      body = <NdaList key={`${version}-${focusCompany}`} admin={info.can.admin} write={write} focusCompany={focusCompany > 0} onSend={(kind) => setSendingNda(kind)} />;
+      break;
+    case "nda":
+      header = false;
+      body = <NdaEditPage key={route.kind} kind={route.kind} admin={info.can.admin} />;
       break;
     case "admin":
       body = info.can.admin ? <AdminPage onChanged={changed} /> : <EmptyState icon="lock" title="Sign admin is for admins" body="Ask an admin if something about Sign needs changing." />;
@@ -121,12 +126,34 @@ function Workspace({ info, route, reload }: { info: Info; route: SignRoute; relo
       body = <TemplateEditor key={route.id} id={route.id} />;
       break;
     default:
-      body = <EmptyState icon="doc" title="Nothing here" action={<Link to={paths.documents()}>Go to documents</Link>} />;
+      body = <EmptyState icon="doc" title="Nothing here" body="This Sign address does not lead to a page. Open Documents to find your agreements." action={<Link to={paths.documents()}>Go to documents</Link>} />;
   }
 
   const tabs = [
     { id: "documents", label: "Documents" },
+    // Members always see what waits for them; admins see it once something does.
+    ...(!info.can.admin || waitingCount > 0 || section === "waiting"
+      ? [
+          {
+            id: "waiting",
+            text: "Waiting for you",
+            label: (
+              <>
+                Waiting for you
+                {waitingCount > 0 ? (
+                  <span className="sign-tab-count">
+                    <span className="sign-sr"> (</span>
+                    {waitingCount}
+                    <span className="sign-sr">)</span>
+                  </span>
+                ) : null}
+              </>
+            ),
+          },
+        ]
+      : []),
     { id: "templates", label: "Templates" },
+    { id: "ndas", label: "NDAs" },
     ...(info.can.admin ? [{ id: "admin", label: "Admin" }] : []),
   ];
   const create = section === "templates" ? newTemplate : section === "documents" ? newDoc : null;
@@ -136,10 +163,19 @@ function Workspace({ info, route, reload }: { info: Info; route: SignRoute; relo
       <Frame
         header={header}
         actions={
-          create ? (
-            <Button variant="primary" icon="plus" onClick={create}>
-              {section === "templates" ? "New template" : "New document"}
-            </Button>
+          create || (write && section === "ndas") ? (
+            <>
+              {write && (section === "documents" || section === "ndas") ? (
+                <Button icon="mail" onClick={() => setSendingNda("nda")}>
+                  Send NDA
+                </Button>
+              ) : null}
+              {create ? (
+                <Button variant="primary" icon="plus" onClick={create}>
+                  {section === "templates" ? "New template" : "New document"}
+                </Button>
+              ) : null}
+            </>
           ) : null
         }
       >
@@ -149,10 +185,22 @@ function Workspace({ info, route, reload }: { info: Info; route: SignRoute; relo
             <Tabs
               label="Sign sections"
               value={section}
-              onChange={(next) => navigate(next === "templates" ? paths.templates() : next === "admin" ? paths.admin() : paths.documents())}
+              onChange={(next) =>
+                navigate(
+                  next === "templates"
+                    ? paths.templates()
+                    : next === "admin"
+                      ? paths.admin()
+                      : next === "ndas"
+                        ? paths.ndas()
+                        : next === "waiting"
+                          ? paths.waiting()
+                          : paths.documents(),
+                )
+              }
               tabs={tabs}
             />
-            <div className="sign-body" role="tabpanel" aria-label={tabs.find((tab) => tab.id === section)?.label}>
+            <div className="sign-body" role="tabpanel" aria-label={section === "waiting" ? "Waiting for you" : (tabs.find((tab) => tab.id === section)?.label as string | undefined)}>
               {body}
             </div>
           </>
@@ -160,6 +208,23 @@ function Workspace({ info, route, reload }: { info: Info; route: SignRoute; relo
           body
         )}
       </Frame>
+      {sendingNda ? (
+        <SendNdaDialog
+          kind={sendingNda}
+          admin={info.can.admin}
+          onOpenSettings={() => {
+            setSendingNda(null);
+            setFocusCompany((n) => n + 1);
+            navigate(paths.ndas());
+          }}
+          onClose={() => setSendingNda(null)}
+          onSent={(id) => {
+            setSendingNda(null);
+            changed();
+            navigate(paths.document(id));
+          }}
+        />
+      ) : null}
       {creating ? (
         <UploadDialog
           kind={creating}
@@ -179,23 +244,55 @@ function Workspace({ info, route, reload }: { info: Info; route: SignRoute; relo
 /** Sign: documents out for electronic signature, templates and their public links, and the admin page. */
 export default function SignPage() {
   const { modules, isAdmin, me } = useSession();
-  const { path } = useRouter();
+  const { path, navigate } = useRouter();
   const route = parseRoute(path);
   const admin = isAdmin || me.permissions.includes("sign:admin");
   const known = modules !== null;
   const present = known ? modules.some((module) => module.id === SIGN_MODULE) : true;
   const enabled = known ? isEnabled(modules, SIGN_MODULE) : true;
-  const loaded = useLoad(() => (present && enabled ? signApi.info() : Promise.resolve(null)), `${present}/${enabled}`);
+  // Info is asked on every visit. When it last said Sign is ready, the page paints its frame with skeletons
+  // at once; counts and states wait for this visit's info.
+  // The waiting list and the documents are asked for beside info, not after it.
+  const loaded = useGate(
+    SIGN_MODULE,
+    () => {
+      if (!present || !enabled) return Promise.resolve(null);
+      startEarly("sign/waiting", () => signApi.waiting());
+      if (route.view === "documents") startEarly("sign/documents", firstDocuments);
+      return signApi.info();
+    },
+    `${present}/${enabled}`,
+    (answer) => answer !== null && notReadyState(answer) === null,
+  );
   const info = loaded.data ?? null;
   const error = loaded.error;
 
+  const adminRoute = route.view === "admin" && admin;
+  const notReady = info ? notReadyState(info) : null;
+  const waiting = notReady === "installing" || notReady === "down";
+  useRetryWhile(waiting && !adminRoute, loaded.reload, readyTiming.retryMs);
+  const turnModuleOn = useTurnModuleOn(SIGN_MODULE, "Sign");
+  const [acting, setActing] = useState(false);
+  const toast = useToast();
+  const act = async (work: () => Promise<unknown>, failed: string) => {
+    setActing(true);
+    try {
+      await work();
+      loaded.reload();
+    } catch (failure) {
+      toast({ message: failed, hint: errorText(failure), tone: "error" });
+    } finally {
+      setActing(false);
+    }
+  };
+  const toAdmin = () => navigate(paths.admin());
+
   if (known && !present) {
-    return <Notice title="Sign is not on this server" body="This server does not have the Sign module. Update the server to a release that has it." admin={false} />;
+    return <ModuleNotReady title="Sign" about={ABOUT} icon="pencil" className="sign-page" state="not_installed" admin={isAdmin} note={isAdmin ? "This server's version has no Sign module. Update the server to add it." : undefined} />;
   }
   if (known && !enabled) {
-    return <Notice title="Sign is turned off" body="An admin turned the Sign module off in module settings. Documents and templates are kept." admin={false} />;
+    return <ModuleNotReady title="Sign" about={ABOUT} icon="pencil" className="sign-page" state="off" admin={isAdmin} action={turnModuleOn} note="Documents and templates are kept while it is off." />;
   }
-  const adminRoute = route.view === "admin" && admin;
   if (isNotInstalled(error) && !info) {
     if (adminRoute) {
       return (
@@ -205,25 +302,20 @@ export default function SignPage() {
       );
     }
     return (
-      <Notice
-        title="Sign is not installed yet"
-        body={
-          admin
-            ? "Sign puts PDFs out for electronic signature: you place the fields, send each person their link, and keep the signed copy with its certificate. Install it from the admin page; it takes a few minutes."
-            : "Sign puts PDFs out for electronic signature. Ask an admin to install it; documents and templates will appear here once it is ready."
-        }
+      <ModuleNotReady
+        title="Sign"
+        about={ABOUT}
+        icon="pencil"
+        className="sign-page"
+        state="not_installed"
         admin={admin}
+        action={{ label: "Install Sign", busy: acting, onClick: () => void act(signApi.adminInstall, "Sign did not install") }}
+        details={{ label: "Open Sign admin", onClick: toAdmin }}
       />
     );
   }
   if (error && !info) {
-    if (error.status === 403) {
-      return (
-        <Frame>
-          <EmptyState icon="lock" title="You have no Sign access yet" body="Ask an admin to give you Sign access in Access." />
-        </Frame>
-      );
-    }
+    if (error.status === 403) return <NoAccess title="Sign" about={ABOUT} permission="Sign access" className="sign-page" />;
     return (
       <Frame>
         <div className="sign-card sign-error" role="alert">
@@ -239,6 +331,7 @@ export default function SignPage() {
     return (
       <Frame busy>
         <div className="sign-card sign-skeleton" aria-label="Loading Sign">
+          {loaded.kept ? <Skeleton height={32} width="min(360px, 60%)" /> : null}
           <Skeleton height={28} />
           <Skeleton height={28} />
           <Skeleton height={28} />
@@ -246,8 +339,27 @@ export default function SignPage() {
       </Frame>
     );
   }
-  const notReady = notReadyText(info);
-  if (notReady && !adminRoute) return <Notice title={notReady.title} body={notReady.body} admin={admin} action={<Button onClick={loaded.reload}>Check again</Button>} />;
+  if (notReady && !adminRoute) {
+    const action =
+      notReady === "off"
+        ? { label: "Turn Sign on", busy: acting, onClick: () => void act(signApi.adminEnable, "Sign did not turn on") }
+        : notReady === "down"
+          ? { label: "Try again", onClick: loaded.reload }
+          : undefined;
+    return (
+      <ModuleNotReady
+        title="Sign"
+        about={ABOUT}
+        icon="pencil"
+        className="sign-page"
+        state={notReady}
+        admin={admin}
+        action={action}
+        details={notReady === "off" ? undefined : { label: notReady === "down" ? "See what happened" : "See the progress", onClick: toAdmin }}
+        note={notReady === "off" ? "Documents and templates are kept while it is off." : notReady === "down" && admin ? "The signing service stopped with an error." : undefined}
+      />
+    );
+  }
   if (notReady) {
     return (
       <Frame>

@@ -63,6 +63,28 @@ const RESERVED: readonly string[] = [
   "catalog",
   "backups",
 ];
+/**
+ * Built-in modules that [`RESERVED`] does not name, most of them newer than v0.2.5. A service may not take their ids
+ * either. Their engines keep databases and secrets under these ids, so [`isModuleId`] still accepts them.
+ */
+const BUILT_IN: readonly string[] = [
+  "erp",
+  "sign",
+  "drive",
+  "meet",
+  "tasks",
+  "mentions",
+  "proxmox",
+  "ui",
+  "expenses",
+  "crm",
+  "audit",
+];
+/**
+ * Built-in modules new in v0.3.0. v0.2.5 let a service module take these ids. On a server that has one installed,
+ * the service module keeps the id and the built-in module of that name stays dormant until it is removed.
+ */
+export const NEW_BUILT_INS: readonly string[] = ["drive", "expenses", "crm", "audit"];
 /** Environment variables the server sets itself, which declared secrets may not shadow. */
 const SERVER_ENV: readonly string[] = ["PORT", "HOST", "DATABASE_URL", "DATABASE_CA", "PATH"];
 
@@ -177,6 +199,11 @@ export function isModuleId(id: string): boolean {
   return Buffer.byteLength(id) >= 2 && isWord(id, 31) && !RESERVED.includes(id) && !id.startsWith("pg_");
 }
 
+/** Whether a manifest may take `id`: a module id that names no built-in module. */
+export function isServiceId(id: string): boolean {
+  return isModuleId(id) && !BUILT_IN.includes(id);
+}
+
 function isVersion(version: string): boolean {
   const chars = [...version];
   const first = chars[0];
@@ -262,7 +289,8 @@ export function problems(manifest: Manifest): string[] {
       out.push(`${field}: ${reason}`);
     }
   };
-  check(isModuleId(manifest.id), "id", "must match ^[a-z][a-z0-9_]{1,30}$ and not be a built-in name");
+  const id = manifest.id;
+  check(isServiceId(id), "id", "must match ^[a-z][a-z0-9_]{1,30}$ and not be a built-in name");
   // `str::trim` as JS `trim`: they differ only on U+0085 (Rust trims it) and U+FEFF (JS trims it).
   const name = manifest.name.trim();
   check(name !== "" && Buffer.byteLength(name) <= 80, "name", "must be 1 to 80 characters");

@@ -11,8 +11,13 @@ export type { IconName } from "./Icon";
 export { Card, GroupHeader, List, ListItem, PageHeader, Table, Tabs, Toolbar } from "./layout";
 export type { Column, Tab } from "./layout";
 export { Dialog, Drawer, Menu, Sheet } from "./overlays";
+export { FromCode } from "./fromCode";
+export { ModuleNotReady, NoAccess, notReadyHint, notReadyLine, useRetryWhile } from "./states";
+export type { ModuleNotReadyProps, NoAccessProps, NotReadyState, StateAction } from "./states";
 export type { MenuEntry } from "./overlays";
-export { MentionInput, MentionText, PeopleMenu, PeoplePicker, PersonSearch, PrincipalMenu, mentionPath, menuKey, usePeopleResults, usePrincipalResults } from "./people";
+export { MentionInput, MentionText, PeopleMenu, PeoplePicker, PersonSearch, PrincipalMenu, mentionPath, menuKey, useMentionKinds, usePeopleResults, usePrincipalResults } from "./people";
+export { searchMentionKinds } from "./mentionSearch";
+export type { MentionHit, MentionSource } from "./mentionSearch";
 export type { MentionInputProps, MentionTextProps, MenuAction, PeopleMenuProps, PeoplePickerProps, PeopleResults, PersonSearchProps, PrincipalMenuProps, PrincipalResults } from "./people";
 export {
   extractMentions,

@@ -7,6 +7,7 @@ import { errorText, signApi } from "./api";
 import { ROLE_LABEL, formatBytes, formatDateTime, formatRelative, formatWhen, plural } from "./format";
 import { Confirm, CopyLink, DocStatus, KeyValues, PersonStatus, RecipientMark, RenameDialog, Section, allLinksText, fileName, saveFile, useSign } from "./parts";
 import { paths } from "./routes";
+import { NdaCopy } from "./nda/copy";
 import { SendDialog } from "./send";
 import type { FileKind, Share, SignDocument } from "./types";
 import { PdfPages, usePdf } from "./viewer";
@@ -340,6 +341,7 @@ function Body({ doc, reload }: { doc: SignDocument; reload: () => void }) {
               ]}
             />
           </Section>
+          <NdaCopy id={doc.id} />
         </div>
         <section className="sign-detail__preview" aria-label="Preview">
           <PdfPages pdf={pdf} title={doc.title} />

@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
-import { Button, Checkbox, EmptyState, Skeleton } from "../../ui";
+import { Button, Checkbox, EmptyState, PageHeader, Skeleton } from "../../ui";
 import { useRouter } from "../../shell/router";
+import { takeEarly } from "../../shell/early";
 import { useLoad } from "../../shell/useLoad";
 import { useToggleDone } from "./actions";
 import { tasksApi } from "./api";
@@ -10,7 +11,7 @@ import { Filters } from "./Filters";
 import { TaskRows, useToday } from "./parts";
 import { QuickAdd } from "./QuickAdd";
 import { LoadError } from "./Screens";
-import { applyFilter, EMPTY_FILTER, type Filter, isDone, isFiltering, myTaskGroups, removeTask, upsertTask } from "./state";
+import { applyFilter, assigneesOf, EMPTY_FILTER, type Filter, isAssigned, isDone, isFiltering, myTaskGroups, removeTask, upsertTask } from "./state";
 import type { Status, Task } from "./types";
 
 /** Statuses of every project in `tasks`, keyed by project id. */
@@ -32,10 +33,10 @@ function useStatusesOf(tasks: readonly Task[]): ReadonlyMap<string, Status[]> {
 }
 
 /** Everything assigned to the person, grouped by when it is due. The default Tasks screen. */
-export function MyTasks() {
+export function MyTasks({ nav }: { nav?: ReactNode } = {}) {
   const { me, projects, labels, project, openTask } = useTasks();
   const { navigate } = useRouter();
-  const loaded = useLoad(() => tasksApi.mine(), "mine");
+  const loaded = useLoad(() => takeEarly("tasks/mine", () => tasksApi.mine()), "mine");
   const [tasks, setTasks] = useState<Task[] | null>(null);
   const [source, setSource] = useState(loaded.data);
   const [filter, setFilter] = useState<Filter>(EMPTY_FILTER);
@@ -52,12 +53,12 @@ export function MyTasks() {
       if (!all) return all;
       if (change.kind === "deleted") return removeTask(all, change.task.id);
       const listed = all.some((task) => task.id === change.task.id);
-      return listed || change.task.assignee_id === me ? upsertTask(all, change.task) : all;
+      return listed || isAssigned(change.task, me) ? upsertTask(all, change.task) : all;
     });
   });
   const list = tasks ?? [];
   const statusesOf = useStatusesOf(list);
-  const people = usePeople(list.flatMap((task) => (task.assignee_id ? [task.assignee_id] : [])));
+  const people = usePeople(list.flatMap(assigneesOf));
   const shown = applyFilter(list, filter, me);
   const done = (task: Task) => isDone(task, statusesOf.get(task.project_id) ?? []);
   const groups = myTaskGroups(shown, today, done, withDone);
@@ -96,7 +97,15 @@ export function MyTasks() {
       <EmptyState
         icon="check"
         title={list.length ? "All done" : "Nothing on your plate"}
-        body={list.length ? "Every task assigned to you is done." : "Tasks assigned to you show up here. Press N to add one."}
+        body={
+          list.length ? (
+            "Every task assigned to you is done."
+          ) : (
+            <>
+              Tasks assigned to you show up here.<span className="tasks-keyhint"> Press N to add one.</span>
+            </>
+          )
+        }
       />
     );
   } else {
@@ -112,7 +121,8 @@ export function MyTasks() {
           today,
           projectName: project(task.project_id)?.name,
           done: done(task),
-          showAssignee: false,
+          // Every task here is the person's own: faces show only when they share it.
+          showAssignee: assigneesOf(task).length > 1,
         })}
       />
     );
@@ -120,16 +130,8 @@ export function MyTasks() {
 
   return (
     <div className="tasks-screen">
-      <div className="tasks-screen__head">
-        <h1 className="tasks-title">
-          My tasks
-          {tasks ? (
-            <span className="tasks-title__count" aria-label={`${openCount} open`}>
-              {openCount}
-            </span>
-          ) : null}
-        </h1>
-      </div>
+      <PageHeader title="My tasks" description={tasks ? `${openCount} open` : undefined} />
+      {nav}
       {hasProjects ? <QuickAdd /> : null}
       {tasks && list.length ? (
         <div className="tasks-toolbar">

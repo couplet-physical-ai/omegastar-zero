@@ -1,0 +1,608 @@
+{
+ "source": "v0.2.5 (release x86_64 binary, 61a8e5f) live on a fresh up-ts.sh state, admin API key. The Apple push key cases of PUT/GET/DELETE /api/v1/notify/apns. Bodies are templates: lib/apnskeys.ts makes the keys at run time, one per kind and name, so no key material is stored here. The last cases delete the setting, so the server ends as it began.",
+ "keys": {
+  "about": "No key material is stored. body_template is the JSON body; every {\"$key\": {...}} value is replaced at run time by a PEM string generated for this run (openssl or WebCrypto), the same generated key for the same kind+name within one run, on both the v0.2.5 and the v0.3.0 side. Body bytes are JSON.stringify of the filled template (no spaces). Recorded bodies keep the template, never the PEM.",
+  "kinds": {
+   "p256-pkcs8": "EC P-256 private key, PKCS#8 PEM (PRIVATE KEY label, 64-char base64 lines, trailing newline), as Apple's AuthKey .p8",
+   "p384-pkcs8": "EC P-384, PKCS#8 PEM",
+   "rsa2048-pkcs8": "RSA 2048, PKCS#8 PEM",
+   "p256-sec1": "EC P-256, SEC1 PEM (EC PRIVATE KEY label)"
+  },
+  "transforms": {
+   "none": "the PEM as generated",
+   "drop-middle-line": "remove the second base64 body line",
+   "cut-last-body-and-end": "drop the last base64 line and the END line",
+   "cut-12-chars": "the last base64 line loses its last 12 characters (BEGIN and END lines kept, trailing newline)",
+   "inner-blank": "a space inserted after the 10th character of the first base64 line",
+   "crlf-outer-blanks": "every \\n becomes \\r\\n and two spaces are added before and after"
+  }
+ },
+ "accepted": {},
+ "web_files": {},
+ "cases": [
+  {
+   "id": "apns-get-before",
+   "row": "APNS",
+   "method": "GET",
+   "path": "/api/v1/notify/apns",
+   "headers": {},
+   "compare_headers": [],
+   "compare_body": true,
+   "answer": {
+    "status": 200,
+    "code": "",
+    "headers": {},
+    "body": "{\"team_id\":\"\",\"key_id\":\"\",\"bundle_id\":\"\",\"environment\":\"production\",\"configured\":false}"
+   }
+  },
+  {
+   "id": "apns-bad-plain-text",
+   "row": "APNS",
+   "method": "PUT",
+   "path": "/api/v1/notify/apns",
+   "headers": {
+    "content-type": "application/json"
+   },
+   "compare_headers": [],
+   "body_template": {
+    "team_id": "TESTTEAM01",
+    "key_id": "TESTKEY001",
+    "bundle_id": "org.omegastarzero.app",
+    "environment": "sandbox",
+    "key_p8": "not a key"
+   },
+   "compare_body": true,
+   "answer": {
+    "status": 400,
+    "code": "invalid_apns_key",
+    "headers": {},
+    "body": "{\"error\":{\"code\":\"invalid_apns_key\",\"message\":\"Paste the whole AuthKey .p8 file, including the BEGIN and END lines\",\"hint\":\"Fix the fields named in error.fields and send the request again.\",\"fields\":{\"key_p8\":\"Paste the whole AuthKey .p8 file, including the BEGIN and END lines\"}}}"
+   }
+  },
+  {
+   "id": "apns-bad-base64-3-bytes",
+   "row": "APNS",
+   "method": "PUT",
+   "path": "/api/v1/notify/apns",
+   "headers": {
+    "content-type": "application/json"
+   },
+   "compare_headers": [],
+   "body_template": {
+    "team_id": "TESTTEAM01",
+    "key_id": "TESTKEY001",
+    "bundle_id": "org.omegastarzero.app",
+    "environment": "sandbox",
+    "key_p8": "nope"
+   },
+   "compare_body": true,
+   "answer": {
+    "status": 400,
+    "code": "invalid_apns_key",
+    "headers": {},
+    "body": "{\"error\":{\"code\":\"invalid_apns_key\",\"message\":\"Paste the whole AuthKey .p8 file, including the BEGIN and END lines\",\"hint\":\"Fix the fields named in error.fields and send the request again.\",\"fields\":{\"key_p8\":\"Paste the whole AuthKey .p8 file, including the BEGIN and END lines\"}}}"
+   }
+  },
+  {
+   "id": "apns-bad-rsa-2048-pkcs8",
+   "row": "APNS",
+   "method": "PUT",
+   "path": "/api/v1/notify/apns",
+   "headers": {
+    "content-type": "application/json"
+   },
+   "compare_headers": [],
+   "body_template": {
+    "team_id": "TESTTEAM01",
+    "key_id": "TESTKEY001",
+    "bundle_id": "org.omegastarzero.app",
+    "environment": "sandbox",
+    "key_p8": {
+     "$key": {
+      "kind": "rsa2048-pkcs8",
+      "name": "a",
+      "transform": "none"
+     }
+    }
+   },
+   "compare_body": true,
+   "answer": {
+    "status": 400,
+    "code": "invalid_apns_key",
+    "headers": {},
+    "body": "{\"error\":{\"code\":\"invalid_apns_key\",\"message\":\"Paste the whole AuthKey .p8 file, including the BEGIN and END lines\",\"hint\":\"Fix the fields named in error.fields and send the request again.\",\"fields\":{\"key_p8\":\"Paste the whole AuthKey .p8 file, including the BEGIN and END lines\"}}}"
+   }
+  },
+  {
+   "id": "apns-bad-p384-pkcs8",
+   "row": "APNS",
+   "method": "PUT",
+   "path": "/api/v1/notify/apns",
+   "headers": {
+    "content-type": "application/json"
+   },
+   "compare_headers": [],
+   "body_template": {
+    "team_id": "TESTTEAM01",
+    "key_id": "TESTKEY001",
+    "bundle_id": "org.omegastarzero.app",
+    "environment": "sandbox",
+    "key_p8": {
+     "$key": {
+      "kind": "p384-pkcs8",
+      "name": "a",
+      "transform": "none"
+     }
+    }
+   },
+   "compare_body": true,
+   "answer": {
+    "status": 400,
+    "code": "invalid_apns_key",
+    "headers": {},
+    "body": "{\"error\":{\"code\":\"invalid_apns_key\",\"message\":\"Paste the whole AuthKey .p8 file, including the BEGIN and END lines\",\"hint\":\"Fix the fields named in error.fields and send the request again.\",\"fields\":{\"key_p8\":\"Paste the whole AuthKey .p8 file, including the BEGIN and END lines\"}}}"
+   }
+  },
+  {
+   "id": "apns-bad-p256-sec1",
+   "row": "APNS",
+   "method": "PUT",
+   "path": "/api/v1/notify/apns",
+   "headers": {
+    "content-type": "application/json"
+   },
+   "compare_headers": [],
+   "body_template": {
+    "team_id": "TESTTEAM01",
+    "key_id": "TESTKEY001",
+    "bundle_id": "org.omegastarzero.app",
+    "environment": "sandbox",
+    "key_p8": {
+     "$key": {
+      "kind": "p256-sec1",
+      "name": "a",
+      "transform": "none"
+     }
+    }
+   },
+   "compare_body": true,
+   "answer": {
+    "status": 400,
+    "code": "invalid_apns_key",
+    "headers": {},
+    "body": "{\"error\":{\"code\":\"invalid_apns_key\",\"message\":\"Paste the whole AuthKey .p8 file, including the BEGIN and END lines\",\"hint\":\"Fix the fields named in error.fields and send the request again.\",\"fields\":{\"key_p8\":\"Paste the whole AuthKey .p8 file, including the BEGIN and END lines\"}}}"
+   }
+  },
+  {
+   "id": "apns-bad-truncated-middle-line",
+   "row": "APNS",
+   "method": "PUT",
+   "path": "/api/v1/notify/apns",
+   "headers": {
+    "content-type": "application/json"
+   },
+   "compare_headers": [],
+   "body_template": {
+    "team_id": "TESTTEAM01",
+    "key_id": "TESTKEY001",
+    "bundle_id": "org.omegastarzero.app",
+    "environment": "sandbox",
+    "key_p8": {
+     "$key": {
+      "kind": "p256-pkcs8",
+      "name": "a",
+      "transform": "drop-middle-line"
+     }
+    }
+   },
+   "compare_body": true,
+   "answer": {
+    "status": 400,
+    "code": "invalid_apns_key",
+    "headers": {},
+    "body": "{\"error\":{\"code\":\"invalid_apns_key\",\"message\":\"Paste the whole AuthKey .p8 file, including the BEGIN and END lines\",\"hint\":\"Fix the fields named in error.fields and send the request again.\",\"fields\":{\"key_p8\":\"Paste the whole AuthKey .p8 file, including the BEGIN and END lines\"}}}"
+   }
+  },
+  {
+   "id": "apns-bad-truncated-end-cut",
+   "row": "APNS",
+   "method": "PUT",
+   "path": "/api/v1/notify/apns",
+   "headers": {
+    "content-type": "application/json"
+   },
+   "compare_headers": [],
+   "body_template": {
+    "team_id": "TESTTEAM01",
+    "key_id": "TESTKEY001",
+    "bundle_id": "org.omegastarzero.app",
+    "environment": "sandbox",
+    "key_p8": {
+     "$key": {
+      "kind": "p256-pkcs8",
+      "name": "a",
+      "transform": "cut-last-body-and-end"
+     }
+    }
+   },
+   "compare_body": true,
+   "answer": {
+    "status": 400,
+    "code": "invalid_apns_key",
+    "headers": {},
+    "body": "{\"error\":{\"code\":\"invalid_apns_key\",\"message\":\"Paste the whole AuthKey .p8 file, including the BEGIN and END lines\",\"hint\":\"Fix the fields named in error.fields and send the request again.\",\"fields\":{\"key_p8\":\"Paste the whole AuthKey .p8 file, including the BEGIN and END lines\"}}}"
+   }
+  },
+  {
+   "id": "apns-bad-truncated-12-chars",
+   "row": "APNS",
+   "method": "PUT",
+   "path": "/api/v1/notify/apns",
+   "headers": {
+    "content-type": "application/json"
+   },
+   "compare_headers": [],
+   "body_template": {
+    "team_id": "TESTTEAM01",
+    "key_id": "TESTKEY001",
+    "bundle_id": "org.omegastarzero.app",
+    "environment": "sandbox",
+    "key_p8": {
+     "$key": {
+      "kind": "p256-pkcs8",
+      "name": "a",
+      "transform": "cut-12-chars"
+     }
+    }
+   },
+   "compare_body": true,
+   "answer": {
+    "status": 400,
+    "code": "invalid_apns_key",
+    "headers": {},
+    "body": "{\"error\":{\"code\":\"invalid_apns_key\",\"message\":\"Paste the whole AuthKey .p8 file, including the BEGIN and END lines\",\"hint\":\"Fix the fields named in error.fields and send the request again.\",\"fields\":{\"key_p8\":\"Paste the whole AuthKey .p8 file, including the BEGIN and END lines\"}}}"
+   }
+  },
+  {
+   "id": "apns-bad-empty",
+   "row": "APNS",
+   "method": "PUT",
+   "path": "/api/v1/notify/apns",
+   "headers": {
+    "content-type": "application/json"
+   },
+   "compare_headers": [],
+   "body_template": {
+    "team_id": "TESTTEAM01",
+    "key_id": "TESTKEY001",
+    "bundle_id": "org.omegastarzero.app",
+    "environment": "sandbox",
+    "key_p8": ""
+   },
+   "compare_body": true,
+   "answer": {
+    "status": 400,
+    "code": "invalid_apns_key",
+    "headers": {},
+    "body": "{\"error\":{\"code\":\"invalid_apns_key\",\"message\":\"Paste the whole AuthKey .p8 file, including the BEGIN and END lines\",\"hint\":\"Fix the fields named in error.fields and send the request again.\",\"fields\":{\"key_p8\":\"Paste the whole AuthKey .p8 file, including the BEGIN and END lines\"}}}"
+   }
+  },
+  {
+   "id": "apns-bad-inner-blank-in-base64",
+   "row": "APNS",
+   "method": "PUT",
+   "path": "/api/v1/notify/apns",
+   "headers": {
+    "content-type": "application/json"
+   },
+   "compare_headers": [],
+   "body_template": {
+    "team_id": "TESTTEAM01",
+    "key_id": "TESTKEY001",
+    "bundle_id": "org.omegastarzero.app",
+    "environment": "sandbox",
+    "key_p8": {
+     "$key": {
+      "kind": "p256-pkcs8",
+      "name": "a",
+      "transform": "inner-blank"
+     }
+    }
+   },
+   "compare_body": true,
+   "answer": {
+    "status": 400,
+    "code": "invalid_apns_key",
+    "headers": {},
+    "body": "{\"error\":{\"code\":\"invalid_apns_key\",\"message\":\"Paste the whole AuthKey .p8 file, including the BEGIN and END lines\",\"hint\":\"Fix the fields named in error.fields and send the request again.\",\"fields\":{\"key_p8\":\"Paste the whole AuthKey .p8 file, including the BEGIN and END lines\"}}}"
+   }
+  },
+  {
+   "id": "apns-no-key-field",
+   "row": "APNS",
+   "method": "PUT",
+   "path": "/api/v1/notify/apns",
+   "headers": {
+    "content-type": "application/json"
+   },
+   "compare_headers": [],
+   "body_template": {
+    "team_id": "TESTTEAM01",
+    "key_id": "TESTKEY001",
+    "bundle_id": "org.omegastarzero.app",
+    "environment": "sandbox"
+   },
+   "compare_body": true,
+   "answer": {
+    "status": 200,
+    "code": "",
+    "headers": {},
+    "body": "{\"team_id\":\"TESTTEAM01\",\"key_id\":\"TESTKEY001\",\"bundle_id\":\"org.omegastarzero.app\",\"environment\":\"sandbox\",\"configured\":false}"
+   }
+  },
+  {
+   "id": "apns-good-p8",
+   "row": "APNS",
+   "method": "PUT",
+   "path": "/api/v1/notify/apns",
+   "headers": {
+    "content-type": "application/json"
+   },
+   "compare_headers": [],
+   "body_template": {
+    "team_id": "TESTTEAM01",
+    "key_id": "TESTKEY001",
+    "bundle_id": "org.omegastarzero.app",
+    "environment": "sandbox",
+    "key_p8": {
+     "$key": {
+      "kind": "p256-pkcs8",
+      "name": "a",
+      "transform": "none"
+     }
+    }
+   },
+   "compare_body": true,
+   "answer": {
+    "status": 200,
+    "code": "",
+    "headers": {},
+    "body": "{\"team_id\":\"TESTTEAM01\",\"key_id\":\"TESTKEY001\",\"bundle_id\":\"org.omegastarzero.app\",\"environment\":\"sandbox\",\"configured\":true}"
+   }
+  },
+  {
+   "id": "apns-get-after-good",
+   "row": "APNS",
+   "method": "GET",
+   "path": "/api/v1/notify/apns",
+   "headers": {},
+   "compare_headers": [],
+   "compare_body": true,
+   "answer": {
+    "status": 200,
+    "code": "",
+    "headers": {},
+    "body": "{\"team_id\":\"TESTTEAM01\",\"key_id\":\"TESTKEY001\",\"bundle_id\":\"org.omegastarzero.app\",\"environment\":\"sandbox\",\"configured\":true}"
+   }
+  },
+  {
+   "id": "apns-bad-after-good-keeps-setup",
+   "row": "APNS",
+   "method": "PUT",
+   "path": "/api/v1/notify/apns",
+   "headers": {
+    "content-type": "application/json"
+   },
+   "compare_headers": [],
+   "body_template": {
+    "team_id": "TESTTEAM01",
+    "key_id": "TESTKEY001",
+    "bundle_id": "org.omegastarzero.app",
+    "environment": "sandbox",
+    "key_p8": "not a key"
+   },
+   "compare_body": true,
+   "answer": {
+    "status": 400,
+    "code": "invalid_apns_key",
+    "headers": {},
+    "body": "{\"error\":{\"code\":\"invalid_apns_key\",\"message\":\"Paste the whole AuthKey .p8 file, including the BEGIN and END lines\",\"hint\":\"Fix the fields named in error.fields and send the request again.\",\"fields\":{\"key_p8\":\"Paste the whole AuthKey .p8 file, including the BEGIN and END lines\"}}}"
+   }
+  },
+  {
+   "id": "apns-get-after-bad",
+   "row": "APNS",
+   "method": "GET",
+   "path": "/api/v1/notify/apns",
+   "headers": {},
+   "compare_headers": [],
+   "compare_body": true,
+   "answer": {
+    "status": 200,
+    "code": "",
+    "headers": {},
+    "body": "{\"team_id\":\"TESTTEAM01\",\"key_id\":\"TESTKEY001\",\"bundle_id\":\"org.omegastarzero.app\",\"environment\":\"sandbox\",\"configured\":true}"
+   }
+  },
+  {
+   "id": "apns-good-crlf-outer-blanks",
+   "row": "APNS",
+   "method": "PUT",
+   "path": "/api/v1/notify/apns",
+   "headers": {
+    "content-type": "application/json"
+   },
+   "compare_headers": [],
+   "body_template": {
+    "team_id": "TESTTEAM01",
+    "key_id": "TESTKEY001",
+    "bundle_id": "org.omegastarzero.app",
+    "environment": "sandbox",
+    "key_p8": {
+     "$key": {
+      "kind": "p256-pkcs8",
+      "name": "a",
+      "transform": "crlf-outer-blanks"
+     }
+    }
+   },
+   "compare_body": true,
+   "answer": {
+    "status": 200,
+    "code": "",
+    "headers": {},
+    "body": "{\"team_id\":\"TESTTEAM01\",\"key_id\":\"TESTKEY001\",\"bundle_id\":\"org.omegastarzero.app\",\"environment\":\"sandbox\",\"configured\":true}"
+   }
+  },
+  {
+   "id": "apns-good-fresh-p256",
+   "row": "APNS",
+   "method": "PUT",
+   "path": "/api/v1/notify/apns",
+   "headers": {
+    "content-type": "application/json"
+   },
+   "compare_headers": [],
+   "body_template": {
+    "team_id": "TESTTEAM01",
+    "key_id": "TESTKEY001",
+    "bundle_id": "org.omegastarzero.app",
+    "environment": "sandbox",
+    "key_p8": {
+     "$key": {
+      "kind": "p256-pkcs8",
+      "name": "b",
+      "transform": "none"
+     }
+    }
+   },
+   "compare_body": true,
+   "answer": {
+    "status": 200,
+    "code": "",
+    "headers": {},
+    "body": "{\"team_id\":\"TESTTEAM01\",\"key_id\":\"TESTKEY001\",\"bundle_id\":\"org.omegastarzero.app\",\"environment\":\"sandbox\",\"configured\":true}"
+   }
+  },
+  {
+   "id": "apns-unknown-field",
+   "row": "APNS",
+   "method": "PUT",
+   "path": "/api/v1/notify/apns",
+   "headers": {
+    "content-type": "application/json"
+   },
+   "compare_headers": [],
+   "body_template": {
+    "team_id": "TESTTEAM01",
+    "key_id": "TESTKEY001",
+    "bundle_id": "org.omegastarzero.app",
+    "environment": "sandbox",
+    "key_p8": {
+     "$key": {
+      "kind": "p256-pkcs8",
+      "name": "a",
+      "transform": "none"
+     }
+    },
+    "extra": 1
+   },
+   "compare_body": true,
+   "answer": {
+    "status": 422,
+    "code": "invalid_body",
+    "headers": {},
+    "body": "{\"error\":{\"code\":\"invalid_body\",\"message\":\"Failed to deserialize the JSON body into the target type: extra: unknown field `extra`, expected one of `team_id`, `key_id`, `bundle_id`, `environment`, `key_p8` at line 1 column 371\",\"hint\":\"Check the request against the API reference.\"}}"
+   }
+  },
+  {
+   "id": "apns-bad-environment",
+   "row": "APNS",
+   "method": "PUT",
+   "path": "/api/v1/notify/apns",
+   "headers": {
+    "content-type": "application/json"
+   },
+   "compare_headers": [],
+   "body_template": {
+    "team_id": "TESTTEAM01",
+    "key_id": "TESTKEY001",
+    "bundle_id": "org.omegastarzero.app",
+    "environment": "staging",
+    "key_p8": {
+     "$key": {
+      "kind": "p256-pkcs8",
+      "name": "a",
+      "transform": "none"
+     }
+    }
+   },
+   "compare_body": true,
+   "answer": {
+    "status": 422,
+    "code": "invalid_body",
+    "headers": {},
+    "body": "{\"error\":{\"code\":\"invalid_body\",\"message\":\"Failed to deserialize the JSON body into the target type: environment: unknown variant `staging`, expected `sandbox` or `production` at line 1 column 105\",\"hint\":\"Check the request against the API reference.\"}}"
+   }
+  },
+  {
+   "id": "apns-missing-team-id",
+   "row": "APNS",
+   "method": "PUT",
+   "path": "/api/v1/notify/apns",
+   "headers": {
+    "content-type": "application/json"
+   },
+   "compare_headers": [],
+   "body_template": {
+    "key_id": "TESTKEY001",
+    "bundle_id": "org.omegastarzero.app",
+    "environment": "sandbox",
+    "key_p8": {
+     "$key": {
+      "kind": "p256-pkcs8",
+      "name": "a",
+      "transform": "none"
+     }
+    }
+   },
+   "compare_body": true,
+   "answer": {
+    "status": 422,
+    "code": "invalid_body",
+    "headers": {},
+    "body": "{\"error\":{\"code\":\"invalid_body\",\"message\":\"Failed to deserialize the JSON body into the target type: missing field `team_id` at line 1 column 341\",\"hint\":\"Check the request against the API reference.\"}}"
+   }
+  },
+  {
+   "id": "apns-delete",
+   "row": "APNS",
+   "method": "DELETE",
+   "path": "/api/v1/notify/apns",
+   "headers": {},
+   "compare_headers": [],
+   "compare_body": true,
+   "answer": {
+    "status": 204,
+    "code": "",
+    "headers": {},
+    "body": ""
+   }
+  },
+  {
+   "id": "apns-get-after-delete",
+   "row": "APNS",
+   "method": "GET",
+   "path": "/api/v1/notify/apns",
+   "headers": {},
+   "compare_headers": [],
+   "compare_body": true,
+   "answer": {
+    "status": 200,
+    "code": "",
+    "headers": {},
+    "body": "{\"team_id\":\"\",\"key_id\":\"\",\"bundle_id\":\"\",\"environment\":\"production\",\"configured\":false}"
+   }
+  }
+ ]
+}

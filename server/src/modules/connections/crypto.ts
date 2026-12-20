@@ -6,7 +6,15 @@
 
 import { type CipherGCM, createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 
-import { type AppState, decodeBase64UrlNoPad, jsonParam, logger, OmzError, settings, string } from "../../core/index.ts";
+import {
+  type AppState,
+  decodeBase64UrlNoPad,
+  jsonParam,
+  logger,
+  OmzError,
+  settings,
+  string,
+} from "../../core/index.ts";
 
 const log = logger("omz_connections::crypto");
 
@@ -53,7 +61,10 @@ export function decryptWithKey(key: Uint8Array, stored: Uint8Array): string {
   try {
     const decipher = createDecipheriv("aes-256-gcm", key, nonce, { authTagLength: TAG_LENGTH });
     decipher.setAuthTag(ciphertext.subarray(ciphertext.length - TAG_LENGTH));
-    plaintext = Buffer.concat([decipher.update(ciphertext.subarray(0, ciphertext.length - TAG_LENGTH)), decipher.final()]);
+    plaintext = Buffer.concat([
+      decipher.update(ciphertext.subarray(0, ciphertext.length - TAG_LENGTH)),
+      decipher.final(),
+    ]);
   } catch {
     throw cryptoError("aead::Error");
   }
@@ -65,29 +76,12 @@ export function decryptWithKey(key: Uint8Array, stored: Uint8Array): string {
 }
 
 /// The 32-byte key, created and stored on first use (a concurrent first use keeps whichever key won).
+/// A stored key is one plain read; only the first use opens a transaction to create it.
 async function encryptionKey(state: AppState): Promise<Uint8Array> {
   const db = state.db();
   let saved: string;
   try {
-    saved = await db.sql.begin(async (tx) => {
-      const current = await settings.get(tx, KEY_SETTING, string());
-      if (current === undefined) {
-        let key: Buffer;
-        try {
-          key = randomBytes(KEY_LENGTH);
-        } catch (error) {
-          throw cryptoError(error);
-        }
-        const encoded = key.toString("base64url");
-        await tx.unsafe("INSERT INTO omz.settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING", [
-          KEY_SETTING,
-          jsonParam(tx, encoded),
-        ]);
-      }
-      const stored = await settings.get(tx, KEY_SETTING, string());
-      if (stored === undefined) throw cryptoError("encryption key setting was not stored");
-      return stored;
-    });
+    saved = (await settings.get(db.sql, KEY_SETTING, string())) ?? (await createKey(db));
   } catch (error) {
     throw OmzError.from(error);
   }
@@ -95,6 +89,29 @@ async function encryptionKey(state: AppState): Promise<Uint8Array> {
   if (decoded === null) throw cryptoError("invalid base64 key");
   if (decoded.length !== KEY_LENGTH) throw cryptoError(`key has ${decoded.length} bytes`);
   return decoded;
+}
+
+/// Creates the key unless a concurrent first use stored one, and answers the stored one.
+async function createKey(db: ReturnType<AppState["db"]>): Promise<string> {
+  return await db.sql.begin(async (tx) => {
+    const current = await settings.get(tx, KEY_SETTING, string());
+    if (current === undefined) {
+      let key: Buffer;
+      try {
+        key = randomBytes(KEY_LENGTH);
+      } catch (error) {
+        throw cryptoError(error);
+      }
+      const encoded = key.toString("base64url");
+      await tx.unsafe("INSERT INTO omz.settings (key, value) VALUES ($1, $2) ON CONFLICT (key) DO NOTHING", [
+        KEY_SETTING,
+        jsonParam(tx, encoded),
+      ]);
+    }
+    const stored = await settings.get(tx, KEY_SETTING, string());
+    if (stored === undefined) throw cryptoError("encryption key setting was not stored");
+    return stored;
+  });
 }
 
 /// The base64 crate's `URL_SAFE_NO_PAD.decode`; `null` where the crate returned an error.

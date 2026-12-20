@@ -29,6 +29,7 @@ import {
   quoted,
   register,
   rootCertificate,
+  ROLLOUT_WAIT,
   serve,
   sslModeOf,
   type Wire,
@@ -362,6 +363,48 @@ describe("engines (parity with the url crate)", () => {
     const db = new EngineDatabase({ name: 'a"b', role: "r", password: "secret" });
     expect(String(db)).toBe('EngineDatabase { name: "a\\"b", role: "r", .. }');
     expect(new EngineDatabase({ name: 'a"b', role: "r", password: "secret" })).toEqual(db);
+  });
+
+  test("serve waits for a replaced engine's new pod before it answers, and not when the spec was kept", async () => {
+    ROLLOUT_WAIT.everyMs = 1;
+    try {
+      for (const [applied, looks] of [
+        ["Created", 3],
+        ["Kept", 0],
+      ] as const) {
+        let asked = 0;
+        const runtime = {
+          ensure: () => Promise.resolve(applied),
+          rollout: () => {
+            asked += 1;
+            return Promise.resolve(asked < 3 ? { kind: "Waiting", reason: "old pod" } : { kind: "Done", pod: "new" });
+          },
+          endpoints: (): Promise<Endpoint[]> => Promise.resolve([{ name: "http", addr: SocketAddr.parse("127.0.0.1:8080")! } as Endpoint]),
+        } as unknown as Parameters<typeof serve>[0];
+        const spec = { name: "omz-engine" } as unknown as Parameters<typeof serve>[1];
+        await serve(runtime, spec, {} as Parameters<typeof serve>[2]);
+        expect([applied, asked]).toEqual([applied, looks]);
+      }
+      // A pod that cannot start ends the wait at once; the caller's health check reports it.
+      let asked = 0;
+      const failing = {
+        ensure: () => Promise.resolve("Created"),
+        rollout: () => {
+          asked += 1;
+          return Promise.resolve({ kind: "Failing", reason: "ImagePullBackOff" });
+        },
+        endpoints: (): Promise<Endpoint[]> => Promise.resolve([{ name: "http", addr: SocketAddr.parse("127.0.0.1:8080")! } as Endpoint]),
+      } as unknown as Parameters<typeof serve>[0];
+      await serve(failing, { name: "omz-engine" } as unknown as Parameters<typeof serve>[1], {} as Parameters<typeof serve>[2]);
+      expect(asked).toBe(1);
+      // A surge rollout keeps the old pod serving until the new one is ready: the address comes at once.
+      asked = 0;
+      const surge = { name: "omz-engine", rollout: "surge" } as unknown as Parameters<typeof serve>[1];
+      await serve(failing, surge, {} as Parameters<typeof serve>[2]);
+      expect(asked).toBe(0);
+    } finally {
+      ROLLOUT_WAIT.everyMs = 1000;
+    }
   });
 
   test("serve_passes_the_callers_signal_to_the_runtime", async () => {

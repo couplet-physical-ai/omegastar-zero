@@ -31,6 +31,7 @@ const TABLE: readonly (readonly [string, string, string])[] = [
   ["POST", "/documents/{id}/void", "sign.documents_void"],
   ["GET", "/documents/{id}/file", "sign.documents_file"],
   ["GET", "/documents/{id}/audit", "sign.documents_audit"],
+  ["GET", "/waiting", "sign.waiting_list"],
   ["GET", "/documents/{id}/shares", "sign.shares_list"],
   ["POST", "/documents/{id}/shares", "sign.shares_create"],
   ["DELETE", "/shares/{share_id}", "sign.shares_revoke"],
@@ -56,6 +57,17 @@ const TABLE: readonly (readonly [string, string, string])[] = [
   ["GET", "/admin/certificate", "sign.admin_certificate_get"],
   ["PUT", "/admin/certificate", "sign.admin_certificate_set"],
   ["DELETE", "/admin/certificate", "sign.admin_certificate_reset"],
+  ["GET", "/nda", "sign.nda_list"],
+  ["POST", "/nda", "sign.nda_create"],
+  ["GET", "/nda/{kind}", "sign.nda_get"],
+  ["PATCH", "/nda/{kind}", "sign.nda_update"],
+  ["DELETE", "/nda/{kind}", "sign.nda_delete"],
+  ["POST", "/nda/{kind}/reset", "sign.nda_reset"],
+  ["POST", "/nda/{kind}/preview", "sign.nda_preview"],
+  ["POST", "/nda/{kind}/send", "sign.nda_send"],
+  ["GET", "/nda-settings", "sign.nda_settings_get"],
+  ["PUT", "/nda-settings", "sign.nda_settings_set"],
+  ["GET", "/documents/{id}/nda", "sign.nda_sent_get"],
 ];
 
 /**
@@ -69,7 +81,7 @@ const NOT_TOOLS: readonly (readonly [string, string])[] = [
 ];
 
 /** The `POST`s that only read, flagged `x-omz-read-only`. */
-const READ_ONLY_POSTS: readonly string[] = [];
+const READ_ONLY_POSTS: readonly string[] = ["sign.nda_preview"];
 
 /** Operations that stop something or overwrite it, so MCP clients ask before running them. */
 const DESTRUCTIVE: readonly string[] = [
@@ -77,6 +89,7 @@ const DESTRUCTIVE: readonly string[] = [
   "sign.admin_disable",
   "sign.admin_remove",
   "sign.admin_certificate_reset",
+  "sign.nda_reset",
 ];
 
 const METHODS = ["get", "put", "post", "delete", "patch"] as const;
@@ -208,7 +221,7 @@ describe("coverage", () => {
     const missing = [...listed].filter((x) => !served.has(x));
     const extra = [...served].filter((x) => !listed.has(x));
     expect({ missing, extra }).toEqual({ missing: [], extra: [] });
-    expect(TABLE.length).toBe(39);
+    expect(TABLE.length).toBe(51);
   });
 
   test("every operation explains itself to an agent", () => {

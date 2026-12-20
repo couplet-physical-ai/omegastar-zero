@@ -75,8 +75,9 @@ export class DocsCache {
     if (this.persisted.has(key)) void kvSet(key, data);
   }
 
-  /** Load `key` (deduped while one load is in flight); with `persist`, the answer is kept on disk too. */
-  fetch<T>(key: string, load: () => Promise<T>, opts: { persist?: boolean } = {}): Promise<T> {
+  /** Load `key` (deduped while one load is in flight); with `persist`, the answer is kept on disk too. With
+   *  `fresh: false` the answer shows at once but counts as old, so the next reader loads it again (a warm-up). */
+  fetch<T>(key: string, load: () => Promise<T>, opts: { persist?: boolean; fresh?: boolean } = {}): Promise<T> {
     this.loaders.set(key, load);
     if (opts.persist) this.persisted.add(key);
     const cur = this.entries.get(key) as Entry<T> | undefined;
@@ -84,9 +85,9 @@ export class DocsCache {
     const p = load().then(
       (data) => {
         const again = !!this.entries.get(key)?.again;
-        this.put(key, { data, at: Date.now(), stale: again });
+        this.put(key, { data, at: opts.fresh === false ? 0 : Date.now(), stale: again });
         if (this.persisted.has(key)) void kvSet(key, data);
-        if (again && this.subs.get(key)?.size) void this.fetch(key, load).catch(() => {});
+        if (again && this.subs.get(key)?.size) void this.fetch(key, load, opts).catch(() => {});
         return data;
       },
       (e) => {

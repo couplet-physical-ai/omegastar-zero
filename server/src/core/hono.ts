@@ -120,6 +120,11 @@ export class MultipartError extends Rejection {
   bodyText(): string {
     return this.message;
   }
+
+  /// `MultipartError`'s `Display`, as `format!("{error}")` writes it: the same text for every error.
+  display(): string {
+    return "Error parsing `multipart/form-data` request";
+  }
 }
 
 const HINT = "Check the request against the API reference.";

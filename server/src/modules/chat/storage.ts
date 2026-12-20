@@ -1,4 +1,5 @@
 import { type AppState, logger, OmzError, type Sql, settings, string } from "../../core/index.ts";
+import { LoadingCache } from "../identity/cache.ts";
 import { decrypt, encrypt, readOwnerKey, storeOwnerKey, utf8 } from "./crypto.ts";
 
 const log = logger("omz_chat::storage");
@@ -34,7 +35,22 @@ export async function getText(state: AppState, key: string): Promise<string | nu
   return (await settings.get(pool(state), key, string())) ?? null;
 }
 
+/** How long a person's decrypted account stays in memory after it was read. */
+export const ACCOUNT_TTL_MS = 60_000;
+
+const ACCOUNTS = Symbol("omz_chat::accounts");
+
+/** The state's accounts by person, read on a miss; a missing account is not kept. */
+function accounts(state: AppState): LoadingCache<Account, AppState> {
+  return state.extension(ACCOUNTS, () => new LoadingCache<Account, AppState>(readAccount, ACCOUNT_TTL_MS));
+}
+
+/** The caller's account for a chat request, kept for [`ACCOUNT_TTL_MS`]; [`storeAccount`] and [`deleteAccount`] drop it. */
 export async function account(state: AppState, person: string): Promise<Account> {
+  return accounts(state).get(person, state);
+}
+
+async function readAccount(person: string, state: AppState): Promise<Account> {
   const found = await findAccount(state, person);
   if (found === null) {
     throw OmzError.notFound("chat account");
@@ -73,11 +89,13 @@ export async function storeAccount(
     () =>
       sql`INSERT INTO omz.chat_accounts (person_id, zulip_user_id, delivery_email, api_key_encrypted) VALUES (${person}, ${zulipUserId}, ${deliveryEmail}, ${encrypted}) ON CONFLICT (person_id) DO UPDATE SET zulip_user_id = EXCLUDED.zulip_user_id, delivery_email = EXCLUDED.delivery_email, api_key_encrypted = EXCLUDED.api_key_encrypted, updated_at = now()`,
   );
+  accounts(state).forget(person);
 }
 
 export async function deleteAccount(state: AppState, person: string): Promise<void> {
   const sql = pool(state);
   await dbQuery(() => sql`DELETE FROM omz.chat_accounts WHERE person_id = ${person}`);
+  accounts(state).forget(person);
 }
 
 export async function ownerEmail(state: AppState): Promise<string | null> {

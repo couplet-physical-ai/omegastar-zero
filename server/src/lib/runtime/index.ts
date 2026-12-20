@@ -10,6 +10,6 @@ export * from "./error.ts";
 export * from "./spec.ts";
 // k3s.ts and rollout.ts also export crate-internal helpers whose names collide (`deployment`), so only the crate's
 // `pub use` items are re-exported from them, as lib.rs does.
-export { execCommand, K3s, type K3sSettings, SPEC_ANNOTATION, secretName } from "./k3s.ts";
-export { Rollout } from "./rollout.ts";
+export { execCommand, K3s, type K3sSettings, type Redirect, redirectManifests, SPEC_ANNOTATION, secretName } from "./k3s.ts";
+export { type Failure, type Fault, Rollout, Watch } from "./rollout.ts";
 export * as images from "./images.ts";

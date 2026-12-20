@@ -1,11 +1,11 @@
 // The editor entry docs-app mounts: paints DocStatic at once, loads the Tiptap chunk, and swaps to the live editor
 // once the Y.Doc is synced and the editor has painted underneath (identical DOM, so no layout shift).
-import { useCallback, useEffect, useMemo, useRef, useState, type ComponentType } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { DocStatic } from "./DocStatic";
 import { yFragmentToJSON } from "../schema/yjson";
 import { useLiveDoc } from "./liveDoc";
 import { changesOnly } from "./anchorReport";
-import type { AnchorsResolved, DocEditorProps, SchemaMismatchInfo } from "./types";
+import type { AnchorsResolved, DocEditorProps, SchemaMismatchInfo, StaticPaint } from "./types";
 import type { ImplProps } from "./impl/DocEditorImpl";
 import type { ProblemCache } from "./impl/schemaCheck";
 
@@ -78,21 +78,36 @@ function toolbarPlace(props: DocEditorProps, locked: boolean, ownSlot: HTMLEleme
 function useLiveSwap(props: DocEditorProps, field: string) {
   const Impl = useImpl();
   const [painted, setPainted] = useState(false);
+  // Once the live editor was on screen, a later static copy shows the Y.Doc.
+  const [wasLive, setWasLive] = useState(false);
   const unpaint = useCallback(() => setPainted(false), []);
+  const onPainted = useCallback(() => (setPainted(true), setWasLive(true)), []);
   const schema = useSchemaLock(props, field, unpaint);
   const live = !!Impl && props.synced && !schema.info;
-  return { Live: live ? Impl : null, painted, setPainted, schema, showStatic: !live || !painted };
+  return { Live: live ? Impl : null, painted, onPainted, wasLive, schema, showStatic: !live || !painted };
 }
 
-/** What DocStatic paints: the locked live content, else the synced Y.Doc, else the initial JSON. */
-function useStaticDoc(props: DocEditorProps, field: string, show: boolean, schema: ReturnType<typeof useSchemaLock>) {
+/** What DocStatic paints. While the content is locked, the live content.
+ *  Otherwise the page JSON, which stands for the room's content until the editor paints.
+ *  The synced Y.Doc is converted only when that JSON is behind the room, missing, or older than a shown editor.
+ *  Behind means a read with a newer content_rev came in after the sync. */
+function useStaticDoc(props: DocEditorProps, field: string, show: boolean, wasLive: boolean, schema: ReturnType<typeof useSchemaLock>) {
+  const fromRoom = !!props.initialStale || props.initial == null || wasLive;
   const staticDoc = useMemo(() => {
     if (!show) return null;
     const frag = props.ydoc.getXmlFragment(field);
-    return props.synced && frag.length ? yFragmentToJSON(frag) : props.initial;
+    return fromRoom && props.synced && frag.length ? yFragmentToJSON(frag) : props.initial;
   // oxlint-disable-next-line react/memo-dependencies, react-hooks/exhaustive-deps -- listed on purpose to re-run when they change
-  }, [show, schema.info, props.ydoc, props.synced, props.initial, field]);
+  }, [show, fromRoom, schema.info, props.ydoc, props.synced, props.initial, field]);
   return (schema.info && schema.doc) || staticDoc;
+}
+
+/** A host that paints the static copy (onStatic) hears each change of it before the browser paints. */
+function useStaticReport(onStatic: DocEditorProps["onStatic"], show: boolean, doc: unknown, locked: Partial<StaticPaint>) {
+  const { highlights, threads, activeThread, onHighlightClick, onAnchorsResolved } = locked;
+  useLayoutEffect(() => {
+    onStatic?.(show ? { doc, highlights, threads, activeThread, onHighlightClick, onAnchorsResolved } : null);
+  }, [onStatic, show, doc, highlights, threads, activeThread, onHighlightClick, onAnchorsResolved]);
 }
 
 /** One change-only report to the host across the live editor and the schema-locked static page. */
@@ -121,20 +136,25 @@ const PENDING = { className: "os-doc-live os-doc-pending", "aria-hidden": true }
 export function DocEditor(props: DocEditorProps) {
   const field = props.field ?? "default";
   const [ownSlot, setOwnSlot] = useState<HTMLElement | null>(null);
-  const { Live, painted, setPainted, schema, showStatic } = useLiveSwap(props, field);
+  const { Live, painted, onPainted, wasLive, schema, showStatic } = useLiveSwap(props, field);
+  const hosted = !!props.onStatic;
   const toolbar = toolbarPlace(props, !!schema.info, ownSlot);
-  const doc = useStaticDoc(props, field, showStatic, schema);
+  const doc = useStaticDoc(props, field, showStatic, wasLive, schema);
   const report = useAnchorsResolved(props);
   const locked = useLockedComments(props, field, schema, report);
+  useStaticReport(props.onStatic, showStatic, doc, locked);
+  const liveLayer = Live ? (
+    <div {...(painted ? LIVE : PENDING)}>
+      <Live key={`${field}:${schema.gen}`} {...props} onAnchorsResolved={report} onSchemaMismatch={schema.lock} toolbarEl={toolbar.el} onMounted={onPainted} />
+    </div>
+  ) : null;
+  // The host's .os-doc-host holds its static copy and this live layer side by side.
+  if (hosted) return liveLayer;
   return (
     <div className="os-doc-host">
       {toolbar.reserve ? <div className="os-toolbar-slot" ref={setOwnSlot} /> : null}
       {showStatic ? <DocStatic doc={doc} person={props.user.id} width={props.width} services={props.services} pageId={props.pageId} {...locked} /> : null}
-      {Live ? (
-        <div {...(painted ? LIVE : PENDING)}>
-          <Live key={`${field}:${schema.gen}`} {...props} onAnchorsResolved={report} onSchemaMismatch={schema.lock} toolbarEl={toolbar.el} onMounted={() => setPainted(true)} />
-        </div>
-      ) : null}
+      {liveLayer}
     </div>
   );
 }

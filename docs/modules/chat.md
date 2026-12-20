@@ -25,6 +25,8 @@ The chat module adds a few plain operations for agents, next to the full proxy:
 | `omzero chat channel-unarchive 7` | Bring an archived channel back (`chat:admin`). |
 | `omzero chat request --data '{"method": "GET", "path": "users/me", "body": {}}'` | Any call to Zulip's API as you. |
 
+These commands print Zulip's own answer as `status` and `body`. For only the channel names, run `omzero chat channels --json | jq -r '.body.streams[].name'`.
+
 The request bodies are described in `/api/openapi.json`; anything in [Zulip's REST API](https://zulip.com/api/) is reachable through `chat request` or `/api/v1/chat/<path>`.
 
 ## Permissions

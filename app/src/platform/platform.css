@@ -135,3 +135,53 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
+
+/* the sort menu is for phones, where the cards have no column headers to click */
+.pf-sort-select {
+  display: none;
+}
+
+@media (max-width: 640px) {
+  .pf-records .ui-toolbar .ui-search {
+    flex: 1 1 100%;
+  }
+  .pf-sort-select {
+    display: block;
+    width: auto;
+    min-width: 0;
+    max-width: 60%;
+  }
+  /* a filter is a small form of its own: field and operator side by side, the value under them */
+  .pf-filters {
+    align-items: stretch;
+  }
+  .pf-filter {
+    flex-wrap: wrap;
+  }
+  .pf-filter .ui-select {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .pf-filter-input {
+    flex: 1 1 auto;
+    width: auto;
+  }
+  /* cards show whole values, and no row for an empty one */
+  .ui-table--cards .pf-cell {
+    max-width: none;
+    white-space: normal;
+  }
+  .ui-table--cards td:has(> .pf-cell:empty) {
+    display: none;
+  }
+  .pf-pager {
+    flex-wrap: wrap;
+  }
+  .pf-detail__row {
+    grid-template-columns: minmax(88px, 32%) minmax(0, 1fr);
+  }
+  .pf-form__actions {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+}

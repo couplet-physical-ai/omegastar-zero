@@ -155,28 +155,37 @@ export class Finisher<U extends Units = Units, P extends Probe = Probe> {
     return this.wait(job.from.version, job.health_secs);
   }
 
-  /// Waits until the daemon answers as `version` [`STEADY`] times in a row, at most `secs` seconds.
-  /// Answers why it did not, or `undefined` when it did.
   private async wait(version: string, secs: number): Promise<string | undefined> {
-    const deadline = performance.now() + secs * 1000;
-    let last = "no answer";
-    let steady = 0;
-    for (;;) {
-      const health = await this.probe.health();
-      if (health.kind === "answered" && health.version === version) {
-        steady += 1;
-      } else if (health.kind === "answered") {
-        steady = 0;
-        last = `it answered as ${health.version}`;
-      } else {
-        steady = 0;
-        last = health.why;
-      }
-      if (steady >= STEADY) return undefined;
-      if (performance.now() >= deadline) {
-        return `it did not answer as ${version} within ${secs} s (last: ${last})`;
-      }
-      await Bun.sleep(this.pollMs);
+    return waitForVersion(this.probe, version, secs, this.pollMs);
+  }
+}
+
+/// Waits until `probe` answers as `version` [`STEADY`] times in a row, at most `secs` seconds, looking every `pollMs`.
+/// Answers why it did not, or `undefined` when it did. The installer run as an upgrade calls it too.
+export async function waitForVersion(
+  probe: Probe,
+  version: string,
+  secs: number,
+  pollMs: number,
+): Promise<string | undefined> {
+  const deadline = performance.now() + secs * 1000;
+  let last = "no answer";
+  let steady = 0;
+  for (;;) {
+    const health = await probe.health();
+    if (health.kind === "answered" && health.version === version) {
+      steady += 1;
+    } else if (health.kind === "answered") {
+      steady = 0;
+      last = `it answered as ${health.version}`;
+    } else {
+      steady = 0;
+      last = health.why;
     }
+    if (steady >= STEADY) return undefined;
+    if (performance.now() >= deadline) {
+      return `it did not answer as ${version} within ${secs} s (last: ${last})`;
+    }
+    await Bun.sleep(pollMs);
   }
 }

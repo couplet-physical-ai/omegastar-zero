@@ -78,4 +78,19 @@
 .os-fmt-spacer { flex: 1; }
 .btn.os-fmt-danger { color: var(--bad); }
 .btn.os-fmt-danger:hover { border-color: transparent; background: var(--hover); }
+
+/* Phones: 44px buttons in the fixed toolbar and the bubble (which wraps rather than run off the screen). */
+@media (max-width: 640px) {
+  .os-tb.os-fmt-tb { padding: 0 var(--s-2); }
+  .os-fmt-tb .os-ib, .os-fmt-bubble .os-ib { height: 44px; min-width: 44px; }
+  .os-ib.os-fmt-blockbtn { min-width: 116px; }
+  .os-pop.os-fmt-bubblepop { max-width: calc(100vw - 16px); }
+  .os-tb.os-fmt-bubble { flex-wrap: wrap; justify-content: center; }
+  .os-fmt-bubble .os-tb-sep { margin: 10px 2px; }
+  .os-swatches { grid-template-columns: repeat(5, 44px); }
+  .os-swatch { width: 44px; height: 44px; }
+  .os-fmt-card-link { min-height: 44px; }
+  .os-fmt-card-actions .os-ib { height: 44px; min-width: 44px; }
+  .os-fmt-textbtn { min-height: 36px; padding: 0 10px; }
+}
 /* nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written */

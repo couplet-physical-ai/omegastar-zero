@@ -10,9 +10,11 @@
 }
 @keyframes dx-rail-in { from { opacity: 0; transform: translateX(12px); } }
 @media (prefers-reduced-motion: reduce) { .dx-rail.is-drawer { animation: none; } }
-.dx-rail-head { display: flex; align-items: center; gap: 4px; flex: none; height: 48px; padding: 0 8px 0 16px; }
-.dx-rail-head .h-seg { flex: 1; min-width: 0; flex-wrap: nowrap; }
-.dx-rail-head .h-seg-btn { flex: 1 1 auto; padding: 0 6px; }
+.dx-rail-head { display: flex; align-items: center; gap: 4px; flex: none; height: 48px; padding: 0 6px 0 10px; }
+.dx-rail-head .ui-tabs { flex: 1; min-width: 0; }
+.dx-rail-head .ui-tab { padding: 0 5px; font-size: var(--fs-sm); }
+.dx-rail-n { color: var(--ink-3); font-size: var(--fs-xs); font-variant-numeric: tabular-nums; }
+.dx-rail-head .ui-tab[aria-selected="true"] .dx-rail-n { color: var(--ink-2); }
 .dx-rail-close { color: var(--ink-2); }
 .dx-rail-body { flex: 1; min-height: 0; overflow: auto; padding: 4px 16px 24px; font-size: var(--fs); }
 .dx-rail-empty { margin: 8px 4px; color: var(--ink-2); font-size: var(--fs); line-height: var(--lh); }
@@ -117,4 +119,34 @@
 .dx-more-details .h-details-body { display: flex; flex-direction: column; gap: 6px; }
 .dx-id-row { display: flex; align-items: center; gap: 8px; font-size: var(--fs-sm); color: var(--ink-2); }
 .dx-id-row code { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); }
+
+/* Phones: the panel covers the whole page (its own head closes it), so a thread, the history or the outline gets the
+   full width instead of a squeezed column over the text. Rows and buttons are 44px. */
+@media (max-width: 640px) {
+  .dx-rail.is-drawer { width: 100%; margin-left: -100%; background: var(--panel); box-shadow: none; animation-name: dx-rail-up; }
+  .dx-rail-head { height: 56px; padding: 0 4px 0 12px; border-bottom: var(--hair) solid var(--line); }
+  .dx-rail-head .ui-tab { height: 40px; padding: 0 10px; font-size: var(--fs); }
+  .dx-rail-close { width: 44px; height: 44px; }
+  .dx-rail-body { padding: 8px 16px calc(24px + env(safe-area-inset-bottom)); }
+  .dx-outline-link { min-height: 44px; padding-top: 8px; padding-bottom: 8px; }
+  .dx-outline-copy { width: 44px; height: 44px; }
+  .dx-version-row { min-height: 52px; justify-content: center; }
+  .dx-name-version .btn, .dx-name-actions .btn, .dx-more { height: 44px; }
+  .dx-link-row { height: 44px; }
+  .dx-file-act { width: 44px; height: 44px; }
+  .dx-label { height: 32px; }
+  .dx-label-x { width: 32px; height: 32px; }
+  .dx-label-opt { height: 44px; }
+  .dx-upload .btn, .dx-access .btn, .dx-linkish { min-height: 44px; }
+  .dx-details > div { grid-template-columns: 96px minmax(0, 1fr); }
+  /* One version over the page, the panel set aside until it closes (back to the list): its head wraps, its buttons
+     are 44px. */
+  .dx-page:has(.dx-version) > .dx-rail.is-drawer { display: none; }
+  .dx-version { padding-top: 48px; }
+  .dx-version-name { order: -2; min-width: 0; flex: 1 1 calc(100% - 56px); }
+  .dx-version-head > .btn.icon:last-child { order: -1; }
+  .dx-version-head .btn { height: 44px; }
+  .dx-diff-row { grid-template-columns: minmax(0, 1fr); gap: 2px; }
+}
+@keyframes dx-rail-up { from { opacity: 0; transform: translateY(12px); } }
 /* nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written */

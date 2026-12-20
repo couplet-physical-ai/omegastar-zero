@@ -39,14 +39,21 @@ describe("CLI normalization (golden/cli/README.md)", () => {
     expect(normalizeText(text, ctx())).toBe(text);
   });
 
-  test("rules 4 and 5: uuids and RFC 3339 timestamps", () => {
+  test("rule 4: fixture values, before the uuid rule, longest first; nothing without fixtures", () => {
+    const person = "0193f1d2-7c4e-7a1b-9f00-123456789abc";
+    const c = ctx({ fixtures: [[`${person}-x`, "<fixture:long_id>"], [person, "<fixture:person_id>"], ["dl1pz1s3t6a5c6psdynhig4n", "<fixture:task_id>"]] });
+    expect(normalizeText(`${person} ${person}-x dl1pz1s3t6a5c6psdynhig4n`, c)).toBe("<fixture:person_id> <fixture:long_id> <fixture:task_id>");
+    expect(normalizeText(`${person} dl1pz1s3t6a5c6psdynhig4n`, ctx())).toBe("<uuid> dl1pz1s3t6a5c6psdynhig4n");
+  });
+
+  test("rules 5 and 6: uuids and RFC 3339 timestamps", () => {
     expect(normalizeText("id 0193F1D2-7c4e-7a1b-9f00-123456789abc", ctx())).toBe("id <uuid>");
     for (const t of ["2026-12-19T19:41:02Z", "2026-12-19T19:41:02.123456Z", "2026-12-19T19:41:02.1+01:00", "2026-12-19 19:41:02", "2026-12-19T19:41:02+0100"]) {
       expect(normalizeText(`at ${t}.`, ctx())).toBe("at <timestamp>.");
     }
   });
 
-  test("rule 6: the version, not part of a longer version; a sentence-ending dot after it is fine", () => {
+  test("rule 7: the version, not part of a longer version; a sentence-ending dot after it is fine", () => {
     expect(normalizeText("omzero 0.3.0\nomzero v0.2.5 (bun 1.4.3)\n", ctx())).toBe("omzero <version>\nomzero v<version> (bun 1.4.3)\n");
     expect(normalizeText("10.2.5 0.2.50 0.2.5.1 1.0.2.5 0.2.5-rc x0.2.5", ctx())).toBe("10.2.5 0.2.50 0.2.5.1 1.0.2.5 <version>-rc x<version>");
     expect(normalizeText(sentence("0.2.5"), ctx())).toBe(sentence("<version>"));

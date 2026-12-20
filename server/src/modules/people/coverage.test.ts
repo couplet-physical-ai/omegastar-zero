@@ -4,6 +4,7 @@
 import { describe, expect, test } from "bun:test";
 
 import { Actor, newId } from "../../core/index.ts";
+import { withoutAdditions } from "../../core/openapi-testing.ts";
 import { fixedAuthenticator, testState } from "../../core/testing.ts";
 import { router as serverRouter } from "../../server/router.ts";
 import { spec } from "./index.ts";
@@ -109,7 +110,8 @@ describe("coverage_tests", () => {
     const golden: unknown = await Bun.file(
       new URL("../../../../tests/parity/golden/openapi-people.json", import.meta.url),
     ).json();
-    const doc = JSON.parse(JSON.stringify(spec().openapi())) as { info: { version: string } };
+    // v0.3.0 adds `receiver` to people.delete, named in ADDED_SINCE_V025; the rest is v0.2.5's.
+    const doc = JSON.parse(JSON.stringify(withoutAdditions(spec().openapi(), "people"))) as { info: { version: string } };
     doc.info.version = "<version>";
     expect(doc).toEqual(golden as typeof doc);
   });

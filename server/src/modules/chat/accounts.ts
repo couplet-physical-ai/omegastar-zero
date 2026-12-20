@@ -223,6 +223,7 @@ export async function createRootRealm(
   const cleanup = await settle(zulipExec(runtime, ["rm", "-f", PASSWORD_FILE], null));
   if (creation.ok && cleanup.ok) {
     await setOwnerCreationRole(runtime, email);
+    await renameEngineChannel(runtime, email);
     return;
   }
   if (!creation.ok && !cleanup.ok) {
@@ -254,6 +255,27 @@ export function manageArgv(args: string[]): string[] {
 async function setOwnerCreationRole(runtime: Runtime, email: string): Promise<void> {
   const command = `cd /home/zulip/deployments/current && ./manage.py change_user_role -r '' ${shellQuote(email)} can_create_users`;
   await zulipExec(runtime, ["su", "zulip", "-c", command], null);
+}
+
+/** The name a new realm's update channel gets instead of the engine's own name. */
+export const UPDATES_CHANNEL = "announcements";
+
+/**
+ * Renames the channel a new Zulip realm creates under the engine's name ("Zulip") to [`UPDATES_CHANNEL`].
+ * Runs only right after the realm is created, so an existing installation keeps its channels.
+ * A failure is logged and creation goes on: the channel keeps its name.
+ */
+async function renameEngineChannel(runtime: Runtime, email: string): Promise<void> {
+  const code = [
+    "from zerver.models import Realm, Stream, UserProfile",
+    "from zerver.actions.streams import do_rename_stream",
+    "realm = Realm.objects.get(string_id='')",
+    "stream = Stream.objects.filter(realm=realm, name='Zulip', deactivated=False).first()",
+    `owner = UserProfile.objects.get(realm=realm, delivery_email=${JSON.stringify(email)})`,
+    `stream is None or do_rename_stream(stream, ${JSON.stringify(UPDATES_CHANNEL)}, owner)`,
+  ].join("; ");
+  const renamed = await settle(zulipExec(runtime, manageArgv(["shell", "-c", code]), null));
+  if (!renamed.ok) log.warn("the new chat realm keeps its Zulip channel name", { error: debug(renamed.error) });
 }
 
 /** Runs `argv` in the Zulip container, failing with its output's end on a non-zero exit. */

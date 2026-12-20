@@ -1,6 +1,19 @@
 // The Tasks board: three columns over the config API `tasks`. Moving a card is one PATCH of its status.
+// Deleting one asks first, in the app's own dialog.
 import { useState } from "react";
-import { Form, formKey, SubmitButton, TextField, toast, useActor, useApi, useCollection, useForm, type PluginPageProps } from "@omegastar-zero/sdk";
+import {
+  Form,
+  FormDialog,
+  formKey,
+  SubmitButton,
+  TextField,
+  toast,
+  useActor,
+  useApi,
+  useCollection,
+  useForm,
+  type PluginPageProps,
+} from "@omegastar-zero/sdk";
 
 export const API = "tasks";
 
@@ -41,6 +54,17 @@ export default function Board({ node }: PluginPageProps) {
     onSuccess: () => tasks.refresh(),
   });
 
+  const [doomed, setDoomed] = useState<Task | null>(null);
+  const removal = useForm({
+    formKey: formKey(API, "delete"),
+    initial: {},
+    onSubmit: () => (doomed ? api.remove(doomed.id) : Promise.resolve()),
+    onSuccess: () => {
+      setDoomed(null);
+      tasks.refresh();
+    },
+  });
+
   async function run(action: () => Promise<unknown>) {
     setBusy(true);
     try {
@@ -77,9 +101,17 @@ export default function Board({ node }: PluginPageProps) {
   return (
     <section>
       {heading}
-      <Form form={form} className="ui-toolbar" aria-label="Add a task">
-        <TextField name="title" label="New task" placeholder="What needs doing" />
-        <SubmitButton>Add</SubmitButton>
+      {/* The field takes the row's width, also on a phone; Add sits on the field's line.
+          The form lays its children out in a column (ui-form), so the row is a ui-toolbar inside it. */}
+      <Form form={form} aria-label="Add a task">
+        <div className="ui-toolbar">
+          <div style={{ flex: "1 1 240px", minWidth: 0 }}>
+            <TextField name="title" label="New task" placeholder="What needs doing" />
+          </div>
+          <div style={{ alignSelf: "flex-end" }}>
+            <SubmitButton>Add</SubmitButton>
+          </div>
+        </div>
       </Form>
       {tasks.error ? <p className="ui-field__error">Could not load the tasks: {tasks.error.message}</p> : null}
       <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: "var(--s-3)", alignItems: "start" }}>
@@ -109,6 +141,9 @@ export default function Board({ node }: PluginPageProps) {
                           →
                         </button>
                       ) : null}
+                      <button type="button" className="ui-btn ui-btn--ghost ui-btn--sm" disabled={busy} aria-label={`Delete ${task.title}`} onClick={() => setDoomed(task)}>
+                        ×
+                      </button>
                     </li>
                   );
                 })}
@@ -117,6 +152,16 @@ export default function Board({ node }: PluginPageProps) {
           );
         })}
       </div>
+      <FormDialog
+        form={removal}
+        open={doomed !== null}
+        title={`Delete ${doomed?.title ?? "this task"}?`}
+        submit="Delete"
+        danger
+        onClose={() => setDoomed(null)}
+      >
+        <p>The task leaves the board for everyone. This cannot be undone.</p>
+      </FormDialog>
       {tasks.more ? (
         <button type="button" className="ui-btn" onClick={tasks.next} style={{ marginTop: "var(--s-4)" }}>
           Load more

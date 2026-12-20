@@ -111,9 +111,9 @@ async function dropComposite(kc: Keycloak, role: string, names: string[]): Promi
   await kc.send(kc.request("DELETE", kc.url(["roles", role, "composites"])).json(reps), "role");
 }
 
-/// A server upgraded from v0.2.5 has lost the grants v0.2.5 removed at its restarts.
-/// The first v0.3.0 start registers the installed modules again, which brings them back; the next start changes nothing.
-test("the_first_start_after_v0_2_5_brings_the_dropped_grants_back", async () => {
+/// A server upgraded from v0.2.5 has lost the grants v0.2.5 removed at its restarts, and v0.2.5 listed them as gone.
+/// The first v0.3.0 start and an update of the module keep them gone; the module's own roles are made again.
+test("the_first_start_after_v0_2_5_keeps_the_grants_v0_2_5_listed", async () => {
   const cfg = config();
   if (cfg === undefined) {
     process.stderr.write("skipped: OMZ_TEST_KEYCLOAK_URL and admin credentials are not set\n");
@@ -131,19 +131,19 @@ test("the_first_start_after_v0_2_5_brings_the_dropped_grants_back", async () => 
     await registerModule(state, hello);
     await registerModule(state, extra);
     const kc = await Keycloak.master(state, realm());
-    // The v0.2.5 shape: the module roles exist, the grants on the planned roles are gone.
+    // The v0.2.5 shape: the module roles exist, the grants on the planned roles are gone, and no record of defaults.
     await dropComposite(kc, "member", ["hello:read"]);
     await dropComposite(kc, "admin", ["hello:admin"]);
     await dropComposite(kc, "people:admin", ["people:export"]);
+    await state.db().sql.unsafe("DELETE FROM omz.settings WHERE key = 'access.role_defaults_given'");
     const shape = async () => ({
       member: await composites(kc, "member"),
       admin: await composites(kc, "admin"),
       helloAdmin: await composites(kc, "hello:admin"),
       peopleAdmin: await composites(kc, "people:admin"),
     });
-    expect((await shape()).member).not.toContain("hello:read");
 
-    // A start: bootstrap, then the modules register again.
+    // A start: bootstrap, then the module is updated (a catalog follow) and registers again.
     const start = async () => {
       withdraw("hello");
       await bootstrap(state);
@@ -152,7 +152,7 @@ test("the_first_start_after_v0_2_5_brings_the_dropped_grants_back", async () => 
     };
     await start();
     const first = await shape();
-    expect(first.member).toContain("hello:read");
+    expect(first.member).not.toContain("hello:read");
     expect(first.admin).toContain("hello:admin");
     expect(first.helloAdmin).toEqual(["hello:greet", "hello:read", "hello:write"]);
     expect(first.peopleAdmin).toEqual(["people:export", "people:read", "people:write"]);

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { createHash, X509Certificate } from "node:crypto";
 import { readFileSync } from "node:fs";
 import http from "node:http";
@@ -22,7 +22,7 @@ import {
   wasResent,
 } from "./http.ts";
 import { MultipartForm, MultipartPart } from "./http-multipart.ts";
-import { heapPerCall } from "./testing.ts";
+import { KeptObjects } from "./testing.ts";
 import { USER_AGENT } from "./version.ts";
 
 // testdata/tls contains a root and its leaf for localhost and 127.0.0.1.
@@ -1059,6 +1059,16 @@ describe("request heads", () => {
 /// Heap one request may keep and still count as keeping nothing; a request whose Response stays reachable keeps 7 KiB.
 const KEPT_PER_REQUEST = 200;
 
+/// Objects of one type one request may add and still count as adding none. A request that keeps one adds one.
+const OBJECTS_PER_REQUEST = 0.5;
+
+/// `one` eight times at once, so the waits on the loopback overlap.
+function eight(one: () => Promise<void>): () => Promise<void> {
+  return async () => {
+    await Promise.all(Array.from({ length: 8 }, one));
+  };
+}
+
 describe("memory", () => {
   test("a body read after its Response is collected streams to its end: re-wrapped as a proxy does, or through a reader", async () => {
     const chunk = "chunk\n";
@@ -1113,26 +1123,47 @@ describe("memory", () => {
     }
   });
 
-  test("a request keeps nothing once its body is cancelled or read", async () => {
-    const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("2026-12-20T00:00:00Z") });
+  describe("a request keeps nothing", () => {
+    let server: ReturnType<typeof Bun.serve> | undefined;
+    let url = "";
     const client = new HttpClient();
-    const url = `http://127.0.0.1:${server.port}/alive`;
-    try {
-      // As the /healthz probes: a total timeout of its own and the body cancelled unread, which closes the connection.
-      const cancelled = await heapPerCall(async () => {
-        const response = await client.fetch(url, { timeoutMs: 2000 });
-        await response.body?.cancel();
-      }, 2000);
-      expect(cancelled).toBeLessThan(KEPT_PER_REQUEST);
-      // Read to the end on a pooled connection, with a signal of the caller's.
-      const read = await heapPerCall(async () => {
-        await (await client.fetch(url, { signal: new AbortController().signal })).text();
-      }, 2000);
-      expect(read).toBeLessThan(KEPT_PER_REQUEST);
-    } finally {
-      client.close();
-      server.stop(true);
-    }
-  });
+    const heap = new KeptObjects();
+    // As the /healthz probes: a total timeout of its own and the body cancelled unread, which closes the connection.
+    const cancel = async (): Promise<void> => {
+      const response = await client.fetch(url, { timeoutMs: 2000 });
+      await response.body?.cancel();
+    };
+    // Read to the end on a pooled connection, with a signal of the caller's.
+    const read = async (): Promise<void> => {
+      await (await client.fetch(url, { signal: new AbortController().signal })).text();
+    };
 
+    // The first requests load and compile what every later one uses, in a hook so the tests do not pay for it.
+    beforeAll(async () => {
+      server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("2026-12-20T00:00:00Z") });
+      url = `http://127.0.0.1:${server.port}/alive`;
+      for (let i = 0; i < 16; i += 1) {
+        await eight(cancel)();
+        await eight(read)();
+      }
+      // The first test starts from this reading.
+      await heap.read();
+    });
+    afterAll(() => {
+      client.close();
+      void server?.stop(true);
+    });
+
+    test("once its body is cancelled", async () => {
+      const kept = await heap.perCall(eight(cancel), 16);
+      expect(kept.bytes / 8).toBeLessThan(KEPT_PER_REQUEST);
+      expect(kept.objects / 8).toBeLessThan(OBJECTS_PER_REQUEST);
+    });
+
+    test("once its body is read", async () => {
+      const kept = await heap.perCall(eight(read), 16);
+      expect(kept.bytes / 8).toBeLessThan(KEPT_PER_REQUEST);
+      expect(kept.objects / 8).toBeLessThan(OBJECTS_PER_REQUEST);
+    });
+  });
 });

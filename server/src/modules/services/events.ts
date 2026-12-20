@@ -1,8 +1,8 @@
 // Events for services that subscribe in their manifest: people and group changes, read from the audit log
 // and posted to the service's webhook in order, each at least once.
 //
-// Failures throw `OmzError`, as the Rust `?` did. `dispatch` stops at the first failure, and the background
-// loop logs it.
+// Failures throw `OmzError`, as the Rust `?` did. A module's delivery stops at its first failure, the other
+// modules' go on, and the background loop logs it.
 // The audit entry's `data` is read as text and parsed as `serde_json::Value` was.
 // Keys are sorted and integers stay exact. Numbers with a fraction or exponent are `f64`.
 // The webhook gets the JSON the Rust server sent.
@@ -21,7 +21,7 @@ import {
 import { wants } from "./manifest.ts";
 import { ACTOR_HEADER } from "./proxy.ts";
 import { address } from "./runtime.ts";
-import { all, type Row, rowPort, rowStatus, setPosition, startPosition } from "./store.ts";
+import { type Lean, lean, rowPort, rowStatus, setPosition, startPosition } from "./store.ts";
 import { claims, signer, type Who } from "./token.ts";
 
 const log = logger("omz_services::events");
@@ -37,6 +37,11 @@ const ACTIONS: readonly (readonly [string, string])[] = [
   ["access.group.member_remove", "group.member_removed"],
 ];
 const BATCH = 100;
+/**
+ * How long one event's post may take, answer included.
+ * A webhook that hangs holds back its own module's next events only, and only this long each round.
+ */
+export const POST_LIMIT_MS = 10_000;
 
 /** One row of `omz.audit_log`. */
 export interface Entry {
@@ -110,17 +115,60 @@ export function event(entry: Entry): Event | null {
  * Sends every running subscriber the events after its position, in the order their changes committed.
  * A subscriber's position starts when it first runs (`setStatus`); one that has none yet starts from now.
  * A module from v0.2.5 goes on from the audit id it kept.
+ * The modules get their events side by side, each in its own order, so a slow webhook holds back no other module.
+ * The first failure is thrown once every module's delivery ended.
  */
 export async function dispatch(state: AppState): Promise<void> {
   const pool = state.db().pool();
-  let subscribers = 0;
-  for (const row of await all(pool)) {
-    if (row.enabled && rowStatus(row) === "running" && row.manifest.events !== null) {
-      subscribers += 1;
-      await deliver(state, row);
-    }
+  const subscribers = (await lean(pool)).filter(
+    (row) => row.enabled && rowStatus(row) === "running" && row.manifest.events !== null,
+  );
+  forgetOthers(state, subscribers);
+  const delivered = await Promise.allSettled(subscribers.map((row) => deliver(state, row)));
+  if (subscribers.length > 0) await reportWaiting(state);
+  const failed = delivered.find((result) => result.status === "rejected");
+  if (failed !== undefined) throw failed.reason;
+}
+
+/** The modules whose webhook did not take the last event, with what it answered; per server state. */
+const FAILING = new WeakMap<AppState, Map<string, string>>();
+
+function failing(state: AppState): Map<string, string> {
+  let known = FAILING.get(state);
+  if (known === undefined) {
+    known = new Map();
+    FAILING.set(state, known);
   }
-  if (subscribers > 0) await reportWaiting(state);
+  return known;
+}
+
+/** Forgets modules that get no events now (off, stopped, removed), so their next failure is logged again. */
+function forgetOthers(state: AppState, subscribers: readonly Lean[]): void {
+  const known = failing(state);
+  for (const id of known.keys()) {
+    if (!subscribers.some((row) => row.id === id)) known.delete(id);
+  }
+}
+
+/**
+ * Logs a webhook that stops taking events at warn, once, and once more when it takes them again.
+ * Its events wait at their position and are tried again each round, so nothing more is logged in between.
+ */
+function noteAnswer(state: AppState, row: Lean, answer: string | null): void {
+  const known = failing(state);
+  const was = known.get(row.id);
+  if (answer === null) {
+    if (was === undefined) return;
+    known.delete(row.id);
+    log.info("the module's webhook takes events again", { module: row.id });
+    return;
+  }
+  if (was !== undefined) return;
+  known.set(row.id, answer);
+  log.warn("the module's webhook does not take events; they wait and are tried again each round", {
+    module: row.id,
+    answer,
+  });
 }
 
 /// How long events may wait for an open transaction before the server says so, and how often it repeats it.
@@ -155,7 +203,7 @@ export async function reportWaiting(state: AppState, now: number = performance.n
  * A cursor other than the entry of `events_position` was moved by v0.2.5: a rollback ran since this release last
  * delivered, or this release has not delivered yet. The events then go on right after the cursor's entry.
  */
-async function resumeAt(pool: Executor, row: Row): Promise<AuditPosition | null> {
+async function resumeAt(pool: Executor, row: Lean): Promise<AuditPosition | null> {
   const cursor = row.events_cursor;
   const position = row.events_position;
   if (cursor !== null && (position === null || audit.positionEntry(position) !== cursor)) {
@@ -164,7 +212,7 @@ async function resumeAt(pool: Executor, row: Row): Promise<AuditPosition | null>
   return position;
 }
 
-async function deliver(state: AppState, row: Row): Promise<void> {
+async function deliver(state: AppState, row: Lean): Promise<void> {
   const pool = state.db().pool();
   const position = await resumeAt(pool, row);
   if (position === null) return startPosition(pool, row.id);
@@ -194,7 +242,7 @@ async function readBatch(pool: Sql, position: AuditPosition): ReturnType<typeof 
 }
 
 /** Posts `made` to the module's webhook with a system actor token; `false` when it was not taken. */
-async function post(state: AppState, row: Row, made: Event): Promise<boolean> {
+async function post(state: AppState, row: Lean, made: Event): Promise<boolean> {
   const webhook = row.manifest.events?.webhook;
   if (webhook === undefined) return true;
   const system: Who = {
@@ -212,15 +260,17 @@ async function post(state: AppState, row: Row, made: Event): Promise<boolean> {
       method: "POST",
       headers: { [ACTOR_HEADER]: token, "content-type": "application/json" },
       body: jsonText(serializeEvent(made)),
+      timeoutMs: POST_LIMIT_MS,
     });
     await response.body?.cancel();
     sent = { ok: response.status };
   } catch (error) {
     sent = { err: error };
   }
-  log.debug("event posted", {
-    module: row.id,
-    answer: "ok" in sent ? `Ok(${sent.ok})` : `Err(${sent.err instanceof Error ? sent.err.message : String(sent.err)})`,
-  });
-  return "ok" in sent && sent.ok >= 200 && sent.ok < 300;
+  const answer =
+    "ok" in sent ? `Ok(${sent.ok})` : `Err(${sent.err instanceof Error ? sent.err.message : String(sent.err)})`;
+  log.debug("event posted", { module: row.id, answer });
+  const taken = "ok" in sent && sent.ok >= 200 && sent.ok < 300;
+  noteAnswer(state, row, taken ? null : answer);
+  return taken;
 }

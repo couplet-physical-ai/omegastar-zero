@@ -3,6 +3,7 @@
 
 import { useEffect, useState, type MouseEvent, type ReactNode } from "react";
 import { Check, ChevronRight, Copy as CopyIcon, type LucideIcon } from "lucide-react";
+import { initials } from "../../../ui/feedback";
 import { isMac } from "./helpers";
 
 export { MenuButton, type MenuButtonProps, type MenuItemDef } from "./menuButton";
@@ -55,13 +56,10 @@ function relative(t: number, now: number): string {
   return fmt(t, sameYear ? { month: "short", day: "numeric" } : { month: "short", day: "numeric", year: "numeric" });
 }
 
-/** "Ada Lovelace" gives "AL", "ada" gives "AD". */
+/** The same initials as every other avatar ("Ada Lovelace" gives "AL", "ada" gives "A"), with a bracketed tag such
+ * as "(agent)" left out, so "Ada (agent)" gives "A". */
 export function initialsOf(name: string): string {
-  const w = name.replace(/\([^)]*\)/g, " ").trim().split(/\s+/).filter(Boolean);
-  const a = w[0] ?? "";
-  const z = w.at(-1) ?? "";
-  if (!a) return "?";
-  return (w.length > 1 ? (a[0] ?? "") + (z[0] ?? "") : a.slice(0, 2)).toUpperCase();
+  return initials(name.replace(/\([^)]*\)/g, " "));
 }
 
 /** 1234567 gives "1.2 MB" ("" for nothing). */

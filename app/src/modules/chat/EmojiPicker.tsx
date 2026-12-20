@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 
+import { Sheet } from "../../ui";
 import { type EmojiCatalog, type EmojiEntry, QUICK, emojiChar, loadCatalog, searchEmoji } from "./emoji";
-import { EmojiGlyph, Popover } from "./parts";
+import { EmojiGlyph, Popover, usePhone } from "./parts";
 
 export function EmojiPicker({
   onPick,
@@ -16,6 +17,7 @@ export function EmojiPicker({
   className?: string;
   anchor?: DOMRect;
 }) {
+  const phone = usePhone();
   const [query, setQuery] = useState("");
   const [catalog, setCatalog] = useState<EmojiCatalog | null>(null);
   useEffect(() => {
@@ -38,16 +40,20 @@ export function EmojiPicker({
     </button>
   );
 
-  return (
-    <Popover onClose={onClose} className={`chat-emoji-picker ${className}`} anchor={anchor}>
+  const body = (
+    <>
       <input
         className="ui-input"
         placeholder="Search emoji"
         value={query}
-        autoFocus
+        // On a phone the keyboard would cover the grid, so the search waits for a tap there.
+        autoFocus={!phone}
         onChange={(e) => setQuery(e.target.value)}
         onKeyDown={(e) => {
-          if (e.key === "Enter" && results?.[0]) onPick(results[0].name);
+          if (e.key !== "Enter") return;
+          // The picker can sit inside the composer's form: Enter picks, it never sends.
+          e.preventDefault();
+          if (results?.[0]) onPick(results[0].name);
         }}
         aria-label="Search emoji"
       />
@@ -91,6 +97,19 @@ export function EmojiPicker({
           </>
         )}
       </div>
+    </>
+  );
+
+  if (phone) {
+    return (
+      <Sheet open title="Emoji" onClose={onClose}>
+        <div className="chat-emoji-picker chat-emoji-sheet">{body}</div>
+      </Sheet>
+    );
+  }
+  return (
+    <Popover onClose={onClose} className={`chat-emoji-picker ${className}`} anchor={anchor}>
+      {body}
     </Popover>
   );
 }

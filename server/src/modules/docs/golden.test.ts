@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { expectOpenApiMatchesGolden } from "../../core/openapi-testing.ts";
+import { ADDED_SINCE_V025, expectOpenApiMatchesGolden } from "../../core/openapi-testing.ts";
 import { spec } from "./index.ts";
 
 const GOLDEN = join(import.meta.dir, "../../../../tests/parity/golden");
@@ -18,7 +18,21 @@ interface GoldenMigration {
 }
 
 describe("docs parity goldens", () => {
-  test("openapi fragment", () => expectOpenApiMatchesGolden(spec()));
+  // v0.3.0 adds `DocsPage.labels` (`ADDED_SINCE_V025`); without exactly that, the fragment is v0.2.5's.
+  test("openapi fragment", () => {
+    expect(ADDED_SINCE_V025.docs).toEqual({ properties: { DocsPage: ["labels"] } });
+    const page = (spec().openapi() as { components: { schemas: Record<string, unknown> } }).components.schemas[
+      "DocsPage"
+    ] as { allOf: { properties?: Record<string, unknown>; required?: string[] }[] };
+    const own = page.allOf[1];
+    expect(own?.properties?.["labels"]).toEqual({
+      type: "array",
+      items: { type: "string" },
+      description: "The page's label names, sorted as the label writes answer them. Since 0.3.0.",
+    });
+    expect(own?.required).toContain("labels");
+    expectOpenApiMatchesGolden(spec());
+  });
 
   test("the migrations are byte-identical to the Rust crate's", () => {
     const { migrations } = JSON.parse(readFileSync(join(GOLDEN, "migrations.json"), "utf8")) as {

@@ -238,6 +238,10 @@ async function assertPostDenied(h: Harness, actor: Actor, slug: string): Promise
     uri: `/api/v1/connections/${slug}/proxy/v1/items`,
   });
   expect(response.status).toBe(403);
+  const body = (await jsonResponse(response)) as { error: { code: string; message: string; hint: string } };
+  expect(body.error.code).toBe("forbidden");
+  expect(body.error.message).toBe("missing permission connections:grant");
+  expect(body.error.hint).toContain(`POST needs a write grant on ${slug}`);
 }
 
 async function assertCallLog(h: Harness): Promise<void> {
@@ -286,6 +290,9 @@ async function assertProxyGrantBoundary(h: Harness, slug: string, groupId: strin
   await cacheGroupsForTest(outsiderId, []);
   const denied = await proxyGet(h, user(outsiderId, ["connections:read"]), slug);
   expect(denied.status).toBe(403);
+  const body = (await jsonResponse(denied)) as { error: { code: string; message: string; hint: string } };
+  expect([body.error.code, body.error.message]).toEqual(["forbidden", "missing permission connections:grant"]);
+  expect(body.error.hint).toContain(`You have no grant on ${slug}. Ask for access with omzero connections`);
 
   const groupMemberId = newId();
   await cacheGroupsForTest(groupMemberId, [groupId]);

@@ -208,6 +208,13 @@ export interface DocEditorProps {
   width: PageWidth;
   /** content_json, painted statically until the editor takes over (no layout shift). */
   initial?: unknown;
+  /** True when the page was read again with a newer content_rev after the doc synced.
+   * `initial` is then behind the room, and the static copy shows the Y.Doc's content. */
+  initialStale?: boolean;
+  /** Set: the host paints the static copy itself, in its own `.os-doc-host`, so it never remounts.
+   * The editor renders neither, and says here what to paint (null once the live editor is on screen).
+   * The host gives `toolbarSlot`. */
+  onStatic?(paint: StaticPaint | null): void;
   services: DocServices;
   comments?: InlineThread[];
   activeThread?: string | null;
@@ -258,6 +265,9 @@ export interface DocStaticProps {
   /** As DocEditor's, for `threads`. */
   onAnchorsResolved?(result: AnchorsResolved): void;
 }
+
+/** What the static copy paints while the editor is not on screen (DocEditor `onStatic`). */
+export type StaticPaint = Pick<DocStaticProps, "doc" | "highlights" | "threads" | "activeThread" | "onHighlightClick" | "onAnchorsResolved">;
 
 /** Thread ids whose anchor is found in the text, and those that are not (shown apart by the host). */
 export interface AnchorsResolved {

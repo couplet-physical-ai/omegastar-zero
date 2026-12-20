@@ -1,0 +1,27 @@
+/* The call's frame.
+   Over the Meetings page it takes the stage's place and size (stage.ts).
+   Away from it, it waits off screen at that size, still rendered, so the call's sound and video go on.
+   It paints above the page and below menus, sheets and dialogs. */
+
+.meet-frame {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 640px;
+  height: 360px;
+  overflow: hidden;
+  border-radius: var(--r-lg);
+  background: var(--n-900);
+}
+
+.meet-frame--away {
+  left: -200vw;
+  pointer-events: none;
+}
+
+.meet-frame__call {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}

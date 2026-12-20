@@ -1,7 +1,8 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 
 import { Config, OmzError, Secret } from "../../core/index.ts";
 import { TempDb, testState } from "../../core/testing.ts";
+import { forgetUser, forgetUsers, Keycloak } from "../identity/index.ts";
 import { syncTeamIds } from "./groups.ts";
 import type { Person } from "./model.ts";
 
@@ -79,6 +80,39 @@ describe("team ids", () => {
       expect((error as OmzError).kind).toBe("not_found");
     } finally {
       kc.stop();
+      forgetUsers();
+      await state.db().close();
+      await db.drop();
+    }
+  });
+
+  test("a_page_shares_one_admin_client_and_the_groups_cache", async () => {
+    const db = await TempDb.create();
+    if (db === null) return;
+    const kc = keycloak(10, {});
+    const config = Config.default();
+    config.keycloak = { url: kc.url, adminUser: "admin", adminPassword: new Secret("pw") };
+    const state = testState([], { config });
+    const clients = spyOn(Keycloak, "new");
+    try {
+      await state.attachDb(await db.connect());
+      const page = [11, 13, 15].map(person);
+      await syncTeamIds(state, page);
+      expect(clients).toHaveBeenCalledTimes(1);
+      expect(kc.asked.toSorted()).toEqual([id(11), id(13), id(15)]);
+      // The next page comes from the cache, with the same teams.
+      const again = [11, 13, 15].map(person);
+      await syncTeamIds(state, again);
+      expect(again.map((p) => p.team_ids)).toEqual(page.map((p) => p.team_ids));
+      expect(kc.asked.length).toBe(3);
+      // A change made through the app drops one person's groups.
+      forgetUser(id(13));
+      await syncTeamIds(state, [11, 13].map(person));
+      expect(kc.asked.slice(3)).toEqual([id(13)]);
+    } finally {
+      clients.mockRestore();
+      kc.stop();
+      forgetUsers();
       await state.db().close();
       await db.drop();
     }

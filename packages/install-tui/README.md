@@ -2,7 +2,7 @@
 
 The screen `omzero install` shows on the server while it sets itself up.
 On top, in a frame, is the pairing code to paste into the Omegastar Zero app.
-Below it come the steps with their progress, each image download with its bytes and speed, an overall bar, a short activity log and facts about the machine.
+Below it come the steps with their progress, each image download with how long it has run, an overall bar, a short activity log and facts about the machine.
 It ends with what to do next.
 If a step fails, it shows the error and how to retry.
 

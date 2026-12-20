@@ -1,0 +1,14 @@
+{
+  "items": [
+    {
+      "created_at": "<timestamp>",
+      "id": "<uuid>",
+      "last_used_at": "<timestamp>",
+      "name": "setup",
+      "scopes": [
+        "admin"
+      ]
+    }
+  ],
+  "next_cursor": null
+}

@@ -24,6 +24,78 @@
       "migration_type": "Simple",
       "reason": "Service module events go out in commit order on the audit log's position; continues from the v0.2.5 events_cursor.",
       "ref": "v03/platform ee35cc99"
+    },
+    {
+      "crate": "omz-tasks",
+      "version": 12001,
+      "description": "tasks assignees",
+      "file": "12001_tasks_assignees.sql",
+      "bytes": 544,
+      "sha384": "384888623564cb4e72fc1f18f7f6c461ad40d897f0fcb84daf881c1fae6c2bae6c9214f3121969bc0764b42390bf105c",
+      "no_tx": false,
+      "migration_type": "Simple",
+      "reason": "Several assignees per task: a tasks_assignees table beside the engine's single assignee.",
+      "ref": "v032/tasks-assignees 39fe36c7"
+    },
+    {
+      "crate": "omz-sign",
+      "version": 17001,
+      "description": "sign nda",
+      "file": "17001_sign_nda.sql",
+      "bytes": 1466,
+      "sha384": "ca64d7bdf6443ba9b783ae24f75cd09fcea79ac2a61c3d5e95f58a30d0a5ca56d55b318b2e9aea95704cd1beee6a160b",
+      "no_tx": false,
+      "migration_type": "Simple",
+      "reason": "NDA and MNDA wording an admin edits in Sign, one document per kind.",
+      "ref": "v032/nda bdb8e516"
+    },
+    {
+      "crate": "omz-drive",
+      "version": 18000,
+      "description": "drive",
+      "file": "18000_drive.sql",
+      "bytes": 3814,
+      "sha384": "8618d2ddca6de7ff8f37f57c8e0ff4e6fbe8e7cf3ed05a81685e17f1c218d4d486f6eafcaf694dbda2acba6f0acf9266",
+      "no_tx": false,
+      "migration_type": "Simple",
+      "reason": "Drive: the people the file engine knows, download links, upload sessions, comments, hand-overs and notices sent. New tables only.",
+      "ref": "v032/drive 45b459a6"
+    },
+    {
+      "crate": "omz-drive",
+      "version": 18001,
+      "description": "drive live",
+      "file": "18001_drive_live.sql",
+      "bytes": 1863,
+      "sha384": "d82cb532e3fd0e32ab1295a986dba255d1242987ae18d119730a2536df114fe8fa22b5771aba1e08cfe043b8cef9e0b3",
+      "no_tx": false,
+      "migration_type": "Simple",
+      "reason": "Drive live editing: the stored room state of office files edited live, its base version and whether it is saved. New tables only.",
+      "ref": "v032/drive 9c998e53"
+    },
+    {
+      "crate": "omz-drive",
+      "version": 18002,
+      "description": "drive handover pending",
+      "file": "18002_drive_handover_pending.sql",
+      "bytes": 912,
+      "sha384": "70682b77ae5d7037ff03d5da469f17ed6f5861f80a9669c35e8464e5cbcf53ac201baac52c176e820887fe2dd3dcc3b1",
+      "no_tx": false,
+      "migration_type": "Simple",
+      "reason": "Drive: hand-overs that wait for a receiver (a person deleted while Drive could not hand their files over). Changes only Drive's own table.",
+      "ref": "v032/drive f37eb7b5"
+    },
+    {
+      "crate": "omz-expenses",
+      "version": 19000,
+      "description": "expenses",
+      "file": "19000_expenses.sql",
+      "bytes": 2001,
+      "sha384": "2d445faf7d7f1cd28f5987702933761e24565b9b0a071efe66ba385acf49aaae6c636ce0c830003171196fa95fe193f7",
+      "no_tx": false,
+      "migration_type": "Simple",
+      "reason": "0.3.0: the new Expenses module (expenses, receipts, categories with neutral defaults). New tables only; nothing of v0.2.5 changes.",
+      "ref": "v032/expenses 65b395c0"
     }
   ]
 }

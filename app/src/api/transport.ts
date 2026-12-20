@@ -1,3 +1,5 @@
+import { sharedStreams } from "./sharedStream";
+
 export interface RawResponse {
   status: number;
   contentType: string;
@@ -26,6 +28,32 @@ export interface Transport {
   blobUrl?: (path: string) => Promise<string>;
 }
 
+/** One tab's own event stream over `fetch` (what every tab ran before streams were shared). */
+export const fetchStream: Transport["stream"] = (path, headers, onText, onEnd) => {
+  const abort = new AbortController();
+  const run = async () => {
+    const response = await fetch(path, {
+      headers: { Accept: "text/event-stream", ...headers },
+      credentials: "same-origin",
+      signal: abort.signal,
+    });
+    if (!response.ok || !response.body) throw new Error(`stream answered ${response.status}`);
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) return;
+      onText(value);
+    }
+  };
+  run().then(
+    () => onEnd(),
+    (error: unknown) => {
+      if (!abort.signal.aborted) onEnd(error);
+    },
+  );
+  return () => abort.abort();
+};
+
 export const webTransport: Transport = {
   async request(method, path, headers, body) {
     const response = await fetch(path, {
@@ -41,30 +69,8 @@ export const webTransport: Transport = {
       version: response.headers.get("x-omz-version") ?? undefined,
     };
   },
-  stream(path, headers, onText, onEnd) {
-    const abort = new AbortController();
-    const run = async () => {
-      const response = await fetch(path, {
-        headers: { Accept: "text/event-stream", ...headers },
-        credentials: "same-origin",
-        signal: abort.signal,
-      });
-      if (!response.ok || !response.body) throw new Error(`stream answered ${response.status}`);
-      const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) return;
-        onText(value);
-      }
-    };
-    run().then(
-      () => onEnd(),
-      (error: unknown) => {
-        if (!abort.signal.aborted) onEnd(error);
-      },
-    );
-    return () => abort.abort();
-  },
+  // Every tab of the origin shares one stream per path (./sharedStream.ts): six HTTP/1.1 connections per host last.
+  stream: sharedStreams(fetchStream),
   url: (path) => path,
 };
 

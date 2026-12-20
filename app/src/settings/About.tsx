@@ -1,7 +1,9 @@
 import { useEffect, useState, useSyncExternalStore } from "react";
 
 import { api } from "../api/client";
+import { inTauri } from "../api/tauri";
 import type { Health } from "../host";
+import { isIos } from "../mobile/native";
 import { useLoad } from "../shell/useLoad";
 import { Button, StatusDot } from "../ui";
 import { appVersion, desktopUpdates, restartApp, selfUpdates } from "./updates";
@@ -49,19 +51,27 @@ function UpdateRow() {
   }
 }
 
+/** Which app this is, with its own version: the desktop and iPhone apps carry their web app inside. */
+export function appLine(desktop: boolean, iphone: boolean, version: string | null): string {
+  if (desktop) return `Desktop app ${version ?? ""}`.trim();
+  if (iphone) return `iPhone app ${version ?? ""}`.trim();
+  return "Web app, served by the server";
+}
+
 /** Versions of this app and its server, and on the desktop app its updates from GitHub Releases. */
 export function About() {
   const desktop = selfUpdates();
+  const native = inTauri();
   const [version, setVersion] = useState<string | null>(null);
   const health = useLoad(() => api.get<Health>("/healthz"), "about-health");
   useEffect(() => {
-    if (desktop) void appVersion().then(setVersion, () => setVersion(null));
-  }, [desktop]);
+    if (native) void appVersion().then(setVersion, () => setVersion(null));
+  }, [native]);
   return (
     <dl className="settings__facts">
       <div className="settings__row">
         <dt>App</dt>
-        <dd>{desktop ? `Desktop app ${version ?? ""}` : "Web app, served by the server"}</dd>
+        <dd>{appLine(desktop, native && isIos(), version)}</dd>
       </div>
       {desktop ? (
         <div className="settings__row">

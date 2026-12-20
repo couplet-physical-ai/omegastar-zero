@@ -1,8 +1,10 @@
 // The update lines above every page.
 // Everyone sees "reloading" when the server was updated. Admins see a new server release or a running update.
 // The desktop app shows a newer app, or a server newer than the app, with Update now.
+// The iPhone app shows a server newer than the app; the organisation ships app builds through TestFlight.
 import { type ReactNode, useEffect, useState, useSyncExternalStore } from "react";
 
+import { isIos } from "../mobile/native";
 import { appVersion, desktopUpdates, scheduleDesktopUpdates, selfUpdates } from "../settings/updates";
 import { DISMISSED_KEY, runLine, running, type UpdateStatus, updatesApi } from "../settings/server-updates";
 import { Button, Spinner } from "../ui";
@@ -124,6 +126,33 @@ function DesktopNotice() {
   );
 }
 
+/** What the iPhone app says when the server is newer than the app, or null. */
+export function phoneAppNotice(app: string | null, server: string | null): string | null {
+  const behind = app && server ? (compareVersions(app, server) ?? 0) < 0 : false;
+  return behind ? `The server runs Omegastar Zero ${server}; this app is ${app}. Install the newer app from TestFlight, or ask your admin for it.` : null;
+}
+
+function PhoneAppNotice() {
+  const { server } = useServerVersion();
+  const [app, setApp] = useState<string | null>(null);
+  const [hidden, setHidden] = useState<string | null>(null);
+  useEffect(() => {
+    void appVersion().then(setApp, () => setApp(null));
+  }, []);
+  const text = phoneAppNotice(app, server);
+  if (!text || hidden === text) return null;
+  return (
+    <Notice>
+      <span className="update-notice__text">{text}</span>
+      <span className="update-notice__actions">
+        <Button size="sm" variant="ghost" onClick={() => setHidden(text)}>
+          Not now
+        </Button>
+      </span>
+    </Notice>
+  );
+}
+
 /** Every update line of the shell. */
 export function UpdateNotices() {
   const { isAdmin } = useSession();
@@ -140,6 +169,7 @@ export function UpdateNotices() {
     <>
       {isAdmin ? <AdminNotice key={server ?? ""} /> : null}
       {selfUpdates() ? <DesktopNotice /> : null}
+      {isIos() ? <PhoneAppNotice /> : null}
     </>
   );
 }

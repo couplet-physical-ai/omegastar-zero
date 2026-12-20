@@ -83,11 +83,15 @@ export class Migrator {
 /// Applies every pending migration of `migrators` as one set, ordered by version.
 /// One table, `omz._sqlx_migrations`, tracks them all.
 /// Applied versions that no migrator lists, such as those of a removed module, do not fail the run.
-export async function runMigrations(sql: Sql, migrators: Migrator[]): Promise<void> {
+/// `owners` names the module of each migrator, so an error says whose migration it is.
+export async function runMigrations(sql: Sql, migrators: Migrator[], owners?: ReadonlyMap<Migrator, string>): Promise<void> {
   const migrations = new Migrator(migrators.flatMap((migrator) => migrator.migrations)).migrations;
-  // Import umzug only when migrations run.
-  // It loads a command-line parser and adds over 100 ms to startup for processes that never migrate.
-  const { MigrationError, Umzug } = await import("umzug");
+  const ownerOf = new Map<number, string>();
+  for (const migrator of migrators) {
+    const owner = owners?.get(migrator);
+    if (owner !== undefined) for (const migration of migrator.migrations) ownerOf.set(migration.version, owner);
+  }
+  let umzugError: (new (...args: never[]) => Error & { migration: { name: string } }) | undefined;
   try {
     // The advisory lock belongs to a session, so every statement runs on one reserved connection.
     const conn = await sql.reserve();
@@ -95,7 +99,13 @@ export async function runMigrations(sql: Sql, migrators: Migrator[]): Promise<vo
       await withLock(conn, async () => {
         await conn.unsafe(`CREATE SCHEMA IF NOT EXISTS ${SCHEMA};`);
         await conn.unsafe(CREATE_TABLE);
-        const storage = new SqlxStorage(conn, migrations);
+        const storage = new SqlxStorage(conn, migrations, ownerOf);
+        // The dirty and changed-file checks run here. With nothing pending, as at most starts, the run ends.
+        const applied = new Set(await storage.executed());
+        if (migrations.every((migration) => applied.has(String(migration.version)))) return;
+        // umzug loads only when a migration runs. It brings a command-line parser and adds tens of ms to a start.
+        const { MigrationError, Umzug } = await import("umzug");
+        umzugError = MigrationError;
         const umzug = new Umzug({
           // umzug names a migration by its version, the one key sqlx tracks.
           migrations: migrations.map((migration) => ({
@@ -112,7 +122,7 @@ export async function runMigrations(sql: Sql, migrators: Migrator[]): Promise<vo
     }
   } catch (error) {
     if (error instanceof MigrateError) throw error;
-    if (error instanceof MigrationError) {
+    if (umzugError !== undefined && error instanceof umzugError) {
       throw new MigrateError("execute", error.message, { version: Number(error.migration.name), cause: error.cause });
     }
     throw new MigrateError("execute", error instanceof Error ? error.message : String(error), { cause: error });
@@ -152,22 +162,41 @@ class SqlxStorage implements UmzugStorage {
   readonly #migrations: Migration[];
   /// The migration [`SqlxStorage.execute`] started, and when.
   #running: { migration: Migration; start: bigint } | undefined;
+  /// The module of each version, where the caller named it.
+  readonly #owners: ReadonlyMap<number, string>;
+  /// The applied versions, read once per run.
+  #executed: Promise<string[]> | undefined;
 
-  constructor(conn: ReservedSql, migrations: Migration[]) {
+  constructor(conn: ReservedSql, migrations: Migration[], owners: ReadonlyMap<number, string> = new Map()) {
     this.#conn = conn;
     this.#migrations = migrations;
+    this.#owners = owners;
+  }
+
+  /// Where version `version` comes from, after sqlx's own message: its module and file, when known.
+  #whose(version: number): string {
+    const owner = this.#owners.get(version);
+    const migration = this.#migrations.find((one) => one.version === version);
+    if (owner === undefined || migration === undefined) return "";
+    return ` (module ${owner}, file ${migration.version}_${migration.description.replaceAll(" ", "_")}.sql)`;
   }
 
   /// Returns applied versions and refuses failed rows where `success = false` or changed migration files.
   /// Both checks run before migrations here.
   /// sqlx checks applied files in version order, so lower pending versions may run before a later file is refused.
   async executed(): Promise<string[]> {
+    // The runner reads them first to see whether anything is pending, then umzug asks: sqlx reads them once.
+    this.#executed ??= this.#readExecuted();
+    return this.#executed;
+  }
+
+  async #readExecuted(): Promise<string[]> {
     const [dirty] = await this.#conn.unsafe(DIRTY_VERSION);
     if (dirty !== undefined) {
       const version = Number(dirty["version"]);
       throw new MigrateError(
         "dirty",
-        `migration ${version} is partially applied; fix and remove row from \`_sqlx_migrations\` table`,
+        `migration ${version} is partially applied; fix and remove row from \`_sqlx_migrations\` table${this.#whose(version)}`,
         { version },
       );
     }
@@ -180,7 +209,7 @@ class SqlxStorage implements UmzugStorage {
       if (checksum !== undefined && !Buffer.from(migration.checksum).equals(checksum)) {
         throw new MigrateError(
           "version_mismatch",
-          `migration ${migration.version} was previously applied but has been modified`,
+          `migration ${migration.version} was previously applied but has been modified${this.#whose(migration.version)}`,
           { version: migration.version },
         );
       }

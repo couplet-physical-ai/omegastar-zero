@@ -1,10 +1,11 @@
-// Pull to refresh on touch screens: pulling the page down from its top sends `omz:refresh`.
-// Lists that load with `useLoad` reload on it, and pages can hand back a promise to wait for.
+// Pull to refresh on touch screens: pulling the page down from its top sends `omz:refresh` and reads the platform
+// layout again. Lists that load with `useLoad` reload on it, and pages can hand back a promise to wait for.
 
 import "./mobile.css";
 
 import { useEffect, useRef, useState } from "react";
 
+import { refreshPlatform } from "../platform/nav";
 import { Spinner } from "../ui";
 
 export const REFRESH_EVENT = "omz:refresh";
@@ -23,6 +24,15 @@ export async function requestRefresh(target: EventTarget = window): Promise<void
   const work: Promise<unknown>[] = [];
   target.dispatchEvent(new CustomEvent<RefreshDetail>(REFRESH_EVENT, { detail: { wait: (promise) => work.push(promise) } }));
   await Promise.allSettled(work);
+}
+
+/**
+ * What a pull does: every page that listens reloads (`omz:refresh`), and the platform layout is read again.
+ * So plugins and pages added, changed or removed since the window loaded show in the sidebar.
+ * Settles once both have.
+ */
+export async function refreshFromPull(): Promise<void> {
+  await Promise.allSettled([requestRefresh(), refreshPlatform()]);
 }
 
 /** Runs `onRefresh` on every refresh request while mounted; its promise keeps the spinner up. */
@@ -76,7 +86,7 @@ export function PullToRefresh() {
       setPull(0);
       if (!refresh) return;
       setBusy(true);
-      void requestRefresh().finally(() => setBusy(false));
+      void refreshFromPull().finally(() => setBusy(false));
     };
     scroller.addEventListener("touchstart", onStart, { passive: true });
     scroller.addEventListener("touchmove", onMove, { passive: true });

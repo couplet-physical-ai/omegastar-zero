@@ -23,7 +23,9 @@ export type SetupCommand =
   /** Create the first admin; saves the returned API key in the profile */
   | { kind: "Admin"; name: string; email: string; password: string }
   /** Show the setup steps; with --wait, follow them until the server needs input or is done */
-  | { kind: "Status"; wait: boolean; /** Seconds; 1800 by default. */ timeout: number };
+  | { kind: "Status"; wait: boolean; /** Seconds; 1800 by default. */ timeout: number }
+  /** Run a failed step again; input steps wait for their input again */
+  | { kind: "Retry"; step: string };
 
 export interface Sso {
   googleClientId?: string;
@@ -70,6 +72,8 @@ export async function run(command: SetupCommand, output: Output): Promise<void> 
       return admin(command.name, command.email, command.password);
     case "Status":
       return status(command.wait ? "UntilSettled" : "Once", command.timeout, output);
+    case "Retry":
+      return post("/api/setup/retry", { step: command.step }, output);
   }
 }
 
@@ -221,23 +225,52 @@ export function describe(state: unknown): string {
   return [headline, ...lines].join("\n");
 }
 
+/// What makes `--wait` print again: what is needed, whether setup is done, and each step's status and its progress
+/// in tens. A detail that changes every second, such as the seconds of a running download, does not.
+export function milestone(state: unknown): string {
+  const each = steps(state).map((step) => {
+    const progress = asU64(get(step, "progress")) ?? 0n;
+    return `${str(step, "id")}:${str(step, "status")}:${progress / 10n}`;
+  });
+  return JSON.stringify([get(state, "needs") ?? null, get(state, "done") === true, each]);
+}
+
 async function status(wait: Wait, limit: number, output: Output): Promise<void> {
   const client = await Client.loadFromEnv();
-  const deadline = performance.now() + limit * 1000;
-  let last = "";
+  await follow(() => client.send(request("GET", "/api/setup/state", undefined), "Setup"), wait, limit, output);
+}
+
+/** The clock `follow` waits on: the real one, or one a test steps by hand. */
+export interface Pace {
+  now(): number;
+  sleep(ms: number): Promise<void>;
+}
+
+const REAL_PACE: Pace = { now: () => performance.now(), sleep: (ms) => Bun.sleep(ms) };
+
+/** Polls `state` until it settles (or once): prints the first state and then each new milestone. */
+export async function follow(
+  state: () => Promise<unknown>,
+  wait: Wait,
+  limit: number,
+  output: Output,
+  pace: Pace = REAL_PACE,
+): Promise<void> {
+  const deadline = pace.now() + limit * 1000;
+  let last: string | undefined;
   for (;;) {
-    const state = await client.send(request("GET", "/api/setup/state", undefined), "Setup");
-    const text = output === "Json" ? jsonText(sortKeys(state)) : describe(state);
-    if (text !== last) {
-      process.stdout.write(`${text}\n`);
-      last = text;
+    const answer = await state();
+    const mark = milestone(answer);
+    if (mark !== last) {
+      process.stdout.write(`${output === "Json" ? jsonText(sortKeys(answer)) : describe(answer)}\n`);
+      last = mark;
     }
-    if (wait === "Once" || settled(state)) {
+    if (wait === "Once" || settled(answer)) {
       return;
     }
-    if (performance.now() >= deadline) {
+    if (pace.now() >= deadline) {
       bail(`setup did not settle within ${limit} seconds`);
     }
-    await Bun.sleep(POLL);
+    await pace.sleep(POLL);
   }
 }

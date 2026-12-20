@@ -9,7 +9,21 @@ The server is a Model Context Protocol server. Agents that speak MCP get one too
 | **Streamable HTTP** at `https://<server>/mcp` with an API key | The server has a domain and a public certificate, and your client speaks HTTP MCP. |
 | **stdio** through `omzero mcp` | Any client, and always for a server without a domain: `omzero` pins the self-signed certificate, which MCP clients cannot do. |
 
-Both need an API key. Make one under **Settings → API keys**, or let `omzero login` make one. A key's scopes limit what its tools may do.
+Both need an API key. Make one under **Settings → My API keys**, or let `omzero login` make one. A key's scopes limit what its tools may do.
+
+## Connect an agent from the app
+
+**Settings → Connect an agent**, also in the account menu, does it in one click. **Create key and prompt** makes a personal API key named `Coding agent (<date and time>)` with your own roles, and shows a prompt with a **Copy prompt** button. Paste the prompt into the agent: Claude Code, Codex, Cursor or any other that speaks MCP or runs commands. The prompt holds the key, so it is shown only once, like a new key under **Settings → My API keys**, where you revoke it.
+
+The prompt tells the agent:
+
+- the server's URL the app talks to: the page's address in a browser, the profile's server in the desktop app, with the certificate fingerprint when the app pins one;
+- for a server with a domain, the HTTP endpoint `https://<server>/mcp` with the key as `Authorization: Bearer`, and the Claude Code and JSON entries below;
+- to install `omzero`, run `omzero login <server> --api-key <key> --profile <host>-agent`, and add `omzero mcp` with `OMZ_PROFILE=<host>-agent`. For a server without a domain, this is the only way, because `omzero` pins the self-signed certificate;
+- that every module's operations are tools and commands, which act as you with your permissions;
+- to keep the key secret, and that you can delete it in **Settings → My API keys**.
+
+From a terminal, `omzero keys create --data '{"name": "Coding agent"}'` makes a key the same way, and `omzero mcp config` prints the client entries for a profile.
 
 ## What the tools are
 
@@ -48,10 +62,15 @@ With the Tasks module on, each Tasks operation is a tool: `tasks_projects`, `tas
 ```json
 {"name": "tasks_get", "arguments": {"task": "OPS-12"}}
 {"name": "tasks_update", "arguments": {"task": "OPS-12", "body": {"status": "done", "assignee_id": "0193a8c4-…"}}}
+{"name": "tasks_update", "arguments": {"task": "OPS-12", "body": {"assignee_ids": ["0193a8c4-…", "0193a8d0-…"]}}}
+{"name": "tasks_assignee_add", "arguments": {"task": "OPS-12", "person": "0193a8d9-…"}}
+{"name": "tasks_assignee_remove", "arguments": {"task": "OPS-12", "person": "0193a8c4-…"}}
 {"name": "tasks_comment", "arguments": {"task": "OPS-12", "body": {"body": "@[Ada Lovelace](person:0193a8c4-…) done"}}}
 ```
 
-Each call reaches the engine as the caller, so the task's history names the person behind the agent. Mentions in descriptions and comments notify on their own. `tasks_admin_status` and `tasks_admin_sync` need `tasks:admin`. [Tasks](../modules/tasks.md) says what the module does.
+A task can have several assignees. `assignee_ids` lists them in order, and `assignee_id` is the first of them. A write with `assignee_ids` sets the whole list; a write with only `assignee_id` makes that person the only assignee, as before 0.3.0. `tasks_assignee_add` puts one person at the end of the list and `tasks_assignee_remove` takes one off. `tasks_mine` and the `assignee_id` filter of `tasks_list` find a task for anyone on it.
+
+Each call reaches the engine as the caller, so the task's history names the person behind the agent. Mentions in descriptions and comments notify on their own, and so do new assignees. `tasks_admin_status` and `tasks_admin_sync` need `tasks:admin`. [Tasks](../modules/tasks.md) says what the module does.
 
 ## ERP
 
@@ -83,6 +102,75 @@ Sign's tools are named after its operations: `sign_info`, `sign_documents_create
 ```
 
 `sign_info` first: it says whether Sign runs, where links open, whether email works and what the caller may do. `sign_documents_send` answers each recipient's `signing_url`; hand those to the person to pass on, since anyone holding one signs as that recipient. Positions are percent of the page from its top-left corner. `sign_not_installed` means an admin has not installed Sign; `sign_not_draft` that the document was sent and must be voided (`sign_documents_void`, which asks first) to change; `sign_invalid` names the wrong field. `sign_documents_file` with `encoding` `base64` answers the PDF as JSON. Admins' agents run Sign with the `sign_admin_*` tools and back it up with `services_backup` (id `sign`). The [CLI](cli.md#sign) has the same calls as commands.
+
+An NDA or MNDA goes out in one call, and admins' agents edit the wording as HTML with fill-in fields (`<span data-field="counterparty_company"></span>`):
+
+```json
+{"name": "sign_nda_send", "arguments": {"kind": "mnda", "body": {"counterparty_name": "Jordan Example", "counterparty_email": "jordan@example.com", "counterparty_company": "Example Corp"}}}
+{"name": "sign_nda_get", "arguments": {"kind": "nda"}}
+{"name": "sign_nda_update", "arguments": {"kind": "nda", "body": {"html": "<h1>NDA</h1><p>Between <span data-field=\"our_company\"></span> and <span data-field=\"counterparty_company\"></span>.</p><div data-signatures=\"\"></div>"}}}
+{"name": "sign_nda_preview", "arguments": {"kind": "nda", "encoding": "base64", "body": {"values": {"counterparty_company": "Example Corp"}}}}
+```
+
+`sign_nda_list`, `sign_nda_create`, `sign_nda_delete`, `sign_nda_reset` (asks first), `sign_nda_settings_get`, `sign_nda_settings_set` and `sign_nda_sent_get` (the copy kept of a sent NDA) do the rest; see [Sign](../modules/sign.md#nda-and-mnda-in-one-click).
+
+## Drive
+
+Drive's 75 tools are named after its operations. Each call reaches the file engine as the caller, so the engine records the person behind the agent and its sharing rules apply.
+
+| Area | Tools |
+|------|-------|
+| Drives | `drive_drives_list`, `drive_drives_get`, `drive_drives_create`, `drive_drives_update`, `drive_drives_delete`, `drive_members_list`, `drive_members_add`, `drive_members_update`, `drive_members_remove` |
+| Files and folders | `drive_items_list`, `drive_items_get`, `drive_folders_create`, `drive_items_update`, `drive_items_copy`, `drive_items_delete`, `drive_files_upload`, `drive_files_replace`, `drive_files_content`, `drive_files_text`, `drive_files_link`, `drive_files_download`, `drive_previews_get` |
+| Uploads | `drive_uploads_create`, `drive_uploads_list`, `drive_uploads_get`, `drive_uploads_put`, `drive_uploads_cancel` |
+| Sharing and links | `drive_shared_list`, `drive_shares_list`, `drive_shares_create`, `drive_shares_update`, `drive_shares_delete`, `drive_links_list`, `drive_links_create`, `drive_links_update`, `drive_links_delete`, `drive_public_get`, `drive_public_content`, `drive_public_upload` |
+| Trash and versions | `drive_trash_list`, `drive_trash_restore`, `drive_trash_delete`, `drive_trash_empty`, `drive_versions_list`, `drive_versions_restore`, `drive_versions_content` |
+| Search, quota, comments | `drive_search`, `drive_quota_get`, `drive_comments_list`, `drive_comments_create`, `drive_comments_update`, `drive_comments_delete` |
+| Sync apps | `drive_sync_get`, `drive_app_tokens_list`, `drive_app_tokens_create`, `drive_app_tokens_delete` |
+| Hand-overs | `drive_handovers_list`, `drive_handovers_assign`, `drive_handovers_delete` |
+| Live updates | `drive_events` |
+| Office files in an editor | `drive_live_base`, `drive_live_save` (agents edit with `drive_files_replace`) |
+| Admin (`drive:admin`) | `drive_admin_status`, `drive_admin_install`, `drive_admin_enable`, `drive_admin_disable`, `drive_admin_reconfigure`, `drive_admin_remove`, `drive_admin_purge`, `drive_admin_settings_get`, `drive_admin_settings_set`, `drive_admin_quota_get`, `drive_admin_quota_set`, `drive_admin_secret_rotate`, `drive_admin_sync` |
+
+An item is named by its id in `id`, a drive by its id in `drive`, or `personal` for the caller's own drive. Files go in `files`, as for Sign, and the other form fields beside it:
+
+```json
+{"name": "drive_folders_create", "arguments": {"body": {"name": "Reports"}}}
+{"name": "drive_files_upload", "arguments": {"files": [{"field": "file", "filename": "notes.txt", "content_base64": "dGhlIHF1b2trYSBjZW5zdXMK"}], "parent_id": "<folder id>"}}
+{"name": "drive_items_list", "arguments": {"parent_id": "<folder id>"}}
+{"name": "drive_files_text", "arguments": {"id": "<item id>"}}
+{"name": "drive_shares_create", "arguments": {"id": "<item id>", "body": {"person_id": "0193a8c4-…", "role": "viewer"}}}
+{"name": "drive_search", "arguments": {"q": "census"}}
+{"name": "drive_trash_empty", "arguments": {"drive": "personal"}}
+```
+
+Each MCP call is at most 4 MiB of JSON, and binary answers come back as text. So:
+
+- Up to about 3 MiB, upload with `drive_files_upload`.
+- Above that, open an upload session with `drive_uploads_create` (`name`, `size`). Then send 2 MiB chunks in order with `drive_uploads_put` (`upload`, `offset`, and the chunk in `files` with field `chunk`) until the answer has `done: true` and the new `item`. A chunk at the wrong offset answers `drive_upload_offset`; `drive_uploads_get` has the right one.
+- Read text files with `drive_files_text` (up to 4 MiB).
+- For bytes, `drive_files_link` answers a URL that works for 5 minutes without signing in; fetch it with any HTTP client.
+
+```json
+{"name": "drive_uploads_create", "arguments": {"body": {"name": "survey.bin", "size": 3145728}}}
+{"name": "drive_uploads_put", "arguments": {"upload": "<upload id>", "offset": "0", "files": [{"field": "chunk", "filename": "chunk", "content_base64": "…"}]}}
+{"name": "drive_uploads_put", "arguments": {"upload": "<upload id>", "offset": "2097152", "files": [{"field": "chunk", "filename": "chunk", "content_base64": "…"}]}}
+{"name": "drive_files_link", "arguments": {"id": "<item id>"}}
+```
+
+`drive_not_installed` means an admin has not installed Drive, and `drive_off` that it is turned off. `drive_denied` means the engine refuses the change for the caller, such as a viewer of a shared folder. `drive_events` is a server-sent event stream for the app. Agents read the state again instead. Deleting a person with `people_delete` takes `receiver` for their files. [Drive](../modules/drive.md) says what the module does, and the [CLI](cli.md#drive) has the same calls as commands.
+
+## Expenses
+
+Expenses' tools are named after its operations: `expenses_list`, `expenses_create`, `expenses_update`, `expenses_receipts_add`, `expenses_receipts_read`, `expenses_import`, `expenses_export`, `expenses_reimburse` and the rest of `expenses.*` in `/api/openapi.json`. Amounts are decimal strings and receipts go up as base64:
+
+```json
+{"name": "expenses_create", "arguments": {"body": {"merchant": "Example Cafe", "amount": "18.40", "currency": "USD", "category": "Meals"}}}
+{"name": "expenses_receipts_add", "arguments": {"id": "0198f2c4-...", "body": {"name": "receipt.pdf", "data": "JVBERi0x..."}}}
+{"name": "expenses_list", "arguments": {"month": "2026-03", "status": "to_reimburse"}}
+```
+
+`labels` on each expense say `over_limit` and `needs_receipt`; they never block a save. `reading_off` from `expenses_receipts_read` means no Anthropic key is set, and the fields are typed by hand. Reimbursing and the `expenses_reading_*` and policy tools need `expenses:admin`. The [CLI](cli.md#expenses) has the same calls as commands. See the [Expenses module](../modules/expenses.md).
 
 ## Server administration tools
 
@@ -218,7 +306,7 @@ Routes are under `/api/v1/proxmox`.
 
 ## Sidebar
 
-The `ui_sidebar_*` tools read and arrange the sidebar ([Sidebar](../modules/sidebar.md), [contract/ui.md](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/contract/ui.md)). A layout is `{"pinned": [ids], "more": [ids]}` of module ids; a module neither list names goes under More.
+The `ui_sidebar_*` tools read and arrange the sidebar ([Sidebar](../modules/sidebar.md), [contract/ui.md](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/contract/ui.md)). A layout is `{"pinned": [ids], "more": [ids]}` of module ids and sidebar group ids (space ids, such as `procure`). A module neither list names goes under More, a group after the pinned pages.
 
 | Tool | Annotations | What it does |
 |------|-------------|--------------|

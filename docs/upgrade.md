@@ -6,18 +6,112 @@ The installer below is for getting to v0.2.4, for a new major version, and for a
 
 ## v0.2.5 to v0.3.0
 
-v0.3.0 rewrites the server, the `omzero` CLI and the MCP server in TypeScript on Bun. The API, the database, the files, the configuration and the pinned certificate stay, and v0.2.5 apps, CLIs and MCP clients work with a v0.3.0 server. See the [changelog](changelog.md) for what changed.
+v0.3.0 is the first release after v0.2.5. The server, the `omzero` CLI and the MCP server now run in TypeScript on Bun. The release adds Drive, Expenses, a CRM, several assignees per task, NDA and MNDA in Sign, an audit log for admins and an optional Google-only sign-in lock. The [changelog](changelog.md) has the details. The API, the database, the files, the configuration and the pinned certificate stay, and v0.2.5 apps, CLIs and MCP clients keep working.
 
-The update is not marked manual, so a v0.2.5 server installs v0.3.0 itself. Back up first, then use Settings → Server → Updates → **Update now**, or run:
+The update is not marked manual, so a v0.2.5 server installs v0.3.0 itself. Back up first, then update from Settings → Server → Updates → Update now, or run:
 
 ```sh
 omzero server update check
 omzero server update apply    # follows the update through the restart; exits non-zero if it rolled back
 ```
 
-The new server answers about 1.5 seconds after the install starts. During the switch from v0.2.5, new connections are refused for about half a second (427 to 515 ms in our tests), because v0.2.5 does not hand its listening sockets over. Later restarts and updates of v0.3.0 keep the sockets, so no connection is refused. The first start runs migrations 1001 (audit log commit order) and 11001 (services event cursor).
+There is no manual step: the database upgrades on the first start.
 
-After the update:
+### What changes on its own
+
+- Restarts: the switch from v0.2.5 refuses no connection. While v0.2.5 checks the new build, the new release takes over its listening sockets, and new connections wait in them until the new server answers. In our tests from v0.2.5 they waited up to about 3 seconds. While a browser holds an event stream open, v0.2.5 takes up to 10 more seconds to stop, and new connections wait that long. Later restarts and updates keep the sockets too. For this, a server run as a root service from a versioned release writes the systemd drop-in `/etc/systemd/system/omegastar-zero.service.d/50-listen-store.conf`. The bundled services keep running through the update: their pods are not restarted or changed.
+- Updates: an update whose unit died before it recorded the outcome no longer stays stuck. The server ends the job at its next start or within two minutes.
+- Messages: CLI help and error texts and the server's log lines read differently. Status codes, error codes and exit codes stay, apart from the cases the changelog lists under Other differences. Scripts that match log text may need a change. The changelog's v0.3.0 Messages and Other differences have the details.
+- Outbound HTTPS: the CLI and the server check certificates against the system's root certificates, plus the file `SSL_CERT_FILE` names and `NODE_EXTRA_CA_CERTS`. A private CA that only the operating system's own verifier trusted may need `NODE_EXTRA_CA_CERTS`. Proxies come only from `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY` and `NO_PROXY`.
+- Module authors: server modules are written in TypeScript. The `rust` kind and the Rust module template are gone; service modules, plugins and config APIs work as before.
+- Config APIs: as the server starts, each config API's permissions, `x.<slug>:read`, `x.<slug>:write` and `x.<slug>:admin`, become Access roles that admins can grant to roles and people. Nothing is granted on its own, so access stays as it was: admins reach every API.
+- Desktop and iPhone apps: plugin pages open only in the v0.3.0 apps; the v0.2.5 apps load the page's code from the wrong place and show an error. Update the apps along with the server.
+- Procurement: as the server starts, an add-on that is turned on is updated to `omz-procure:0.2.5` (digest `sha256:8ade2870cd17f84e92a1b6083389bc196a8fe896641ef93386ae4e4bed69848a`). This is the update `omzero modules update procure` makes, and it pulls the new image. The new image's pages fit a phone screen. Nothing to run. An add-on that is turned off is not updated at start.
+- Drive arrives on but not installed. No engine runs and no image is pulled until an admin installs it, and Drive operations answer `404 drive_not_installed` until then.
+- Members get Drive: on the first start the built-in `member` role gains `drive:read`, `drive:write` and `drive:share_public`.
+- Members also get `expenses:read` and `expenses:write`.
+- Member and Guest defaults: each module's defaults are given once, at its first install. The modules the server had on v0.2.5 keep the grants v0.2.5 listed, and the first v0.3.0 start adds none. Drive, Expenses, CRM and the audit log are new, so members get their defaults. A permission an admin takes away from Member or Guest stays away after a restart or an update; v0.2.5 set every default again at each start.
+- Tasks: existing assignees become a list of one; nothing is copied or lost. The task engine keeps the first assignee, so its own history, filters and webhooks work as before.
+- People: deleting a person takes an optional `receiver` for their Drive files (see [Deleting people](modules/people.md#their-drive-files)). The change is additive, so older apps, CLIs and MCP clients keep working. They see the new tools and commands once they fetch the API description again, which the CLI does within an hour, or at once with `--refresh`. The new tools are `drive_*`, `expenses_*`, `crm_*`, `sign_nda_*`, `sign_waiting_list`, `audit_list`, `access_google_lock_*` and `tasks_assignee_*`, with matching `omzero` commands.
+- API keys made on v0.2.5 keep exactly the permissions they had, less any their owner has lost since. So they cannot reach modules added in v0.3.0 (CRM, Drive, Expenses, the audit log). Make a new key to reach modules added later.
+- API keys scoped to the Member or Guest role made before the update still hold nothing, as on v0.2.5. Make a new key, which holds the role's permissions. Keys with the `admin` scope are the exception to the line above. As on v0.2.5, such a key reaches every module, the new ones too, while its owner is an admin. Settings → My API keys marks such a key, and its Reconnect button makes a new key with your current permissions. `omzero --json keys list` and the MCP keys_list tool show the same as `cannot_reach`. Keys made on v0.3.0 by Connect an agent or omzero login follow your permissions.
+- CRM arrives on but not installed, like Drive. No engine runs and no image is pulled until an admin installs it (see CRM below), and CRM operations answer `503 crm_unavailable` until then. Members get `crm:read` and `crm:write`; admins get `crm:admin`.
+- The Google-only sign-in lock arrives off; nothing changes for sign-in until an admin turns it on (see [Google-only sign-in](#google-only-sign-in-optional) below).
+- A service module named `crm`, `drive`, `expenses` or `audit` stays exactly as it was. The built-in module of that name stays out of the server, its pages, permissions and API until that service module is removed. Then the built-in module arrives without a restart, with none of the old module's roles or grants; it gets the default grants a new server gives it.
+- Service module permissions: the update grants nothing. Permissions that v0.2.5 dropped at a restart stay dropped, such as the `member` role's `<id>:read` of an installed service module. The roles page showed them that way before the update. Grant them again in Access. From now on a restart or a module update keeps a service module's grants, and one an admin takes away stays away. A module's role defaults are given once, when it is first installed.
+
+The daemon runs these migrations as it starts:
+
+| Migration | Module | What it adds |
+|-----------|--------|--------------|
+| 1001 | Core | `omz.audit_log.xact`: the transaction that wrote each audit entry, so readers take entries in commit order. |
+| 11001 | Services | `omz.services_modules.events_position`: where each module's events go on, as a position in that commit order. |
+| 12001 | Tasks | `omz.tasks_assignees`: several assignees for a task, in order. |
+| 17001 | Sign | `omz.sign_nda_documents`, `omz.sign_nda_seeded` and `omz.sign_nda_sent`: the NDA and MNDA wording an admin edits, and what was sent with it. |
+| 18000 | Drive | The `omz.drive_*` tables: the people the file engine knows, download links, upload sessions, comments, hand-overs and notices sent. |
+| 18001 | Drive | `omz.drive_live_files` and `omz.drive_live_updates`: the rooms of files open for live editing. |
+| 18002 | Drive | Pending hand-overs: a deleted person's files that wait for an admin to assign or discard them. |
+| 19000 | Expenses | `omz.expenses_items`, `omz.expenses_receipts` and `omz.expenses_categories`. |
+
+### What to set up
+
+Drive, when you want it. Give the server a domain first if people will use the desktop or phone sync apps. Decide where the files go: with K3s's default storage they land on the root disk. Then install it:
+
+```sh
+omzero drive admin install --data '{"size_gib": 200}'
+omzero drive admin status      # phase: installed, ready: true, sync_url
+```
+
+[Drive](modules/drive.md#storage-and-quotas) explains storage classes, quotas and backups.
+
+Expenses receipt reading, when you want it. It stays off until an admin sets an API key under Expenses > Settings; without it, people type the fields and receipts still attach. See [Expenses](modules/expenses.md).
+
+### CRM
+
+CRM keeps companies, people, deals on a stage board, and notes on any of them. The engine is [Twenty](https://github.com/twentyhq/twenty), an open-source CRM that runs inside the cluster from its unmodified image. Nobody signs in to Twenty directly: people use the app's CRM section, and agents use MCP and `omzero crm`.
+
+The update adds CRM on but not installed. Nothing starts and no image is pulled until an admin installs it, so the update restarts nothing. Until then CRM operations answer `503 crm_unavailable` and `omzero crm status` says `off`.
+
+Install it when you want it, from the CRM page as an admin or from a terminal (`crm.admin_install`):
+
+```sh
+omzero crm admin install
+omzero crm status      # state: installing, then ready
+```
+
+Once installed, CRM runs one more pod with three containers: the Twenty server, its worker and Redis. It uses about 1.6 GB of RAM when idle and up to about 2.6 GB while it installs, since its first start migrates its database. Plan for about 2.5 GB more RAM on the server. Its records go in a new database on the server's PostgreSQL, `<server database>_crm`, and its files in the volume `omz-crm-data`.
+
+To stop it, `omzero crm admin remove` (`crm.admin_remove`) removes the pod and keeps the database and the volume, so installing again brings the records back. `omzero crm admin purge --data '{"confirm": "crm"}'` (`crm.admin_purge`) deletes the CRM and its records for good. Turning the module off, under Settings → Modules or with `omzero api PATCH /api/modules/crm --data '{"enabled": false}'`, hides CRM from the app, MCP and the CLI. See [CRM](modules/crm.md).
+
+### Google-only sign-in (optional)
+
+The new **Only allow Google sign-in** switch is off after the update, and nothing changes until an admin turns it on. With it on:
+
+- A visitor who is not signed in goes straight to Google's sign-in page. The server shows nothing of its own first: no sign-in page, no app, no page title.
+- Only Google Workspace accounts of the email domains you list get in, with an address Google has verified. Everyone else sees a short refusal page with a link back to Google's account chooser. The server checks the domain itself; it does not rely on Google alone.
+- A person who already has an account and signs in with Google for the first time keeps that account, when the Google address is the account's email. A new person in an allowed domain gets an account at their first sign-in, with the member role.
+- API keys and tokens keep working, so the CLI, MCP clients, connected agents and the desktop and phone apps stay signed in. Their browser sign-in goes through Google.
+- Calls without a key or session get a bare `401`.
+- Public share links, NDA signing pages for people outside and meeting guest links stop working while the lock is on.
+- Every page of the server and of its services on their own addresses asks for Google first, and shows nothing of itself before. The password apps keep their own sign-in; chat is used in the app.
+
+The lock needs a server domain; a server reached by its IP address cannot turn it on. To turn it on:
+
+1. In the Google Cloud console, under Google Auth Platform, set the audience to **Internal** if all your people are in one Google Workspace. Google then stops other accounts itself, before the server's own check.
+2. Create an OAuth client of type **Web application**. Add the authorized redirect URI that Settings → Server shows under Google sign-in: `https://<your domain>/kc/realms/omz/broker/google/endpoint`.
+3. Under Settings → Server → Google sign-in, paste the client ID and secret.
+4. Under **Only allow Google sign-in**, enter the allowed email domains and press **Test Google sign-in**. Sign in with a Google Workspace account of one of them.
+5. Turn on the switch. Every other browser session signs out; API keys keep working.
+
+Update the desktop and iPhone apps to v0.3.0 before you turn the lock on. An older app that is signed out cannot sign in to a locked server: it shows Cannot reach the server. Apps that are already signed in keep working. The CLI and MCP have the same: `omzero access google lock get`, `set` and `test`. Locked out? Turn it off as root on the server:
+
+```sh
+sudo omzero server google-lock-off
+```
+
+The audit log records every on, off and refused sign-in.
+
+### After the update
 
 ```sh
 omzero --version                  # omzero 0.3.0
@@ -38,7 +132,9 @@ sudo mv -T /usr/local/lib/omegastar-zero/current.new /usr/local/lib/omegastar-ze
 sudo systemctl restart omegastar-zero
 ```
 
-v0.2.5 runs on the upgraded database and reads everything written on v0.3.0, and updating to v0.3.0 again works. Service modules get each people and group event once across the rollback and the update back. After a rollback and an update back within a few minutes, Passwords and adding people can fail for up to about 5 minutes, then recover by themselves.
+v0.2.5 runs on a database with v0.3.0's migrations, since it skips migrations it does not know. It leaves the tables v0.3.0 added alone. Service modules get each people and group event once across the rollback and the update back. After a rollback and an update back within a few minutes, Passwords and adding people can fail for up to about 5 minutes, then recover by themselves.
+
+API keys after a rollback: keys from before the update work as they did. Keys made on v0.3.0 and scoped to Member or Guest open nothing on v0.2.5. Keys made on v0.3.0 by Connect an agent or `omzero login` hold only what their owner held when they were made, and stop following the owner. Make keys again on v0.2.5 if you stay on it.
 
 ## v0.2.3 to v0.2.4
 

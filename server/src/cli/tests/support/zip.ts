@@ -4,6 +4,9 @@
 import { zipSync } from "fflate";
 import yauzl from "yauzl";
 
+/// The time stamped on every entry; a zip stores it in 2-second steps, so a clock time could differ between archives.
+const FIXED_TIME = new Date(Date.UTC(2026, 0, 1));
+
 /// An archive holding `files` uncompressed, in order.
 export function zipOf(files: ReadonlyArray<readonly [string, Uint8Array]>): Uint8Array {
   const entries: Record<string, Uint8Array> = {};
@@ -11,7 +14,8 @@ export function zipOf(files: ReadonlyArray<readonly [string, Uint8Array]>): Uint
     if (name in entries) throw new Error(`${name} is in the archive twice`);
     entries[name] = data;
   }
-  return zipSync(entries, { level: 0 });
+  // A fixed time: two archives of the same files are the same bytes, whenever each is made.
+  return zipSync(entries, { level: 0, mtime: FIXED_TIME });
 }
 
 /// The contents of entry `name`, found through the central directory (`ZipArchive::by_name`).

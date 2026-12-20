@@ -8,6 +8,7 @@ import { differences } from "./access.ts";
 import { forgetUsers, LEVELS } from "./auth.ts";
 import { ignoreConflict, setComposites } from "./bootstrap.ts";
 import { Keycloak, upstream } from "./kc.ts";
+import { defaultsGiven, forgetDefaults, recordDefaults } from "./role-defaults.ts";
 
 /// Built-in roles a module may add default permissions to.
 export const DEFAULT_ROLES = ["member", "guest"] as const;
@@ -100,11 +101,30 @@ function origin(state: AppState, id: string): Origin {
 /// Creates the module's roles in Keycloak and deletes the ones it does not declare.
 /// The module admin role holds `write`, `read` and the module's own permissions,
 /// and the built-in `admin` holds the module admin role.
-/// The `member` and `guest` defaults follow the manifest; a built-in module keeps its own.
+/// The `member` and `guest` defaults follow the manifest at its first install; a built-in module keeps its own.
 /// Then the module joins the catalog. Running it again changes nothing.
-export async function registerModule(state: AppState, access: ModuleAccess): Promise<void> {
+///
+/// A module's update passes `defaults: false`, which leaves the built-in roles as they are.
+/// `admin`, `member` and `guest` gain nothing and lose nothing, so an admin's change to them stays.
+export async function registerModule(
+  state: AppState,
+  access: ModuleAccess,
+  options: { defaults?: boolean } = {},
+): Promise<void> {
+  try {
+    await syncModule(state, access, options.defaults ?? true);
+  } finally {
+    // Roles and grants may have gone, also when a later step failed: every request asks Keycloak again.
+    forgetUsers();
+  }
+}
+
+async function syncModule(state: AppState, access: ModuleAccess, defaults: boolean): Promise<void> {
   const from = origin(state, access.id);
   const kc = await Keycloak.new(state);
+  const pool = state.db().sql;
+  // Read before the roles are made: on the first v0.3.0 start a module with roles already had its defaults.
+  const given = await defaultsGiven(pool, kc);
   const wanted = roles(access);
   for (const [name, text] of wanted) {
     // serde_json maps serialize their keys sorted: description, then name.
@@ -127,15 +147,16 @@ export async function registerModule(state: AppState, access: ModuleAccess): Pro
   await setComposites(kc, write, [read], byName, "keep");
   const held = [read, write, ...sortedKeys(access.permissions)];
   await setComposites(kc, admin, held, byName, "keep");
-  await setComposites(kc, "admin", [admin], byName, "keep");
-  if (from === Origin.Added) {
+  if (defaults) await setComposites(kc, "admin", [admin], byName, "keep");
+  // Defaults come with the first install only. An update or a restart gives none and takes none.
+  if (defaults && from === Origin.Added && !given.includes(access.id)) {
     for (const role of DEFAULT_ROLES) {
       const wantedDefaults = [...(lookup(access.defaults, role) ?? [])];
       await syncOwn(kc, role, own, wantedDefaults, byName);
     }
+    await recordDefaults(pool, given, [access.id]);
   }
   announce(access);
-  forgetUsers();
 }
 
 /// Deletes the module's `<id>:*` roles and takes the module out of the catalog.
@@ -144,9 +165,14 @@ export async function unregisterModule(state: AppState, id: string): Promise<voi
   const kc = await Keycloak.new(state);
   const own = `${id}:`;
   const doomed = staleRoles(await roleNames(kc), own, [], origin(state, id));
-  await deleteRoles(kc, doomed);
+  try {
+    await deleteRoles(kc, doomed);
+  } finally {
+    forgetUsers();
+  }
+  // The roles went with every grant of them: a new install gives the defaults again.
+  await forgetDefaults(state.db().sql, id);
   withdraw(id);
-  forgetUsers();
 }
 
 async function deleteRoles(kc: Keycloak, names: string[]): Promise<void> {

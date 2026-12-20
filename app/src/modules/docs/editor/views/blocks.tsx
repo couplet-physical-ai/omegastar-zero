@@ -6,6 +6,7 @@ import { cls, useKit, usePageEvents, type ViewProps } from "./kit";
 import { rememberHeight, reservedHeight, sourceKey } from "./reserve";
 import { COPY_FAILED, useCopyState } from "../clipboard";
 import { useLookup } from "./cache";
+import { useLineNumberPlaces } from "./codeLines";
 import type { NodeAttrsMap, PanelKind } from "../../schema/types";
 import type { ChildPage } from "../types";
 
@@ -188,6 +189,8 @@ export function CodeBlockView({ attrs, update, getPos, text = "", children }: P<
   const canEdit = editable && !!update;
   const { flags, toggle } = useCodeFlags(attrs, update, canEdit);
   const label = languageLabel(attrs.language);
+  const body = useRef<HTMLDivElement>(null);
+  useLineNumberPlaces(body, flags.lineNumbers, text, flags.wrap);
   return (
     <Wrapper {...codeFrame(flags, text)} data-language={attrs.language ?? undefined} data-block-id={attrs.blockId ?? undefined}>
       <div className="os-code-head" contentEditable={false} suppressContentEditableWarning>
@@ -203,7 +206,7 @@ export function CodeBlockView({ attrs, update, getPos, text = "", children }: P<
           <CopyButton text={text} />
         </span>
       </div>
-      <div className="os-code-body">
+      <div className="os-code-body" ref={body}>
         <pre spellCheck={false}>
           <Content as="code" className={attrs.language ? `language-${attrs.language}` : undefined} style={{ whiteSpace: flags.wrap ? "pre-wrap" : "pre" }}>
             {children}

@@ -7,17 +7,23 @@ import {
   Config,
   deserializeJsonText,
   deserializeQuery,
+  Module,
   NIL_UUID,
   newId,
   OmzError,
   settings,
 } from "../../core/index.ts";
-import { fixedAuthenticator, moduleApp, testState } from "../../core/testing.ts";
+import { spec as bareSpec, fixedAuthenticator, moduleApp, testState } from "../../core/testing.ts";
 import { ClaimHandoffSchema, CreateHandoffSchema, RegisterPasskeySchema, ReturnQuerySchema } from "./flows.ts";
-import { CallbackQuerySchema, checkScopes, CreateKeySchema, LoginSchema, offset, page } from "./http.ts";
+import { CallbackQuerySchema, cannotReach, checkScopes, CreateKeySchema, LoginSchema, offset, page } from "./http.ts";
 import { createSession, spec } from "./index.ts";
 import { Enabled, SECRET_SETTING } from "./kc.ts";
+import { rememberRoleGrants } from "./key-roles.ts";
+import { createApiKey, type ListedKey } from "./store.ts";
 import { app, at, call, remember, state as stateFor, TempDb, type Value } from "./testing.ts";
+
+/** A built-in module `id` shown as `name`, with no routes. */
+const named = (id: string, name: string, enabled = true) => new Module({ ...bareSpec(id, enabled), name });
 
 /** The error `run` throws, or `undefined` when it returns. */
 function thrown(run: () => void): unknown {
@@ -53,6 +59,37 @@ describe("http", () => {
     }
     const root = Actor.user({ id: NIL_UUID, email: "a@example.com", roles: ["admin"] });
     expect(thrown(() => checkScopes(root, ["admin", "guest", "people:write"], catalog))).toBeUndefined();
+  });
+
+  test("cannot_reach_names_later_modules_the_owner_can_use_and_the_key_cannot", () => {
+    const modules = [
+      named("people", "People"),
+      named("drive", "Drive"),
+      named("expenses", "Expenses"),
+      named("crm", "CRM"),
+      named("audit", "Audit", false),
+      named("meet", "Meetings"),
+    ];
+    const owner = ["member", "people:read", "drive:read", "expenses:write", "crm:read", "audit:read"];
+    const later = ["audit", "crm", "drive", "expenses", "meet"];
+    const key = (scopes: string[], follows = false): ListedKey => ({
+      id: NIL_UUID,
+      name: "k",
+      scopes,
+      created_at: "2026-01-01T00:00:00Z",
+      last_used_at: null,
+      follows_owner: follows,
+      later,
+    });
+    // Not People (there before the key), not Audit (off), not Meetings (the owner holds none of it); sorted by name.
+    expect(cannotReach(key(["member", "people:read"]), owner, modules)).toEqual(["CRM", "Drive", "Expenses"]);
+    // `member` and `guest` grant nothing by role; a permission of a module reaches it.
+    expect(cannotReach(key(["guest", "drive:read"]), owner, modules)).toEqual(["CRM", "Expenses"]);
+    expect(cannotReach(key(["member", "people:read"], true), owner, modules)).toEqual([]);
+    expect(cannotReach(key(["admin"]), ["admin"], modules)).toEqual([]);
+    expect(cannotReach(key(["people:read"]), ["admin"], modules)).toEqual(["CRM", "Drive", "Expenses", "Meetings"]);
+    expect(cannotReach({ ...key(["people:read"]), later: [] }, owner, modules)).toEqual([]);
+    expect(cannotReach(key(["people:read"]), [], modules)).toEqual([]);
   });
 });
 
@@ -256,6 +293,107 @@ describe("http handlers", () => {
     }
   });
 
+  test("a key without scopes skips roles of modules the server does not run; named ones are still refused", async () => {
+    await using db = await TempDb.create();
+    if (db === null) return;
+    const st = await stateFor(Config.default(), db);
+    const routes = app(st);
+    const owner = newId();
+    // A role a removed module left in Keycloak.
+    remember(owner, ["member", "people:read", "gone:admin"], Enabled.Yes);
+    const mine: [string, string][] = [["authorization", `Bearer ${await createSession(st, owner)}`]];
+    let [status, , body] = await call(routes, "POST", "/api/keys", mine, { name: "cli" });
+    expect([status, at(body, "scopes")]).toEqual([201, ["member", "people:read"]]);
+    [status, , body] = await call(routes, "POST", "/api/keys", mine, { name: "x", scopes: ["gone:admin"] });
+    expect([status, at(body, "error", "code"), at(body, "error", "fields")]).toEqual([
+      400,
+      "invalid_scopes",
+      { scopes: "gone:admin is not a scope" },
+    ]);
+    await st.db().close();
+  });
+
+  test("a key scoped to the member role holds the permissions that role grants, while its owner holds them", async () => {
+    await using db = await TempDb.create();
+    if (db === null) return;
+    const st = await stateFor(Config.default(), db);
+    const routes = app(st);
+    const owner = newId();
+    remember(owner, ["member", "people:read"], Enabled.Yes);
+    // The member role grants people:read and access:read; the owner holds only the first.
+    rememberRoleGrants("member", ["people:read", "access:read"]);
+    const mine: [string, string][] = [["authorization", `Bearer ${await createSession(st, owner)}`]];
+    let [status, , body] = await call(routes, "POST", "/api/keys", mine, { name: "member key", scopes: ["member"] });
+    expect([status, at(body, "scopes")]).toEqual([201, ["member"]]);
+    const key: [string, string][] = [["authorization", `Bearer ${at(body, "token") as string}`]];
+    [status, , body] = await call(routes, "GET", "/api/me", key);
+    expect([status, at(body, "roles"), at(body, "permissions")]).toEqual([200, ["member", "people:read"], ["people:read"]]);
+
+    // People came, or changed, after the key was made: the role adds none of its permissions.
+    const sql = st.db().sql;
+    await sql.unsafe("UPDATE omz.access_api_keys SET created_at = now() - interval '1 hour'");
+    await sql.unsafe("UPDATE omz.modules SET updated_at = now() WHERE id = 'people'");
+    [status, , body] = await call(routes, "GET", "/api/me", key);
+    expect([status, at(body, "roles"), at(body, "permissions")]).toEqual([200, ["member"], []]);
+
+    await sql.unsafe("UPDATE omz.modules SET updated_at = now() - interval '1 day' WHERE id = 'people'");
+    [status, , body] = await call(routes, "GET", "/api/me", key);
+    expect([status, at(body, "roles"), at(body, "permissions")]).toEqual([200, ["member", "people:read"], ["people:read"]]);
+    // The key is stored with the mark; the answer shows the scopes as given.
+    const [, , listed] = await call(routes, "GET", "/api/keys", mine);
+    expect(at(listed, "items", 0, "scopes")).toEqual(["member"]);
+    // A key made on v0.2.5 has no mark: it keeps the role's name only, which opens nothing, as there.
+    const old = await createApiKey(st, owner, "v0.2.5 member key", ["member"]);
+    [status, , body] = await call(routes, "GET", "/api/me", [["authorization", `Bearer ${old.token}`]]);
+    expect([status, at(body, "roles"), at(body, "permissions")]).toEqual([200, ["member"], []]);
+    await st.db().close();
+  });
+
+  test("a key made on v0.2.5 without scopes keeps the set v0.2.5 gave it, less what its owner lost, and follows nothing new", async () => {
+    await using db = await TempDb.create();
+    if (db === null) return;
+    const st = await stateFor(Config.default(), db);
+    const routes = app(st);
+    const sql = st.db().sql;
+    const owner = newId();
+    // v0.2.5 stored the owner's roles of the day as a scope-less key's scopes.
+    const old = await createApiKey(st, owner, "laptop", ["member", "people:read"]);
+    await sql.unsafe("UPDATE omz.access_api_keys SET created_at = now() - interval '1 day'");
+    // Since the update the member role grants more, and the owner holds it.
+    rememberRoleGrants("member", ["people:read", "access:read"]);
+    remember(owner, ["member", "people:read", "access:read"], Enabled.Yes);
+    const key: [string, string][] = [["authorization", `Bearer ${old.token}`]];
+    let [status, , body] = await call(routes, "GET", "/api/me", key);
+    expect([status, at(body, "roles"), at(body, "permissions")]).toEqual([200, ["member", "people:read"], ["people:read"]]);
+    // The owner gets a module's permission after the update: the key does not follow.
+    remember(owner, ["member", "people:read", "access:read", "crm:read"], Enabled.Yes);
+    const actor = await st.authenticator()(st, new Headers(key));
+    expect([actor.can("people:read"), actor.can("crm:read"), actor.can("access:read")]).toEqual([true, false, false]);
+    // The owner loses people:read: so does the key.
+    remember(owner, ["member", "access:read"], Enabled.Yes);
+    [status, , body] = await call(routes, "GET", "/api/me", key);
+    expect([status, at(body, "roles"), at(body, "permissions")]).toEqual([200, ["member"], []]);
+    await st.db().close();
+  });
+
+  test("a key made on v0.2.5 with the admin scope reaches every module, later ones too, while its owner is an admin", async () => {
+    await using db = await TempDb.create();
+    if (db === null) return;
+    const st = await stateFor(Config.default(), db);
+    const owner = newId();
+    remember(owner, ["admin"], Enabled.Yes);
+    const old = await createApiKey(st, owner, "root", ["admin"]);
+    // Every module came after the key.
+    await st.db().sql.unsafe("UPDATE omz.access_api_keys SET created_at = now() - interval '1 day'");
+    await st.db().sql.unsafe("UPDATE omz.modules SET updated_at = now()");
+    const headers = new Headers([["authorization", `Bearer ${old.token}`]]);
+    const actor = await st.authenticator()(st, headers);
+    expect([actor.can("crm:read"), actor.can("drive:write"), actor.can("x.vendors:admin")]).toEqual([true, true, true]);
+    remember(owner, ["member"], Enabled.Yes);
+    expect((await st.authenticator()(st, headers)).can("crm:read")).toBe(false);
+    await st.db().close();
+  });
+
   test("api_keys_answer_201_and_204_and_hide_other_people_s_keys", async () => {
     await using db = await TempDb.create();
     if (db === null) return;
@@ -289,8 +427,24 @@ describe("http handlers", () => {
     response = await routes.request("/api/keys", { headers: mine });
     const list = (await response.json()) as Value;
     expect([response.status, Object.keys(list), list.next_cursor]).toEqual([200, ["items", "next_cursor"], null]);
-    expect(Object.keys(list.items[0])).toEqual(["id", "name", "scopes", "created_at", "last_used_at"]);
-    expect([list.items[0].id, list.items[0].last_used_at]).toEqual([created.id, null]);
+    expect(Object.keys(list.items[0])).toEqual([
+      "id",
+      "name",
+      "scopes",
+      "created_at",
+      "last_used_at",
+      "follows_owner",
+      "cannot_reach",
+      "current",
+    ]);
+    const [first] = list.items;
+    expect([first.id, first.last_used_at, first.follows_owner, first.cannot_reach, first.current]).toEqual([
+      created.id,
+      null,
+      true,
+      [],
+      false,
+    ]);
     [status] = await call(routes, "GET", "/api/keys", []);
     expect(status).toBe(401);
 

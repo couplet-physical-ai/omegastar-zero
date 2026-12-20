@@ -243,9 +243,18 @@ a[href^="person:"] {
   box-shadow: 0 0 0 1px var(--accent-soft);
 }
 
-@media (pointer: coarse) {
+@media (max-width: 640px), (pointer: coarse) {
   .ui-people-menu__option {
     min-height: 44px;
+  }
+  /* the remove mark stays small; an invisible area around it takes a 44 px tap */
+  .ui-person-chip__remove {
+    position: relative;
+  }
+  .ui-person-chip__remove::after {
+    content: "";
+    position: absolute;
+    inset: -13px;
   }
   .ui-people-menu__keys {
     display: none;
@@ -263,7 +272,8 @@ a[href^="person:"] {
   justify-content: center;
   color: var(--muted);
 }
-.ui-people-menu__group + .ui-people-menu__group {
+.ui-people-menu__group + .ui-people-menu__group,
+.ui-people-menu__option + .ui-people-menu__group {
   margin-top: var(--s-1);
 }
 .ui-people-menu__group > .ui-people-menu__head {

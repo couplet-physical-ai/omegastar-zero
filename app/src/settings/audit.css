@@ -1,0 +1,39 @@
+/*
+ * The filters share the width in a grid, so every field keeps a usable size.
+ * An empty date field has no width of its own in Safari, and the toolbar's flex row cut From and To to a sliver.
+ * At phone width Module, Action and Who take two cells each, and From and To share a row.
+ */
+.audit-log__filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  align-items: end;
+}
+
+.audit-log__filters .ui-field input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+@media (max-width: 640px) {
+  .audit-log__filters {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .audit-log__filters .ui-field:nth-child(-n + 3) {
+    grid-column: 1 / -1;
+  }
+}
+
+.audit-log__data {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font-family: var(--mono);
+  font-size: 12px;
+}
+
+.audit-log__entry dd {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}

@@ -8,14 +8,17 @@ import {
   Actor,
   type AppState,
   Config,
+  type ModuleSpec,
   newId,
   OmzError,
   type OmzEnv,
   Secret,
+  setState,
   settings,
   uuidFromU128,
   uuidSimple,
 } from "../../core/index.ts";
+import { spec as bareSpec } from "../../core/testing.ts";
 import { forgetUser } from "./auth.ts";
 import { GOOGLE_SETTING, PASSKEY_SETTING } from "./bootstrap.ts";
 import {
@@ -26,6 +29,7 @@ import {
   PUBLIC_URL_SETTING,
   revokeKeys,
   setPublicUrl,
+  spec,
 } from "./index.ts";
 import { Enabled } from "./kc.ts";
 import {
@@ -38,6 +42,7 @@ import {
   remember,
   serve,
   state as stateFor,
+  stateWith,
   TempDb,
   type Value,
   withoutAnnouncedModules,
@@ -49,6 +54,9 @@ withoutAnnouncedModules();
 function isError(error: unknown, kind: string, code?: string): boolean {
   return error instanceof OmzError && error.kind === kind && (code === undefined || error.code === code);
 }
+
+/// A module spec `id` shown as `name`, with no routes or migrations.
+const named = (id: string, name: string, enabled = true): ModuleSpec => ({ ...bareSpec(id, enabled), name });
 
 async function close(state: AppState, db: TempDb): Promise<void> {
   await state.db().close();
@@ -217,6 +225,94 @@ test("api_keys_use_scopes_their_owner_still_holds", async () => {
   expect(isError(await rejection(authenticator()(st, header("authorization", bearer))), "unauthorized")).toBe(
     true,
   );
+  await close(st, db);
+});
+
+test("a_key_made_without_scopes_follows_its_owner_and_one_with_scopes_does_not", async () => {
+  await using db = await TempDb.create();
+  if (db === null) return;
+  const st = await stateFor(Config.default(), db);
+  const routes = app(st);
+  const owner = newId();
+  remember(owner, ["member", "people:read"], Enabled.Yes);
+  const auth: [string, string][] = [["authorization", `Bearer ${await createSession(st, owner)}`]];
+  const [, , following] = await call(routes, "POST", "/api/keys", auth, { name: "agent" });
+  expect(following["scopes"]).toEqual(["member", "people:read"]);
+  const [, , fixed] = await call(routes, "POST", "/api/keys", auth, { name: "cli", scopes: ["people:read"] });
+  const actorOf = async (token: Value): Promise<Actor> =>
+    authenticator()(st, header("authorization", `Bearer ${token as string}`));
+
+  // A module installed later grants the owner a new permission: the key made without scopes gets it.
+  remember(owner, ["member", "people:read", "crm:read"], Enabled.Yes);
+  expect((await actorOf(following["token"])).can("crm:read")).toBe(true);
+  expect((await actorOf(fixed["token"])).can("crm:read")).toBe(false);
+  expect((await actorOf(fixed["token"])).can("people:read")).toBe(true);
+
+  // The owner loses a permission: both keys lose it.
+  remember(owner, ["member", "crm:read"], Enabled.Yes);
+  expect((await actorOf(following["token"])).can("people:read")).toBe(false);
+  expect((await actorOf(fixed["token"])).can("people:read")).toBe(false);
+  expect((await actorOf(following["token"])).can("crm:read")).toBe(true);
+
+  // The marker never shows.
+  const [, , listed] = await call(routes, "GET", "/api/keys", auth);
+  expect((listed["items"] as Value[]).map((item) => item["scopes"])).toEqual([
+    ["member", "people:read"],
+    ["people:read"],
+  ]);
+  await close(st, db);
+});
+
+test("listed_keys_say_whether_they_follow_their_owner_which_later_modules_they_cannot_reach_and_which_asks", async () => {
+  await using db = await TempDb.create();
+  if (db === null) return;
+  const modules = [named("people", "People"), named("drive", "Drive"), named("expenses", "Expenses"), named("crm", "CRM")];
+  const st = await stateWith(Config.default(), db, [spec(), ...modules, named("audit", "Audit", false)]);
+  const routes = app(st);
+  const sql = st.db().sql;
+  const [owner, admin] = [newId(), newId()];
+  remember(owner, ["member", "people:read", "drive:read", "expenses:write", "crm:read", "audit:read"], Enabled.Yes);
+  remember(admin, ["admin"], Enabled.Yes);
+  const auth: [string, string][] = [["authorization", `Bearer ${await createSession(st, owner)}`]];
+  const adminAuth: [string, string][] = [["authorization", `Bearer ${await createSession(st, admin)}`]];
+  // Keys as v0.2.5 made them: the owner's roles of the day, `member` among them.
+  const stuck = await createApiKey(st, owner, "laptop", ["member", "people:read"]);
+  await createApiKey(st, owner, "drive", ["member", "drive:read"]);
+  await call(routes, "POST", "/api/keys", auth, { name: "agent" });
+  await createApiKey(st, admin, "root", ["admin"]);
+  await createApiKey(st, admin, "ci", ["people:read"]);
+  // Access and People were there before the keys; Drive, Expenses, CRM and Audit came with an upgrade after them.
+  await sql.unsafe("UPDATE omz.access_api_keys SET created_at = now() - interval '1 day'");
+  await sql.unsafe("UPDATE omz.modules SET updated_at = now() - interval '2 days' WHERE id IN ('access', 'people')");
+  const listed = async (who: [string, string][]): Promise<Value[]> =>
+    ((await call(routes, "GET", "/api/keys", who))[2]["items"] as Value[]).map((key) => [
+      key["name"],
+      key["follows_owner"],
+      key["cannot_reach"],
+      key["current"],
+    ]);
+
+  // Not Audit (off), not People (there before the keys), not a module the key holds a permission of.
+  expect(await listed(auth)).toEqual([
+    ["laptop", false, ["CRM", "Drive", "Expenses"], false],
+    ["drive", false, ["CRM", "Expenses"], false],
+    ["agent", true, [], false],
+  ]);
+  // A key with `admin` reaches every module; behind an admin owner every later module counts.
+  expect(await listed(adminAuth)).toEqual([
+    ["root", false, [], false],
+    ["ci", false, ["CRM", "Drive", "Expenses"], false],
+  ]);
+  // Listed through one of the owner's own keys: what the owner holds decides, and that key is the current one.
+  expect(await listed([["authorization", `Bearer ${stuck.token}`]])).toEqual([
+    ["laptop", false, ["CRM", "Drive", "Expenses"], true],
+    ["drive", false, ["CRM", "Expenses"], false],
+    ["agent", true, [], false],
+  ]);
+
+  // A module switched on now counts too.
+  await setState(st, "audit", "enabled");
+  expect((await listed(auth))[0]).toEqual(["laptop", false, ["Audit", "CRM", "Drive", "Expenses"], false]);
   await close(st, db);
 });
 
@@ -575,5 +671,50 @@ test("membership_is_the_email_and_group_paths_cached_until_forgotten", async () 
   await st.membership(person);
   // A forgotten user is asked again.
   expect(asked).toBe(2);
+  await close(st, db);
+});
+
+test("deleting_a_role_or_a_group_forgets_every_cached_user", async () => {
+  await using db = await TempDb.create();
+  if (db === null) return;
+  const asked: string[] = [];
+  const keycloak = new Hono<OmzEnv>();
+  keycloak.post("/kc/realms/master/protocol/openid-connect/token", (c) =>
+    c.json({ access_token: "t", expires_in: 300 }),
+  );
+  keycloak.get("/kc/admin/realms/omz/users/*", (c) => {
+    asked.push(c.req.path);
+    if (c.req.path.endsWith("/groups")) return c.json([{ id: newId(), name: "ops", path: "/teams/ops" }]);
+    if (c.req.path.endsWith("/composite")) return c.json([{ id: newId(), name: "member" }]);
+    return c.json({ id: c.req.path.split("/")[6], email: "pat@example.com", enabled: true });
+  });
+  keycloak.delete("/kc/admin/realms/omz/roles/:name", (c) => c.body(null, 204));
+  keycloak.delete("/kc/admin/realms/omz/groups/:id", (c) => c.body(null, 204));
+  const config = Config.default();
+  config.keycloak = { url: `${serve(keycloak)}/kc`, adminUser: "admin", adminPassword: new Secret("pw") };
+  const st = await stateFor(config, db);
+  st.setMembership(membership());
+  const routes = app(st);
+  const [admin, person] = [newId(), newId()];
+  const auth: [string, string][] = [["authorization", `Bearer ${await createSession(st, admin)}`]];
+  for (const uri of ["/api/v1/access/roles/auditor", `/api/v1/access/groups/${newId()}`]) {
+    remember(admin, ["admin"], Enabled.Yes);
+    await st.membership(person);
+    const before = asked.length;
+    const [status] = await call(routes, "DELETE", uri, auth);
+    expect([uri, status]).toEqual([uri, 204]);
+    // The person may have lost roles and a group with it: both are asked for again.
+    await st.membership(person);
+    expect([uri, asked.slice(before).toSorted()]).toEqual([
+      uri,
+      [
+        `/kc/admin/realms/omz/users/${person}`,
+        `/kc/admin/realms/omz/users/${person}/groups`,
+        `/kc/admin/realms/omz/users/${person}/role-mappings/realm/composite`,
+      ],
+    ]);
+  }
+  forgetUser(admin);
+  forgetUser(person);
   await close(st, db);
 });

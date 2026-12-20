@@ -33,7 +33,9 @@ import { idRetired, idTaken, pageNotFound } from "./error.ts";
 import { publishPage, publishTree } from "./events.ts";
 import { pathUuid } from "./http.ts";
 import { MAX_BODY_BYTES, MAX_TITLE } from "./limits.ts";
-import { tasks as ptasks } from "./blocking_pages.ts";
+import { outlineOf, tasks as ptasks } from "./blocking_pages.ts";
+
+export { outlineOf };
 import { pooled, rawRows } from "./offload.ts";
 import { parse, type Prepared, prepare } from "./pages_prepare.ts";
 
@@ -144,6 +146,8 @@ export type DocPage = PageSummary & {
   my_level: Level;
   starred: boolean;
   watching: boolean;
+  /** Since 0.3.0: the page's label names, sorted as the label writes answer them. */
+  labels: string[];
   format: string;
   content: unknown;
   schema_version: number;
@@ -402,14 +406,19 @@ interface MetaRow {
   created_at: string;
   updated_at: string;
   content_rev: number;
+  /** The column's bytes, parsed in the blocking pool (null: not read, `?format=none`) */
+  content_json: Uint8Array | null;
   /** The column's bytes, parsed in the blocking pool */
-  content_json: Uint8Array;
-  outline: unknown;
+  outline: Uint8Array | null;
   starred: boolean;
   watching: boolean;
+  labels: string[];
 }
 
 const READ_FORMATS = ["json", "markdown", "html", "text", "none"];
+
+// A null `outline` column, read as `serde_json::Value::Null`.
+const NULL_JSON = new TextEncoder().encode("null");
 
 /** One page as `docs.page_get` answers it. */
 export async function read(
@@ -433,26 +442,38 @@ export async function read(
         "SELECT s.name AS space_name, s.icon AS space_icon, p.width, p.verified_at, " +
           "omz.docs_person_json(p.verified_by) AS verified_by, omz.docs_person_json(p.owner_id) AS owner, " +
           "omz.docs_person_json(p.created_by) AS created_by, p.created_at, p.updated_at, p.content_rev, " +
-          "p.content_json, p.outline, " +
+          // `?format=none` answers no content: without `?block=` (a missing block is a 404) nothing reads it.
+          "CASE WHEN $3::boolean THEN p.content_json END AS content_json, p.outline, " +
           "EXISTS (SELECT 1 FROM omz.docs_stars x WHERE x.person_id = $2 AND x.target_kind = 'page' " +
           "AND x.target_id = p.id) AS starred, " +
           "EXISTS (SELECT 1 FROM omz.docs_watchers x WHERE x.person_id = $2 AND x.target_kind = 'page' " +
-          "AND x.target_id = p.id) AS watching " +
+          "AND x.target_id = p.id) AS watching, " +
+          // Sorted by name, as the label writes (docs.page_labels_set/add, docs.page_label_remove) answer them.
+          // jsonb: `rawRows` decodes json and scalar columns.
+          "COALESCE((SELECT jsonb_agg(l.name ORDER BY l.name) FROM omz.docs_page_labels pl " +
+          "JOIN omz.docs_labels l ON l.id = pl.label_id WHERE pl.page_id = p.id), '[]'::jsonb) AS labels " +
           "FROM omz.docs_pages p JOIN omz.docs_spaces s ON s.id = p.space_id WHERE p.id = $1",
-        [id, c.personId()],
+        [id, c.personId(), format !== "none" || q.block !== null],
         ),
-        ["content_json"],
+        ["content_json", "outline"],
       )) as unknown as MetaRow[],
     );
     return { access: found, summary: own, meta: row };
   });
-  const ancestors = await visibleAncestors(state, c, id);
   // `lenient`, `section` and `render` in the blocking pool: the stored page arrives as its bytes and the content
-  // comes back as core's JSON text (format json) or the rendered string.
-  const args = { content: meta.content_json, block: q.block, format };
-  const worked = await pooled(ptasks, "pageRender", meta.content_json.byteLength, args, { signal });
-  if ("missing" in worked) throw OmzError.notFound("block");
-  const content = "json" in worked ? rawJson(worked.json) : worked.value;
+  // comes back as core's JSON text (format json) or the rendered string. The outline comes back as JSON text too.
+  // The ancestors are read meanwhile.
+  const stored = meta.content_json;
+  const outlineBytes = meta.outline ?? NULL_JSON;
+  const [ancestors, worked, outline] = await Promise.all([
+    visibleAncestors(state, c, id),
+    stored === null
+      ? null
+      : pooled(ptasks, "pageRender", stored.byteLength, { content: stored, block: q.block, format }, { signal }),
+    pooled(ptasks, "outlineText", outlineBytes.byteLength, { outline: outlineBytes }, { signal }),
+  ]);
+  if (worked !== null && "missing" in worked) throw OmzError.notFound("block");
+  const content = worked === null ? null : "json" in worked ? rawJson(worked.json) : worked.value;
   await auditBreakGlass(state, c, access);
   if (q.visit ?? true) {
     await record(state.db().sql, c.personId(), id, false);
@@ -473,57 +494,15 @@ export async function read(
     created_at: meta.created_at,
     updated_at: meta.updated_at,
     content_rev: Number(meta.content_rev),
-    outline: outlineOf(meta.outline),
+    outline: rawJson(outline) as unknown as Heading[],
     my_level: access.level,
     starred: meta.starred,
     watching: meta.watching,
+    labels: meta.labels,
     format,
     content,
     schema_version: schemaVersion(),
   };
-}
-
-/** `serde_json::from_value::<Vec<Heading>>(v).unwrap_or_default()`: any element that does not fit empties it. */
-export function outlineOf(v: unknown): Heading[] {
-  if (!Array.isArray(v)) return [];
-  const out: Heading[] = [];
-  for (const item of v) {
-    const h = headingOf(item);
-    if (h === null) return [];
-    out.push(h);
-  }
-  return out;
-}
-
-function optStr(v: unknown): string | null | false {
-  if (v === undefined || v === null) return null;
-  return typeof v === "string" ? v : false;
-}
-
-function headingOf(item: unknown): Heading | null {
-  let level: unknown;
-  let text: unknown;
-  let id: unknown;
-  let blockId: unknown;
-  if (Array.isArray(item)) {
-    if (item.length !== 4) return null;
-    [level, text, id, blockId] = item as unknown[];
-  } else if (typeof item === "object" && item !== null) {
-    const o = item as Record<string, unknown>;
-    if (!Object.hasOwn(o, "level") || !Object.hasOwn(o, "text")) return null;
-    level = o["level"];
-    text = o["text"];
-    id = Object.hasOwn(o, "id") ? o["id"] : null;
-    blockId = Object.hasOwn(o, "blockId") ? o["blockId"] : null;
-  } else {
-    return null;
-  }
-  if (typeof level !== "number" || !Number.isInteger(level) || level < 0 || level > 255) return null;
-  if (typeof text !== "string") return null;
-  const i = optStr(id);
-  const b = optStr(blockId);
-  if (i === false || b === false) return null;
-  return { level, text, id: i, blockId: b };
 }
 
 /** PATCH /api/v1/docs/pages/{id} (`docs.page_update`). */

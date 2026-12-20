@@ -38,6 +38,7 @@ The link looks like `https://work.example.com/join/<token>`. On a server without
 
 - The sign-in account goes, so the person is signed out at once and cannot sign in again. Their sessions and API keys go too. An active person can be deleted without being deactivated first.
 - Their chat account is deactivated (Zulip cannot delete accounts) and their password vault account is deleted, with its personal items; items in shared collections stay. Tasks switches their engine user off at its next people sync, and the ERP's users sync (`omzero erp admin users sync`) turns off their ERP user. Sign and Meetings are reached only through the server, so their accounts there can no longer be used.
+- With Drive installed, their files go to a receiver first: see [Their Drive files](#their-drive-files).
 - Their profile, photo, emails, invite links and team and department places are deleted. People who reported to them have no manager, and teams or departments they led have no lead.
 - What they made stays: pages, comments, versions, files, tasks and documents. Docs shows **Deleted user** as the author.
 - Service modules that follow people get `person.deleted`.
@@ -49,6 +50,28 @@ omzero people delete lin@example.com
 ```
 
 The MCP tool is `people_delete`.
+
+### Their Drive files
+
+With [Drive](drive.md) on, the delete dialog asks who gets the person's files. It is you, the admin doing the delete, unless you pick someone else. The person's files move into a folder named after them, which shows at the top of the receiver's My drive. What they shared with others stays shared, their links keep working, and the receiver can copy the files or delete the folder later. [When a person is deleted](drive.md#when-a-person-is-deleted) has the details.
+
+The API, MCP and the CLI take the receiver as `receiver`, a person id or email, and leave it out for the caller:
+
+```sh
+omzero people delete lin@example.com --receiver ada@example.com
+omzero api DELETE '/api/v1/people/lin@example.com?receiver=ada@example.com'
+```
+
+```json
+{"name": "people_delete", "arguments": {"id": "lin@example.com", "receiver": "ada@example.com"}}
+```
+
+Without `receiver` the delete answers as it always did (`204`), whatever Drive's state. When Drive cannot hand the files to you then, they wait for an admin as a pending hand-over; see [When a person is deleted](drive.md#when-a-person-is-deleted). Only a delete with `receiver` can be refused for the files, and then nothing is deleted:
+
+- A receiver who is the person themself, inactive or unknown is refused with `400 drive_receiver_invalid`, with `error.fields.receiver`.
+- With Drive installed but turned off or still starting, deleting someone who has used Drive answers `409 drive_off` or `409 drive_not_ready`. Turn Drive on and delete again.
+- When the file engine fails during the hand-over, the answer is `502 drive_handover_failed`.
+- Without Drive installed, `receiver` is checked and otherwise ignored.
 
 ## Emails
 

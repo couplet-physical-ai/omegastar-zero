@@ -19,12 +19,14 @@ import {
   wrapSql,
 } from "../../../core/index.ts";
 import { convert } from "../convert.ts";
-import { byteaParam, ownedBytes } from "../offload.ts";
+import { type Arg, byRow, fetched, isLong, numberOf, pieceBytes, piecesSql, plain, staged } from "../db/pieces.ts";
+import { valueInPieces } from "../db/value.ts";
+import { byteaParam } from "../offload.ts";
 import { refresh } from "../derive.ts";
 import { DeriveState } from "../derive_state.ts";
 import { notePoolTimeout } from "../health.ts";
 import { Mutex } from "../sync.ts";
-import { type Author, type Room, type RoomStore, internal } from "./index.ts";
+import { type Author, type Room, type RoomStore, Stored, internal } from "./index.ts";
 import { dbBusy } from "./permits.ts";
 export { initialState, lenient, seeded } from "./seed.ts";
 
@@ -80,6 +82,7 @@ export class DocsStore implements RoomStore {
   private readonly refreshing: Mutex<null>[];
   private readonly deriveState: DeriveState;
   private readonly stateRef: WeakAppState | null;
+  private closing = false;
 
   constructor(db: Sql | Db, shared?: DocsStore, state?: AppState) {
     const pool = typeof db === "function" ? db : db.sql;
@@ -154,7 +157,7 @@ export class DocsStore implements RoomStore {
     // The updates as a `bytea[]` literal made in the blocking pool (here when small). Bound as such, postgres.js
     // would hex-encode a large update on the event loop.
     const blobs = rows.map((r) => r[0]);
-    const updates = byteaParam(this.writer, await convert("byteaArray", sizeOf(blobs), { rows: blobs }));
+    const text = await convert("byteaArray", sizeOf(blobs), { rows: blobs });
     const people = arr(
       rows.map((r) => r[1].person),
       "uuid",
@@ -169,16 +172,24 @@ export class DocsStore implements RoomStore {
     );
     const seq = await this.counted(
       onWriter(this.writer, async (conn) => {
-        const out = await conn.unsafe(
-          `WITH ins AS (INSERT INTO omz.docs_page_updates (page_id, "update", person_id, api_key_id, via_agent)
-                            SELECT $1, u, p, k, a FROM unnest($2::bytea[], $3::uuid[], $4::uuid[], $5::bool[])
+        const params: unknown[] = [id, byteaParam(conn, text), people, keys, agents];
+        const insert = async (a: Arg): Promise<unknown> => {
+          const out = await conn.unsafe(
+            `WITH ins AS (INSERT INTO omz.docs_page_updates (page_id, "update", person_id, api_key_id, via_agent)
+                            SELECT $1, u, p, k, a FROM unnest(${a(2, "text")}::bytea[], $3::uuid[], $4::uuid[], $5::bool[])
                                  WITH ORDINALITY AS t(u, p, k, a, n) ORDER BY n
                             RETURNING seq)
                SELECT max(seq) FROM ins`,
-          [id, updates, people, keys, agents],
-        );
-        return (out[0] as { max: unknown } | undefined)?.max ?? null;
-      }),
+            params as never,
+          );
+          return (out[0] as { max: unknown } | undefined)?.max ?? null;
+        };
+        if (!isLong(text)) {
+          return insert(plain);
+        }
+        // A large update goes ahead in pieces, in a transaction of its own (`db/pieces.ts`).
+        return inTransaction(conn, async () => insert(await staged(conn, params, { 2: text })));
+      }).catch((e: unknown) => Promise.reject(deletedPage(e))),
     );
     if (seq === null) throw internal("no seq for stored updates");
     return Number(seq);
@@ -187,10 +198,18 @@ export class DocsStore implements RoomStore {
   async compact(id: string, upto: number, state: Uint8Array): Promise<number> {
     // The state as `bytea` input text made in the blocking pool (here when small), as `appendBatch` does.
     const text = await convert("bytea", state.byteLength, { bytes: state });
-    return compact(this.writer, id, upto, byteaParam(this.writer, text));
+    return compact(this.writer, id, upto, text);
+  }
+
+  /** The pool is closing: an update stored from now on derives nothing (the next start's sweep derives it). */
+  stopDerives(): void {
+    this.closing = true;
   }
 
   async onUpdate(room: DocRoom): Promise<void> {
+    if (this.closing) {
+      return;
+    }
     // Rust runs this in a spawned task: never inside the caller's refresh stripe.
     await outsideRefreshLock(async () => {
       try {
@@ -277,18 +296,8 @@ async function onWriter<T>(writer: Sql, f: (conn: Reserved) => Promise<T>): Prom
   }
 }
 
-/** Everything needed to rebuild a page document, oldest first. */
-export interface Stored {
-  snapshot: [number, Uint8Array] | null;
-  updates: [number, Uint8Array][];
-}
-
-export const Stored = {
-  /** `Stored::default()`: no snapshot, no updates. */
-  default(): Stored {
-    return { snapshot: null, updates: [] };
-  },
-};
+/** Everything needed to rebuild a page document, oldest first (the room engine's `Stored`). */
+export { Stored };
 
 /**
  * Runs a room load's `read` in one transaction whose every statement ends within `within` (ms), lock waits included.
@@ -488,6 +497,16 @@ export function pastDeadline(e: OmzError): OmzError {
   return dbBusy("opening this document");
 }
 
+/** The foreign key of `docs_page_updates.page_id`. */
+const PAGE_FK = "docs_page_updates_page_id_fkey";
+
+// Updates of a page deleted meanwhile break the page's foreign key: that is a 404, never a retry.
+function deletedPage(e: unknown): unknown {
+  const pg = e instanceof OmzError ? e.cause : e;
+  const fk = sqlStateOf(pg) === "23503" && (pg as { constraint_name?: unknown }).constraint_name === PAGE_FK;
+  return fk ? OmzError.notFound("page") : e;
+}
+
 function sqlStateOf(error: unknown): string | undefined {
   if (typeof error !== "object" || error === null) return undefined;
   const { name, code } = error as { name?: unknown; code?: unknown };
@@ -504,81 +523,79 @@ async function loadOrSeed(db: Executor, id: string): Promise<Stored> {
 }
 
 /**
- * The page's stored rows. They are read as the database sends them (`.raw()`), and decoded in the blocking pool
- * (here when small). postgres.js would decode the hex of a large state on the event loop.
+ * The page's stored rows: the snapshot and the updates after it, in one statement.
+ * They come as the database sends them (`.raw()`), in pieces of at most [`pieceBytes`] (`db/pieces.ts`).
+ * The blocking pool decodes and joins them (here when small).
+ * postgres.js joins all the messages of one answer on the event loop.
+ * A 4 MiB page's state came as 30 MB of hex in one row: about 40 ms of the event loop.
  */
 export async function stored(db: Executor, id: string): Promise<Stored> {
-  const snap = (await db
-    .unsafe("SELECT seq, state FROM omz.docs_page_state WHERE page_id = $1", [id])
-    .raw()) as unknown as Uint8Array[][];
-  const row = snap[0];
-  const snapSeq = row === undefined ? null : seqOf(row[0]);
-  const since = snapSeq === null ? 0 : snapSeq;
-  const rows = (await db
-    .unsafe(`SELECT seq, "update" FROM omz.docs_page_updates WHERE page_id = $1 AND seq > $2 ORDER BY seq`, [id, since])
-    .raw()) as unknown as Uint8Array[][];
-  const raw = await ownedBytes([...(row === undefined ? [] : [row[1]]), ...rows.map((r) => r[1])] as Uint8Array[]);
-  const size = raw.reduce((n, b) => n + b.byteLength, 0);
-  const bytes = await convert("unhex", size, { rows: raw }, { transfer: raw.map((b) => b.buffer as ArrayBuffer) });
-  const snapshot: [number, Uint8Array] | null = snapSeq === null ? null : [snapSeq, bytes[0] as Uint8Array];
-  const offset = snapshot === null ? 0 : 1;
-  const updates = rows.map((r, i): [number, Uint8Array] => [seqOf(r[0]), bytes[i + offset] as Uint8Array]);
+  const [rows, copies] = await fetched(
+    db,
+    piecesSql(
+      "SELECT row_number() OVER (ORDER BY x.o, x.seq) AS n, x.o, x.seq, x.bytes FROM (" +
+        "SELECT 0 AS o, seq, state AS bytes FROM omz.docs_page_state WHERE page_id = $1 " +
+        'UNION ALL SELECT 1, u.seq, u."update" FROM omz.docs_page_updates u ' +
+        "WHERE u.page_id = $1 AND u.seq > coalesce((SELECT seq FROM omz.docs_page_state WHERE page_id = $1), 0)) x",
+      ["o", "seq"],
+      2,
+    ),
+    [id, pieceBytes()],
+  );
+  const values = byRow(rows, copies);
+  const size = copies.reduce((n, b) => n + b.byteLength, 0);
+  const bytes = await convert(
+    "unhexJoined",
+    size,
+    { rows: values.map((v) => v.pieces) },
+    { transfer: copies.map((b) => b.buffer as ArrayBuffer) },
+  );
+  let snapshot: [number, Uint8Array] | null = null;
+  const updates: [number, Uint8Array][] = [];
+  for (const [i, v] of values.entries()) {
+    const seq = numberOf(v.columns[1]);
+    if (numberOf(v.columns[0]) === 0) snapshot = [seq, bytes[i] as Uint8Array];
+    else updates.push([seq, bytes[i] as Uint8Array]);
+  }
   return { snapshot, updates };
 }
 
-// An `int8` column as the database sent it (its decimal text), as core's pool reads it (`Number`).
-function seqOf(raw: Uint8Array | undefined): number {
-  return Number(Buffer.from(raw ?? new Uint8Array()).toString("latin1"));
-}
-
 // Builds the first Yjs state from the page's stored content (a new or imported page); a lost race is harmless.
-// The content is read as its JSON text, which the driver would parse on the event loop. The blocking pool builds
-// the state from it (the event loop when small).
+// The content is read as its JSON text in pieces (`db/value.ts`).
+// The blocking pool builds the state from it (the event loop when small).
+// A large state goes back in pieces too ([`staged`]).
+// postgres.js builds a statement's message on the event loop.
 async function seed(db: Executor, id: string): Promise<void> {
-  const found = (await db
-    .unsafe("SELECT content_json FROM omz.docs_pages WHERE id = $1 AND deleted_at IS NULL", [id])
-    .raw()) as unknown as (Uint8Array | null)[][];
-  const row = found[0];
-  if (row === undefined) throw OmzError.notFound("page");
-  const text = row[0] ?? null;
-  const json = text === null ? "null" : ((await ownedBytes([text]))[0] as Uint8Array);
-  // The state comes back as `bytea` input text: the hex of a large state is made in the pool too.
-  const state = await convert("seed", json.length, { json }, typeof json === "string" ? {} : { transfer: [json.buffer as ArrayBuffer] });
-  if (state.length <= 2 + 2 * SEED_PIECE_BYTES) {
-    await db.unsafe(
-      "INSERT INTO omz.docs_page_state (page_id, seq, state) VALUES ($1, 0, $2) ON CONFLICT (page_id) DO NOTHING",
-      [id, byteaParam(db, state)],
-    );
-    return;
-  }
-  // postgres.js builds a statement's message on the event loop: 26 MB of hex took 40 to 55 ms there.
-  // A large state goes in pieces to a table of this transaction, then into its row in one write.
-  await db.unsafe("CREATE TEMP TABLE omz_seed_pieces (n int NOT NULL, piece bytea NOT NULL) ON COMMIT DROP");
-  const hex = state.slice(2);
-  for (let n = 0, at = 0; at < hex.length; n += 1, at += 2 * SEED_PIECE_BYTES) {
-    const piece = `\\x${hex.slice(at, at + 2 * SEED_PIECE_BYTES)}`;
-    await db.unsafe("INSERT INTO omz_seed_pieces (n, piece) VALUES ($1, $2)", [n, byteaParam(db, piece)]);
-  }
-  await db.unsafe(
-    "INSERT INTO omz.docs_page_state (page_id, seq, state) " +
-      "SELECT $1, 0, string_agg(piece, ''::bytea ORDER BY n) FROM omz_seed_pieces ON CONFLICT (page_id) DO NOTHING",
+  const text = await valueInPieces(
+    db,
+    "SELECT 1 AS n, convert_to(content_json::text, 'UTF8') AS bytes FROM omz.docs_pages " +
+      "WHERE id = $1 AND deleted_at IS NULL",
     [id],
   );
-  await db.unsafe("DROP TABLE omz_seed_pieces");
+  if (text === undefined) throw OmzError.notFound("page");
+  // The state comes back as `bytea` input text: the hex of a large state is made in the pool too.
+  const state = await convert("seed", text.byteLength, { json: text });
+  const params: unknown[] = [id, byteaParam(db, state)];
+  const a = await staged(db, params, { 2: state });
+  await db.unsafe(
+    `INSERT INTO omz.docs_page_state (page_id, seq, state) VALUES ($1, 0, ${a(2, "bytea")}) ` +
+      "ON CONFLICT (page_id) DO NOTHING",
+    params as never,
+  );
 }
 
-/** The most state bytes one statement of [`seed`] sends (as twice as many hex digits). */
-const SEED_PIECE_BYTES = 1024 * 1024;
-
-async function compact(db: Sql, id: string, upto: number, state: postgres.Parameter<never>): Promise<number> {
+async function compact(db: Sql, id: string, upto: number, text: string): Promise<number> {
   return onWriter(db, async (conn) => {
     await conn.unsafe("BEGIN");
     try {
+      // A large state goes ahead in pieces (`db/pieces.ts`).
+      const params: unknown[] = [id, upto, byteaParam(conn, text)];
+      const a = await staged(conn, params, { 3: text });
       await conn.unsafe(
-        `INSERT INTO omz.docs_page_state (page_id, seq, state) VALUES ($1, $2, $3)
+        `INSERT INTO omz.docs_page_state (page_id, seq, state) VALUES ($1, $2, ${a(3, "bytea")})
          ON CONFLICT (page_id) DO UPDATE SET seq = EXCLUDED.seq, state = EXCLUDED.state, updated_at = now()
          WHERE omz.docs_page_state.seq < EXCLUDED.seq`,
-        [id, upto, state],
+        params as never,
       );
       const deleted = await conn.unsafe("DELETE FROM omz.docs_page_updates WHERE page_id = $1 AND seq <= $2", [
         id,
@@ -591,4 +608,17 @@ async function compact(db: Sql, id: string, upto: number, state: postgres.Parame
       throw OmzError.from(e);
     }
   });
+}
+
+// `f` in a transaction on the reserved connection `conn`: committed when it resolves, rolled back when it throws.
+async function inTransaction<T>(conn: Reserved, f: () => Promise<T>): Promise<T> {
+  await conn.unsafe("BEGIN");
+  try {
+    const out = await f();
+    await conn.unsafe("COMMIT");
+    return out;
+  } catch (e) {
+    await conn.unsafe("ROLLBACK").catch(() => undefined);
+    throw e;
+  }
 }

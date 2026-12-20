@@ -6,7 +6,7 @@
  */
 
 import { jsonText, parseJson, parseJsonBytes } from "../../core/worker.ts";
-import { mentions } from "../../lib/docmodel/index.ts";
+import { type Heading, mentions } from "../../lib/docmodel/index.ts";
 
 import { lenient, parse, prepareText, render, section } from "./pages_prepare.ts";
 
@@ -53,6 +53,10 @@ export const tasks = {
     }
     return { value: render(args.format, doc) as string | null };
   },
+  /** A page's stored `outline` (its bytes) as the JSON text a read answers ([`outlineOf`]). */
+  outlineText(args: { outline: Uint8Array }): string {
+    return jsonText(outlineOf(parseJsonBytes(args.outline)));
+  },
   /** `create`'s `parse` and `prepare`, and the people the new body mentions. */
   pageCreate(args: PageCreateIn): PageCreateOut {
     const content = args.format === "json" ? parseJson(args.text) : args.text;
@@ -61,3 +65,46 @@ export const tasks = {
     return { json: p.json, text: p.text, outline: jsonText(p.outline), mentions: mentions(doc) };
   },
 };
+
+/** `serde_json::from_value::<Vec<Heading>>(v).unwrap_or_default()`: any element that does not fit empties it. */
+export function outlineOf(v: unknown): Heading[] {
+  if (!Array.isArray(v)) return [];
+  const out: Heading[] = [];
+  for (const item of v) {
+    const h = headingOf(item);
+    if (h === null) return [];
+    out.push(h);
+  }
+  return out;
+}
+
+function optStr(v: unknown): string | null | false {
+  if (v === undefined || v === null) return null;
+  return typeof v === "string" ? v : false;
+}
+
+function headingOf(item: unknown): Heading | null {
+  let level: unknown;
+  let text: unknown;
+  let id: unknown;
+  let blockId: unknown;
+  if (Array.isArray(item)) {
+    if (item.length !== 4) return null;
+    [level, text, id, blockId] = item as unknown[];
+  } else if (typeof item === "object" && item !== null) {
+    const o = item as Record<string, unknown>;
+    if (!Object.hasOwn(o, "level") || !Object.hasOwn(o, "text")) return null;
+    level = o["level"];
+    text = o["text"];
+    id = Object.hasOwn(o, "id") ? o["id"] : null;
+    blockId = Object.hasOwn(o, "blockId") ? o["blockId"] : null;
+  } else {
+    return null;
+  }
+  if (typeof level !== "number" || !Number.isInteger(level) || level < 0 || level > 255) return null;
+  if (typeof text !== "string") return null;
+  const i = optStr(id);
+  const b = optStr(blockId);
+  if (i === false || b === false) return null;
+  return { level, text, id: i, blockId: b };
+}

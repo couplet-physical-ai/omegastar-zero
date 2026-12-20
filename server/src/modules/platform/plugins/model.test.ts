@@ -189,6 +189,23 @@ describe("plugin model", () => {
     expect(refuses(PluginInputSchema, INPUT.replace('{"b":1,"a":{"d":[{"z":1,"y":2}],"c":null},"f":1.5,"g":1e21}', "1.0"))).toBe(true);
   });
 
+  test("a space's optional group flag is kept, and a manifest without it writes the same bytes as before", () => {
+    const old = '{"exposes":{},"contributes":{"spaces":[{"id":"procure","name":"Procurement","icon":"box","home":"home"}]}}';
+    expect(manifestJson(read(ManifestSchema, old))).toBe(old);
+    for (const flag of ["true", "false"]) {
+      const text = `{"exposes":{},"contributes":{"spaces":[{"id":"a","name":"A","home":"h","index":2,"group":${flag}}]}}`;
+      const manifest = read(ManifestSchema, text);
+      expect(manifest.contributes.spaces[0]?.group).toBe(flag === "true");
+      expect(manifestJson(manifest)).toBe(text);
+      expect(manifestJson(fromJson(ManifestSchema, parseJson(text)))).toBe(text);
+      const input = read(PluginInputSchema, INPUT.replace('"contributes":{}', `"contributes":${text.slice('{"exposes":{},"contributes":'.length, -1)}`));
+      expect(pluginInputJson(input)).toContain(`"group":${flag}`);
+    }
+    const unset = read(ManifestSchema, '{"contributes":{"spaces":[{"id":"a","name":"A","home":"h","group":null}]}}');
+    expect(manifestJson(unset)).toBe('{"exposes":{},"contributes":{"spaces":[{"id":"a","name":"A","home":"h"}]}}');
+    expect(refuses(ManifestSchema, '{"contributes":{"spaces":[{"id":"a","name":"A","home":"h","group":"yes"}]}}')).toBe(true);
+  });
+
   test("map keys sort by byte order", () => {
     expect(["b", "B", "a", "\u{1F600}", "\uFF5E", "10", "9"].toSorted(compareKeys)).toEqual([
       "10",

@@ -1,0 +1,2 @@
+ASSIGNEE_ID                           CREATED_AT                CREATOR_ID  DESCRIPTION  DUE_DATE  ID                        LABELS  LINKS  NUMBER  POSITION  PRIORITY     PROJECT_ID                REF    START_DATE  STATUS  TITLE        UPDATED_AT
+<fixture:person_id>  <timestamp>                                     <fixture:task_id>  []      []     1       1.0       no-priority  <fixture:project_id>  PAR-1              to-do   Parity task  <timestamp>

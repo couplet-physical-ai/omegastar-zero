@@ -141,8 +141,20 @@ export class OmzClient {
   };
 
   readonly chat = {
-    /** Posts as the module's own chat account. */
-    send: (message: ChatMessage): Promise<{ status: number; body: unknown }> => this.request("POST", "/api/v1/chat-send", message),
+    /**
+     * Posts as the module's own chat account. The server answers 200 with the chat server's own status and body.
+     * A refusal from the chat server (status 400 or more) throws {@link OmzError}, so a failed post is never
+     * taken for a sent one. Its message is the chat server's `msg`.
+     */
+    send: async (message: ChatMessage): Promise<{ status: number; body: unknown }> => {
+      const answer = await this.request<{ status: number; body: unknown }>("POST", "/api/v1/chat-send", message);
+      if (typeof answer?.status === "number" && answer.status >= 400) {
+        const msg = (answer.body as { msg?: unknown } | null)?.msg;
+        const text = typeof msg === "string" && msg !== "" ? msg : `the chat server answered ${answer.status}`;
+        throw new OmzError(answer.status, "chat_refused", text, "Check the stream or person the message is sent to.");
+      }
+      return answer;
+    },
   };
 
   readonly connections = {

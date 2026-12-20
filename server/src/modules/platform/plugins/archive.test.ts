@@ -213,6 +213,46 @@ describe("plugin bundles", () => {
     expect(await paths(folders)).toEqual(["a.js"]);
   });
 
+  test("a_leading_dot_slash_and_macos_extras_are_accepted", async () => {
+    // `tar -C dist -czf x.tgz .`: every entry starts with `./`, the folder `./` included.
+    const dotted = gzipSync(
+      tarOf([
+        member({ name: "./", type: "5", mode: 0o755 }),
+        member({ name: "./omegastar-plugin.json" }, "{}"),
+        member({ name: "./remoteEntry.js" }, "e"),
+        member({ name: "./assets/", type: "5", mode: 0o755 }),
+        member({ name: "./assets/a.js" }, "a"),
+      ]),
+    );
+    expect(await paths(dotted)).toEqual(["omegastar-plugin.json", "remoteEntry.js", "assets/a.js"]);
+    expect(await paths(zip([["./remoteEntry.js", "e"], ["./assets/a.js", "a"]]))).toEqual([
+      "remoteEntry.js",
+      "assets/a.js",
+    ]);
+    // A Finder zip: `__MACOSX/` and `.DS_Store` are left out, so the `dist/` folder is unwrapped.
+    const finder: [string, string][] = [
+      ["dist/remoteEntry.js", "e"],
+      ["dist/.DS_Store", "x"],
+      ["__MACOSX/dist/._remoteEntry.js", "m"],
+      ["__MACOSX/._dist", "m"],
+      ["dist/assets/a.js", "a"],
+    ];
+    expect(await paths(zip(finder))).toEqual(["remoteEntry.js", "assets/a.js"]);
+    expect(await paths(tgz(finder))).toEqual(["remoteEntry.js", "assets/a.js"]);
+    // Skipped files count against neither the size nor the number of files, and their data is passed over.
+    const extras: [string, Uint8Array][] = [
+      ["./.DS_Store", new Uint8Array(4096).fill(0x78)],
+      ["./a.js", bytes("a")],
+    ];
+    expect((await unpack(tgz(extras), 1)).map((f) => [f.path, text(f.bytes)])).toEqual([["a.js", "a"]]);
+    const many: [string, string][] = Array.from({ length: 1000 }, (_, i) => [`f${i}.js`, "x"]);
+    const withMac: [string, string][] = [...many, ["__MACOSX/._f0.js", "m"], ["assets/.DS_Store", "x"]];
+    expect((await unpack(zip(withMac), 1 << 20)).length).toBe(1000);
+    // Only one `./` goes; the path rule still refuses the rest.
+    const twice: [string, string][] = [["././a.js", "x"]];
+    expect((await refusal(tgz(twice), 100)).startsWith("bundle/./a.js: paths are relative")).toBe(true);
+  });
+
   test("content_types_follow_extensions", () => {
     const cases: [string, string][] = [
       ["remoteEntry.js", "text/javascript; charset=utf-8"],
@@ -255,7 +295,9 @@ describe("plugin bundles", () => {
       tarOf([member({ name: "PaxHeader", type: "x" }, "10 size=2\n"), [header({ name: "a.js", size: 9 }), padded(enc.encode("ab"))]]),
     );
     expect((await unpack(sized, 100)).map((f) => text(f.bytes))).toEqual(["ab"]);
-    expect(await refusal(gzipSync(tarOf([member({ name: "./a.js" }, "a")])), 100)).toStartWith(
+    // One leading `./` goes (0.3.0; v0.2.5 refused it), a second one stays and is refused.
+    expect(await paths(gzipSync(tarOf([member({ name: "./a.js" }, "a")])))).toEqual(["a.js"]);
+    expect(await refusal(gzipSync(tarOf([member({ name: "././a.js" }, "a")])), 100)).toStartWith(
       "bundle/./a.js: paths are relative",
     );
     // Extension headers are counted as the tar crate counted them.

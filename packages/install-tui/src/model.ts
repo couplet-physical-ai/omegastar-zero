@@ -1,15 +1,11 @@
 import type { Need, SetupState, Step, StepStatus } from "./types";
 
-/** One image download, read from the images step's `<name> <fetched> of <total> MB` detail. */
+/** One image download, read from the images step's `pulling <name> <seconds>s, …` detail. */
 export interface Pull {
   name: string;
-  /** Megabytes. */
-  fetched: number;
-  total: number;
+  /** Seconds since the download started, as the server last said. */
+  seconds: number;
   done: boolean;
-  /** Megabytes per second over the last few seconds; null until two samples are a second apart. */
-  speed: number | null;
-  samples: [number, number][];
 }
 
 export type LogKind = "run" | "done" | "fail" | "wait" | "info";
@@ -24,8 +20,8 @@ export interface LogLine {
 
 export type Link = "connecting" | "live" | "lost";
 
-const PULL_DETAIL = /^(\S+) (\d+) of (\d+) MB$/;
-const SPEED_WINDOW = 4;
+const PULL_DETAIL = /^pulling (\S+ \d+s(?:, \S+ \d+s)*)$/;
+const PULL_ITEM = /^(\S+) (\d+)s$/;
 const RATE_WINDOW = 30;
 const LOG_LIMIT = 60;
 
@@ -33,6 +29,16 @@ const LOG_LIMIT = 60;
 const IMAGE_NAMES: Record<string, string> = { server: "vaultwarden", "docker-zulip": "zulip" };
 
 export const imageName = (name: string): string => IMAGE_NAMES[name] ?? name;
+
+/** The downloads the images step's detail names, each with its seconds so far; null for any other detail. */
+export function runningPulls(detail: string): { name: string; seconds: number }[] | null {
+  const list = PULL_DETAIL.exec(detail)?.[1];
+  if (list === undefined) return null;
+  return list.split(", ").flatMap((item) => {
+    const [, name, seconds] = PULL_ITEM.exec(item) ?? [];
+    return name === undefined ? [] : [{ name, seconds: Number(seconds) }];
+  });
+}
 
 const NEED_TEXT: Record<Need, string> = {
   database: "the PostgreSQL connection string",
@@ -115,7 +121,7 @@ export class Tracker {
       this.fromStart = next.steps.every((step) => step.status !== "done");
     }
     this.trackBusy(isRunning(next), now);
-    this.trackPulls(prev, next, now);
+    this.trackPulls(prev, next);
     this.logChanges(prev, next, now);
     if (next.done && this.doneAt === null) this.doneAt = now;
     if (!next.done) this.doneAt = null;
@@ -159,15 +165,10 @@ export class Tracker {
     return (100 - last[1]) / speed;
   }
 
-  /** Megabytes downloaded so far and the estimated total, from the images step's share of all bytes. */
-  downloads(): { fetched: number; total: number | null; speed: number | null } {
-    const fetched = this.pulls.reduce((sum, pull) => sum + (pull.done ? pull.total : pull.fetched), 0);
-    const images = this.state?.steps.find((step) => step.id === "images");
-    const current = this.pulls.find((pull) => !pull.done);
-    let total: number | null = null;
-    if (images?.status === "done" || !current) total = fetched;
-    else if (images && images.progress >= 1) total = Math.max(fetched, (fetched * 100) / images.progress);
-    return { fetched, total, speed: current?.speed ?? null };
+  /** How many image downloads finished and how many run now, of those this screen has seen. */
+  downloads(): { done: number; running: number } {
+    const done = this.pulls.filter((pull) => pull.done).length;
+    return { done, running: this.pulls.length - done };
   }
 
   private trackBusy(busy: boolean, now: number): void {
@@ -187,40 +188,24 @@ export class Tracker {
     this.rate = this.rate.filter(([at]) => now - at <= RATE_WINDOW);
   }
 
-  private trackPulls(prev: SetupState | null, next: SetupState, now: number): void {
+  /** Downloads the detail names run; one it stopped naming has finished. */
+  private trackPulls(prev: SetupState | null, next: SetupState): void {
     const step = next.steps.find((candidate) => candidate.id === "images");
     const before = prev?.steps.find((candidate) => candidate.id === "images");
     if (!step) return;
     if (before && step.progress + 5 < before.progress) this.pulls = [];
     if (step.status === "done") {
-      for (const pull of this.pulls) this.finish(pull);
+      for (const pull of this.pulls) pull.done = true;
       return;
     }
-    const match = PULL_DETAIL.exec(step.detail);
-    if (!match || step.status !== "running") return;
-    const [, name = "", fetchedText = "0", totalText = "0"] = match;
-    const fetched = Number(fetchedText);
-    const total = Number(totalText);
-    let pull = this.pulls.find((candidate) => candidate.name === name);
-    if (!pull) {
-      for (const other of this.pulls) this.finish(other);
-      pull = { name, fetched: 0, total, done: false, speed: null, samples: [] };
-      this.pulls.push(pull);
+    const running = step.status === "running" ? runningPulls(step.detail) : null;
+    if (!running) return;
+    for (const pull of this.pulls) if (!running.some((item) => item.name === pull.name)) pull.done = true;
+    for (const { name, seconds } of running) {
+      const pull = this.pulls.find((candidate) => candidate.name === name);
+      if (pull) Object.assign(pull, { seconds, done: false });
+      else this.pulls.push({ name, seconds, done: false });
     }
-    pull.fetched = fetched;
-    pull.total = Math.max(total, fetched);
-    pull.samples.push([now, fetched]);
-    const recent = pull.samples.filter(([at]) => now - at <= SPEED_WINDOW);
-    pull.samples = recent.length >= 2 ? recent : pull.samples.slice(-2);
-    const first = pull.samples[0];
-    const last = pull.samples.at(-1);
-    if (first && last && last[0] - first[0] >= 1) pull.speed = Math.max(0, (last[1] - first[1]) / (last[0] - first[0]));
-  }
-
-  private finish(pull: Pull): void {
-    pull.done = true;
-    pull.fetched = pull.total;
-    pull.speed = null;
   }
 
   private push(line: LogLine): void {
@@ -238,10 +223,11 @@ export class Tracker {
       const before = prev?.steps.find((candidate) => candidate.id === step.id);
       const status: StepStatus = before?.status ?? "pending";
       const withDetail = (text: string) => (step.detail ? `${text} · ${step.detail}` : text);
-      const pull = step.id === "images" ? PULL_DETAIL.exec(step.detail) : null;
-      const pullBefore = before?.id === "images" ? PULL_DETAIL.exec(before.detail) : null;
-      if (step.status === "running" && pull && pull[1] !== pullBefore?.[1]) {
-        this.push({ at: now, kind: "run", text: `pulling ${imageName(pull[1] ?? "")} · ${pull[3]} MB`, key: `pull:${pull[1]}` });
+      const pulls = step.id === "images" && step.status === "running" ? runningPulls(step.detail) : null;
+      const pullsBefore = before?.id === "images" && before.status === "running" ? (runningPulls(before.detail) ?? []) : [];
+      const started = (pulls ?? []).filter((pull) => !pullsBefore.some((other) => other.name === pull.name));
+      if (started.length > 0) {
+        for (const pull of started) this.push({ at: now, kind: "run", text: `pulling ${imageName(pull.name)}`, key: `pull:${pull.name}` });
         continue;
       }
       if (step.status !== status || !prev) {
@@ -250,7 +236,7 @@ export class Tracker {
         else if (step.status === "failed") this.push({ at: now, kind: "fail", text: withDetail(step.label), key: `${step.id}:failed` });
         continue;
       }
-      if (step.status === "running" && !pull && step.detail !== before?.detail) {
+      if (step.status === "running" && !pulls && step.detail !== before?.detail) {
         this.push({ at: now, kind: "run", text: withDetail(step.label), key: `${step.id}:run` });
       }
     }

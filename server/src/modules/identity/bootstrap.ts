@@ -7,8 +7,11 @@ import { F64, OmzError, settings, sortKeys } from "../../core/index.ts";
 import type { AppState, Executor, Secret } from "../../core/index.ts";
 
 import { differences } from "./access.ts";
-import { catalogOf } from "./auth.ts";
+import { catalogOf, forgetUsers } from "./auth.ts";
 import { CLIENT_ID, Keycloak, SECONDARY_EMAILS, SECRET_SETTING, realmName } from "./kc.ts";
+import { readLock } from "./lock.ts";
+import { defaultsGiven, recordDefaults } from "./role-defaults.ts";
+import { applyLockToKeycloak } from "./lock-kc.ts";
 import { randomToken } from "./token.ts";
 
 /// Settings key of the URL browsers reach the server at, such as `https://work.example.com`.
@@ -37,6 +40,12 @@ const MEMBER_ROLES: readonly string[] = [
   "tasks:write",
   "sign:read",
   "sign:write",
+  "drive:read",
+  "drive:write",
+  "expenses:read",
+  "expenses:write",
+  "crm:read",
+  "crm:write",
 ];
 const GUEST_ROLES: readonly string[] = [
   "people:read",
@@ -92,7 +101,14 @@ export async function bootstrap(state: AppState): Promise<void> {
   await ensureRealm(kc, pub);
   kc.forgetServiceToken();
   const ids = state.modules().map((m) => m.spec.id);
-  await ensureRoles(kc, rolePlan(ids), plannedPermissions(ids));
+  const given = await defaultsGiven(pool, kc);
+  try {
+    await ensureRoles(kc, rolePlan(ids), plannedPermissions(ids), new Set(ids.filter((id) => !given.includes(id))));
+  } finally {
+    // A level a role lost is gone for everyone from the next request.
+    forgetUsers();
+  }
+  await recordDefaults(pool, given, ids);
   const stored = await settings.get<string>(pool, SECRET_SETTING, asString);
   const secret: string = stored !== undefined ? stored : await randomToken("");
   await ensureClient(kc, secret, pub);
@@ -102,6 +118,7 @@ export async function bootstrap(state: AppState): Promise<void> {
   }
   await settings.set(pool, SECRET_SETTING, secret);
   await reconfigure(state);
+  await reconcileGoogle(state);
 }
 
 /// Points sign-in, token issuers and redirects at `url`, such as `https://work.example.com`,
@@ -200,6 +217,7 @@ export function webOrigins(url: string): string[] {
 
 /// Turns Google sign-in on with `google`'s OAuth client, or off with `undefined`.
 /// Keycloak trusts Google's verified email and creates the user on the first sign-in.
+/// While the Google-only lock is on, the lock's own settings are applied again after the change.
 export async function configureGoogle(state: AppState, google: GoogleSso | undefined): Promise<void> {
   const kc = await Keycloak.new(state);
   const url = kc.url(["identity-provider", "instances", GOOGLE]);
@@ -221,6 +239,14 @@ export async function configureGoogle(state: AppState, google: GoogleSso | undef
     await kc.send(kc.request("DELETE", url), "identity provider");
   }
   await settings.set(state.db().sql, GOOGLE_SETTING, enabled);
+  if (google !== undefined) await reconcileGoogle(state);
+}
+
+/// While the Google-only lock is on, puts the lock's settings back on Google sign-in in Keycloak.
+/// Saving Google's credentials, or setting up the realm again, writes the provider as it is without the lock.
+export async function reconcileGoogle(state: AppState): Promise<void> {
+  const lock = await readLock(state);
+  if (lock.enabled) await applyLockToKeycloak(state, lock);
 }
 
 /// The stored public URL, else `https://<domain>` when the config names a domain.
@@ -306,7 +332,44 @@ export function plannedPermissions(ids: readonly string[]): ReadonlySet<string> 
   return new Set(catalogOf(ids));
 }
 
-async function ensureRoles(kc: Keycloak, plan: readonly RolePlan[], managed: ReadonlySet<string>): Promise<void> {
+/// The roles whose grants are defaults: given once per module, never given again at a start.
+const DEFAULT_ROLE_NAMES: readonly string[] = ["member", "guest"];
+
+async function ensureRoles(
+  kc: Keycloak,
+  plan: readonly RolePlan[],
+  managed: ReadonlySet<string>,
+  fresh: ReadonlySet<string>,
+): Promise<void> {
+  const byName = await planRoles(kc, plan, managed, fresh);
+  const defaultRole = `default-roles-${kc.realm()}`;
+  await setComposites(kc, defaultRole, ["member"], byName, "keep");
+}
+
+/// What bootstrap makes for built-in module `id` alone: its three levels, `<id>:admin` in `admin`, and the `member`
+/// and `guest` defaults bootstrap plans for it. For a module that joins the running server: a dormant built-in module
+/// once the service module that held its id is gone. Every later start makes them again with the rest.
+export async function bootstrapModule(state: AppState, id: string): Promise<void> {
+  const pool = state.db().sql;
+  try {
+    // A module that wakes gets its defaults, as an install gives them; its old roles went with the service module.
+    await planRoles(await Keycloak.new(state), rolePlan([id]), plannedPermissions([id]), new Set([id]));
+    await recordDefaults(pool, await defaultsGiven(pool, await Keycloak.new(state)), [id]);
+  } finally {
+    // A person read between the old module's unregister and these grants would otherwise keep a cached entry
+    // without them, and the woken module would answer 403 until it expires.
+    forgetUsers();
+  }
+}
+
+/// Creates the roles of `plan` and sets their `managed` composites; answers the realm's roles by name.
+/// `member` and `guest` get the defaults of the modules in `fresh` only.
+async function planRoles(
+  kc: Keycloak,
+  plan: readonly RolePlan[],
+  managed: ReadonlySet<string>,
+  fresh: ReadonlySet<string>,
+): Promise<Map<string, unknown>> {
   for (const role of plan) {
     const body = { name: role.name, description: `omz ${role.name}` };
     await ignoreConflict(kc.send(kc.request("POST", kc.url(["roles"])).json(canonical(body)), "role"));
@@ -322,10 +385,28 @@ async function ensureRoles(kc: Keycloak, plan: readonly RolePlan[], managed: Rea
     byName.set(name, { id: field(rep, "id") ?? null, name });
   }
   for (const role of plan) {
-    await setComposites(kc, role.name, role.composites, byName, "remove", managed);
+    if (DEFAULT_ROLE_NAMES.includes(role.name)) {
+      // A module's defaults are given once; after that the role keeps those it still holds and gets none back.
+      // A built-in level it holds that no plan gives it still goes, as in v0.2.5.
+      const held = await compositeNames(kc, role.name);
+      const defaults = role.composites.filter(
+        (permission) => held.includes(permission) || fresh.has(permission.slice(0, permission.lastIndexOf(":"))),
+      );
+      await setComposites(kc, role.name, defaults, byName, "remove", managed);
+    } else {
+      await setComposites(kc, role.name, role.composites, byName, "remove", managed);
+    }
   }
-  const defaultRole = `default-roles-${kc.realm()}`;
-  await setComposites(kc, defaultRole, ["member"], byName, "keep");
+  return byName;
+}
+
+/// The names of the roles `role` holds directly.
+async function compositeNames(kc: Keycloak, role: string): Promise<string[]> {
+  const current = asArray(await kc.getJson<Json>(kc.url(["roles", role, "composites"]), "role"));
+  return current.flatMap((rep) => {
+    const name = stringField(rep, "name");
+    return name === undefined ? [] : [name];
+  });
 }
 
 export async function setComposites(

@@ -1,0 +1,47 @@
+/* The row under every page but the call itself while a call runs.
+   It sits in the panel's column below the page, so it takes room from the page instead of covering it.
+   On a phone that puts it right above the tab bar, under its More list. */
+
+.meet-callbar {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: var(--s-3);
+  min-width: 0;
+  padding: var(--s-2) var(--content-px);
+  border-top: var(--hair) solid var(--hairline);
+  background: var(--surface);
+  color: var(--text);
+  font-size: var(--fs-sm);
+}
+
+.meet-callbar__dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: var(--r-pill);
+  background: var(--ok);
+}
+
+.meet-callbar__text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  margin: 0;
+  font-weight: var(--fw-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.meet-callbar__actions {
+  display: flex;
+  flex: none;
+  gap: var(--s-2);
+}
+
+@media (max-width: 640px) {
+  .meet-callbar {
+    gap: var(--s-2);
+    padding: var(--s-1) calc(var(--content-px) + env(safe-area-inset-right)) var(--s-1) calc(var(--content-px) + env(safe-area-inset-left));
+  }
+}

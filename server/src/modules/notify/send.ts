@@ -1,4 +1,4 @@
-import { type AppState, logger, type Sql, settings, string } from "../../core/index.ts";
+import { type AppState, type Db, logger, type Sql, settings, string } from "../../core/index.ts";
 import * as apns from "./apns.ts";
 import { Live, publish } from "./hub.ts";
 import { type Device, type InboxItem, Kind, type Notification, preferencesAllows } from "./model.ts";
@@ -59,11 +59,84 @@ export async function send(
     return undefined;
   }
   const [item, unread] = recorded;
-  void push(state, person, item.id, notification, unread).then(
-    (results) => log.debug("pushed", { person, results }),
-    (error: unknown) => log.warn("push failed", { error: String(error), person }),
-  );
+  background(state, async (signal) => {
+    try {
+      const results = await push(state, person, item.id, notification, unread, signal);
+      log.debug("pushed", { person, results });
+    } catch (error) {
+      if (signal.aborted) {
+        log.debug("push cancelled by the server's stop", { person });
+      } else {
+        log.warn("push failed", { error: String(error), person });
+      }
+    }
+  });
   return item;
+}
+
+/**
+ * How long [`stop`] waits for background work, all of it together, before it cancels what is left.
+ * Server stop stays well under a second with a push hung on Apple.
+ */
+export const STOP_GRACE_MS = 400;
+
+/** The reason background work is cancelled with when [`stop`]'s grace runs out. */
+const STOPPED = new DOMException("the server is stopping", "AbortError");
+
+/** Work the module started without a caller waiting on it, as Rust's `tokio::spawn`ed tasks. */
+class Background {
+  readonly running = new Set<Promise<void>>();
+  readonly cancel = new AbortController();
+  /// The pool whose close already ends this work first.
+  hooked: Db | null = null;
+}
+
+const BACKGROUND = Symbol("omz_notify::background");
+
+function backgroundOf(state: AppState): Background {
+  return state.extension(BACKGROUND, () => new Background());
+}
+
+/**
+ * Runs `work` without waiting for it, tracked so [`stop`] can let it finish before the database closes.
+ * `work` must catch its own errors, and must stop touching the database once `signal` aborts.
+ * After a stop, `signal` is aborted from the start.
+ */
+export function background(state: AppState, work: (signal: AbortSignal) => Promise<void>): void {
+  const tasks = backgroundOf(state);
+  const db = state.dbIfAttached();
+  if (db !== undefined && tasks.hooked !== db) {
+    // Whoever closes the pool (the server's stop, a test) lets this work end first.
+    db.beforeClose(() => stop(state));
+    tasks.hooked = db;
+  }
+  const task: Promise<void> = work(tasks.cancel.signal)
+    .catch((error: unknown) => log.warn("background work failed", { error: String(error) }))
+    .finally(() => tasks.running.delete(task));
+  tasks.running.add(task);
+}
+
+/**
+ * The module's part of the server's stop: waits up to `graceMs` (one deadline for all of it) for pushes and other
+ * background work, then cancels what is left and returns. Call it before the database closes.
+ * Work cancelled here ends without touching the database again and logs at debug only.
+ */
+export async function stop(state: AppState, graceMs = STOP_GRACE_MS): Promise<void> {
+  const tasks = backgroundOf(state);
+  const end = Date.now() + graceMs;
+  while (tasks.running.size > 0) {
+    const left = end - Date.now();
+    if (left <= 0) {
+      break;
+    }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const graceOver = new Promise<void>((resolve) => {
+      timer = setTimeout(resolve, left);
+    });
+    await Promise.race([Promise.allSettled(tasks.running), graceOver]);
+    clearTimeout(timer);
+  }
+  tasks.cancel.abort(STOPPED);
 }
 
 /** The name People shows for `person`, else their email, else "Someone", for notification titles. */
@@ -110,33 +183,45 @@ export async function record(
   return [item, unread];
 }
 
-/** Pushes inbox row `id` to every device of `person`, unless their preferences or quiet hours hold it back. */
+/**
+ * Pushes inbox row `id` to every device of `person`, unless their preferences or quiet hours hold it back.
+ * Aborting `signal` cancels the push: it throws the signal's reason and leaves the database alone from then on.
+ */
 export async function push(
   state: AppState,
   person: string,
   id: string,
   notification: Notification,
   badge: number,
+  signal?: AbortSignal,
 ): Promise<DeviceResult[]> {
+  // Each step checks `signal` before it touches the database: a cancelled push throws its reason instead.
+  const live = (): void => signal?.throwIfAborted();
+  live();
   const pool = state.db().sql;
   if (await heldBack(pool, person, notification.kind)) {
     return [];
   }
+  live();
   const devices = await store.devices(pool, person);
   if (devices.length === 0) {
     return [];
   }
+  live();
   const stored = await apns.stored(pool);
+  live();
   const signer = await apns.signer(pool, stored);
   if (signer === null) {
     return devices.map(notConfigured);
   }
   const bearer = await apns.makeProviderToken(signer, Math.floor(Date.now() / 1000));
+  live();
   const overrideUrl = await settings.get(pool, apns.URL_SETTING, string());
   const payload = apnsPayload(id, notification, badge);
   const client = apns.client();
   const results: DeviceResult[] = [];
   for (const device of devices) {
+    live();
     const base = apns.gateway(overrideUrl, device.environment);
     const outcome = await apns.send(client, {
       base,
@@ -144,7 +229,9 @@ export async function push(
       topic: device.bundle_id,
       bearer,
       payload,
+      signal,
     });
+    live();
     results.push(await settle(pool, device, outcome));
   }
   return results;

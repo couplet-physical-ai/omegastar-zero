@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { spawn, spawnSync, type ChildProcess } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -388,14 +388,23 @@ const reply = (list: string[]) =>
 
 describe("accepted v0.3.0 additions (golden/mcp-frames/accepted.json)", () => {
 
-  test("the real golden: whoami in the three script scenarios expects the config API permissions after v0.2.5's 60", () => {
+  test("the real golden: whoami in the three script scenarios expects the config API permissions after v0.2.5's 60 (and the named v0.3.0 ones)", () => {
     const { golden } = loadGolden(join(import.meta.dir, "golden", "mcp-frames"));
+    // The named v0.3.0 permissions: golden/added-0.3.0.json, mcp_frames, the insert into whoami's frame 32.
+    type Insert = { frames: { n: number; tool: string }[]; array: string; items: { value: unknown }[] };
+    const inserts = (JSON.parse(readFileSync(join(import.meta.dir, "golden", "added-0.3.0.json"), "utf8")) as { mcp_frames: { insert: Insert[] } }).mcp_frames.insert;
+    const named = inserts
+      .filter((i) => i.array === "permissions" && i.frames.some((f) => f.n === 32 && f.tool === "whoami"))
+      .flatMap((i) => i.items.map((item) => item.value as string));
     for (const id of ["http--script", "stdio--script", "stdio--script-pin-colons"]) {
       const frame = golden.scenarios.find((s) => s.id === id)?.frames.find((f) => f.n === 32);
       const p = perms(frame?.replies[0] ?? "{}");
-      expect(p.structured).toHaveLength(63);
+      // v0.2.5's 60, the named v0.3.0 ones in place, then the three accepted config API permissions at the end.
+      expect(named.length).toBeGreaterThan(0);
+      expect(p.structured).toHaveLength(60 + named.length + 3);
       expect(p.text).toEqual(p.structured);
-      expect(p.structured.slice(60)).toEqual(["x.parity-sample:read", "x.parity-sample:write", "x.parity-sample:admin"]);
+      for (const value of named) expect(p.structured).toContain(value);
+      expect(p.structured.slice(-3)).toEqual(["x.parity-sample:read", "x.parity-sample:write", "x.parity-sample:admin"]);
     }
   });
 

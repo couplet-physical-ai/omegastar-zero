@@ -24,6 +24,9 @@ import type { LiveEvent } from "./types";
 const encode = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
 const answer = (status: number, data: unknown) => ({ status, contentType: "application/json", body: encode(data) });
 const MODULES: ServerModule[] = [{ id: "proxmox", name: "Proxmox", enabled: true }];
+/** What `/api/modules` answers and whether every Proxmox read is refused; each test starts with both as normal. */
+let listed: ServerModule[] = MODULES;
+let refused = false;
 const ADMIN = { id: "p-1", email: "alice@example.com", name: "Alice Test", roles: ["admin"], permissions: [], photo_url: null };
 
 let fake: FakePve;
@@ -35,7 +38,8 @@ function transport(): Transport {
     ...webTransport,
     request: async (method, path, _headers, body) => {
       const url = new URL(path, "http://app.test");
-      if (url.pathname === "/api/modules") return answer(200, { items: MODULES });
+      if (url.pathname === "/api/modules") return answer(200, { items: listed });
+      if (refused && url.pathname.startsWith("/api/v1/proxmox")) return answer(403, { error: { code: "forbidden", message: "no" } });
       if (url.pathname.startsWith("/api/v1/proxmox")) {
         const parsed = body?.length ? JSON.parse(new TextDecoder().decode(body)) : undefined;
         const result = fake.handle(method, url.pathname, url.searchParams, parsed);
@@ -106,6 +110,8 @@ function closeDialog(this: HTMLDialogElement) {
 
 beforeEach(() => {
   resetPveClient();
+  listed = MODULES;
+  refused = false;
   if (!HTMLDialogElement.prototype.showModal) {
     HTMLDialogElement.prototype.showModal = showModal;
     HTMLDialogElement.prototype.close = closeDialog;
@@ -117,6 +123,24 @@ afterEach(async () => {
   root = null;
   document.body.innerHTML = "";
   useTransport(webTransport);
+});
+
+describe("when Proxmox cannot open", () => {
+  it("tells a person without Proxmox access who to ask, under the Proxmox header", async () => {
+    refused = true;
+    const host = await render("/proxmox");
+    await until(() => host.querySelector(".ui-state h2")?.textContent === "You have no Proxmox access yet", "the no-access page");
+    expect(host.querySelector(".ui-page-header__title")?.textContent).toBe("Proxmox");
+    expect(host.textContent).toContain("Ask an admin to give you Proxmox access in Access.");
+    expect(await violations(host)).toEqual([]);
+  });
+
+  it("gives an admin Turn Proxmox on when the module is off", async () => {
+    listed = [{ id: "proxmox", name: "Proxmox", enabled: false }];
+    const host = await render("/proxmox");
+    await until(() => host.querySelector(".ui-state h2")?.textContent === "Proxmox is turned off", "the off page");
+    expect([...host.querySelectorAll("button")].map((button) => button.textContent)).toEqual(["Turn Proxmox on"]);
+  });
 });
 
 describe("overview", () => {
@@ -163,7 +187,7 @@ describe("adding the first host", () => {
     const create = await until(() => [...host.querySelectorAll("button")].find((button) => button.textContent?.includes("Create enroll command")), "the button");
     await act(async () => create.click());
     const command = await until(() => host.querySelector(".pve-command__text"), "the command");
-    expect(command.textContent).toMatch(/^curl -fsSLk? .*enroll\.sh \| bash -s -- \S+$/);
+    expect(command.textContent).toMatch(/^s=\$\(curl -fsSLk? .*enroll\.sh\) && bash -c "\$s" enroll\.sh \S+$/);
     expect(host.textContent).toContain("Waiting for the host to run it");
     fake.enroll();
     await until(() => host.textContent?.includes("Added pve-a1"), "the added host", 5000);

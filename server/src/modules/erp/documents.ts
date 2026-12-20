@@ -24,6 +24,7 @@ import type { Json, ListCall } from "./frappe.ts";
 import { READ, WRITE } from "./index.ts";
 import { type Session, withSession } from "./keys.ts";
 import { ErpError, type Items, type Paging, get } from "./model.ts";
+import { keepWorkflows, keptWorkflows, workflowChanges } from "./workflows.ts";
 import * as writes from "./writes.ts";
 import {
   BillWriteSchema,
@@ -241,7 +242,10 @@ export function fields(own: readonly string[], workflow: Workflow): string[] {
   return all;
 }
 
-/** One page of documents of `kind`. */
+/**
+ * One page of documents of `kind`.
+ * Which types a workflow covers is asked once a minute per engine, as it changes only when an admin edits workflows.
+ */
 async function list<T>(
   state: AppState,
   session: Session,
@@ -250,9 +254,26 @@ async function list<T>(
   query: DocumentQuery,
 ): Promise<Items<T>> {
   const { kind, convert } = shape;
-  const covered = (await workflows(session)).some((d) => d === kindDoctype(kind));
+  const at = performance.now();
+  const base = session.frappe.base.href;
+  const kept = keptWorkflows(state, base, at);
+  let covers = kept;
+  if (covers === null) {
+    const since = workflowChanges(state);
+    covers = await workflows(session);
+    keepWorkflows(state, base, covers, since, at);
+  }
+  const covered = covers.some((d) => d === kindDoctype(kind));
   const workflow: Workflow = covered ? "Covered" : "Absent";
-  const filters = documentFilters(kind, query, workflow, todayUtc());
+  let filters: Filters;
+  try {
+    filters = documentFilters(kind, query, workflow, todayUtc());
+  } catch (error) {
+    // The serial code asked the ERP first, so a failing ERP answered before this refusal.
+    // With a kept answer the ERP is asked now, and its failure still comes first.
+    if (kept !== null) await workflows(session);
+    throw error;
+  }
   const paging = documentQueryPaging(query);
   const columns = fields(own, workflow);
   const found = await api.rows(session, [kind, columns], filters, "creation desc", paging);

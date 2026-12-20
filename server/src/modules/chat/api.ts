@@ -1,7 +1,7 @@
 // Builds Zulip requests with the configured URL, host, and headers.
 // Maps failures from a Zulip server that is not ready.
 
-import { type AppState, compareUtf8, F64, formatF64, logger, MultipartForm, OmzError, settings, string } from "../../core/index.ts";
+import { type AppState, compareUtf8, DRAIN_REASON, F64, formatF64, logger, MultipartForm, OmzError, settings, string } from "../../core/index.ts";
 import type { Account } from "./storage.ts";
 
 const log = logger("omz_chat");
@@ -61,6 +61,8 @@ export class RequestBuilder {
   private payload: Payload = null;
   /** Aborts the exchange as dropping the handler's future did when the client went away; see [`abortOn`]. */
   private cancel: AbortSignal | undefined;
+  /** Ends a long poll at the server's drain, so a stop does not wait up to a minute for Zulip. */
+  private drain: AbortSignal | undefined;
 
   constructor(
     private readonly state: AppState,
@@ -116,6 +118,12 @@ export class RequestBuilder {
     return this;
   }
 
+  /** Aborts the exchange too once `signal` aborts, as the server's drain does for a long poll. */
+  endOn(signal: AbortSignal): this {
+    this.drain = signal;
+    return this;
+  }
+
   /** `RequestBuilder::query`: appends the pairs to the URL's query, form-encoded. */
   query(pairs: [string, string][]): this {
     const extra = new URLSearchParams(pairs).toString();
@@ -142,10 +150,16 @@ export class RequestBuilder {
       method: this.method,
       headers: pairsOf(this.headers),
       body,
-      signal: this.cancel ?? null,
+      signal: this.#signal(),
       ...(redirect === undefined ? {} : { redirect }),
       ...(this.timeoutMs === undefined ? {} : { timeoutMs: this.timeoutMs }),
     });
+  }
+
+  #signal(): AbortSignal | null {
+    if (this.drain === undefined) return this.cancel ?? null;
+    if (this.cancel === undefined) return this.drain;
+    return AbortSignal.any([this.cancel, this.drain]);
   }
 }
 
@@ -161,9 +175,14 @@ export async function authenticatedRequest(
   return request(state, method, path, query, headers);
 }
 
-export async function proxyRequest(state: AppState, account: Account, incoming: ProxyRequest): Promise<RequestBuilder> {
-  const host = await externalHost(state);
-  const headers = proxyHeaders(incoming.headers, host, account);
+/** `host` is [`externalHost`], read here unless the caller started reading it already. */
+export async function proxyRequest(
+  state: AppState,
+  account: Account,
+  incoming: ProxyRequest,
+  host: Promise<string> = externalHost(state),
+): Promise<RequestBuilder> {
+  const headers = proxyHeaders(incoming.headers, await host, account);
   return request(state, incoming.method, incoming.path, incoming.query, headers);
 }
 
@@ -225,8 +244,9 @@ export function endpointUrl(base: URL, path: string, query: string | null): URL 
 function request(state: AppState, method: string, path: string, query: string | null, headers: HeaderMap): RequestBuilder {
   const base = zulipUrl(state);
   const url = endpointUrl(base, path, query);
-  const timeout = isLongPoll(method, path) ? LONG_POLL_TIMEOUT_MS : undefined;
-  return new RequestBuilder(state, method, url, headers, timeout);
+  if (!isLongPoll(method, path)) return new RequestBuilder(state, method, url, headers, undefined);
+  // The drain ends the poll as its timeout would. The app gets `chat_starting` and retries.
+  return new RequestBuilder(state, method, url, headers, LONG_POLL_TIMEOUT_MS).endOn(state.draining());
 }
 
 export function isLongPoll(method: string, path: string): boolean {
@@ -273,12 +293,22 @@ export function upstream(source: unknown): OmzError {
   if (error.status() === 503) {
     // An abort comes from the handler's own client going away. axum dropped the handler's future then, so v0.2.5
     // logged nothing and the answer reaches nobody.
-    if (!aborted(source)) {
+    // The drain ends a long poll as its timeout would. That is no sign of a slow Zulip.
+    if (!aborted(source) && !fromDrain(source)) {
       log.info("chat is not answering yet", { error: source instanceof Error ? source.message : String(source) });
     }
     return starting();
   }
   return error;
+}
+
+/** Whether the server's drain ended the request: [`DRAIN_REASON`] is the failure or in its causes. */
+function fromDrain(source: unknown): boolean {
+  for (let error = source, depth = 0; error !== undefined && error !== null && depth < 8; depth += 1) {
+    if (error === DRAIN_REASON) return true;
+    error = typeof error === "object" ? (error as { cause?: unknown }).cause : undefined;
+  }
+  return false;
 }
 
 /** The request signal's reason (`AbortError`, "The connection was closed." in Bun), which a timeout (`TimeoutError`) is not. */

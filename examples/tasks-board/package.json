@@ -1,12 +1,12 @@
 {
   "name": "tasks-board",
-  "version": "0.1.2",
+  "version": "0.1.3",
   "private": true,
   "type": "module",
   "scripts": {
     "typecheck": "tsrs --noEmit",
-    "build": "tsrs --noEmit && vite build",
-    "bundle": "tsc --noEmit && vite build && cd dist && tar -czf ../tasks-board.tar.gz *"
+    "build": "tsrs --noEmit && bun --bun vite build",
+    "bundle": "tsc --noEmit && bun --bun vite build && cd dist && tar -czf ../tasks-board.tar.gz *"
   },
   "devDependencies": {
     "@module-federation/vite": "^1.16.0",

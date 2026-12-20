@@ -63,14 +63,22 @@ describe("enroll", () => {
     expect(codeHash("01ABC-DEFGH")).not.toEqual(codeHash("01ABC-DEFGJ"));
   });
 
+  test("the command exits non-zero and runs nothing when the script cannot be fetched", () => {
+    // Port 9 on loopback refuses at once: curl fails, so bash must not run an empty script and exit 0.
+    const line = command({ url: "https://127.0.0.1:9", pin: "sha256//q83vEQ==" }, "ABCDE-12345");
+    const shell = Bun.spawnSync(["bash", "-c", `${line}; echo "ran:$?"`], { stdout: "pipe", stderr: "pipe", timeout: 20_000 });
+    const out = new TextDecoder().decode(shell.stdout);
+    expect(out.trim()).toMatch(/^ran:[1-9][0-9]*$/);
+  });
+
   test("the command pins the server only without a trusted certificate", () => {
     const pinned: Base = { url: "https://203.0.113.7:7443", pin: "sha256//q83vEQ==" };
     expect(command(pinned, "ABCDE-12345")).toBe(
-      "curl -fsSLk --pinnedpubkey 'sha256//q83vEQ==' https://203.0.113.7:7443/api/v1/proxmox/enroll.sh | bash -s -- ABCDE-12345",
+      `s=$(curl -fsSLk --pinnedpubkey 'sha256//q83vEQ==' https://203.0.113.7:7443/api/v1/proxmox/enroll.sh) && bash -c "$s" enroll.sh ABCDE-12345`,
     );
     const trusted: Base = { url: "https://work.example.com", pin: null };
     expect(command(trusted, "ABCDE-12345")).toBe(
-      "curl -fsSL https://work.example.com/api/v1/proxmox/enroll.sh | bash -s -- ABCDE-12345",
+      `s=$(curl -fsSL https://work.example.com/api/v1/proxmox/enroll.sh) && bash -c "$s" enroll.sh ABCDE-12345`,
     );
     const text = script(pinned);
     expect(text).toContain("OMZ_URL='https://203.0.113.7:7443'");

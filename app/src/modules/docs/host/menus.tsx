@@ -4,9 +4,9 @@
 
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent } from "react";
 import { createPortal } from "react-dom";
-import { ArrowRight, BookOpen, ChevronRight, Copy, FileDown, Link, Pencil, Plus, RotateCcw, Trash2, Wrench, X, type LucideIcon } from "lucide-react";
+import { ArrowRight, BookOpen, ChevronLeft, ChevronRight, Copy, FileDown, Link, Pencil, Plus, RotateCcw, Search, Trash2, Wrench, X, type LucideIcon } from "lucide-react";
 
-const ICONS: Record<string, LucideIcon> = { "book-open": BookOpen, copy: Copy, download: FileDown, link: Link, "move-right": ArrowRight, pencil: Pencil, plus: Plus, "rotate-ccw": RotateCcw, trash: Trash2, wrench: Wrench, x: X };
+const ICONS: Record<string, LucideIcon> = { "book-open": BookOpen, copy: Copy, download: FileDown, link: Link, "move-right": ArrowRight, pencil: Pencil, plus: Plus, "rotate-ccw": RotateCcw, search: Search, trash: Trash2, wrench: Wrench, x: X };
 
 function Icon({ name, size }: { name: string; size: number }) {
   const I = ICONS[name];
@@ -66,6 +66,8 @@ export function Menu({ x, y, items, onClose, label }: { x: number; y: number; it
   }, []);
   const body = (
     <div ref={root} className="menu-root" data-os-popover="">
+      {/* Phones dim the page under the menu sheet; a tap there only closes the menu (hidden elsewhere). */}
+      <div className="menu-scrim" aria-hidden="true" onClick={onClose} />
       <MenuList x={x} y={y} items={items} onClose={onClose} label={label} />
     </div>
   );
@@ -122,6 +124,13 @@ function MenuList({
   return (
     <>
       <div className={`menu${onBack ? " sub" : ""}`} ref={ref} style={{ left: pos.x, top: pos.y }} role="menu" aria-label={label} onKeyDown={onKey}>
+        {/* On a phone a submenu opens as a sheet over its parent: this row goes back to it (hidden elsewhere). */}
+        {onBack && (
+          <button type="button" role="menuitem" className="menu-back" tabIndex={-1} onClick={onBack}>
+            <ChevronLeft size={14} aria-hidden />
+            <span className="menu-text">Back</span>
+          </button>
+        )}
         {items.map((it, i) =>
           it === "sep" ? (
             <div key={i} className="menu-sep" role="separator" />

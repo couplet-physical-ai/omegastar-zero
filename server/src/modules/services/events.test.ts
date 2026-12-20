@@ -2,14 +2,38 @@ import { describe, expect, spyOn, test } from "bun:test";
 import postgres from "postgres";
 
 import { Actor, audit, jsonText, newId, nowTimestamp, USER_AGENT, uuidFromU128 } from "../../core/index.ts";
-import { type Entry, dispatch, event, reportWaiting, serializeEvent } from "./events.ts";
-import { ADA, harness, manifest, rawServer, round, running } from "./pg/harness.ts";
+import { type Entry, dispatch, event, POST_LIMIT_MS, reportWaiting, serializeEvent } from "./events.ts";
+import { ADA, harness, manifest, rawServer, round, running, settled } from "./pg/harness.ts";
 import type { Manifest } from "./manifest.ts";
 import * as store from "./store.ts";
 
 /** Module `id`, subscribed to `person.created`. */
 function subscribed(id: string): Manifest {
   return manifest(id, { events: { types: ["person.created"], webhook: "/omz/events" } });
+}
+
+/** Waits until `check` holds, asking every 25 ms for at most 4 seconds (the runner gives a test 5). */
+async function until(check: () => boolean, what: string): Promise<void> {
+  const deadline = performance.now() + 4000;
+  while (!check()) {
+    if (performance.now() > deadline) throw new Error(`still waiting: ${what}`);
+    await Bun.sleep(25);
+  }
+}
+
+/** Every line the server log writes while `run` runs. */
+async function logged(run: () => Promise<void>): Promise<string[]> {
+  const lines: string[] = [];
+  const spy = spyOn(process.stderr, "write").mockImplementation((chunk: unknown) => {
+    lines.push(String(chunk));
+    return true;
+  });
+  try {
+    await run();
+  } finally {
+    spy.mockRestore();
+  }
+  return lines;
 }
 
 function entry(action: string, target: string, data: unknown): Entry {
@@ -335,4 +359,98 @@ describe("events", () => {
     }
     await temp.drop();
   }, 60_000);
+
+  // Modules got their events one after another. A webhook that never answered held back every later module
+  // for the client's 60 seconds, each round.
+  test("a_webhook_that_does_not_answer_holds_back_only_its_own_module", async () => {
+    const h = await harness();
+    if (h === null) return;
+    await using temp = h.temp;
+    const hung = rawServer(() => "");
+    const fast = rawServer(() => "HTTP/1.1 204 No Content\r\n\r\n");
+    let sending: Promise<void> | undefined;
+    try {
+      const pool = h.state.db().pool();
+      const admin = Actor.user({ id: ADA, email: "ada@example.com", roles: ["admin"] });
+      // The module that does not answer comes first in id order.
+      await running(h.state, subscribed("aaa"), hung.port);
+      await running(h.state, subscribed("hello"), fast.port);
+      await audit.record(pool, admin, "people.create", `person:${newId()}`, {});
+      await settled(h.state);
+      sending = dispatch(h.state);
+      await until(() => fast.requests.length === 1 && hung.requests.length === 1, "both modules got the event");
+      hung.stop();
+      await sending;
+      await dispatch(h.state);
+      expect(fast.requests.length, "the module that answered got it once").toBe(1);
+    } finally {
+      hung.stop();
+      fast.stop();
+      await sending?.catch(() => undefined);
+    }
+    await temp.drop();
+  });
+
+  // The client's default of 60 seconds applied to each post.
+  test("each_event_post_has_a_time_limit_of_its_own", async () => {
+    const h = await harness();
+    if (h === null) return;
+    await using temp = h.temp;
+    const raw = rawServer(() => "HTTP/1.1 204 No Content\r\n\r\n");
+    const http = h.state.http();
+    const fetch = http.fetch.bind(http);
+    const limits: (number | undefined)[] = [];
+    const spy = spyOn(http, "fetch").mockImplementation((url, init) => {
+      limits.push(init?.timeoutMs);
+      return fetch(url, init);
+    });
+    try {
+      const pool = h.state.db().pool();
+      const admin = Actor.user({ id: ADA, email: "ada@example.com", roles: ["admin"] });
+      await running(h.state, subscribed("hello"), raw.port);
+      await audit.record(pool, admin, "people.create", `person:${newId()}`, {});
+      await settled(h.state);
+      await dispatch(h.state);
+      expect(raw.requests.length).toBe(1);
+      expect(limits).toEqual([POST_LIMIT_MS]);
+      expect(POST_LIMIT_MS).toBeLessThanOrEqual(10_000);
+    } finally {
+      spy.mockRestore();
+      raw.stop();
+    }
+    await temp.drop();
+  });
+
+  // A webhook that did not take an event was logged at debug only, so a module's events stopped unnoticed.
+  // Logging it each round would repeat the line every five seconds.
+  test("a_webhook_that_stops_taking_events_is_logged_once_each_time", async () => {
+    const h = await harness();
+    if (h === null) return;
+    await using temp = h.temp;
+    // The webhook's answers in turn: it refuses three times, takes the first event, then refuses the second.
+    const heads = [500, 500, 500, 204, 503, 503].map((status) =>
+      status === 204 ? "HTTP/1.1 204 No Content\r\n\r\n" : `HTTP/1.1 ${status} No\r\ncontent-length: 0\r\n\r\n`,
+    );
+    const raw = rawServer(() => heads[raw.requests.length - 1] ?? null);
+    try {
+      const pool = h.state.db().pool();
+      const admin = Actor.user({ id: ADA, email: "ada@example.com", roles: ["admin"] });
+      await running(h.state, subscribed("hello"), raw.port);
+      await audit.record(pool, admin, "people.create", `person:${newId()}`, {});
+      await audit.record(pool, admin, "people.create", `person:${newId()}`, {});
+      await settled(h.state);
+      const lines = await logged(async () => {
+        for (let turn = 0; turn < 5; turn += 1) await dispatch(h.state);
+      });
+      const warned = lines.filter((line) => line.includes("WARN") && line.includes("module=hello"));
+      expect(warned.length, "once when it stopped, once when it stopped again").toBe(2);
+      expect(warned[0]).toContain("Ok(500)");
+      expect(warned[1]).toContain("Ok(503)");
+      expect(lines.filter((line) => line.includes("INFO") && line.includes("module=hello")).length).toBe(1);
+      expect(raw.requests.length, "each round tried again; the round that took the first also sent the second").toBe(6);
+    } finally {
+      raw.stop();
+    }
+    await temp.drop();
+  });
 });

@@ -1,7 +1,9 @@
 {
-"source": "v0.2.5 (61a8e5f) live on a fresh up-ts.sh base state (upg-10), admin API key, OMZ_WEB_DIR holding web_files; one space {space} and page {page} made first, {me} is the admin's person id. Inputs: core serde oracle-edge.json (json rows, 4 docs routes), docmodel ops serde.fixture.json (357 rows, ops route), the multipart corpus cases without chunking and under 15 KB (docs attachments and people photo), /mcp Accept forms, web paths, ranges and content types. Audit rows from RELNOTE-AUDIT.md.",
+"source": "v0.2.5 (61a8e5f) live on a fresh up-ts.sh base state (upg-10), admin API key, OMZ_WEB_DIR holding web_files; one space {space} and page {page} made first, {me} is the admin's person id. Inputs: core serde oracle-edge.json (json rows, 4 docs routes), docmodel ops serde.fixture.json (357 rows, ops route), the multipart corpus cases without chunking and under 15 KB (docs attachments and people photo), /mcp Accept forms, web paths, ranges and content types. Audit rows from RELNOTE-AUDIT.md. Rows MENTIONS: GET /api/v1/mentions/search without kinds and with kinds=doc, recorded on a fresh v0.2.5 (release x86_64 binary) on 2026-12-20.",
 "accepted": {
-"web-nul-HEAD": "A21 KEEP: v0.2.5 answered 500 to HEAD with a NUL byte in the path, a v0.2.5 bug; v0.3.0 answers the index.html fallback as GET does"
+"web-nul-HEAD": "A21 KEEP: v0.2.5 answered 500 to HEAD with a NUL byte in the path, a v0.2.5 bug; v0.3.0 answers the index.html fallback as GET does",
+"mentions-search-no-kinds": "Accepted (overseer ruling): v0.2.5's doc mention search read v0.1 Docs columns that its own migration 8002 renamed, so it answered 500 database_error on every search that includes docs. v0.3.0 answers 200 with only the pages the caller may read.",
+"mentions-search-kinds-doc": "Accepted (overseer ruling): v0.2.5's doc mention search read v0.1 Docs columns that its own migration 8002 renamed, so it answered 500 database_error on every search that includes docs. v0.3.0 answers 200 with only the pages the caller may read."
 },
 "web_files": {
 "index.html": "<html>shell</html>",
@@ -22415,6 +22417,36 @@
 "headers": {
 "content-type": "text/h323"
 }
+}
+},
+{
+"id": "mentions-search-no-kinds",
+"row": "MENTIONS",
+"method": "GET",
+"path": "/api/v1/mentions/search?q=a",
+"headers": {},
+"compare_headers": [],
+"compare_body": true,
+"answer": {
+"status": 500,
+"code": "database_error",
+"headers": {},
+"body": "{\"error\":{\"code\":\"database_error\",\"message\":\"database error\",\"hint\":\"Retry. If it keeps failing, check the server log.\"}}"
+}
+},
+{
+"id": "mentions-search-kinds-doc",
+"row": "MENTIONS",
+"method": "GET",
+"path": "/api/v1/mentions/search?q=a&kinds=doc",
+"headers": {},
+"compare_headers": [],
+"compare_body": true,
+"answer": {
+"status": 500,
+"code": "database_error",
+"headers": {},
+"body": "{\"error\":{\"code\":\"database_error\",\"message\":\"database error\",\"hint\":\"Retry. If it keeps failing, check the server log.\"}}"
 }
 }
 ]

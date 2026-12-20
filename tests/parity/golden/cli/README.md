@@ -14,6 +14,7 @@
 - `files` (only on some cases): files to create before the run, path → content. Placeholders apply to paths and contents.
 - `needs`: `none` runs anywhere. `server` needs a running, set-up server (see below).
 - The `requires: "no-installation"` property applies to `machine--`, `local--` and `live-call--status`, which expect no Omegastar Zero server on the machine running the case. Output reports the host's systemd unit and local server. If `/etc/omegastar-zero/server.toml` or `/etc/systemd/system/omegastar-zero.service` exists, the checker skips the cases and explains why.
+- `fixtures.json` lists the API requests that make the data some `live-call--` cases read (see Fixtures below). A case that names `<fixture:NAME>` anywhere needs them.
 - `unordered: true` applies to `live-call--people-list` and `live-call--people-list-json`. The server sorts people by id, but the identity provider assigns random ids. The relative order of two people can differ between servers. The checker sorts table rows after the header or the JSON `items` before comparing stdout. Content stays exact.
 
 ## Running a case
@@ -43,6 +44,7 @@ Placeholders in `args`, `env` and `files` are replaced before the run:
 | `<api_key>` | an admin's personal API key on the live server |
 | `<server_config>` | the live server's `server.toml` (readable by the user running the checker) |
 | `<uuid>` (in `args`) | any valid id that names nothing; the checker uses `01900000-0000-7000-8000-000000000000` |
+| `<fixture:NAME>` | the value `fixtures.json` captured as `NAME` on the live server, such as the id of the page it made |
 
 ## Cases
 
@@ -59,7 +61,7 @@ Placeholders in `args`, `env` and `files` are replaced before the run:
 | `machine--` | 21 | `pair`, `status`, `install`, `serve`, `update-finish`, `self-update` unprivileged with no installation (see Skipped) |
 | `live-module--` | 37 | `needs: server`: `omzero <prefix> --help` (the generated command listing) for every operation-id prefix, e.g. `people`, `x`, `x parity-sample`, `server runtime`, `hello` |
 | `live-op--` | 457 | `needs: server`: `omzero <operationId words> --help` for each of the 455 operations of the live server's `/api/openapi.json` (the id split on `.`), plus two spelling variants. Operations under `setup` and the built-in `server` subcommands are not reachable as generated commands: their golden is the clap error |
-| `live-call--` | 36 | `needs: server`: representative calls (below) |
+| `live-call--` | 42 | `needs: server`: representative calls (below) |
 | `live--` | 2 | `needs: server`: `--help` with a server configured (generated commands are not listed) |
 
 ## `needs: server` cases
@@ -72,6 +74,8 @@ The representative calls create, change, and delete nothing. They include `statu
 
 They also include `modules list` in human and `--json` forms, `modules get hello`, and `modules get nope`, which returns 404. They include `api GET /api/modules` in human and `--json` forms. They include `api` on a missing route and a missing person, both returning 404. They include `people list` in human and `--json` forms, `x parity-sample list --json`, and `hello greetings_list`.
 
+Six calls read data the fixtures make: `keys list`, `tasks list PAR` and `docs page get <fixture:page_id> --format markdown --visit false`, each in human and `--json` forms. They were recorded on 2026-12-20 from a v0.2.5 release binary, against a fresh server in the state above, after the fixture requests. Their outputs are the recording, normalized by the checker's own rules.
+
 Other calls include `people get` and `x parity-sample get` on a nonexistent id, both returning 404. They include a missing path parameter, a missing required query parameter for `tasks search`, and a missing body for `people create`. They include an unknown option, an extra word, and `--data` on a GET. They include an unknown verb, an unknown module, `setup status`, `account show`, `server domain show`, `server hostnames list`, and `server update settings`. The calls also include `admin reset-password` for an unknown email, a wrong API key, no API key, a wrong pinned fingerprint, and no pin.
 
 ## Normalization
@@ -81,15 +85,33 @@ Apply these rules to stdout and stderr, in order. Also apply them to `args` and 
 1. `<scratch>/config` → `<config>`, `<scratch>/home` → `<home>` (the case's own scratch paths).
 2. For cases needing a server, normalize the API key to `<api_key>`. Normalize the server's `server.toml` path to `<server_config>` and its `data_dir` to `<server_data>`. Normalize the base URL to `<url>`. Normalize the fingerprint to `<fingerprint>`, whether it is lowercase hex or `AB:CD:…` in upper or lower case.
 3. `live-call--` only: these are facts about the server's environment in real answers. Replace the database name, which is also the role name, as a whole word with `<database>`. Replace `PostgreSQL <digits and dots>` with `PostgreSQL <pg_version>`. Replace every IPv4 address except `127.*`, `0.*`, and the documentation ranges `192.0.2.*`, `198.51.100.*`, and `203.0.113.*` with `<ip>`.
-4. UUIDs (`8-4-4-4-12` hex) → `<uuid>`.
-5. RFC 3339 timestamps (`YYYY-MM-DD[T ]HH:MM:SS[.fraction][Z|±HH[:]MM]`) → `<timestamp>`.
-6. The CLI version `0.2.5` and the tested binary's own version become `<version>` when they are not part of a longer version. No digit or dot plus digit may appear on either side. A sentence-ending dot after the version is fine.
+4. Cases that use fixtures: each value a fixture request captured → `<fixture:NAME>`, the longest value first. This runs before the id rules, so the admin's id reads `<fixture:person_id>` and not `<uuid>`.
+5. UUIDs (`8-4-4-4-12` hex) → `<uuid>`.
+6. RFC 3339 timestamps (`YYYY-MM-DD[T ]HH:MM:SS[.fraction][Z|±HH[:]MM]`) → `<timestamp>`.
+7. The CLI version `0.2.5` and the tested binary's own version become `<version>` when they are not part of a longer version. No digit or dot plus digit may appear on either side. A sentence-ending dot after the version is fine.
 
 The CLI computes table column widths from raw values. Padding next to `<uuid>` and `<timestamp>` therefore keeps the raw width. Those widths are 36 and, for chrono's microsecond timestamps, 27 characters.
 
 The golden includes error texts from the HTTP, TLS, and TOML libraries as v0.2.5 prints them. One example is `error sending request for url (…): client error (Connect): tcp connect error: Connection refused (os error 111)`. Other examples are `builder error: relative URL without a base` and `invalid peer certificate: UnknownIssuer`. TOML parse errors include their caret lines.
 
 Two captures of every case gave identical normalized output.
+
+## Fixtures
+
+`fixtures.json` is an ordered list of requests. Each has a `method`, a `path`, an optional JSON `body` and a `capture` object that names values of the JSON answer by JSON pointer:
+
+```json
+{"method": "POST", "path": "/api/v1/tasks/projects/PAR/tasks",
+ "body": {"title": "Parity task", "assignee_id": "<fixture:person_id>"}, "capture": {"task_id": "/id"}}
+```
+
+The first request reads the admin's id (`person_id`). The others make the project `PAR` (`project_id`), a task assigned to the admin (`task_id`) and a markdown page in the admin's own space (`page_id`). A request may use the values of earlier ones in its path and body.
+
+A request may capture nothing: `GET /api/v1/docs/me` is there for its effect, since it makes the admin's own space on first read. `wait_seconds` asks again every 3 s while the answer is 503, up to that many seconds. The two tasks requests wait so, because the task engine starts in the background after setup.
+
+The checker makes the requests once per run with the run's own server access: the URL, the admin's API key and the certificate pin of `--live` or `--server-profile`. It does so before the first case or MCP frame scenario that names a fixture, and `--cli` and the frame replay share the result. A run without a server skips those cases, as it skips every `needs: server` case. A request that fails, or an answer without its value, fails every case and scenario that needs the value. The checker reports them as could not run, which fails the check. Cases that name no fixture run as before.
+
+The requests make data, so they need a fresh server. On a server that already has the project `PAR` they fail with 409.
 
 ## Skipped, and why
 

@@ -3,24 +3,7 @@
   min-width: 0;
 }
 
-.erp-section-pick {
-  display: none;
-}
-
 @media (max-width: 640px) {
-  .erp-page > .ui-tabs {
-    display: none;
-  }
-
-  .erp-section-pick {
-    display: block;
-    margin-bottom: var(--s-3);
-  }
-
-  .erp-section-pick .ui-select {
-    width: 100%;
-  }
-
   .erp-sub__user {
     flex-basis: 100%;
   }
@@ -313,31 +296,11 @@
 }
 
 .erp-hint {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px var(--s-3);
   margin: 0;
-  color: var(--muted);
-  font-size: var(--fs-sm);
 }
 
-.erp-hint code {
-  padding: 1px 6px;
-  border-radius: var(--r-xs);
-  background: var(--surface-3);
-  color: var(--text-2);
-  font-family: var(--mono);
-  font-size: var(--fs-xs);
-  overflow-wrap: anywhere;
-}
-
-.erp-hint__part {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  min-width: 0;
+.erp-hint--report {
+  padding: var(--s-3) var(--s-4);
 }
 
 .erp-panel {
@@ -580,6 +543,15 @@
   cursor: pointer;
 }
 
+/* phones and touch screens: 44 px taps for the stand-alone links without moving the text around them */
+@media (max-width: 640px), (pointer: coarse) {
+  .erp-desk-link,
+  .erp-inline-link {
+    min-height: 44px;
+    margin-block: -13px;
+  }
+}
+
 .erp-muted {
   color: var(--muted);
 }
@@ -791,6 +763,15 @@
   outline-offset: 2px;
 }
 
+@media (max-width: 640px), (pointer: coarse) {
+  .erp-choice {
+    row-gap: 0;
+  }
+  .erp-choice label {
+    min-height: 44px;
+  }
+}
+
 .erp-lookup {
   position: relative;
   min-width: 0;
@@ -995,31 +976,9 @@
   flex: 1 1 100%;
 }
 
-/* not set up */
+/* not installed yet: the steps from a terminal, folded under the page */
 
-.erp-setup {
-  display: flex;
-  flex-direction: column;
-  gap: var(--s-4);
-  max-width: 640px;
-  padding: var(--s-6);
-}
-
-.erp-setup__title {
-  margin: 0;
-  color: var(--text);
-  font-size: var(--fs-xl);
-  font-weight: var(--fw-semibold);
-  letter-spacing: var(--track-heading);
-}
-
-.erp-setup p {
-  margin: 0;
-  color: var(--text-2);
-  line-height: var(--lh);
-}
-
-.erp-setup ol {
+.erp-terminal {
   display: flex;
   flex-direction: column;
   gap: var(--s-3);
@@ -1029,7 +988,7 @@
   line-height: var(--lh);
 }
 
-.erp-setup code {
+.erp-terminal code {
   padding: 1px 6px;
   border-radius: var(--r-xs);
   background: var(--surface-3);
@@ -1037,6 +996,28 @@
   font-family: var(--mono);
   font-size: var(--fs-sm);
   overflow-wrap: anywhere;
+}
+
+/* a command and its copy button: the button stays beside the command when the command wraps on a phone */
+.erp-command {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  margin-top: var(--s-1);
+}
+
+.erp-command code {
+  flex: 1;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* phones and touch screens: the 44 px copy button lines its icon up with the command's first line */
+@media (max-width: 640px), (pointer: coarse) {
+  .erp-command > .ui-btn {
+    margin-block: -12px;
+  }
 }
 
 .erp-sr {

@@ -52,12 +52,45 @@ export async function kvGet<T>(key: string): Promise<T | undefined> {
 
 let writes = 0;
 
+/** A page's content past this much JSON text stays in memory only.
+ *  Its live doc keeps a disk copy of its own.
+ *  Cloning that much into this store on every read would hold the page up. */
+export const DISK_CONTENT_LIMIT = 256 * 1024;
+
+/** Whether `v` as JSON text runs past `limit` characters.
+ *  It reads only that far, and counts within a few characters per value. */
+export function jsonOver(v: unknown, limit: number): boolean {
+  let left = limit;
+  const stack: unknown[] = [v];
+  while (stack.length && left >= 0) {
+    const x = stack.pop();
+    if (typeof x === "string") left -= x.length + 3;
+    else if (Array.isArray(x)) {
+      left -= 2;
+      for (const y of x) stack.push(y);
+    } else if (x && typeof x === "object") {
+      for (const [key, y] of Object.entries(x)) {
+        left -= key.length + 4;
+        stack.push(y);
+      }
+    } else left -= 6;
+  }
+  return left < 0;
+}
+
+/** What goes on disk for `v`: all of it, except a large `content` (a page's body). */
+export function diskForm(v: unknown): unknown {
+  if (!v || typeof v !== "object" || !("content" in v) || !jsonOver(v.content, DISK_CONTENT_LIMIT)) return v;
+  const { content: _, ...rest } = v;
+  return rest;
+}
+
 export async function kvSet(key: string, v: unknown): Promise<void> {
   const d = await db();
   if (!d || !owner) return;
   try {
     const tx = d.transaction(STORE, "readwrite");
-    tx.objectStore(STORE).put({ v, at: Date.now() }, k(key));
+    tx.objectStore(STORE).put({ v: diskForm(v), at: Date.now() }, k(key));
     if (++writes % 50 === 0) trim(d);
   } catch {
     /* quota or a closed db: memory only */

@@ -3,7 +3,7 @@
 // Stand-ins for other threads' modules this checkout lacks; it must load before the sign files.
 import "./test-support.ts";
 
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { type AddressInfo, connect, createServer, type Socket } from "node:net";
 
 import { testState } from "../../core/testing.ts";
@@ -176,14 +176,27 @@ describe("gate disconnect", () => {
       const address = await start(testState([]));
       pointAt(`127.0.0.1:${engine.port}`, "https://sign.example.com");
       const [host, port] = address.split(":") as [string, string];
-      const socket = connect(Number(port), host);
-      socket.on("error", () => {});
-      socket.write("GET /sign/n7nUoxt-rmllWvnqYD6QB HTTP/1.1\r\nHost: sign.example.com\r\n\r\n");
-      await first;
-      socket.destroy();
-      const deadline = Date.now() + 5000;
-      while (seen.aborted === 0 && Date.now() < deadline) await Bun.sleep(10);
+      let log = "";
+      const spy = spyOn(process.stderr, "write").mockImplementation((chunk: unknown) => {
+        log += typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk as Uint8Array);
+        return true;
+      });
+      try {
+        const socket = connect(Number(port), host);
+        socket.on("error", () => {});
+        socket.write("GET /sign/n7nUoxt-rmllWvnqYD6QB HTTP/1.1\r\nHost: sign.example.com\r\n\r\n");
+        await first;
+        socket.destroy();
+        const deadline = Date.now() + 5000;
+        while (seen.aborted === 0 && Date.now() < deadline) await Bun.sleep(10);
+        // The gate's catch runs on the same abort; a few turns later it has run.
+        await Bun.sleep(100);
+      } finally {
+        spy.mockRestore();
+      }
       expect(seen.aborted).toBe(1);
+      // hyper's dropped future logged nothing for a recipient who left.
+      expect(log).not.toContain("the signing engine");
     } finally {
       engine.stop(true);
     }

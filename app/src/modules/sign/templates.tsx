@@ -41,7 +41,7 @@ export function TemplateList({ onNew }: { onNew: (() => void) | null }) {
     );
   } else if (!items.length) {
     body = search.trim() ? (
-      <EmptyState icon="filter" title={`No templates match “${search.trim()}”`} />
+      <EmptyState icon="filter" title={`No templates match “${search.trim()}”`} body="Try other words, or clear the search to see every template." />
     ) : (
       <EmptyState
         icon="doc"
@@ -102,7 +102,7 @@ export function TemplateList({ onNew }: { onNew: (() => void) | null }) {
 }
 
 function FieldSummary({ template }: { template: Template }) {
-  if (!template.fields.length) return <p className="sign-muted">No fields placed yet.</p>;
+  if (!template.fields.length) return <p className="sign-muted">No fields placed yet. Place them with Edit fields.</p>;
   return (
     <ul className="sign-recipients">
       {template.recipients.map((person, index) => {
@@ -327,7 +327,7 @@ export function TemplateDetail({ id }: { id: string }) {
   const template = loaded.data;
   if (loaded.error && !template) {
     return loaded.error.status === 404 ? (
-      <EmptyState icon="doc" title="This template is gone" action={<Link to={paths.templates()}>Back to templates</Link>} />
+      <EmptyState icon="doc" title="This template is gone" body="It was deleted, or it was never shared with you." action={<Link to={paths.templates()}>Back to templates</Link>} />
     ) : (
       <div className="sign-error" role="alert">
         <span>The template could not be loaded. {errorText(loaded.error)}</span>

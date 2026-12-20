@@ -106,4 +106,25 @@ describe("int8", () => {
       await temp.drop();
     }
   });
+  test("close runs every beforeClose hook once, before the connections end, even when one throws", async () => {
+    const temp = await TempDb.create();
+    if (temp === null) return;
+    const db = await temp.connect();
+    const seen: string[] = [];
+    try {
+      db.beforeClose(async () => {
+        await db.pool()`SELECT 1`;
+        seen.push("queried");
+      });
+      db.beforeClose(() => {
+        throw new Error("a hook that throws at once");
+      });
+      db.beforeClose(() => Promise.reject(new Error("a hook that rejects")));
+      await db.close();
+      await db.close();
+      expect(seen).toEqual(["queried"]);
+    } finally {
+      await temp.drop();
+    }
+  });
 });

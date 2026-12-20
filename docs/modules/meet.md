@@ -49,6 +49,8 @@ The video call button in Chat uses the same server, so a call started from a cha
 
 **Start meeting** makes a room and opens the call. Give it a time to schedule it instead; it then shows under **Coming up**. The list groups rooms as **Live now**, with how many people are in each call, **Coming up**, **Rooms** and **Recent**. **Copy invite link** copies the room's link. **Guests with the link** decides whether people without an account may join. Only whoever made a room, or an admin, can change or delete it.
 
+A call goes on while you use other pages. A row at the bottom of the app shows **In a call** and the room's name, with **Back to call** and **Leave**. Joining another room ends the call you were in, and so does signing out. **Open in a new window** opens the call in a browser window of its own and ends it in the app.
+
 ## For agents
 
 Every operation is an `omzero meet …` command and an MCP tool with the same name, dots turned into underscores:

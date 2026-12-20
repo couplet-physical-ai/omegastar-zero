@@ -105,11 +105,14 @@ Agents have the same operations as MCP tools: `server_update_status`, `server_up
 
 ### Air-gapped servers and mirrors
 
-Set these in the server's environment with a systemd drop-in, `sudo systemctl edit omegastar-zero`:
+Set these in the server's environment with a systemd drop-in, then restart the server: it reads them when it starts, so `update check` sees them only after the restart. `sudo systemctl edit omegastar-zero` opens an editor for the drop-in; without one:
 
-```ini
-[Service]
-Environment=OMZ_RELEASE_BASE=https://mirror.example.com/omz/v0.2.5
+```sh
+sudo mkdir -p /etc/systemd/system/omegastar-zero.service.d
+printf '[Service]\nEnvironment=OMZ_RELEASE_BASE=https://mirror.example.com/omz/v0.3.0\n' |
+  sudo tee /etc/systemd/system/omegastar-zero.service.d/70-release.conf
+sudo systemctl daemon-reload
+sudo systemctl restart omegastar-zero
 ```
 
 | Variable | What it does |
@@ -133,9 +136,17 @@ sudo systemctl start omegastar-zero-update.service
 The previous release stays on disk. To run it again:
 
 ```sh
-sudo ln -sfn "$(readlink /usr/local/lib/omegastar-zero/previous)" /usr/local/lib/omegastar-zero/current.new
-sudo mv -T /usr/local/lib/omegastar-zero/current.new /usr/local/lib/omegastar-zero/current
+cd /usr/local/lib/omegastar-zero
+left=$(readlink current)
+sudo ln -sfn "$(readlink previous)" current.new
+sudo mv -T current.new current
 sudo systemctl restart omegastar-zero
+```
+
+`current` and `previous` then name the same release. `omzero server update status` shows the release that runs on its `version` line, and its `update` line still shows the last update until the next one. The release you left stays under `versions/` until the next update ends, which removes it. To free its space now, once the server answers:
+
+```sh
+sudo rm -rf "/usr/local/lib/omegastar-zero/$left"
 ```
 
 An older release starts on a database a newer one migrated: it skips the migrations it does not know, as an automatic rollback does. A release whose database changes an older release cannot run on is marked for a manual upgrade.
@@ -161,10 +172,10 @@ When its server runs a newer version, the app says so at the top, with **Update 
 When a server answers with a newer version than the CLI, the CLI prints one line on standard error:
 
 ```text
-note: the server runs 0.2.5 and this omzero is 0.2.4; update it with `omzero self-update` (or `npx omegastar-zero@latest`)
+note: the server runs 0.2.5 and this omzero is 0.2.4; update it with `omzero self-update` (or `npx -y https://github.com/couplet-physical-ai/omegastar-zero/releases/latest/download/omegastar-zero.tgz`)
 ```
 
-The `omzero` the server runs follows the server's updates, and `self-update` refuses to replace it. An `omzero` started by `npx` updates with `npx omegastar-zero@latest`.
+The `omzero` the server runs follows the server's updates, and `self-update` refuses to replace it. An `omzero` started by `npx` updates with `npx -y https://github.com/couplet-physical-ai/omegastar-zero/releases/latest/download/omegastar-zero.tgz`.
 
 ### iPhone app
 

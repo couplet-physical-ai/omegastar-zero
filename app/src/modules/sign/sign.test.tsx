@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { useTransport } from "../../api/client";
 import { type Transport, webTransport } from "../../api/transport";
+import { forgetGates } from "../../shell/gate";
 import type { ServerModule } from "../../shell/nav";
 import { RouterProvider } from "../../shell/router";
 import { SessionProvider } from "../../shell/session";
@@ -14,6 +15,7 @@ import { adminTiming } from "./admin";
 import { type Draft, fieldInputs, moveBy, placeField, recipientInputs, reorder, resizeBy, savedIds } from "./draft";
 import { createFakeSign, type FakeSign } from "./fake";
 import SignPage from "./index";
+import { Properties } from "./panel";
 import { parseRoute } from "./routes";
 
 vi.mock("./pdf", () => ({
@@ -130,8 +132,16 @@ async function typeInto(field: HTMLInputElement | HTMLTextAreaElement, value: st
 }
 
 /** The input a visible label names. */
+/** A label's own words, without its "Required" or "Optional" mark. */
+const words = (element: HTMLLabelElement) =>
+  [...element.childNodes]
+    .filter((node) => !(node instanceof HTMLElement && node.classList.contains("ui-field__mark")))
+    .map((node) => node.textContent)
+    .join("")
+    .trim();
+
 function input(label: string, scope: ParentNode = document): HTMLInputElement {
-  const found = [...scope.querySelectorAll<HTMLLabelElement>("label")].find((element) => element.textContent?.trim() === label);
+  const found = [...scope.querySelectorAll<HTMLLabelElement>("label")].find((element) => words(element) === label);
   const id = found?.htmlFor;
   const control = (id ? document.getElementById(id) : found?.querySelector("input, textarea, select")) as HTMLInputElement | null;
   if (!control) throw new Error(`no input labelled ${label}`);
@@ -167,6 +177,7 @@ beforeEach(() => {
     value: { writeText: async (text: string) => void copied.push(text) },
   });
   adminTiming.pollMs = 20;
+  forgetGates();
   fake = createFakeSign();
   useTransport(transport(fake));
 });
@@ -222,14 +233,44 @@ describe("Sign is not installed", () => {
     useTransport(transport(fake));
     const host = await render("/sign");
     await until(() => byText("h2", "Sign is not installed yet"), "not installed");
+    expect(document.querySelector(".ui-page-header__title")?.textContent).toBe("Sign");
+    expect(button("Install Sign")).not.toBeNull();
     expect(button("Open Sign admin")).not.toBeNull();
     expect(await violations(host)).toEqual([]);
     unmount();
 
     await render("/sign", MEMBER);
     await until(() => byText("h2", "Sign is not installed yet"), "member view");
-    expect(document.body.textContent).toContain("Ask an admin");
+    expect(document.body.textContent).toContain("Ask an admin to install it.");
+    expect(button("Install Sign")).toBeNull();
     expect(button("Open Sign admin")).toBeNull();
+  });
+
+  it("tells a person without Sign access who to ask", async () => {
+    const inner = transport(fake);
+    useTransport({
+      ...inner,
+      request: (method, path, headers, body) =>
+        path.startsWith("/api/v1/sign/info") ? Promise.resolve(answer(403, { error: { code: "forbidden", message: "no" } })) : inner.request(method, path, headers, body),
+    });
+    await render("/sign", { ...MEMBER, permissions: [] });
+    await until(() => byText("h2", "You have no Sign access yet"), "no access");
+    expect(document.body.textContent).toContain("Ask an admin to give you Sign access in Access.");
+  });
+
+  it("installs from the not-installed page and waits while it installs", async () => {
+    fake = createFakeSign({ installed: false, installPolls: 4 });
+    useTransport(transport(fake));
+    await render("/sign");
+    await click(await until(() => button("Install Sign"), "install button"));
+    expect(calls(fake, "POST", /\/admin\/install$/)).toHaveLength(1);
+  });
+
+  it("says what to do at an address that leads nowhere", async () => {
+    await render("/sign/elsewhere");
+    await until(() => byText(".ui-empty__title", "Nothing here"), "the empty state");
+    expect(document.querySelector(".ui-empty__body")?.textContent).toContain("Open Documents");
+    expect(byText("a", "Go to documents")).not.toBeNull();
   });
 
   it("installs from the admin page, following progress until it is ready", async () => {
@@ -250,6 +291,132 @@ describe("Sign is not installed", () => {
     fake.info.enabled = false;
     await render("/sign", MEMBER);
     await until(() => byText("h2", "Sign is turned off"), "off notice");
+  });
+});
+
+/** Holds sign.info until `open`, then answers it with `reply` (or the fake's own answer); records each path. */
+function holdInfo(reply?: { status: number; body: unknown }) {
+  const inner = transport(fake);
+  const asked: string[] = [];
+  const gate: { open: () => void } = { open: () => undefined };
+  const held = new Promise<void>((resolve) => {
+    gate.open = resolve;
+  });
+  useTransport({
+    ...inner,
+    request: async (method, path, headers, body) => {
+      const bare = path.split("?")[0] ?? path;
+      asked.push(bare);
+      if (bare === "/api/v1/sign/info") {
+        await held;
+        if (reply) return answer(reply.status, reply.body);
+      }
+      // The fake has no waiting list; an empty one stands in.
+      if (bare === "/api/v1/sign/waiting") return answer(200, { items: [] });
+      return inner.request(method, path, headers, body);
+    },
+  });
+  return { asked, open: () => act(async () => gate.open()) };
+}
+
+async function firstVisit() {
+  await render("/sign");
+  await until(() => rows().length === 6, "the first visit's rows");
+  unmount();
+}
+
+describe("a first visit", () => {
+  it("asks for the waiting list and the documents beside info, and shows them from those requests", async () => {
+    const held = holdInfo();
+    await render("/sign");
+    expect(held.asked).toContain("/api/v1/sign/waiting");
+    expect(held.asked).toContain("/api/v1/sign/documents");
+    expect(document.querySelector(".sign-skeleton")).not.toBeNull();
+    await held.open();
+    await until(() => rows().length === 6, "the rows");
+    expect(held.asked.filter((path) => path === "/api/v1/sign/documents")).toHaveLength(1);
+    expect(held.asked.filter((path) => path === "/api/v1/sign/waiting")).toHaveLength(1);
+  });
+});
+
+/** Watches the page from now on; `seen()` says whether `text` was ever on it. */
+function watchFor(text: string) {
+  let seen = globalThis.document.body.textContent?.includes(text) ?? false;
+  const observer = new MutationObserver(() => {
+    if (globalThis.document.body.textContent?.includes(text)) seen = true;
+  });
+  observer.observe(globalThis.document.body, { childList: true, subtree: true, characterData: true });
+  return {
+    seen: () => {
+      observer.disconnect();
+      return seen;
+    },
+  };
+}
+
+const TITLE = "Supply agreement 2027";
+
+describe("a second visit in the session", () => {
+  it("paints the Sign frame with skeletons at once, asks for the documents beside info, and shows only this visit's", async () => {
+    await firstVisit();
+    const held = holdInfo();
+    const title = watchFor(TITLE);
+    await render("/sign");
+    expect(globalThis.document.querySelector(".ui-page-header__title")?.textContent).toBe("Sign");
+    expect(globalThis.document.querySelector(".sign-skeleton")).not.toBeNull();
+    expect(rows()).toHaveLength(0);
+    expect(held.asked).toContain("/api/v1/sign/info");
+    expect(held.asked).toContain("/api/v1/sign/documents");
+    expect(title.seen()).toBe(false);
+    await held.open();
+    await until(() => rows().length === 6, "rows from this visit");
+    expect(held.asked.filter((path) => path === "/api/v1/sign/documents")).toHaveLength(1);
+    expect(globalThis.document.body.textContent).toContain(TITLE);
+  });
+
+  it("switches to what info now says: not installed, or no access", async () => {
+    const states: [{ status: number; body: unknown }, string][] = [
+      [{ status: 404, body: { error: { code: "sign_not_installed", message: "Sign is not installed" } } }, "Sign is not installed yet"],
+      [{ status: 403, body: { error: { code: "forbidden", message: "no" } } }, "You have no Sign access yet"],
+    ];
+    for (const [reply, heading] of states) {
+      useTransport(transport(fake));
+      await firstVisit();
+      const held = holdInfo(reply);
+      const title = watchFor(TITLE);
+      await render("/sign");
+      expect(globalThis.document.querySelector(".sign-skeleton")).not.toBeNull();
+      await held.open();
+      await until(() => byText("h2", heading), heading);
+      expect(title.seen()).toBe(false);
+      unmount();
+    }
+  });
+
+  it("lands on no access after the grant is revoked, without showing the last visit's documents", async () => {
+    await firstVisit();
+    // The grant is gone: every Sign call now answers 403.
+    const inner = transport(fake);
+    useTransport({
+      ...inner,
+      request: async (method, path, headers, body) =>
+        path.startsWith("/api/v1/sign/") ? answer(403, { error: { code: "forbidden", message: "no" } }) : inner.request(method, path, headers, body),
+    });
+    const title = watchFor(TITLE);
+    await render("/sign");
+    await until(() => byText("h2", "You have no Sign access yet"), "no access");
+    expect(title.seen()).toBe(false);
+    expect(rows()).toHaveLength(0);
+  });
+
+  it("switches to the off page, with no data, when info now says Sign is off", async () => {
+    await firstVisit();
+    const held = holdInfo({ status: 200, body: { ...fake.info, enabled: false } });
+    const title = watchFor(TITLE);
+    await render("/sign", ADMIN);
+    await held.open();
+    await until(() => byText("h2", "Sign is turned off"), "off");
+    expect(title.seen()).toBe(false);
   });
 });
 
@@ -527,5 +694,51 @@ describe("templates", () => {
     await render("/sign/templates");
     await until(() => byText("a", "Mutual NDA template"), "template row");
     expect(document.body.textContent).toContain("Contractor agreement");
+  });
+
+  it("says why a template is gone and where to go", async () => {
+    await render("/sign/templates/tpl-missing");
+    await until(() => byText(".ui-empty__title", "This template is gone"), "the empty state");
+    expect(document.querySelector(".ui-empty__body")?.textContent).toContain("It was deleted");
+    expect(byText("a", "Back to templates")).not.toBeNull();
+  });
+});
+
+describe("field settings docked over the pages", () => {
+  afterEach(unmount);
+
+  it("start folded under the field's name, unfold, and Done puts them away", async () => {
+    const field = { ...placeField("date", "r-1", 1, 50, 50), label: "" };
+    const recipients = [{ key: "r-1", id: null, name: "Ada Example", email: "ada@example.com", role: "signer" as const }];
+    const done = vi.fn();
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () =>
+      root?.render(<Properties field={field} recipients={recipients} pageCount={2} onChange={() => undefined} onDelete={() => undefined} onDone={done} />),
+    );
+    const fold = button(/^Date field/, host) as HTMLElement;
+    expect(fold.getAttribute("aria-expanded")).toBe("false");
+    const settings = document.getElementById(fold.getAttribute("aria-controls") ?? "") as HTMLElement;
+    expect(settings.hidden).toBe(true);
+    expect(byLabel("Delete field", host)).not.toBeNull();
+    await click(fold);
+    expect(fold.getAttribute("aria-expanded")).toBe("true");
+    expect(settings.hidden).toBe(false);
+    await click(button("Done", host) as HTMLElement);
+    expect(done).toHaveBeenCalledTimes(1);
+  });
+
+  it("stay open beside the pages, with no Done, where there is room", async () => {
+    const field = placeField("date", "r-1", 1, 50, 50);
+    const recipients = [{ key: "r-1", id: null, name: "Ada Example", email: "ada@example.com", role: "signer" as const }];
+    const host = document.createElement("div");
+    document.body.append(host);
+    root = createRoot(host);
+    await act(async () => root?.render(<Properties field={field} recipients={recipients} pageCount={2} onChange={() => undefined} onDelete={() => undefined} />));
+    expect(host.querySelector("h2")?.textContent).toBe("Date field");
+    expect(host.querySelector("[aria-expanded]")).toBeNull();
+    expect(button("Done", host)).toBeNull();
+    expect(button("Delete field", host)).not.toBeNull();
   });
 });

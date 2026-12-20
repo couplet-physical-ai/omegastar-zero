@@ -7,7 +7,7 @@ import { balancedChunk, chunk, installUrl, type Pairing, serverUrl } from "./pai
 import { qrRows } from "./qr";
 import { mix, type Rgb, type Theme } from "./theme";
 import type { Step } from "./types";
-import { clock, drawBar, duration, megabytes, spinnerFrame } from "./widgets";
+import { clock, drawBar, duration, spinnerFrame } from "./widgets";
 import { drawWordmark, size as markSize, variantFor } from "./wordmark";
 
 export interface Ui {
@@ -99,33 +99,29 @@ function barColumn(x: number, w: number): { labelW: number; barX: number; barEnd
   return { labelW, barX, barEnd: x + w - 11 };
 }
 
+/** One line per image download: its name, then how long it has run, or a quiet rule once it is done. */
 function pullLines(v: Ctx, pulls: Pull[], x: number, w: number): Line[] {
-  const { theme, tweens } = v;
+  const { theme } = v;
   const { labelW, barX, barEnd } = barColumn(x, w);
   const right = x + w;
   return pulls.map((pull) => ({
     prio: pull.done ? 5 : 1,
     draw: (y: number) => {
-      const bytes = pull.done ? `${Math.round(pull.total)} MB` : `${Math.round(pull.fetched)} / ${Math.round(pull.total)} MB`;
-      const bytesX = writeRight(v.cv, x + 4 + labelW, y, bytes, pull.done ? theme.faint : theme.fg);
-      write(v.cv, x + 6, y, imageName(pull.name), pull.done ? theme.faint : theme.dim, { max: Math.max(0, bytesX - x - 7) });
+      write(v.cv, x + 6, y, imageName(pull.name), pull.done ? theme.faint : theme.dim, { max: Math.max(0, labelW - 2) });
       if (pull.done) {
         hline(v.cv, barX, y, barEnd - barX, mix(theme.track, theme.faint, 0.7), "━");
         writeRight(v.cv, right, y, "done", theme.faint);
         return;
       }
-      const fraction = pull.total > 0 ? tweens.shown(`pull:${pull.name}`, pull.fetched / pull.total) : 0;
-      drawBar(v.cv, barX, y, barEnd - barX, fraction, accentBar(theme));
-      if (pull.speed !== null) writeRight(v.cv, right, y, `${pull.speed.toFixed(1)} MB/s`, theme.dim);
+      if (barEnd - barX >= 12) write(v.cv, barX, y, "downloading", theme.dim);
+      writeRight(v.cv, right, y, duration(pull.seconds), theme.fg);
     },
   }));
 }
 
 function downloadSummary(v: Ctx): string {
-  const { fetched, total, speed } = v.tracker.downloads();
-  const left = total !== null && speed ? (total - fetched) / Math.max(0.1, speed) : null;
-  const amount = total ? `${megabytes(fetched)} of about ${megabytes(total)}` : megabytes(fetched);
-  return left !== null ? `${amount}  ·  about ${duration(Math.ceil(left / 5) * 5)} left` : amount;
+  const { done, running } = v.tracker.downloads();
+  return `${done} done  ·  ${running} downloading`;
 }
 
 function stepLines(v: Ctx, x: number, w: number): Line[] {
@@ -151,8 +147,7 @@ function stepLines(v: Ctx, x: number, w: number): Line[] {
           return;
         }
         if (step.status === "running") {
-          const pulling = step.id === "images" && v.tracker.pulls.length > 0;
-          if (barEnd - barX >= 6 && !pulling) drawBar(v.cv, barX, y, barEnd - barX, tweens.shown(`step:${step.id}`, step.progress / 100), accentBar(theme));
+          if (barEnd - barX >= 6) drawBar(v.cv, barX, y, barEnd - barX, tweens.shown(`step:${step.id}`, step.progress / 100), accentBar(theme));
           writeRight(v.cv, right, y, `${Math.round(step.progress)}%`, theme.accent, { attrs: BOLD });
           return;
         }

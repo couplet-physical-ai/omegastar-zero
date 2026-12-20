@@ -54,6 +54,12 @@ In the first run, the database role had neither `CREATEROLE` nor `CREATEDB`. As 
    In `config-api-types.ts` the substring `0.2.5` would become `<version>`, but the file has none.
 2. Volatile-value check: The files were searched for UUIDs, RFC 3339 timestamps, and 64-hex fingerprints. The search also covered `address:port` pairs, the listen, internal and bouncer ports, home, temporary and data directory paths, and K3s pod and service addresses. None occur. The version is the only normalization applied to these files. Any such value in the TypeScript server's answer is a difference.
 
+## Fixture values
+
+The files above hold no data the server made, so no fixture rule applies to them. Some CLI cases and MCP frame scenarios read data that `cli/fixtures.json` makes first: a project, a task and a page, plus the admin's own id. Their outputs carry ids the server picked at that moment.
+
+For those cases and scenarios, each value a fixture request captured becomes `<fixture:NAME>`, the longest value first. The rule runs after the API key, URL and fingerprint rules and before the UUID and timestamp rules. It applies to the golden and to the answer under test alike. So the admin's id reads `<fixture:person_id>` and not `<uuid>`, and an engine id such as the task's is no longer raw. `lib/normalize.ts` (rule 4 in `cli/README.md`) and the frame normalizer in `lib/mcpframes.ts` (rule 4 in `mcp-frames/README.md`) implement it. Cases and scenarios that name no fixture are normalized as before.
+
 ## `mcp-tools.json`
 
 ```

@@ -11,9 +11,14 @@ describe("notices", () => {
       [["editor"], "Ada gave you the editor role."],
       [["editor", "viewer"], "Ada gave you the editor and viewer roles."],
       [["a", "b", "c"], "Ada gave you the a, b and c roles."],
+      // A module permission reads as the module's name and what it allows.
+      [["x.tasks:write"], "Ada gave you access to Tasks API (read and write)."],
+      [["people:read", "editor"], "Ada gave you access to People (read) and the editor role."],
+      [["drive:share_public"], "Ada gave you access to Drive (share public)."],
     ];
+    const names: Record<string, string> = { "x.tasks": "Tasks API", people: "People", drive: "Drive" };
     for (const [roles, expected] of cases) {
-      expect(roleMessage("Ada", roles)).toBe(expected);
+      expect(roleMessage("Ada", roles, (id) => names[id] ?? id)).toBe(expected);
     }
   });
 

@@ -48,12 +48,15 @@
 .os-code-actions button[aria-pressed="true"] { color: var(--ink); background: var(--press); }
 .os-code-actions button:focus-visible { box-shadow: var(--doc-focus); }
 .os-code-body { position: relative; }
-.os-doc-body .os-code pre { margin: 0; padding: 0.35em 0.9em 0.8em; overflow-x: auto; white-space: pre; font-family: var(--mono); font-size: 0.86em; line-height: 1.55; tab-size: 2; }
-.os-doc-body .os-code.is-wrap pre { white-space: pre-wrap; }
+/* A code block wraps its lines (long tokens too) to the page width; it never scrolls sideways. */
+.os-doc-body .os-code pre { margin: 0; padding: 0.35em 0.9em 0.8em; white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: 0.86em; line-height: 1.55; tab-size: 2; }
 .os-doc-body .os-code pre code { background: none; box-shadow: none; padding: 0; font-size: 1em; border-radius: 0; }
+/* The block's code element carries an inline white-space for its stored wrap setting; the page width wins. */
+.os-doc-body .os-code pre code { white-space: pre-wrap !important; overflow-wrap: anywhere; }
 
-/* Line numbers: a span per line (CSS counter); with wrap on, each span mirrors its line so wrapped lines keep their
-   number on the first row. The gutter masks code scrolled under it; specificity beats doc.css's white-space reset. */
+/* Line numbers: a span per line (CSS counter).
+   The view moves each span onto the row where its line starts (views/codeLines.ts).
+   So a wrapped line has one number, on its first row. Specificity beats doc.css's white-space reset. */
 .os-code { --ln-left: calc(0.9em + var(--os-ln, 2) * 1ch + 1.1em); }
 .os-doc-body .os-code.has-lines pre { padding-left: var(--ln-left); }
 .os-doc .os-doc-body .os-code .os-code-lines {
@@ -69,9 +72,9 @@
   font-size: 0.86em;
   line-height: 1.55;
   tab-size: 2;
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
-.os-doc .os-doc-body .os-code.is-wrap .os-code-lines { white-space: pre-wrap; }
 .os-code-lines > span { display: block; position: relative; counter-increment: os-line; }
 .os-code-lines > span::before {
   content: counter(os-line);
@@ -79,7 +82,8 @@
   top: 0;
   right: 100%;
   box-sizing: border-box;
-  width: var(--ln-left);
+  /* One hairline short of the block's edge, so its outline shows beside numbered and continuation rows alike. */
+  width: calc(var(--ln-left) - var(--hair));
   padding-right: 1.1em;
   text-align: right;
   color: var(--ink-3);
@@ -89,7 +93,11 @@
 
 
 /* Math and diagram blocks */
-.os-mathblock-out, .os-diagram-out { display: flex; justify-content: center; padding: 0.4em 0; overflow-x: auto; min-height: 2em; }
+/* Output fits the page width: a diagram scales down, a long formula breaks at its operators; nothing scrolls sideways. */
+.os-mathblock-out, .os-diagram-out { display: flex; justify-content: center; max-width: 100%; min-width: 0; padding: 0.4em 0; min-height: 2em; overflow-wrap: anywhere; }
+.os-diagram-out svg { max-width: 100%; height: auto; }
+.os-mathblock-out .katex-display { max-width: 100%; margin: 0; }
+.os-mathblock-out .katex, .os-mathblock-out .katex-html { white-space: normal; }
 /* What KaTeX and mermaid render (output, errors, stale renders) is styles/render.css, loaded with their chunks. */
 .os-diagram-src { margin: 0; align-self: stretch; font-family: var(--mono); font-size: 0.86em; line-height: 1.55; color: var(--ink-2); white-space: pre-wrap; }
 /* Collapsed (caret elsewhere) but still in the flow, so the browser keeps a caret placed inside it until it opens.
@@ -125,4 +133,15 @@
 .os-doc-body .os-node { display: block; }
 .os-doc-body span.os-node { display: inline; }
 .os-doc-body li.os-node { display: block; }
+
+/* Paper wraps code at its own width, where the places measured on screen do not hold: the numbers keep the flow. */
+@media print {
+  .os-doc .os-doc-body .os-code-lines > span { position: relative !important; margin-top: 0 !important; visibility: visible !important; }
+}
+
+/* Phones: the code block's own buttons (language, wrap, copy) are 44px targets. */
+@media (max-width: 640px) {
+  .os-code-head { min-height: 44px; padding-top: 0; }
+  .os-code-actions button { width: 44px; height: 44px; }
+}
 /* nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written */

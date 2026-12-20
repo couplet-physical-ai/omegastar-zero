@@ -12,37 +12,7 @@
   font: inherit;
 }
 
-.tasks-nav {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px;
-  margin: calc(-1 * var(--s-2)) 0 0;
-}
-
-.tasks-nav__link {
-  display: inline-flex;
-  align-items: center;
-  height: var(--control-h-sm);
-  padding: 0 10px;
-  border-radius: var(--r-sm);
-  color: var(--muted);
-  font-size: var(--fs);
-  font-weight: var(--fw-medium);
-  text-decoration: none;
-}
-
-.tasks-nav__link:hover {
-  background: var(--hover);
-  color: var(--text);
-}
-
-.tasks-nav__link[aria-current="page"] {
-  background: var(--nav-active);
-  color: var(--text);
-}
-
-.tasks-nav__link:focus-visible,
-.tasks-crumbs a:focus-visible,
+.tasks-crumb:focus-visible,
 .tasks-project:focus-visible,
 .tasks-panel__project:focus-visible {
   outline: 2px solid var(--focus);
@@ -50,67 +20,55 @@
 }
 
 .tasks-screen {
+  --stack-gap: var(--s-4);
   display: flex;
   flex-direction: column;
-  gap: var(--s-4);
+  gap: var(--stack-gap);
   min-width: 0;
-}
-
-.tasks-screen__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--s-2) var(--s-3);
 }
 
 .tasks-screen__actions {
   display: flex;
+  flex: 1 1 auto;
+  justify-content: flex-end;
   align-items: center;
   gap: var(--s-2);
   margin-left: auto;
 }
 
-.tasks-screen__head > .ui-btn {
-  margin-left: auto;
+/* The tabs take the free width, so they measure the real room and keep List out of More while it fits */
+.tasks-screen__actions > .ui-tabs {
+  flex: 1 1 auto;
+  justify-content: flex-end;
 }
 
-.tasks-title {
-  display: inline-flex;
-  align-items: baseline;
-  gap: var(--s-2);
-  min-width: 0;
-  margin: 0;
-  font-size: var(--fs-xl);
-  font-weight: var(--fw-semibold);
-  letter-spacing: var(--track-heading);
+/* In the page header the strip sizes to its content, so give it room for Board and List or List goes under More */
+.ui-page-header__actions .tasks-screen__actions > .ui-tabs {
+  flex: none;
+  min-width: 8rem;
+}
+
+/* Project names can be one long word; let the header title wrap instead of pushing the page sideways */
+.tasks-screen .ui-page-header__title {
   overflow-wrap: anywhere;
 }
 
-.tasks-title__count,
-.tasks-title__key {
+.tasks-crumb {
   color: var(--muted);
-  font-family: var(--mono);
-  font-size: var(--fs-sm);
   font-weight: var(--fw-regular);
-}
-
-.tasks-crumbs {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--s-2);
-  color: var(--muted);
-  font-size: var(--fs-lg);
-}
-
-.tasks-crumbs a {
-  color: var(--muted);
   text-decoration: none;
   border-radius: var(--r-xs);
 }
 
-.tasks-crumbs a:hover {
+.tasks-crumb:hover {
   color: var(--text);
   text-decoration: underline;
+}
+
+.tasks-crumb__sep {
+  margin: 0 var(--s-2);
+  color: var(--muted);
+  font-weight: var(--fw-regular);
 }
 
 .tasks-description,
@@ -464,9 +422,22 @@
   border-radius: 50%;
 }
 
-.tasks-assignee {
+.tasks-assignees {
   display: inline-flex;
   flex: none;
+  align-items: center;
+  gap: 2px;
+}
+
+.tasks-assignees__face {
+  display: inline-flex;
+}
+
+.tasks-assignees__more {
+  padding: 0 2px;
+  color: var(--muted);
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
 }
 
 /* projects */
@@ -554,7 +525,7 @@
 }
 
 .tasks-column--drop {
-  border-color: var(--focus);
+  border-color: var(--hairline-strong);
   background: var(--accent-soft);
 }
 
@@ -802,10 +773,29 @@
 }
 
 .tasks-due-field {
+  position: relative;
   display: flex;
   align-items: center;
   gap: var(--s-1);
   max-width: 260px;
+}
+/* An empty date field: phones draw today's date in grey, which reads as a set date. Until it is focused the field's
+   own text is hidden and a neutral "No date" sits in its place; a tap still opens the picker. */
+.tasks-due-field .ui-input[data-empty]:not(:focus),
+.tasks-due-field .ui-input[data-empty]:not(:focus)::-webkit-datetime-edit,
+.tasks-due-field .ui-input[data-empty]:not(:focus)::-webkit-date-and-time-value {
+  color: transparent;
+}
+.tasks-due-field__empty {
+  position: absolute;
+  inset-inline-start: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--faint);
+  pointer-events: none;
+}
+.tasks-due-field .ui-input:focus ~ .tasks-due-field__empty {
+  display: none;
 }
 
 .tasks-label-picker {
@@ -814,12 +804,6 @@
   align-items: center;
   gap: 6px;
   min-height: var(--control-h);
-}
-
-.tasks-label-picker .ui-chip[aria-pressed="true"] {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-  color: var(--text);
 }
 
 .tasks-panel__section {
@@ -964,41 +948,6 @@
   gap: var(--s-2);
 }
 
-/* not set up */
-
-.tasks-setup__card {
-  max-width: 560px;
-  margin: var(--s-8) auto 0;
-}
-
-.tasks-setup__actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--s-2);
-}
-
-.tasks-setup__steps {
-  margin: 0 auto;
-  padding: var(--s-4) var(--s-5);
-  border: var(--hair) solid var(--hairline);
-  border-radius: var(--r-lg);
-  background: var(--surface-2);
-}
-
-.tasks-setup__steps-title {
-  margin: 0 0 var(--s-2);
-  font-size: var(--fs);
-  font-weight: var(--fw-semibold);
-}
-
-.tasks-setup__steps ol {
-  margin: 0;
-  padding-left: 1.25em;
-  color: var(--text-2);
-  line-height: var(--lh-prose);
-}
-
 /* phone */
 
 @media (max-width: 640px) {
@@ -1019,6 +968,40 @@
     max-width: none;
   }
 
+  /* the filter dropdowns line up two to a row under the search field */
+  .tasks-filters {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .tasks-filters__search,
+  .tasks-filters__count {
+    grid-column: 1 / -1;
+  }
+
+  .tasks-filters__count:empty {
+    display: none;
+  }
+
+  .tasks-filters > .ui-btn {
+    justify-self: start;
+  }
+
+  .tasks-filters__select.ui-select {
+    width: 100%;
+  }
+
+  /* Board and List on the left, the project's other actions on the right, on their own line under the title */
+  .tasks-screen__actions {
+    flex: 1 1 100%;
+    justify-content: space-between;
+    margin-left: 0;
+  }
+
+  .tasks-screen__actions > .ui-tabs {
+    justify-content: flex-start;
+  }
+
   .tasks-row__main {
     padding: 8px 6px;
   }
@@ -1031,6 +1014,7 @@
     flex-basis: calc(100% - 64px);
   }
 
+  /* the board becomes a list: each column stacks under the one before, full width, nothing scrolls sideways */
   .tasks-board {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -1065,5 +1049,64 @@
 
   .tasks-prop__label {
     padding-top: 0;
+  }
+
+  .tasks-prop__value > .ui-select,
+  .tasks-due-field {
+    max-width: none;
+  }
+
+  /* a long title wraps beside its ref and check, which stay on its first line */
+  .tasks-row {
+    align-items: flex-start;
+  }
+
+  .tasks-row__main {
+    align-items: baseline;
+  }
+
+  .tasks-row__main > .tasks-row__meta {
+    align-self: center;
+  }
+}
+
+/* phones and touch screens: 44 px targets for the module's own small controls.
+   Shared controls size themselves in ui.css. Keyboard hints go: there is no keyboard to press them on. */
+@media (max-width: 640px), (pointer: coarse) {
+  .tasks-quick__input {
+    height: 44px;
+  }
+
+  .tasks-row__check {
+    width: 44px;
+    height: 44px;
+    margin-left: 0;
+  }
+
+  .tasks-crumb {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+
+  .tasks-panel__project {
+    line-height: 40px;
+  }
+
+  .tasks-color-choice {
+    min-width: 56px;
+    min-height: 44px;
+    padding: 0 10px;
+  }
+
+  /* the 44 px delete button sits at the end of the comment's name line without making the line taller */
+  .tasks-comment__head > .ui-btn--icon {
+    margin: -10px -8px -10px auto;
+  }
+
+  .tasks-desc__actions .tasks-hint,
+  .tasks-composer__actions .tasks-hint,
+  .tasks-keyhint {
+    display: none;
   }
 }

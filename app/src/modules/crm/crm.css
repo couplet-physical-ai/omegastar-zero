@@ -1,0 +1,91 @@
+/* CRM: deals board, company and people lists, the record panel and its notes. Semantic tokens only. */
+
+.crm-page { display: flex; flex-direction: column; gap: var(--s-3); min-width: 0; max-width: 100%; overflow-x: hidden; }
+.crm-toolbar { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; justify-content: flex-end; }
+.crm-search { flex: 1 1 240px; min-width: 0; max-width: 420px; margin-right: auto; }
+.crm-stage-pick { display: none; }
+.crm-muted { color: var(--muted); font-size: var(--fs-sm); margin: 0; }
+.crm-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; }
+.crm-form { display: flex; flex-direction: column; gap: var(--s-3); min-width: 0; }
+.crm-form .ui-field { min-width: 0; }
+.crm-fieldset { display: flex; flex-direction: column; gap: var(--s-3); min-width: 0; margin: 0; padding: 0; border: 0; }
+.crm-subhead { margin: 0; font-size: var(--fs); font-weight: var(--fw-semibold); }
+
+/* board: one column per stage */
+.crm-board { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); align-items: start; gap: var(--s-3); }
+.crm-column { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; padding: var(--s-2); border-radius: var(--r-lg); background: var(--surface-2); }
+.crm-column__head { display: flex; align-items: center; gap: var(--s-2); min-height: var(--control-h-sm); padding-left: 6px; }
+.crm-column__title { margin: 0; font-size: var(--fs); font-weight: var(--fw-semibold); overflow-wrap: anywhere; }
+.crm-column__count { flex: 1; color: var(--muted); font-family: var(--mono); font-size: var(--fs-xs); }
+.crm-column__list { display: flex; flex-direction: column; gap: var(--s-2); margin: 0; padding: 0; list-style: none; }
+.crm-column__empty { margin: 0; padding: var(--s-3) 6px; color: var(--muted); font-size: var(--fs-sm); }
+.crm-card { display: flex; flex-direction: column; gap: var(--s-2); min-width: 0; padding: var(--s-2); border: var(--hair) solid var(--hairline); border-radius: var(--r); background: var(--raised); box-shadow: var(--card-shadow); }
+.crm-card__open { display: flex; flex-direction: column; gap: 2px; min-width: 0; padding: 4px; border: 0; border-radius: var(--r-sm); background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.crm-card__open:hover { background: var(--surface-2); }
+.crm-card__open:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+.crm-card__name { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
+.crm-card__meta { color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.crm-card__amount { color: var(--text-2); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
+.crm-card__stage { width: 100%; min-width: 0; }
+
+/* what belongs to the record: a company's people and deals, a person's deals */
+.crm-related { display: flex; flex-direction: column; gap: var(--s-2); margin-top: var(--s-5); padding-top: var(--s-4); border-top: var(--hair) solid var(--hairline); }
+.crm-related__list { display: flex; flex-direction: column; margin: 0 0 var(--s-2); padding: 0; list-style: none; }
+.crm-related__list li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 2px var(--s-2); padding: var(--s-2) 0; border-bottom: var(--hair) solid var(--hairline-soft); overflow-wrap: anywhere; }
+
+/* notes in the record panel */
+.crm-notes { display: flex; flex-direction: column; gap: var(--s-3); margin-top: var(--s-5); padding-top: var(--s-4); border-top: var(--hair) solid var(--hairline); }
+.crm-note-list { display: flex; flex-direction: column; gap: var(--s-2); margin: 0; padding: 0; list-style: none; }
+.crm-note { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s-2); padding-bottom: var(--s-2); border-bottom: var(--hair) solid var(--hairline); }
+.crm-note__text { display: flex; flex-direction: column; gap: 2px; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.crm-note__title { font-weight: var(--fw-medium); }
+
+/* narrow screens: columns stack two by two, then one stage at a time picked above the board */
+@media (max-width: 1100px) {
+  .crm-board { grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); }
+}
+@media (max-width: 640px) {
+  .crm-stage-pick { display: block; flex: 1 1 auto; min-width: 0; }
+  .crm-stage-pick .ui-select { width: 100%; }
+  .crm-board { grid-template-columns: minmax(0, 1fr); }
+  .crm-column--other { display: none; }
+  .crm-search { flex-basis: 100%; max-width: none; }
+}
+/* phones and touch screens: 44 px targets (shared controls size themselves from --control-h) */
+@media (max-width: 640px), (pointer: coarse) {
+  .crm-card__open { min-height: 44px; }
+}
+.crm-more { justify-content: center; }
+
+/* Grey rows while a list, the board or the notes load. */
+.crm-skeleton { display: grid; gap: var(--s-2); padding: var(--s-2) 0; }
+/* An empty date field: browsers draw today's date in grey, which reads as a set date. Until it is focused its own
+   text is hidden and a neutral "Not set" sits in its place (as Tasks' due date); a tap still opens the picker. */
+.crm-date { position: relative; display: block; }
+.crm-date .ui-input[data-empty]:not(:focus),
+.crm-date .ui-input[data-empty]:not(:focus)::-webkit-datetime-edit,
+.crm-date .ui-input[data-empty]:not(:focus)::-webkit-date-and-time-value { color: transparent; }
+.crm-date__empty {
+  position: absolute;
+  inset-inline-start: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--faint);
+  pointer-events: none;
+}
+.crm-date .ui-input:focus ~ .crm-date__empty { display: none; }
+
+/* the company and contact picker: a search field with the shared people list under it */
+.crm-picker { position: relative; min-width: 0; }
+.crm-picker .ui-input { width: 100%; }
+.crm-picker__menu { width: 100%; }
+.crm-note__preview { margin: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+
+/* admin tab */
+.crm-admin { display: flex; flex-direction: column; gap: var(--s-6); max-width: 760px; min-width: 0; }
+.crm-admin__section { display: flex; flex-direction: column; gap: var(--s-3); min-width: 0; }
+.crm-kv { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: var(--s-2) var(--s-4); margin: 0; }
+.crm-kv__row { display: contents; }
+.crm-kv dt { color: var(--muted); }
+.crm-kv dd { margin: 0; overflow-wrap: anywhere; }
+@media (max-width: 640px) { .crm-actions .ui-btn { min-height: 44px; } }

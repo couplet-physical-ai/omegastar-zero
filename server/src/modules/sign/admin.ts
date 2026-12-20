@@ -44,8 +44,10 @@ import {
   remove as engineRemove,
   setEnabled,
   setSmtp,
+  stateBase,
 } from "./engine.ts";
 import { ADMIN, READ, WRITE } from "./perms.ts";
+import { keepCounts, keptCounts, waitingGeneration } from "./waiting.ts";
 import { invalid } from "./model.ts";
 import { count as peopleCount, sync as peopleSync } from "./people.ts";
 import type { Int } from "./value.ts";
@@ -129,11 +131,21 @@ async function info(app: AppState, c: Ctx): Promise<Response> {
   else status = "stopped";
   let counts: Counts | null = null;
   let ready = false;
+  // The SMTP setting is a database read of its own; it runs beside the engine's calls and fails as it did after them.
+  const email = hasSmtp(app);
+  email.catch(() => undefined);
   if (status === "running") {
-    const me = await caller(app, actor, "Read", c.req.raw.signal).catch(() => null);
-    if (me !== null) {
+    // A person's counts read in the last 30 s are reused until any document changes (the waiting list's memory).
+    const person = actor.person();
+    const key = JSON.stringify([stateBase(state), state.public_url ?? null]);
+    const at = performance.now();
+    const since = waitingGeneration();
+    const kept = person === undefined || person === null ? null : keptCounts(person, key, at);
+    const me = kept !== null ? null : await caller(app, actor, "Read", c.req.raw.signal).catch(() => null);
+    if (kept !== null || me !== null) {
       ready = true;
-      const all: unknown = await documentCounts(me).catch(() => null);
+      const all: unknown = kept ?? (await documentCounts(me as NonNullable<typeof me>).catch(() => null));
+      if (all !== null && kept === null && person !== undefined && person !== null) keepCounts(person, key, since, all, at);
       if (all !== null) {
         counts = {
           draft: countOf(all, "draft"),
@@ -149,7 +161,7 @@ async function info(app: AppState, c: Ctx): Promise<Response> {
     status,
     enabled: state.enabled,
     public_url: state.public_url ?? null,
-    email: await hasSmtp(app),
+    email: await email,
     you: { ready },
     can: { read: actor.can(READ), write: actor.can(WRITE), admin: actor.can(ADMIN) },
     counts,

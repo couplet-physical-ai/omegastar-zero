@@ -2,7 +2,7 @@
 //! sends that host here, a listener on the loopback, which passes recipients' pages to the engine and answers
 //! 404 for the engine's own accounts, settings, admin and API pages: nobody signs in to the engine.
 
-import { HttpClient, OmzError, logger } from "../../core/index.ts";
+import { HttpClient, isCallerAbort, OmzError, logger } from "../../core/index.ts";
 import type { AppState } from "../../core/index.ts";
 import { pool } from "./people.ts";
 
@@ -17,6 +17,8 @@ interface Upstream {
 }
 
 let address: Promise<string> | null = null;
+/// The gate's listener once it runs.
+let listener: ReturnType<typeof Bun.serve> | null = null;
 let upstreamTarget: Upstream | null = null;
 
 /** The largest request body passed on, such as a signature image. */
@@ -96,6 +98,62 @@ export function pointAt(addr: string, publicUrl: string): void {
   upstreamTarget = { addr, origin };
 }
 
+/**
+ * Points the gate at `addr` only while it has no address of its own yet.
+ * After a server start the engine still runs where the stored state says.
+ * The gate answers from there at once instead of 503, until the engine's first pass points it itself.
+ */
+export function resumeAt(addr: string | null, publicUrl: string | null): boolean {
+  if (upstreamTarget !== null || addr === null || publicUrl === null) return false;
+  pointAt(addr, publicUrl);
+  return true;
+}
+
+/// Where the engine ran before this start, while `stored` reads it; requests wait for it instead of a 503.
+let resuming: Promise<void> | null = null;
+
+/// How long a request waits for the stored address at most.
+export const RESUME_WAIT_MS = 10_000;
+
+/**
+ * Reads the engine's stored address with `stored` and points the gate there ([`resumeAt`]).
+ * Until it is read, a request without an address waits for it, up to [`RESUME_WAIT_MS`].
+ */
+export function resumeFrom(stored: () => Promise<{ addr: string | null; publicUrl: string | null } | null>): void {
+  const read = stored()
+    .then((found) => {
+      if (found !== null) resumeAt(found.addr, found.publicUrl);
+    })
+    .catch(() => undefined);
+  const done = read.finally(() => {
+    if (resuming === done) resuming = null;
+  });
+  resuming = done;
+}
+
+/**
+ * Closes the gate and forgets its address and the engine's, as before the first start.
+ * Tests that start the gate on a port of their choice call it first, since one process runs many test files.
+ */
+export function reset(): void {
+  listener?.stop(true);
+  listener = null;
+  address = null;
+  upstreamTarget = null;
+  resuming = null;
+}
+
+/// The engine's address, waiting for the stored one while it is read.
+async function upstreamOrStored(): Promise<Upstream | null> {
+  const wait = resuming;
+  if (upstreamTarget === null && wait !== null) {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    await Promise.race([wait, new Promise<void>((resolve) => (timer = setTimeout(resolve, RESUME_WAIT_MS)))]);
+    clearTimeout(timer);
+  }
+  return upstream();
+}
+
 function upstream(): Upstream | null {
   return upstreamTarget === null ? null : { ...upstreamTarget };
 }
@@ -163,18 +221,22 @@ function voidedPage(): Response {
   );
 }
 
-/** Starts the gate once and answers its loopback address. */
-export function start(app: AppState): Promise<string> {
+/**
+ * Starts the gate once and answers its loopback address.
+ * `port` is the one to take when it is free: the gate's port before a server start, where the service host still
+ * points. Otherwise the system picks one.
+ */
+export function start(app: AppState, port = 0): Promise<string> {
   if (address === null) {
     address = (async () => {
       let server: ReturnType<typeof Bun.serve>;
       // `Client::builder().redirect(Policy::none()).timeout(TIMEOUT)`: no User-Agent, the engine's redirects passed
       // back to the browser as they are, bodies not decompressed.
       const client = new HttpClient({ redirect: "none", timeoutMs: TIMEOUT_MS });
-      try {
-        server = Bun.serve({
+      const serve = (on: number): ReturnType<typeof Bun.serve> =>
+        Bun.serve({
           hostname: "127.0.0.1",
-          port: 0,
+          port: on,
           // Bodies are capped at MAX_BODY in `forward`, which answers 413 itself.
           maxRequestBodySize: MAX_BODY * 2,
           idleTimeout: 0,
@@ -184,9 +246,17 @@ export function start(app: AppState): Promise<string> {
             return unavailableResponse("the signing engine does not answer");
           },
         });
+      try {
+        try {
+          server = serve(port);
+        } catch (error) {
+          if (port === 0) throw error;
+          server = serve(0);
+        }
       } catch (error) {
         throw unavailable(`cannot open the Sign host: ${error instanceof Error ? error.message : String(error)}`);
       }
+      listener = server;
       return `127.0.0.1:${server.port}`;
     })();
     // A failed start is tried again next time, as `OnceCell::get_or_try_init` does.
@@ -240,7 +310,7 @@ async function pass(app: AppState, client: HttpClient, request: Request): Promis
   if (token !== null && (await voided(app, token))) {
     return voidedPage();
   }
-  const up = upstream();
+  const up = await upstreamOrStored();
   if (up === null) {
     return unavailableResponse("the signing engine is not running");
   }
@@ -302,14 +372,15 @@ async function forward(client: HttpClient, up: Upstream, request: Request, targe
     // The timeout covers the exchange and response body. A disconnect aborts both, as hyper drops the handler future.
     answer = await client.fetch(url, { method, headers, body: bytes, signal: request.signal });
   } catch (error) {
-    log.warn("the signing engine did not answer through the Sign host", { error: error instanceof Error ? error.message : String(error) });
+    // A caller that went away answers nobody and logs nothing, as hyper's dropped handler future did.
+    if (!isCallerAbort(error, request.signal)) log.warn("the signing engine did not answer through the Sign host", { error: error instanceof Error ? error.message : String(error) });
     return unavailableResponse("the signing engine does not answer");
   }
   let body: ArrayBuffer;
   try {
     body = await answer.arrayBuffer();
   } catch (error) {
-    log.warn("the signing engine's answer broke off", { error: error instanceof Error ? error.message : String(error) });
+    if (!isCallerAbort(error, request.signal)) log.warn("the signing engine's answer broke off", { error: error instanceof Error ? error.message : String(error) });
     return unavailableResponse("the signing engine's answer broke off");
   }
   const out = new Headers();

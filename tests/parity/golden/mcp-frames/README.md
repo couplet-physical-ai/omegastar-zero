@@ -9,6 +9,7 @@ These goldens record JSON-RPC frames sent to v0.2.5's `omzero mcp` stdio bridge 
 - Each scenario ran twice. One run wrote the whole input at once. The paced run sent one line at a time, with 3 s without output after each line. This maps every reply line to the frame that caused it. The three runs gave the same reply lines in the same order, exit code, and stderr after normalization.
 - HTTP used one request per frame. Each request had exactly the headers listed in the frame, plus the client's own `Content-Length`, `User-Agent`, `Accept-Encoding`, and `Host`. The body was sent as bytes. Every frame ran twice with the same answer after normalization.
 - The whole recording ran twice in two sessions against the same server. `index.json` came out byte-identical.
+- The two `--added-fields` scenarios came later, on 2026-12-20. A v0.2.5 release binary ran against a fresh server in the same state, after the requests of `../cli/fixtures.json`. They were recorded the same way, and a second full run gave the same replies after normalization. Their `sent` bodies and stdin name the page as `<fixture:page_id>`.
 
 ## Files
 
@@ -45,6 +46,7 @@ characters and invalid UTF-8 kept).
 - Other `body_kind` values are `json` for other JSON such as the server's `{"error": {"code", "message", "hint"}}`, `sse`, and `text`.
 - `body` is the normalized body for `json` and `text`. `session_id: true` means the answer carried `Mcp-Session-Id`. This never happens in v0.2.5.
 - Scenarios marked `needs: "server"` need the server under test. Scenarios marked `none` run anywhere.
+- `<fixture:NAME>` anywhere in a scenario is a value from `../cli/fixtures.json` (`../cli/README.md`, Fixtures).
 - Placeholders in `env` and `headers`: `<url>` is the server's base URL. `<api_key>` is an admin's API key. `<fingerprint>` is its certificate's SHA-256 in lowercase hex. `<fingerprint_colons>` is the same value as `AB:CD:…`.
 - A reply whose `result` is the string `"<tools/list>"` stands for `{"tools": [...]}` with the tools in `../mcp-tools.json` under `http.tools`. It uses the file's `served_order`. The recorded results equalled that exactly.
 
@@ -68,8 +70,10 @@ characters and invalid UTF-8 kept).
 | `http--methods` | 4 | `GET`, `DELETE` and `PUT /mcp`, and `GET` without a credential |
 | `http--headers` | 10 | No `MCP-Protocol-Version`, version `1999-01-01`, `Accept` with only one of the two types or `*/*`, `Content-Type: text/plain` or none, an `Mcp-Session-Id`, initialize asking for `2024-11-05` and for `1999-01-01` |
 | `http--auth` | 4 | No `Authorization`, an unknown key, `Basic`, the scheme written `bearer` |
+| `stdio--added-fields` | 5 | initialize, the initialized notification, then `keys_list`, `tasks_list` of project `PAR` and `docs_page_get` of the fixture page: the answers v0.3.0 extends with named properties |
+| `http--added-fields` | 5 | Every line of `stdio--added-fields.in` as its own `POST /mcp`, `MCP-Protocol-Version: 2025-06-18` from the second on |
 
-16 scenarios, 157 frames, 116 recorded replies.
+18 scenarios, 167 frames, 124 recorded replies.
 
 What v0.2.5 does, as recorded:
 
@@ -91,13 +95,14 @@ Apply these rules to every string in a reply, JSON or text body, or stderr. Appl
 1. The API key used → `<api_key>`.
 2. The server's base URL (`https://127.0.0.1:<port>`, no trailing slash) → `<url>`.
 3. Its certificate fingerprint as lowercase hex, `AB:CD:…` and `ab:cd:…` → `<fingerprint>`.
-4. UUIDs (8-4-4-4-12 hex) → `<uuid>`.
-5. RFC 3339 timestamps → `<timestamp>`.
-6. A whole string equal to `0.2.5` becomes `<version>`. The same applies to a `--actual-version` or the `serverInfo.version` reported by the server under test in an initialize answer. The reported version must look like a release.
+4. In a scenario that uses fixtures, each value a fixture request captured → `<fixture:NAME>`, the longest value first.
+5. UUIDs (8-4-4-4-12 hex) → `<uuid>`.
+6. RFC 3339 timestamps → `<timestamp>`.
+7. A whole string equal to `0.2.5` becomes `<version>`. The same applies to a `--actual-version` or the `serverInfo.version` reported by the server under test in an initialize answer. The reported version must look like a release.
 
 Numbers are never converted. `lossless-json` keeps the text of every JSON number. Therefore `1.0`, `1`, `9007199254740993`, and `9007199254740992` all differ.
 
-In the recorded answers, rule 2 matched the bridge's error messages, including `cannot reach <url>/mcp: …` and `<url>/mcp answered 401 …`. Rule 4 matched the admin's id in `whoami`. Rule 6 matched `serverInfo.version`. Rules 1, 3, and 5 matched nothing. The unreachable address `http://127.0.0.1:1` is not a placeholder.
+In the first recording, rule 2 matched the bridge's error messages, including `cannot reach <url>/mcp: …` and `<url>/mcp answered 401 …`. Rule 5 matched the admin's id in `whoami`. Rule 7 matched `serverInfo.version`. Rules 1, 3, 4 and 6 matched nothing. In the `--added-fields` scenarios, rule 4 matched the person, project, task and page ids, rule 5 the key and space ids, and rule 6 the timestamps. The unreachable address `http://127.0.0.1:1` is not a placeholder.
 
 ## How the checker compares
 
@@ -114,3 +119,45 @@ Other BEHAVIOUR checks include the error code and every member besides `message`
 The checker also compares HTTP status, Content-Type media type, body kind, and `Mcp-Session-Id`. In a JSON error body, it compares every member except `message`, `hint`, and `detail`.
 
 WORDING differences include `error.message`, `error.data` when it is only text, and text leaves of structured `data`. They include tool-error texts when `isError: true`, except the `<status> <code>:` prefix. Other WORDING fields are `message` and `hint` in `structuredContent.error`, stderr text, text bodies, and `message`/`hint`/`detail` in JSON error bodies.
+
+## Named v0.3.0 additions
+
+`index.json` stays the v0.2.5 record. The checker first appends the items of `accepted.json`, then reads the key `mcp_frames` of `../added-0.3.0.json`. Each element it names goes into the expected reply right after the element named in `after`. Then the reply is compared as above, index by index. Every v0.2.5 element must be there byte for byte and in order. A named element must be at its place with exactly its value. Anything else fails: an element nobody named, a named one elsewhere or changed, or a v0.2.5 element removed, renamed, moved or changed.
+
+```
+"mcp_frames": {
+  "tools_list": {"from": "mcp_tools", "scenarios": ["http--script", …], "frames": [3], "reason": "…", "ref": "…"},
+  "insert": [
+    {"scenarios": ["http--script", "stdio--script", "stdio--script-pin-colons"],
+     "frames": [{"n": 4, "tool": "list_modules"}, {"n": 19, "tool": "api_request", "path": "/api/modules"}, …],
+     "array": "items", "key": "id",
+     "items": [{"after": "sign", "value": {"enabled": true, "id": "drive", "kind": "built_in", "name": "Drive"}}, …],
+     "reason": "…", "ref": "…"}
+  ],
+  "properties": [
+    {"scenarios": ["http--added-fields", "stdio--added-fields"], "frames": [{"n": 3, "tool": "keys_list"}],
+     "at": "/items/*", "values": {"cannot_reach": [], "current": true, "follows_owner": false},
+     "reason": "…", "ref": "…"}
+  ]
+}
+```
+
+- `insert` entries extend the array `array` of a tool result, in its structured content and in the JSON of its text content. `key` names the member that identifies an object element. Without `key`, the array holds strings. Each frame must call `tool` and ask for `path`.
+- `after` names the element the code puts right before the added one. It may be another added element.
+- An `after` the reply lacks, or an added element the reply already has, is a broken entry, and loading fails. The same holds for a frame that calls another tool.
+- `properties` entries add response properties with pinned values to a tool result, in its structured content and in the JSON of its text content. `at` is a JSON pointer to the objects that gain them: `*` stands for every element of an array, and `""` is the whole result. Each named property goes in at its place in key order, as the server writes sorted keys. Then the reply compares as above, so a changed value, a missing property or one nobody named fails. A property the v0.2.5 object already has, or a pointer that selects no object, is a broken entry. The values are compared after normalization, so the task's assignee is `<fixture:person_id>`.
+- `tools_list` takes the tools/list additions from the key `from` of the same file (`mcp_tools`, written for the `--mcp` check). There, `tools` is a list of `{"name": …, "after": <the tool served right before it, or null for the first>}`; other members of that key are ignored. In the listed frames, the `<tools/list>` placeholder becomes the v0.2.5 tools with these inserted. A named tool is compared by name and position here, and `--mcp` compares its definition. Without the `from` key, the frames keep the v0.2.5 list.
+
+The entries:
+
+| Frames (`http--script`, `stdio--script`, `stdio--script-pin-colons`) | Named |
+|---|---|
+| 3 `tools/list` | The tools of key `mcp_tools`. |
+| 4 `list_modules`, 19 and 26 `api_request GET /api/modules` | The rows `drive` after `sign`, `expenses` after `ui` and `crm` after `expenses`: 22 rows. |
+| 32 `whoami` | `drive:read/write/admin` after `sign:admin`, `expenses:read/write/admin` after `ui:admin`, `crm:read/write/admin` after `expenses:admin`, `drive:share_public` after `crm:admin` (first of the permissions modules announce, before `erp:approve`): 73 permissions. |
+
+| Frames (`http--added-fields`, `stdio--added-fields`) | Named properties |
+|---|---|
+| 3 `keys_list` | In each item: `cannot_reach: []`, `current: true`, `follows_owner: false`. |
+| 4 `tasks_list` | In each item: `assignee_ids: ["<fixture:person_id>"]`. |
+| 5 `docs_page_get` | In the page: `labels: []`. |

@@ -140,14 +140,14 @@ export function DirectoryPage() {
               <Switch label="Show inactive people only" checked={Boolean(filters.inactive)} onChange={(on) => { setLoading(true); setError(null); setMoreError(null); setFilters((current) => ({ ...current, inactive: on })); }} />
             </label>
           ) : null}
+        </div>
+        <div className="people-result-line">
+          <span aria-live="polite">{loading ? "Loading directory" : `${people.length} ${people.length === 1 ? "person" : "people"}`}</span>
+          {Object.values(filters).some(Boolean) ? <Button type="button" variant="ghost" className="people-text-button" onClick={clearFilters}>Clear filters</Button> : null}
           <div className="people-view-toggle" role="group" aria-label="Directory layout">
             <Button variant="ghost" size="sm" aria-pressed={view === "grid"} onClick={() => setView("grid")}><Icon name="grid" size={15} /><span className="sr-only">Grid view</span></Button>
             <Button variant="ghost" size="sm" aria-pressed={view === "list"} onClick={() => setView("list")}><Icon name="list" size={15} /><span className="sr-only">List view</span></Button>
           </div>
-        </div>
-        <div className="people-result-line" aria-live="polite">
-          <span>{loading ? "Loading directory" : `${people.length} ${people.length === 1 ? "person" : "people"}`}</span>
-          {Object.values(filters).some(Boolean) ? <Button type="button" variant="ghost" className="people-text-button" onClick={clearFilters}>Clear filters</Button> : null}
         </div>
         {loading ? <Loading label="Loading directory…" /> : null}
         {!loading && error ? <ErrorState error={error} retry={retry} /> : null}

@@ -87,7 +87,8 @@
 /* Math editor */
 .os-in-math { width: 340px; }
 .os-in-tex { height: auto; min-height: 52px; padding: 6px 8px; font-family: var(--mono); font-size: var(--fs-sm); line-height: 1.5; resize: vertical; }
-.os-in-preview { display: flex; align-items: center; min-height: 40px; margin-top: 8px; padding: 6px 8px; border-radius: var(--r-sm); background: var(--panel-2); color: var(--ink); font-size: var(--fs-lg); overflow-x: auto; }
+.os-in-preview { display: flex; align-items: center; min-height: 40px; margin-top: 8px; padding: 6px 8px; border-radius: var(--r-sm); background: var(--panel-2); color: var(--ink); font-size: var(--fs-lg); flex-wrap: wrap; min-width: 0; overflow-wrap: anywhere; }
+.os-in-preview .katex, .os-in-preview .katex-html { white-space: normal; }
 
 /* Record picker */
 .os-in-picker { width: 340px; }

@@ -42,7 +42,8 @@ import { pagedAll } from "../paged.ts";
 import { invalidInput, invalidSpec, signedIn } from "../error.ts";
 import * as settings from "../settings.ts";
 import { contentType, type File, unpack } from "./archive.ts";
-import { decodeStored, isPluginId } from "./index.ts";
+import { acceptsGzip, cacheControl, compressible, etagOf, kept, notModified } from "./cache.ts";
+import { decodeStored, defaultRemoteName, isPluginId } from "./index.ts";
 import {
   defaultContributes,
   defaultManifest,
@@ -515,6 +516,25 @@ export function maxBundleBytes(maxMb: unknown): bigint {
 
 const U64_MAX = 2n ** 64n - 1n;
 
+/** The plugin with another id that has a version whose federation container is named `$2`, if any. */
+const REMOTE_OWNER =
+  "SELECT plugin_id FROM omz.platform_plugin_versions WHERE plugin_id <> $1 " +
+  "AND COALESCE(manifest->'remote'->>'name', translate(plugin_id, '.-', '__')) = $2 ORDER BY plugin_id LIMIT 1";
+
+/**
+ * A warning (0.3.0) when a version of another plugin has the same federation container name.
+ * The app and the bundles key their containers by that name, so the two plugins would replace each other in one
+ * window. v0.2.5 stored such a version without a word; it is still stored, so the upload answers as before.
+ */
+async function remoteNameClash(conn: Executor, id: string, name: string): Promise<string | null> {
+  const [owner] = await run(() => conn.unsafe(REMOTE_OWNER, [id, name]));
+  if (owner === undefined) return null;
+  return (
+    `the plugin ${String(owner["plugin_id"])} uses the federation name ${name} too, so only one of them loads in a ` +
+    `window; set another remote.name in ${MANIFEST_FILE}, build the bundle again and upload it`
+  );
+}
+
 async function store(conn: Executor, actor: Actor, id: string, input: Incoming): Promise<PluginIngest> {
   const digest = digestOf(input);
   // `count: i64`, exact (core's pool reads `int8` as a `bigint` beyond 2^53), so `r{count + 1}` is too.
@@ -526,6 +546,7 @@ async function store(conn: Executor, actor: Actor, id: string, input: Incoming):
   if (!isVersion(version)) {
     throw invalidSpec("version", "must match ^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$");
   }
+  const clash = await remoteNameClash(conn, id, input.manifest.remote?.name ?? defaultRemoteName(id));
   const source = input.url !== null ? "url" : "upload";
   try {
     await conn.unsafe(
@@ -553,7 +574,7 @@ async function store(conn: Executor, actor: Actor, id: string, input: Incoming):
       version,
     ]),
   );
-  return { version, digest, warnings: [...input.warnings] };
+  return { version, digest, warnings: clash === null ? [...input.warnings] : [...input.warnings, clash] };
 }
 
 /**
@@ -613,6 +634,18 @@ export async function deleteVersion(c: Context<OmzEnv>, state: AppState): Promis
   return c.body(null, 204);
 }
 
+/**
+ * The stored copy of `path` that `/plugins/<id>/<path>` serves: the current version's,
+ * else (0.3.0) the newest other version's that has it.
+ * A tab still running an older remote entry asks for that version's chunks by the same URLs.
+ * They stay there after an update or a rollback, until that version is deleted.
+ */
+const FILE =
+  "SELECT f.version, v.digest, f.content_type FROM omz.platform_plugin_files f " +
+  "JOIN omz.platform_plugin_versions v ON v.plugin_id = f.plugin_id AND v.version = f.version " +
+  "WHERE f.plugin_id = $1 AND f.path = $3 ORDER BY f.version = $2 DESC, v.created_at DESC, v.version LIMIT 1";
+const BYTES = "SELECT bytes FROM omz.platform_plugin_files WHERE plugin_id = $1 AND version = $2 AND path = $3";
+
 /** `GET /plugins/<id>/<path>`: a file of the plugin's current uploaded version (route `/plugins/:id/:path{.+}`). */
 export async function file(c: Context<OmzEnv>, state: AppState): Promise<Response> {
   const actor = actorOf(c);
@@ -622,17 +655,26 @@ export async function file(c: Context<OmzEnv>, state: AppState): Promise<Respons
   const plugin = await row(pool, id);
   const viewer = await viewerOf(state, actor, [plugin.audience]);
   if (!visible(actor, viewer, plugin)) throw OmzError.notFound("plugin");
-  const found = await run(() =>
-    pool.unsafe(
-      "SELECT content_type, bytes FROM omz.platform_plugin_files WHERE plugin_id = $1 AND version = $2 AND path = $3",
-      [id, plugin.current_version, path],
-    ),
-  );
+  // A plugin with no current version runs nothing, so it has no files to serve.
+  if (plugin.current_version === null) throw OmzError.notFound("file");
+  const found = await run(() => pool.unsafe(FILE, [id, plugin.current_version, path]));
   const first = found[0];
   if (first === undefined) throw OmzError.notFound("file");
-  const bytes = first["bytes"] as Uint8Array;
-  return new Response(new Uint8Array(bytes), {
-    status: 200,
-    headers: { "content-type": first["content_type"] as string, "cache-control": "no-cache" },
+  const version = first["version"] as string;
+  const digest = first["digest"] as string;
+  const type = first["content_type"] as string;
+  // 0.3.0: an ETag and a 304 for If-None-Match, immutable hashed chunks and gzip (plugins/cache.ts).
+  const compress = compressible(type);
+  const gzip = compress && acceptsGzip(c.req.raw.headers);
+  const headers: Record<string, string> = { "cache-control": cacheControl(path), etag: etagOf(digest, path, gzip) };
+  if (compress) headers["vary"] = "accept-encoding";
+  if (notModified(c.req.raw.headers, headers["etag"] as string)) return new Response(null, { status: 304, headers });
+  const held = await kept([id, version, digest, path], compress, async () => {
+    const [stored] = await run(() => pool.unsafe(BYTES, [id, version, path]));
+    if (stored === undefined) throw OmzError.notFound("file");
+    return new Uint8Array(stored["bytes"] as Uint8Array);
   });
+  const sent = gzip ? held.gzip : null;
+  if (sent !== null) headers["content-encoding"] = "gzip";
+  return new Response(sent ?? held.bytes, { status: 200, headers: { "content-type": type, ...headers } });
 }

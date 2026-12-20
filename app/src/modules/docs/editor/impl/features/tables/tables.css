@@ -86,3 +86,15 @@ body:has(.os-fmt-bubblepop) .os-pop.os-tbl-bar { display: none; }
 @media (prefers-reduced-motion: reduce) {
   .os-tbl-grip, .os-tbl-picker-cell { transition: none; }
 }
+
+/* Phones: the table bar wraps onto a second row instead of running off the screen.
+   Its buttons are 44px, and the size picker's cells grow so a finger can pick one. */
+@media (max-width: 640px) {
+  .os-pop.os-tbl-bar { max-width: calc(100vw - 16px); }
+  .os-tbl-tb { flex-wrap: wrap; justify-content: center; }
+  .os-tbl-tb .os-ib { height: 44px; min-width: 44px; }
+  .os-tbl-tb .os-tb-sep { margin: 10px 2px; }
+  .os-tbl-picker-cell { width: 26px; height: 26px; }
+  .os-tbl-picker-opt { min-height: 44px; }
+  .os-tbl-swatch-fill { width: 28px; height: 28px; }
+}

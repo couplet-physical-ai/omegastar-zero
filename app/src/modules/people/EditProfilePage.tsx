@@ -19,17 +19,16 @@ export function EditProfilePage() {
 
   useEffect(() => {
     let cancelled = false;
-    void peopleApi.currentPersonId().then(
-      ({ id }) => Promise.all([peopleApi.get(id), canWrite ? peopleApi.listDepartments() : Promise.resolve([])]).then(
-        ([person, departments]) => {
-          if (!cancelled) setLoaded({ person, departments });
-        },
-      ),
+    // The signed-in person's id comes from the session, so both reads start at once.
+    void Promise.all([peopleApi.get(me.id), canWrite ? peopleApi.listDepartments() : Promise.resolve([])]).then(
+      ([person, departments]) => {
+        if (!cancelled) setLoaded({ person, departments });
+      },
     ).catch((reason: unknown) => {
       if (!cancelled) setError(messageFor(reason, "Your profile could not be loaded."));
     });
     return () => { cancelled = true; };
-  }, [canWrite]);
+  }, [canWrite, me.id]);
 
   // A reload brings the form back filled: what was typed is in the draft.
   if (error) return <ErrorState error={error} retry={() => window.location.reload()} />;

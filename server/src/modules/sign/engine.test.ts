@@ -10,7 +10,7 @@ import { fixedAuthenticator, moduleApp, TempDb, testState } from "../../core/tes
 import type { EngineTls, Inputs, State } from "./engine.ts";
 
 const { images, K3s, ServiceSpec } = await import("../../lib/runtime/index.ts");
-const { hasSmtp, PORT, prismaUrl, service, setSmtp, shape, SMTP_SETTING, START, stateBase, stateDefault, viewUrl } =
+const { DRAIN_SECONDS, hasSmtp, PORT, prismaUrl, service, setSmtp, shape, SMTP_SETTING, START, stateBase, stateDefault, viewUrl } =
   await import("./engine.ts");
 
 type Spec = ReturnType<typeof shape>;
@@ -127,6 +127,14 @@ describe("engine", () => {
     expect(spec.volumes).toEqual([]);
     const bare = shape();
     expect(bare.containers[0]!.secretEnv.length).toBe(0);
+    // A new certificate, SMTP server or image never takes Sign away: surge rollout plus a drain.
+    expect(bare.rollout).toBe("surge");
+    expect(bare.containers[0]!.drainSeconds).toBe(DRAIN_SECONDS);
+    // Neither is in the fingerprint: v0.2.5's engine keeps running through an update, and only its strategy changes.
+    const plain = service(inputs());
+    plain.rollout = undefined;
+    plain.containers[0]!.drainSeconds = undefined;
+    expect(ServiceSpec.fingerprint(spec)).toBe(ServiceSpec.fingerprint(plain));
     expect(bare.name).toBe(spec.name);
   });
 
@@ -195,8 +203,9 @@ describe("engine", () => {
     }
     expect(checkedIn === rendered, `${path} is out of date: OMZ_WRITE_MANIFESTS=1 bun test src/modules/sign/engine.test.ts`).toBe(true);
     expect(rendered).toContain(images.DOCUMENSO);
-    // One engine at a time.
-    expect(rendered).toContain('"Recreate"');
+    // A change to the pod starts the new engine beside the old one, which stops only once the new one is ready.
+    expect(rendered).toContain('"RollingUpdate"');
+    expect(rendered).not.toContain('"Recreate"');
   });
 });
 

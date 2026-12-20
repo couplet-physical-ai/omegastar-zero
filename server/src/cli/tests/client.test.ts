@@ -386,6 +386,8 @@ describe("client", () => {
     const missing = await f.run(["test", "get"], "Key");
     expect(missing.code).toBe(2);
     expect(err(missing).includes("missing required argument `id`"), err(missing)).toBe(true);
+    // A refused generated command points at its own help.
+    expect(err(missing).includes("omzero test get --help"), err(missing)).toBe(true);
     const noServer = await f.run(["api", "GET", "/api/modules"], "File");
     expect(noServer.code).toBe(1);
     expect(err(noServer).includes("no server configured"), err(noServer)).toBe(true);
@@ -400,13 +402,13 @@ describe("client", () => {
     const one = await f.run(["test", "get", "-h"], "Key");
     expect(one.code, err(one)).toBe(0);
     expect(out(one)).toBe(
-      "test get <id>\n  Read one item\n  GET /api/v1/test/items/{id}\n  --verbose <boolean>\n",
+      "Usage: omzero test get [options] <id>\n\nRead one item\nGET /api/v1/test/items/{id}\n\nOptions:\n  --verbose <boolean>\n",
     );
     const create = await f.run(["test", "create", "--help"], "Key");
-    expect(
-      out(create).includes("--data <json or @file> (required)  the request body"),
-      out(create),
-    ).toBe(true);
+    expect(create.code, err(create)).toBe(0);
+    // The body's fields and a call that sends the required ones.
+    expect(out(create).includes("Body fields:\n  name  string, required\n"), out(create)).toBe(true);
+    expect(out(create).includes(`omzero test create --data '{"name": "…"}'`), out(create)).toBe(true);
   }, TIMEOUT);
 
   test("a zip answer reaches stdout byte for byte", async () => {
@@ -719,12 +721,12 @@ describe("client", () => {
   test("setup status gives up after its timeout", async () => {
     const f = await fixture();
     f.setupProfile("stuck");
-    const stuck = await f.run(["setup", "status", "--wait", "--timeout", "1"], "File");
+    // No wall clock to race: with no time at all, the first state is printed and the wait gives up right after it,
+    // however long that request took. Which later polls print is setup_cmd.test's `milestone`.
+    const stuck = await f.run(["setup", "status", "--wait", "--timeout", "0"], "File");
     expect(stuck.code).toBe(1);
-    expect(out(stuck)).toBe(
-      "Setup 1%\n … Download images                1%\nSetup 2%\n … Download images                2%\n",
-    );
-    expect(err(stuck).includes("did not settle within 1 seconds"), err(stuck)).toBe(true);
+    expect(out(stuck)).toBe("Setup 1%\n … Download images                1%\n");
+    expect(err(stuck).includes("did not settle within 0 seconds"), err(stuck)).toBe(true);
   }, TIMEOUT);
 
   test("the cached spec is used until stale or refreshed", async () => {
@@ -748,6 +750,44 @@ describe("client", () => {
     utimesSync(f.cache(), statSync(f.cache()).atime, old);
     const stale = await f.run(["test", "cached", "1"], "Key");
     expect(stale.code).toBe(2);
+  }, TIMEOUT);
+
+  test("help reads the cached spec, an old one too when the server refuses or is down", async () => {
+    const f = await fixture();
+    // Nothing cached and a refused key: the error as before, on stderr with exit 1, and where help comes from.
+    const refused = await f.run(["test", "--help"], "BadKey");
+    expect(refused.code).toBe(1);
+    expect(out(refused)).toBe("");
+    expect(err(refused).startsWith("error: 401 unauthorized:"), err(refused)).toBe(true);
+    expect(err(refused).includes("omzero login"), err(refused)).toBe(true);
+
+    // A fresh cache answers module help without asking the server again.
+    expect((await f.run(["test", "get", "1"], "Key")).code).toBe(0);
+    f.doctorCache();
+    const group = await f.run(["test", "--help"], "Key");
+    expect(group.code, err(group)).toBe(0);
+    expect(out(group).includes("\n  test cached "), out(group)).toBe(true);
+    expect(out(group).includes("\n  test get "), out(group)).toBe(false);
+    expect(err(group)).toBe("");
+
+    // A stale cache still answers help when the server refuses the key, with a one-line note.
+    utimesSync(f.cache(), statSync(f.cache()).atime, new Date(Date.now() - 7_200_000));
+    const stale = await f.run(["test", "--help"], "BadKey");
+    expect(stale.code, err(stale)).toBe(0);
+    expect(out(stale).includes("\n  test cached "), out(stale)).toBe(true);
+    expect(err(stale).startsWith("note: 401 unauthorized:"), err(stale)).toBe(true);
+    expect(err(stale).trimEnd().split("\n")).toHaveLength(1);
+
+    // And when the server is down, for a command's help too.
+    await servers.pop()?.stop(true);
+    const down = await f.run(["test", "cached", "--help"], "Key");
+    expect(down.code, err(down)).toBe(0);
+    expect(out(down).startsWith("Usage: omzero test cached [options] <id>\n"), out(down)).toBe(true);
+    expect(err(down).startsWith("note: "), err(down)).toBe(true);
+    // Anything but help still needs the server.
+    const call = await f.run(["test", "cached", "1"], "Key");
+    expect(call.code).toBe(1);
+    expect(out(call)).toBe("");
   }, TIMEOUT);
 
   test("mcp uses the setup token before setup completes", async () => {

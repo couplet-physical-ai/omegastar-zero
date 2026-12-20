@@ -1,8 +1,8 @@
-import { type KeyboardEvent, useEffect, useRef, useState } from "react";
+import { type KeyboardEvent, type ReactNode, useEffect, useRef, useState } from "react";
 
 import { Link, useRouter } from "../../shell/router";
 import { useSession } from "../../shell/session";
-import { Button, EmptyState, FormDialog, holds, IconButton, useForm } from "../../ui";
+import { Button, EmptyState, FormDialog, holds, IconButton, PageHeader, useForm } from "../../ui";
 import { tasksApi } from "./api";
 import { NewProjectForm } from "./creators";
 import { useTasks } from "./data";
@@ -60,7 +60,7 @@ export function DeleteProjectDialog({ project, onClose, onDeleted }: { project: 
 }
 
 /** Every project in the workspace. Arrow keys move between them. */
-export function Projects() {
+export function Projects({ nav }: { nav?: ReactNode } = {}) {
   const { projects } = useTasks();
   const [creating, setCreating] = useState(() => new URLSearchParams(window.location.search).get("new") === "1");
   const [deleting, setDeleting] = useState<Project | null>(null);
@@ -85,12 +85,15 @@ export function Projects() {
   };
   return (
     <div className="tasks-screen">
-      <div className="tasks-screen__head">
-        <h1 className="tasks-title">Projects</h1>
-        <Button variant="primary" icon="plus" onClick={startCreating}>
-          New project
-        </Button>
-      </div>
+      <PageHeader
+        title="Projects"
+        actions={
+          <Button variant="primary" icon="plus" onClick={startCreating}>
+            New project
+          </Button>
+        }
+      />
+      {nav}
       {all.length === 0 ? (
         <EmptyState
           icon="grid"

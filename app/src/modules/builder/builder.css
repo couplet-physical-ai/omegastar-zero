@@ -130,12 +130,22 @@
 }
 
 .bd-fields {
+  position: relative;
+  container: bd-fields / inline-size;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
   gap: var(--s-2);
-  overflow-x: auto;
   max-width: 100%;
+}
+.bd-flag__box {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  cursor: pointer;
+}
+.bd-flag__word {
+  display: none;
 }
 .bd-fields__table td {
   padding: var(--s-1) var(--s-2);
@@ -162,6 +172,86 @@
   text-align: center;
   white-space: nowrap;
 }
+
+/* Where the editor is narrower than the table (a phone, a tablet, a narrow window), each field is a card. The card
+   holds its name with the remove button and the type, options and default as label and value rows. The four flags
+   sit on shared lines with their words beside the boxes. */
+@container bd-fields (max-width: 779px) {
+  .bd-fields > * {
+    align-self: stretch;
+  }
+  .bd-fields__table,
+  .bd-fields__table tbody {
+    display: block;
+    width: 100%;
+  }
+  .bd-fields__table thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .bd-fields__table tr {
+    position: relative;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    column-gap: var(--s-4);
+    padding: 10px 2px;
+    border-bottom: var(--hair) solid var(--hairline-soft);
+  }
+  .bd-fields__table tbody tr:last-child {
+    border-bottom: 0;
+  }
+  .bd-fields__table tbody tr:hover {
+    background: none;
+  }
+  .bd-fields__table td,
+  .bd-fields__table td:first-child,
+  .bd-fields__table td:nth-child(3) {
+    flex: 1 1 100%;
+    display: grid;
+    grid-template-columns: minmax(88px, min(32%, 140px)) minmax(0, 1fr);
+    gap: var(--s-2);
+    align-items: center;
+    min-width: 0;
+    padding: 2px 0;
+    border-bottom: none;
+  }
+  .bd-fields__table td[data-label]::before {
+    content: attr(data-label);
+    color: var(--muted);
+    font-size: var(--fs-sm);
+  }
+  .bd-fields__table td.ui-cell--lead {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--s-2);
+    padding: 0 calc(var(--control-h-sm) + var(--s-2)) var(--s-1) 0;
+  }
+  .bd-fields__table td.bd-flag {
+    flex: 0 0 auto;
+    display: block;
+    width: auto;
+  }
+  .bd-flag__box {
+    min-height: var(--control-h-sm);
+  }
+  .bd-flag__word {
+    display: inline;
+    color: var(--muted);
+    font-size: var(--fs-sm);
+  }
+  .bd-fields__table td.bd-fields__remove {
+    position: absolute;
+    top: 10px;
+    right: 0;
+    display: block;
+    width: auto;
+    padding: 0;
+  }
+}
 .bd-rules {
   display: flex;
   flex-wrap: wrap;
@@ -180,7 +270,7 @@
   margin: 0;
   padding: var(--s-3);
   max-height: 70vh;
-  overflow: auto;
+  overflow-y: auto;
   border: var(--hair) solid var(--hairline);
   border-radius: var(--r-md);
   background: var(--surface-2);
@@ -188,7 +278,8 @@
   font-family: var(--mono);
   font-size: var(--fs-sm);
   line-height: 1.5;
-  white-space: pre;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 .bd-issues {
   display: flex;
@@ -465,37 +556,6 @@
   white-space: nowrap;
 }
 
-/* phone: each field is a card; the four flags share one line */
-@media (max-width: 640px) {
-  .bd-fields {
-    align-items: stretch;
-  }
-  .bd-fields__table td:first-child,
-  .bd-fields__table td:nth-child(3) {
-    min-width: 0;
-  }
-  .bd-fields__table.ui-table--cards tr {
-    position: relative;
-  }
-  .bd-fields__table.ui-table--cards td.ui-cell--lead {
-    padding-right: 40px;
-  }
-  .bd-fields__table.ui-table--cards td.bd-flag {
-    flex: 0 0 auto;
-    display: inline-flex;
-    gap: var(--s-1);
-    align-items: center;
-    width: auto;
-    margin-right: var(--s-4);
-    padding-top: var(--s-1);
-  }
-  .bd-fields__table.ui-table--cards td.bd-fields__remove {
-    position: absolute;
-    top: var(--s-2);
-    right: 0;
-  }
-}
-
 @media (max-width: 1280px) {
   .bd-editor,
   .bd-layout__grid {
@@ -527,4 +587,57 @@
   display: inline-flex;
   gap: var(--s-2);
   justify-content: flex-end;
+}
+
+/* phones and touch screens: the layout tree's rows, the page list and the chips' remove marks are 44 px targets */
+@media (max-width: 640px), (pointer: coarse) {
+  .bd-node,
+  .bd-page-item {
+    min-height: 44px;
+  }
+  /* a nav entry's whole row opens its page */
+  .bd-node__link {
+    flex: 1;
+    align-self: stretch;
+    min-width: 0;
+  }
+  .bd-node--nav > .bd-spacer {
+    display: none;
+  }
+  /* the remove mark stays small; an invisible area around it takes the tap */
+  .bd-chip button {
+    position: relative;
+  }
+  .bd-chip button::after {
+    content: "";
+    position: absolute;
+    inset: -12px -8px;
+  }
+}
+
+/* a finger cannot drag the rows; Move up and Move down in each row's menu reorder them */
+@media (pointer: coarse) {
+  .bd-grip {
+    display: none;
+  }
+}
+
+/* a phone puts a page's actions on their own line under its title */
+@media (max-width: 640px) {
+  .bd-page-editor > .bd-section__head {
+    flex-wrap: wrap;
+  }
+  .bd-page-editor > .bd-section__head > h2 {
+    flex: 1 1 100%;
+  }
+  .bd-page-editor > .bd-section__head > .bd-spacer {
+    display: none;
+  }
+}
+@media (max-width: 640px) {
+  .bd-page-editor .bd-row--end > .ui-select {
+    flex: 1;
+    width: auto;
+    min-width: 0;
+  }
 }

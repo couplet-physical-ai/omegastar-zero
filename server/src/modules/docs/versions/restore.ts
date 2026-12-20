@@ -5,17 +5,17 @@
 
 import type { Context } from "hono";
 
-import { type AppState, json, logger, OmzError, type OmzEnv } from "../../../core/index.ts";
+import { type AppState, type Executor, json, logger, OmzError, type OmzEnv } from "../../../core/index.ts";
 
 import { WireDoc } from "../blocking.ts";
 import { Caller } from "../caller.ts";
 import * as content from "../content.ts";
 import { REPLACED } from "../content.ts";
 import { convert } from "../convert.ts";
+import { valueInPieces } from "../db/value.ts";
 import { publishPage } from "../events.ts";
 import { admit } from "../landed.ts";
 import { room as liveRoom } from "../live.ts";
-import { ownedBytes } from "../offload.ts";
 import { settle } from "../revs.ts";
 import { pathPageVersion } from "../versions.ts";
 import { type Snap, locked, takeIn } from "./snapshot.ts";
@@ -73,9 +73,8 @@ export async function restore(
   // `stored_doc` and `changes` in the blocking pool (here when small). The version's JSON text goes as the database
   // sent it and the current document as wire text. The target comes back as wire text for the write.
   const current = at.wire();
-  const out = await convert("restoreTarget", target.byteLength + current.length, { target, current }, {
-    transfer: [target.buffer as ArrayBuffer],
-  });
+  // The version's text is a shared buffer (`db/value.ts`): it crosses to the pool without a copy.
+  const out = await convert("restoreTarget", target.byteLength + current.length, { target, current });
   const doc = WireDoc.fromWire(out.doc);
   const changed = out.changed;
   signal?.throwIfAborted();
@@ -99,19 +98,23 @@ export async function restore(
   return { content_rev: wrote.content_rev, version, stored: wrote.stored };
 }
 
-// The version's stored `content_json` as its JSON text (UTF-8, in a buffer of its own), read by the pool task:
-// the driver would parse it on the event loop.
+// The version's stored `content_json` as its JSON text (UTF-8), for the pool task.
+// It is read in pieces (`db/value.ts`): one large row would be joined on the event loop.
 async function versionContent(state: AppState, page: string, n: number): Promise<Uint8Array> {
-  const rows = (await state
+  const text = await state
     .db()
-    .sql.unsafe("SELECT content_json FROM omz.docs_page_versions WHERE page_id = $1 AND number = $2", [page, n])
-    .raw()) as unknown as (Uint8Array | null)[][];
-  const row = rows[0];
-  if (row === undefined) {
+    .sql.begin((tx) =>
+      valueInPieces(
+        tx as unknown as Executor,
+        "SELECT 1 AS n, convert_to(content_json::text, 'UTF8') AS bytes FROM omz.docs_page_versions " +
+          "WHERE page_id = $1 AND number = $2",
+        [page, n],
+      ),
+    );
+  if (text === undefined) {
     throw OmzError.notFound("version");
   }
-  const text = row[0] ?? null;
-  return text === null ? new TextEncoder().encode("null") : ((await ownedBytes([text]))[0] as Uint8Array);
+  return text;
 }
 
 async function snapshot(state: AppState, caller: Caller, page: string, n: number): Promise<[number, string]> {

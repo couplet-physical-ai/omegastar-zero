@@ -80,6 +80,13 @@ export class App {
     return [response.status, new Uint8Array(await response.arrayBuffer())];
   }
 
+  /// A bodiless request with these headers; the answer as it is.
+  async fetch(who: Actor, method: string, uri: string, headers: Record<string, string>): Promise<Response> {
+    const request = new Request(`http://localhost${uri}`, { method, headers });
+    ACTORS.set(request, who);
+    return this.router.request(request);
+  }
+
   /// A request with a raw body; the answer's status, headers and bytes.
   async raw(
     who: Actor,

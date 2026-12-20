@@ -1,8 +1,27 @@
-import { useState, type FormEvent } from "react";
+// The __NAME__ page: the module's items in a table. People who hold __ID__:write can add, edit and delete them.
+// Add and Edit use the shared form. It keeps a draft, checks the rules of `rules.ts` on the page,
+// and shows the server's `error.fields` on the field.
+import { useState } from "react";
 
 import { api, ApiError } from "../../api/client";
 import { useLoad } from "../../shell/useLoad";
-import { Button, Checkbox, EmptyState, IconButton, Input, PageHeader, Spinner, Table, Toolbar, useToast, type Column } from "../../ui";
+import {
+  Button,
+  Checkbox,
+  type Column,
+  EmptyState,
+  FormDialog,
+  formKey,
+  IconButton,
+  PageHeader,
+  Spinner,
+  Table,
+  TextField,
+  useCan,
+  useForm,
+  useToast,
+} from "../../ui";
+import { type ItemValues, itemRules } from "./rules";
 
 interface Item {
   id: string;
@@ -18,31 +37,67 @@ interface ItemPage {
 
 const errorText = (e: unknown) => (e instanceof ApiError ? [e.message, e.hint].filter(Boolean).join(". ") : String(e));
 
+/** A short local date such as "Dec 9, 2026". Text that is no date shows as it came. */
+function formatDay(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+}
+
+/** Adds an item, or renames `item`. Closing the dialog keeps the draft; Cancel discards it. */
+function ItemDialog({ item, onDone, onClose }: { item: Item | null; onDone: (message: string) => void; onClose: () => void }) {
+  const form = useForm({
+    formKey: formKey("__ID__", item ? "edit" : "new", item?.id),
+    initial: { title: item?.title ?? "" } as ItemValues,
+    rules: itemRules,
+    onSubmit: ({ title }: ItemValues) =>
+      item
+        ? api.patch<Item>(`/api/v1/__ID__/${item.id}`, { title: title.trim() })
+        : api.post<Item>("/api/v1/__ID__", { title: title.trim() }),
+    onSuccess: (saved) => {
+      onDone(item ? `Saved ${saved.title}` : `Added ${saved.title}`);
+      onClose();
+    },
+  });
+  return (
+    <FormDialog form={form} title={item ? "Edit item" : "Add item"} submit={item ? "Save" : "Add item"} onClose={onClose}>
+      <TextField name="title" label="Title" autoComplete="off" />
+    </FormDialog>
+  );
+}
+
+/** Asks before it deletes `item`. A failure shows in the dialog. */
+function DeleteDialog({ item, onDone, onClose }: { item: Item; onDone: (message: string) => void; onClose: () => void }) {
+  const form = useForm({
+    formKey: null,
+    initial: {},
+    onSubmit: () => api.del(`/api/v1/__ID__/${item.id}`),
+    onSuccess: () => {
+      onDone(`Deleted ${item.title}`);
+      onClose();
+    },
+  });
+  return <FormDialog danger form={form} title={`Delete ${item.title}?`} description="It is gone for good." submit="Delete item" onClose={onClose} />;
+}
+
 export default function __PASCAL__Page() {
   const toast = useToast();
+  const canWrite = useCan()("__ID__:write");
   const items = useLoad(() => api.get<ItemPage>("/api/v1/__ID__", { limit: 100 }), "__ID__");
-  const [title, setTitle] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState<Item | "new" | null>(null);
+  const [deleting, setDeleting] = useState<Item | null>(null);
 
-  async function run(action: () => Promise<unknown>) {
-    setBusy(true);
+  const done = (message: string) => {
+    items.reload();
+    toast({ message, tone: "ok" });
+  };
+
+  async function markDone(item: Item, value: boolean) {
     try {
-      await action();
+      await api.patch(`/api/v1/__ID__/${item.id}`, { done: value });
       items.reload();
     } catch (e) {
-      toast({ message: "That did not work", hint: errorText(e), tone: "error" });
-    } finally {
-      setBusy(false);
+      toast({ message: `Could not change ${item.title}`, hint: errorText(e), tone: "error" });
     }
-  }
-
-  function add(event: FormEvent) {
-    event.preventDefault();
-    if (!title.trim()) return;
-    void run(async () => {
-      await api.post("/api/v1/__ID__", { title: title.trim() });
-      setTitle("");
-    });
   }
 
   const columns: Column<Item>[] = [
@@ -55,48 +110,58 @@ export default function __PASCAL__Page() {
           label=""
           aria-label={`Mark ${item.title} done`}
           checked={item.done}
-          disabled={busy}
-          onChange={(done) => void run(() => api.patch(`/api/v1/__ID__/${item.id}`, { done }))}
+          disabled={!canWrite}
+          onChange={(value) => void markDone(item, value)}
         />
       ),
     },
     { key: "title", header: "Title", render: (item) => item.title },
-    { key: "created", header: "Created", width: 140, render: (item) => new Date(item.created_at).toLocaleDateString() },
-    {
-      key: "delete",
-      header: "",
-      width: 48,
-      align: "right",
-      render: (item) => (
-        <IconButton icon="trash" label={`Delete ${item.title}`} onClick={() => void run(() => api.del(`/api/v1/__ID__/${item.id}`))} />
-      ),
-    },
+    { key: "created", header: "Created", width: 140, render: (item) => formatDay(item.created_at) },
   ];
+  if (canWrite) {
+    columns.push({
+      key: "actions",
+      header: "",
+      width: 104,
+      align: "right",
+      // One line: the two buttons never wrap, so a row keeps the table's height.
+      render: (item) => (
+        <span style={{ display: "inline-flex", gap: "var(--s-1)" }}>
+          <IconButton icon="pencil" label={`Edit ${item.title}`} onClick={() => setEditing(item)} />
+          <IconButton icon="trash" label={`Delete ${item.title}`} onClick={() => setDeleting(item)} />
+        </span>
+      ),
+    });
+  }
 
   return (
     <section>
-      <PageHeader title="__NAME__" description="Items stored by the __ID__ module." />
-      <form onSubmit={add}>
-        <Toolbar>
-          <Input aria-label="New item" placeholder="New item" value={title} maxLength={200} onChange={(e) => setTitle(e.target.value)} />
-          <Button type="submit" variant="primary" busy={busy} disabled={!title.trim()}>
-            Add
-          </Button>
-        </Toolbar>
-      </form>
+      <PageHeader
+        title="__NAME__"
+        description="Items stored by the __NAME__ module."
+        actions={
+          canWrite ? (
+            <Button variant="primary" icon="plus" onClick={() => setEditing("new")}>
+              Add item
+            </Button>
+          ) : null
+        }
+      />
       {items.loading && !items.data ? (
         <Spinner />
       ) : items.error ? (
-        <EmptyState title="Could not load the items" body={errorText(items.error)} />
+        <EmptyState title="Could not load the items" body={errorText(items.error)} action={<Button onClick={items.reload}>Try again</Button>} />
       ) : (
         <Table
           label="__NAME__ items"
           columns={columns}
           rows={items.data?.items ?? []}
           rowKey={(item) => item.id}
-          empty={<EmptyState title="No items yet" body="Add the first one above." />}
+          empty={<EmptyState title="No items yet" body={canWrite ? "Add the first one with Add item." : undefined} />}
         />
       )}
+      {editing ? <ItemDialog item={editing === "new" ? null : editing} onDone={done} onClose={() => setEditing(null)} /> : null}
+      {deleting ? <DeleteDialog item={deleting} onDone={done} onClose={() => setDeleting(null)} /> : null}
     </section>
   );
 }

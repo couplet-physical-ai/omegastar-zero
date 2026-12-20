@@ -17,7 +17,7 @@ import {
   serde,
   string,
 } from "../../core/index.ts";
-import { Dsn, prepare } from "./database.ts";
+import { Dsn, prepare, refuseLoopback } from "./database.ts";
 import { intoError, SetupError } from "./error.ts";
 import { type Outcome, type Setup, Start, stepName } from "./machine.ts";
 import * as peers from "./peers.ts";
@@ -33,57 +33,67 @@ export function router(setup: Setup): Hono<OmzEnv> {
   const app = new Hono<OmzEnv>();
   app.get("/api/setup/state", (c) => c.json(readState(setup, actorOf(c))));
   app.get("/api/setup/events", (c) => events(setup, actorOf(c)));
-  app.post("/api/setup/database", (c) =>
-    handle(c, DatabaseInput, (actor, input, signal) => database(setup, actor, input, signal)),
-  );
-  app.post("/api/setup/domain", (c) =>
-    handle(c, DomainInput, (actor, input, signal) => chooseDomain(setup, actor, input, signal)),
-  );
-  app.post("/api/setup/sso", (c) => handle(c, SsoInput, (actor, input, signal) => sso(setup, actor, input, signal)));
-  app.post("/api/setup/admin", (c) =>
-    handle(c, AdminInput, (actor, input, signal) => admin(setup, actor, input, signal)),
-  );
+  app.post("/api/setup/database", (c) => handle(c, DatabaseInput, (actor, input) => database(setup, actor, input)));
+  app.post("/api/setup/domain", (c) => handle(c, DomainInput, (actor, input) => chooseDomain(setup, actor, input)));
+  app.post("/api/setup/sso", (c) => handle(c, SsoInput, (actor, input) => sso(setup, actor, input)));
+  app.post("/api/setup/admin", (c) => handle(c, AdminInput, (actor, input) => admin(setup, actor, input)));
   app.post("/api/setup/retry", (c) => handle(c, RetryInput, (actor, input) => retry(setup, actor, input)));
   return app;
 }
 
-/// The request's client went away and the handler stopped, as hyper drops the handler future of a closed
-/// connection. Nobody reads the answer.
-class Dropped extends Error {
+/// The request's client went away before its step ended.
+class Gone extends Error {
   constructor() {
     super("the client went away");
-    this.name = "Dropped";
+    this.name = "Gone";
   }
 }
 
-/// Stops the handler when its request was aborted: Rust's handler future is dropped at the await point it waits
-/// on, so nothing after that await runs. Call it right after every await of an input step.
-function stopIfDropped(signal: AbortSignal): void {
-  if (signal.aborted) {
-    throw new Dropped();
+/// The answer to a client that went away, which nobody reads (nginx's 499, "client closed request").
+function gone(): Response {
+  return new Response(null, { status: 499 });
+}
+
+/// Waits for `work` while the client of `signal` waits for the answer.
+/// When the client goes away first, this throws `Gone` and `work` goes on to its end.
+async function whileConnected<T>(work: Promise<T>, signal: AbortSignal): Promise<T> {
+  let stop: (() => void) | undefined;
+  const left = new Promise<never>((_, reject) => {
+    stop = () => reject(new Gone());
+    signal.addEventListener("abort", stop, { once: true });
+  });
+  try {
+    return await Promise.race([work, left]);
+  } finally {
+    if (stop !== undefined) signal.removeEventListener("abort", stop);
   }
 }
 
-/// Axum extracts State, Actor, then `Json`. This helper runs `run` with the request's abort signal.
-/// It answers 200 with JSON. `SetupError` maps through `From<SetupError> for Error`.
+/// Axum extracts State, Actor, then `Json`. This helper runs `run` and answers 200 with its JSON.
+/// `SetupError` maps through `From<SetupError> for Error`.
 /// The `Actor` extractor is `Infallible`; an unknown caller is `Anonymous`.
 /// Body rejections (415, 400, 422) precede handler checks (setup complete 409, anonymous 401, 403, …).
+///
+/// `run` holds the whole step, and the request's signal never reaches it.
+/// So a client that goes away, such as a closed tab or Ctrl-C, never leaves a step running.
+/// The step runs to its end and settles; only the answer is not written.
 async function handle<S extends z.ZodType, T>(
   c: Context<OmzEnv>,
   schema: S,
-  run: (actor: Actor, input: z.output<S>, signal: AbortSignal) => Promise<T>,
+  run: (actor: Actor, input: z.output<S>) => Promise<T>,
 ): Promise<Response> {
   const signal = c.req.raw.signal;
   const actor = actorOf(c);
   const input = await jsonBody(c, schema);
+  if (signal.aborted) {
+    return gone();
+  }
   let answer: T;
   try {
-    stopIfDropped(signal);
-    answer = await run(actor, input, signal);
+    answer = await whileConnected(run(actor, input), signal);
   } catch (error) {
-    if (error instanceof Dropped) {
-      // The connection is gone, so this answer goes nowhere (nginx's 499, "client closed request").
-      return new Response(null, { status: 499 });
+    if (error instanceof Gone) {
+      return gone();
     }
     throw intoError(error);
   }
@@ -223,15 +233,7 @@ export const DatabaseInput = serde(
 );
 
 /// Connect the database.
-///
-/// When the request is aborted, the step stops where it waits and is not settled: it stays running, as Rust leaves
-/// it when hyper drops the handler future.
-async function database(
-  setup: Setup,
-  actor: Actor,
-  input: z.output<typeof DatabaseInput>,
-  signal: AbortSignal,
-): Promise<SetupState> {
+async function database(setup: Setup, actor: Actor, input: z.output<typeof DatabaseInput>): Promise<SetupState> {
   authorize(setup, actor);
   expectNeed(setup, "database");
   let dsn: Dsn;
@@ -240,37 +242,29 @@ async function database(
   } catch (error) {
     throw SetupError.from(error).onField("url");
   }
+  refuseLoopback(dsn, setup.app().config().runtime.podNetworkOrDefault());
   startInput(setup, "database");
   let outcome: Outcome;
   try {
-    outcome = await connect(setup, dsn, signal);
+    outcome = await connect(setup, dsn);
   } catch (error) {
-    if (error instanceof Dropped) throw error;
     outcome = SetupError.from(error);
   }
-  stopIfDropped(signal);
   await setup.settle("database", outcome);
-  stopIfDropped(signal);
   if (outcome instanceof SetupError) {
     throw outcome.onField("url");
   }
   return setup.stateWithCode();
 }
 
-async function connect(setup: Setup, dsn: Dsn, signal: AbortSignal): Promise<string> {
-  let detail: string;
-  try {
-    detail = await prepare(dsn, signal);
-  } finally {
-    stopIfDropped(signal);
-  }
+async function connect(setup: Setup, dsn: Dsn): Promise<string> {
+  const detail = await prepare(dsn);
   if (setup.app().dbIfAttached() === undefined) {
-    const db = await untilDropped(Db.connect(dsn.url), signal, (late) => void late.close(0).catch(() => {}));
+    const db = await Db.connect(dsn.url);
     try {
       await setup.app().attachDb(db);
-      stopIfDropped(signal);
     } catch (error) {
-      // Rust drops the pool it could not attach (or whose future was dropped), which closes its connections.
+      // Rust drops the pool it could not attach, which closes its connections.
       if (setup.app().dbIfAttached() !== db) void db.close(0).catch(() => {});
       throw error;
     }
@@ -278,27 +272,6 @@ async function connect(setup: Setup, dsn: Dsn, signal: AbortSignal): Promise<str
   saveDatabaseUrl(setup.configPath(), dsn.url);
   setup.setDsn(dsn);
   return detail;
-}
-
-/// Waits for `work` unless the request is aborted first.
-/// An abort stops the handler at this await. A later result goes to `late`, where Rust would have dropped it.
-async function untilDropped<T>(work: Promise<T>, signal: AbortSignal, late: (value: T) => void): Promise<T> {
-  stopIfDropped(signal);
-  let stop: (() => void) | undefined;
-  const aborted = new Promise<"dropped">((resolve) => {
-    stop = () => resolve("dropped");
-    signal.addEventListener("abort", stop, { once: true });
-  });
-  try {
-    const first = await Promise.race([work, aborted]);
-    if (first === "dropped") {
-      work.then(late, () => {});
-      throw new Dropped();
-    }
-    return first;
-  } finally {
-    if (stop !== undefined) signal.removeEventListener("abort", stop);
-  }
 }
 
 /// `#[derive(Deserialize)] #[serde(deny_unknown_fields)] struct DomainInput`. Both fields are `Option`.
@@ -344,12 +317,7 @@ export function validDomain(text: string): string {
 }
 
 /// Choose a domain, or keep the address (the `domain` handler).
-async function chooseDomain(
-  setup: Setup,
-  actor: Actor,
-  input: z.output<typeof DomainInput>,
-  signal: AbortSignal,
-): Promise<SetupState> {
+async function chooseDomain(setup: Setup, actor: Actor, input: z.output<typeof DomainInput>): Promise<SetupState> {
   authorize(setup, actor);
   expectNeed(setup, "domain");
   const text = input.domain ?? undefined;
@@ -361,7 +329,6 @@ async function chooseDomain(
     setup.wantMeetings(input.meetings ?? undefined);
     await setup.chooseDomain(chosen);
   }
-  stopIfDropped(signal);
   return setup.stateWithCode();
 }
 
@@ -387,15 +354,7 @@ export const SsoInput = serde(
 );
 
 /// Turn on Google sign-in, or skip.
-///
-/// When the request is aborted while Google sign-in is being set up, the step is not settled and stays running,
-/// as Rust leaves it when hyper drops the handler future.
-async function sso(
-  setup: Setup,
-  actor: Actor,
-  input: z.output<typeof SsoInput>,
-  signal: AbortSignal,
-): Promise<SetupState> {
+async function sso(setup: Setup, actor: Actor, input: z.output<typeof SsoInput>): Promise<SetupState> {
   authorize(setup, actor);
   expectNeed(setup, "sso");
   const google = input.google ?? undefined;
@@ -413,10 +372,8 @@ async function sso(
     } catch (error) {
       outcome = SetupError.from(error);
     }
-    stopIfDropped(signal);
   }
   await setup.settle("sso", outcome);
-  stopIfDropped(signal);
   if (outcome instanceof SetupError) {
     throw outcome;
   }
@@ -464,28 +421,19 @@ function checkAdmin(input: AdminInput): void {
   }
 }
 
-async function createAdmin(setup: Setup, input: AdminInput, signal: AbortSignal): Promise<AdminCreated> {
+async function createAdmin(setup: Setup, input: AdminInput): Promise<AdminCreated> {
   let keys: peers.AdminKeys;
   try {
     keys = await peers.createAdmin(setup.app(), input.name.trim(), input.email.trim().toLowerCase(), input.password);
   } catch (error) {
-    stopIfDropped(signal);
     throw SetupError.from(error);
   }
-  stopIfDropped(signal);
-  try {
-    await setup.complete();
-  } finally {
-    stopIfDropped(signal);
-  }
+  await setup.complete();
   return { api_key: keys.apiKey, session: keys.session };
 }
 
 /// Create the first admin and finish setup.
-///
-/// When the request is aborted while the admin is being created, the step is not settled and stays running, as
-/// Rust leaves it when hyper drops the handler future.
-async function admin(setup: Setup, actor: Actor, input: AdminInput, signal: AbortSignal): Promise<AdminCreated> {
+async function admin(setup: Setup, actor: Actor, input: AdminInput): Promise<AdminCreated> {
   authorize(setup, actor);
   expectNeed(setup, "admin");
   checkAdmin(input);
@@ -493,14 +441,12 @@ async function admin(setup: Setup, actor: Actor, input: AdminInput, signal: Abor
   let created: AdminCreated | undefined;
   let failure: SetupError | undefined;
   try {
-    created = await createAdmin(setup, input, signal);
+    created = await createAdmin(setup, input);
   } catch (error) {
-    if (error instanceof Dropped) throw error;
     failure = SetupError.from(error);
   }
   const detail = `admin ${input.email.trim()}`;
   await setup.settle("admin", failure ?? detail);
-  stopIfDropped(signal);
   if (failure !== undefined || created === undefined) {
     throw failure;
   }

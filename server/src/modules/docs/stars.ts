@@ -9,7 +9,6 @@ import {
   ListQuery,
   listQuery,
   type OmzEnv,
-  OmzError,
   one,
   Page,
   json,
@@ -160,9 +159,13 @@ export async function starred(state: AppState, c: Caller, q: ListQuery): Promise
 
 async function hydrate(state: AppState, c: Caller, rows: StarRow[]): Promise<StarredItem[]> {
   const ids = rows.filter((r) => r.kind === "page").map((r) => r.id);
-  const pages = new Map<string, PageSummary>(
-    (await pageReads.summaries(state, c, ids, false)).map((p: PageSummary) => [p.id, p]),
-  );
+  const spaceIds = rows.filter((r) => r.kind !== "page").map((r) => r.id);
+  // The starred pages and the starred spaces in one query each, at once.
+  const [summaries, spaceById] = await Promise.all([
+    pageReads.summaries(state, c, ids, false),
+    spaces.fetchMany(state, c, spaceIds),
+  ]);
+  const pages = new Map<string, PageSummary>(summaries.map((p: PageSummary) => [p.id, p]));
   const out: StarredItem[] = [];
   for (const r of rows) {
     let page: PageSummary | null = null;
@@ -171,24 +174,13 @@ async function hydrate(state: AppState, c: Caller, rows: StarRow[]): Promise<Sta
       page = pages.get(r.id) ?? null;
       pages.delete(r.id);
     } else {
-      space = await spaceOf(state, c, r.id);
+      space = spaceById.get(r.id) ?? null;
     }
     if (page !== null || space !== null) {
       out.push({ kind: r.kind, page, space, starred_at: r.at });
     }
   }
   return out;
-}
-
-async function spaceOf(state: AppState, c: Caller, id: string): Promise<Space | null> {
-  try {
-    return await spaces.fetch(state, c, id);
-  } catch (e) {
-    if (e instanceof OmzError && e.kind === "not_found") {
-      return null;
-    }
-    throw e;
-  }
 }
 
 /** How many of the caller's stars point at pages and spaces it can view now. */

@@ -7,6 +7,7 @@ Coding agents and people follow the same rules here. Read this file before you c
 Run the checks before you say a change is done, and paste their last lines in your summary.
 
 ```sh
+(cd server && bun install --frozen-lockfile) && (cd app && bun install --frozen-lockfile) && (cd tests/parity && bun install --frozen-lockfile)
 cd server && bun run typecheck && bun run lint && bun run test && bun run build
 cd app && bun run typecheck && bun run lint && bun run test && bun run build
 scripts/check.sh origin/main
@@ -15,12 +16,21 @@ scripts/scrub-check.sh
 
 The server is TypeScript on Bun 1.4.3 in `server/`. There, `bun run test` runs one `bun test` process per module, and `bun run test docs` runs one group. `bun run build` compiles the `omzero` binary into `dist/bin-<target>/omzero`. [server/build/README.md](server/build/README.md) has the details.
 
-`scripts/check.sh <base>` runs the ast-grep rules over the whole repository. It runs nollm on every line changed since `<base>`, server and app included. Then it gates the Rust code: the desktop and mobile shell in `app/src-tauri` and the `omz-profile` crate it uses. For the Rust code it runs rustfmt, clippy with warnings denied, the tests, doc tests, cargo-machete, cargo-deny and cargo-mutants on the diff. It checks committed work, so commit first. Any `MISSED` mutant means a test does not test the code it covers.
+`scripts/check.sh <base>` first runs `scripts/case-check.sh`. It fails when two tracked paths differ only in letter case. The file systems of macOS and Windows ignore case. There, `import "./GoogleLock"` finds `googleLock.ts` before `GoogleLock.tsx`, and the iPhone and Mac apps stop building.
 
-Database tests read `OMZ_TEST_DATABASE_URL`, a connection string for a native PostgreSQL server whose user may create databases. Each test creates a database of its own and drops it at the end. When the variable is unset, those tests return early. Never run PostgreSQL in a container.
+Then `scripts/check.sh` runs the ast-grep rules over the whole repository. It takes `ast-grep` from your PATH, or the same release through `bunx`. It runs nollm (on Bun when Node.js is older than 24) on every line changed since `<base>`, server and app included. It checks committed work, so commit first. Pass the branch you started from as `<base>`.
+
+Rust gets checked only when the change touches it: `app/src-tauri`, `crates/`, `Cargo.*` or the Rust lint configs. Then `scripts/check.sh` gates the desktop and mobile shell and the `omz-profile` crate. It runs rustfmt, clippy with warnings denied, the tests and doc tests. Then cargo-machete, cargo-deny and cargo-mutants on the diff. Any `MISSED` mutant means a test does not test the code it covers. A TypeScript-only change needs no Rust toolchain. `OMZ_CHECK_RUST=1` runs the Rust part anyway.
+
+Database tests read `OMZ_TEST_DATABASE_URL`, a connection string for a native PostgreSQL server whose user may create databases. Each test creates a database of its own and drops it at the end. When the variable is unset, those tests return early and write `skipped:` on stderr. The tests `create-module` writes fail instead under `OMZ_GATE=1`. Never run PostgreSQL in a container.
+
+`bun run test` in `server/` also runs the parity suite in `tests/parity`, whose own dependencies the first line above installs.
+
+In `app/`, `bun run build` and `bun run test` need Node.js 22 or newer. With an older Node.js, run them as `bun --bun run build` and `bun --bun run test`. `scripts/scrub-check.sh` reads every tracked file and takes about two minutes. nollm also judges where comment lines break, so end each comment line with a sentence or a clause.
 
 ## Rules
 
+- Give each file a name that differs from its neighbours by more than letter case. On macOS an import without its extension finds whichever file comes first.
 - TypeScript is strict. Every import names its `.ts` file, and every dependency in `server/package.json` is pinned to an exact version. Never edit `bun.lock` by hand.
 - Use a maintained library or a Bun, Node or Web API built-in before you write a parser, codec or protocol of your own.
 - [RUST-RULES.md](RUST-RULES.md) is binding for `app/src-tauri`, its plugins and `crates/omz-profile`. Leave `[lints]`, `clippy.toml`, `sgconfig.yml`, `.ast-grep/`, `server/.oxlintrc.json`, `app/.oxlintrc.json` and `scripts/check.sh` as they are. In Rust, use `#[expect(lint, reason = "…")]` on the smallest item, never `#[allow]`.
@@ -88,7 +98,9 @@ Server code imports its foundation from `server/src/core/index.ts`:
 | 15000 to 15999 | `proxmox` |
 | 16000 to 16999 | `ui` |
 | 17000 to 17999 | `sign` |
-| 18000 to 19999 | Added modules, in blocks of 1000. Claim the next free block by adding a row to this table. |
+| 18000 to 18999 | `drive` |
+| 19000 to 19999 | `expenses` |
+| 20000 to 29999 | Added modules, in blocks of 1000. Claim the next free block by adding a row to this table. |
 
 ## Add a module
 
@@ -117,11 +129,11 @@ A compiled-in module is TypeScript in `server/src/modules/<id>/`. The steps belo
 
    `routes(state)` returns a `Hono<OmzEnv>` serving `/api/v1/inventory`. `openapi.ts` describes every route from the zod schemas of `model.ts`, with `operationId: "inventory.<verb>"`; its operations become MCP tools and `omzero inventory …` commands automatically. Name permissions `inventory:read`, `inventory:write` and `inventory:admin`.
 3. Register the module with one line in each part of `server/src/server/modules.ts`: `import { spec as inventorySpec } from "../modules/inventory/index.ts";` with the imports, and `inventorySpec(),` in the list in `all()`.
-4. Claim a migration block with a row in the table above, such as 18000 to 18999 for `inventory`. Put migrations in `server/src/modules/inventory/migrations/18000_inventory.sql` and onward, with tables named `omz.inventory_…`, and import each file in `migrations/index.ts` with `with { type: "text" }`.
+4. Claim a migration block with a row in the table above, such as 20000 to 20999 for `inventory`. Put migrations in `server/src/modules/inventory/migrations/20000_inventory.sql` and onward, with tables named `omz.inventory_…`, and import each file in `migrations/index.ts` with `with { type: "text" }`.
 5. Add the page in `app/src/modules/inventory/index.tsx` with a default export, then add one line to `app/src/modules/registry.ts`:
 
    ```ts
    { id: "inventory", name: "Inventory", path: "/inventory", page: lazy(() => import("./inventory")) },
    ```
 
-6. Test it with `TempDb`, `testState` and `moduleApp` from `server/src/core/testing.ts`: `cd server && bun run typecheck && bun test src/modules/inventory && bun run lint`. Then run the gate.
+6. Test it with `TempDb`, `testState` and `moduleApp` from `server/src/core/testing.ts`: `cd server && bun run typecheck && bun run test inventory && bun run lint`. Then run the gate.

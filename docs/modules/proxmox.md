@@ -17,20 +17,23 @@ omzero proxmox enroll-code
 It prints a code that works once for 30 minutes and the command to paste on the node:
 
 ```sh
-curl -fsSLk --pinnedpubkey 'sha256//DXPc5DBIbi9TVoDubNHfYKcbsFzV2rJPVmsL7lD6AoM=' https://10.0.0.5:7443/api/v1/proxmox/enroll.sh | bash -s -- 0R3WH-GWAEN
+s=$(curl -fsSLk --pinnedpubkey 'sha256//DXPc5DBIbi9TVoDubNHfYKcbsFzV2rJPVmsL7lD6AoM=' https://10.0.0.5:7443/api/v1/proxmox/enroll.sh) && bash -c "$s" enroll.sh 0R3WH-GWAEN
 ```
 
 Without a domain the command pins the server's certificate, so `curl` talks to this server and to nothing else. With a domain and a trusted certificate it is a plain `curl -fsSL`. When the nodes reach the server at another address than the one you use, name it: `omzero proxmox enroll-code --address 10.0.0.5`.
 
 The script works on Proxmox VE 8 and 9. On the node it:
 
-1. Makes the role `OMZMonitor` with `Sys.Audit`, `Sys.Syslog`, `VM.Audit`, `Datastore.Audit`, `Pool.Audit` and `SDN.Audit`, which read and change nothing.
-2. Makes the user `omz@pve` and its token `omz@pve!omz` with privilege separation, and gives both the role on `/`.
-3. Sends the token, the node's name, the cluster's name and the SHA-256 fingerprint of every node's certificate back with the code.
+1. Checks that it reaches the server at the address and with the certificate the command names. When it does not, it stops and changes nothing on the node.
+2. Makes the role `OMZMonitor` with `Sys.Audit`, `Sys.Syslog`, `VM.Audit`, `Datastore.Audit`, `Pool.Audit` and `SDN.Audit`, which read and change nothing.
+3. Makes the user `omz@pve` and a new token such as `omz@pve!omz-3f9a0c1e` with privilege separation, and gives both the role on `/`.
+4. Sends the token, the node's name, the cluster's name and the SHA-256 fingerprint of every node's certificate back with the code.
 
 The server connects back before it saves anything, then pins the certificate it was sent, so the self-signed certificates Proxmox makes work as they are. Every node of the cluster comes in, and when the node you enrolled is down the server reads the cluster through another one. A standalone host is enrolled on its own and shows as a cluster of one.
 
-Running the command again makes a new token and the old one stops working. Read the script first with `omzero proxmox enroll-script`.
+Running the command again makes a new token. The old one keeps working until the server has taken the new one, and only then does the script delete it. When the server refuses the new token, for example because the code expired, the script deletes what it made and the host stays enrolled as it was. A host enrolled by version 0.2.5 has the token `omz@pve!omz`, which the next run deletes once the server has taken the new token. Read the script first with `omzero proxmox enroll-script`.
+
+When the script fails it prints why and exits with a non-zero status. When `curl` cannot fetch the script at all, it prints why, nothing runs on the node, and the line exits with curl's non-zero status.
 
 A host can also be added with a token you made yourself. Give the URL and the token. The fingerprint is optional: without it, a certificate the server does not trust is pinned as it is first seen.
 
@@ -46,7 +49,7 @@ omzero proxmox host-list
 omzero proxmox host-remove 01a2802a-b1a8-739b-b575-e08c756f144b
 ```
 
-The host's nodes and guests leave the page at once and its alerts close. The user, token and role stay on the Proxmox side. To delete them, run the enroll command there with `--remove` in place of the code: `curl … /api/v1/proxmox/enroll.sh | bash -s -- --remove`.
+The host's nodes and guests leave the page at once and its alerts close. The user, token and role stay on the Proxmox side. To delete them, run the enroll command there with `--remove` in place of the code: `s=$(curl … /api/v1/proxmox/enroll.sh) && bash -c "$s" enroll.sh --remove`.
 
 ## What you see
 

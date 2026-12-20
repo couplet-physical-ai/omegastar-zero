@@ -18,9 +18,10 @@ import { useDocsView } from "../../shell/view";
 import { docsHref, docsRef, isPlainClick, ANCHOR } from "../../shell/nav";
 import { warnOnLeave } from "../../data/leave";
 import { docsWebLink } from "../../shell/links";
-import { DocsProblem, Skeleton, problemKind } from "../../shell/ui";
+import { DocsProblem, problemKind } from "../../shell/ui";
 import type { AnchorsResolved, CommentSelection, DocEditorApi, DocUser, OutlineItem, SelectionInfo } from "../../shell/editorApi";
 import { DocBody } from "./DocBody";
+import { PageLoading } from "./PageLoading";
 import { PageHeader } from "./PageHeader";
 import type { CollabApi } from "./PresenceRow";
 import { useCommentSignals } from "./comments/signal";
@@ -35,6 +36,7 @@ import { MoveCopyDialog, PageActions, type MoveCopyMode } from "./actions";
 import { PageRail, useRailState } from "./rail";
 import { CommentsPanel, setOrphans, startInlineDraft, useCommentCount, useInlineThreads, usePageUi } from "./comments";
 import { atLeast } from "../../data/types";
+import { TrashedPage } from "./TrashedPage";
 
 export const UPDATING = "Docs is updating. Reload Omega Star to keep editing; this page is read-only until then.";
 
@@ -108,16 +110,8 @@ function PageView(props: PageProps & { pageId: string }) {
 
   if (gone) return <GonePage gone={gone} title={listed ? listed.title || "Untitled" : null} spaceShown={!!goneTree.data} open={props.open} />;
   if (!page && q.error) return <PageProblem error={q.error} pageId={pageId} retry={() => void q.refresh()} />;
-  if (!page) {
-    return (
-      <div className="page dx-view dx-page">
-        <div className="dx-page-main">
-          <Skeleton rows={6} className="dx-page-loading" />
-        </div>
-      </div>
-    );
-  }
-  if (page.deleted_at) return <PageProblem kind="gone" pageId={pageId} />;
+  if (!page) return <PageLoading />;
+  if (page.deleted_at) return <TrashedPage page={page} open={props.open} />;
   const outdated = typeof me?.schema_version === "number" && me.schema_version > SCHEMA_VERSION;
   return <LoadedPage {...props} page={page} me={me?.person ?? null} outdated={outdated} onGone={setGone} />;
 }
@@ -168,8 +162,8 @@ function GonePage({ gone, title, spaceShown, open }: { gone: Gone; title: string
   );
 }
 
-function PageProblem({ error, kind, pageId, retry }: { error?: unknown; kind?: "gone"; pageId: string; retry?(): void }) {
-  const k = kind ?? problemKind(error);
+function PageProblem({ error, pageId, retry }: { error: unknown; pageId: string; retry(): void }) {
+  const k = problemKind(error);
   return (
     <div className="page dx-view">
       <h1 className="sr-only">{NOT_AVAILABLE}</h1>
@@ -188,8 +182,16 @@ function LoadedPage(props: PageProps & { page: Page; me: { id: string; name: str
   const [outline, setOutlineState] = useState<OutlineItem[]>(() => page.outline.map((h) => ({ id: h.block_id, level: h.level, text: h.text })));
   // Live readers report the outline on every redraw: an unchanged one keeps its array, so the page doesn't re-render.
   const setOutline = useCallback((next: OutlineItem[]) => setOutlineState((prev) => (sameOutline(prev, next) ? prev : next)), []);
-  const [selection, setSelection] = useState<SelectionInfo | null>(null);
+  const [selection, setSelectionState] = useState<SelectionInfo | null>(null);
+  // Every caret move is kept for docs.read; the rail gets a new selection only when its text changes.
+  const lastSelection = useRef<SelectionInfo | null>(null);
+  const setSelection = useCallback((next: SelectionInfo | null) => {
+    const shown = lastSelection.current;
+    lastSelection.current = next;
+    if (!sameSelectedText(shown, next)) setSelectionState(next);
+  }, []);
   const [live, setLive] = useState<{ doc: LiveDoc | null; state: LiveState | null }>({ doc: null, state: null });
+  const onLive = useCallback((doc: LiveDoc | null, state: LiveState | null) => setLive({ doc, state }), []);
   const user: DocUser = useMemo(
     () => ({ id: me?.id ?? "anonymous", name: me?.name || me?.email || "Someone", email: me?.email ?? "", color: userColor(me?.id ?? ""), ...(me?.avatar_url ? { avatar: me.avatar_url } : {}) }),
     // oxlint-disable-next-line react/preserve-manual-memoization -- the memo is kept as the Folio source wrote it
@@ -204,6 +206,8 @@ function LoadedPage(props: PageProps & { page: Page; me: { id: string; name: str
   );
   // A link to this page while on it: the address may not change, so show its thread or anchor directly.
   const again = useRef<(p: Record<string, string>) => void>(() => {});
+  // A read again brings an equal `images` as a new object (same signatures): the body keeps its services.
+  const imagesKey = JSON.stringify(page.images ?? {});
   const services = useMemo(
     () =>
       makeServices(page.id, page.space_key, {
@@ -211,9 +215,9 @@ function LoadedPage(props: PageProps & { page: Page; me: { id: string; name: str
         // oxlint-disable-next-line react/refs -- a latest-value ref read or written during render on purpose, as in the Folio source
         openLink: linkOpener(open, { space: page.space_key, pageId: page.id, again: (p) => again.current(p) }),
         requestAccess: (id) => void docs().requestAccess(id, { level: "view" }).catch(() => {}),
-      }, page.images),
+      }, JSON.parse(imagesKey) as Record<string, string>),
     // oxlint-disable-next-line react/memo-dependencies -- dependencies chosen on purpose, as in the Folio source
-    [page.id, page.space_key, page.images, openPage, open],
+    [page.id, page.space_key, imagesKey, openPage, open],
   );
   const chrome = usePageChrome(page, me?.id ?? null, tab.page.params?.t ?? null);
   // oxlint-disable-next-line react/refs -- a latest-value ref read or written during render on purpose, as in the Folio source
@@ -264,7 +268,7 @@ function LoadedPage(props: PageProps & { page: Page; me: { id: string; name: str
 
   useTabApi(tab.id, "docs.read", () => ({
     page_id: page.id, space_key: page.space_key, title: page.title, link: docsWebLink(page.space_key, page.id), level: page.my_level,
-    live: live.state?.status ?? "connecting", outline: api.current?.getOutline() ?? outline, selection: api.current?.getSelection() ?? selection,
+    live: live.state?.status ?? "connecting", outline: api.current?.getOutline() ?? outline, selection: api.current?.getSelection() ?? lastSelection.current,
   }));
   useTabApi(tab.id, "docs.insert", (a) => {
     const x = (a ?? {}) as { content?: unknown; format?: "markdown" | "json" | "text"; at?: "cursor" | "end" };
@@ -279,7 +283,7 @@ function LoadedPage(props: PageProps & { page: Page; me: { id: string; name: str
   return (
     <div className={`page dx-view dx-page w-${page.width}`}>
       <div className="dx-page-main">
-        <PageActions page={page} me={me} rail={chrome.rail} setRail={chrome.setRail} onShare={chrome.share} open={open} commentCount={chrome.count} onMoveCopy={chrome.setMoveCopy} />
+        <PageActions page={page} me={me} rail={chrome.rail} setRail={chrome.setRail} onShare={chrome.share} open={open} commentCount={chrome.count} onMoveCopy={chrome.setMoveCopy} onFind={() => api.current?.openFind()} />
         <PageHeader page={page} live={live.doc} state={live.state} me={user} notice={notice ?? undefined} toolbarSlotRef={chrome.setToolbarSlot} editorFailed={editorFailed} locked={!!mismatch}
           collab={ready as CollabApi | null} following={following} onFollow={setFollowing} roomLine={
             <>
@@ -301,7 +305,7 @@ function LoadedPage(props: PageProps & { page: Page; me: { id: string; name: str
           onSelection={setSelection}
           onCommentClick={chrome.showThread}
           onCommentSelection={onCommentSelection}
-          onLive={(doc, state) => setLive({ doc, state })}
+          onLive={onLive}
           readOnlyNotice={notice}
           onSchemaMismatch={(_e, info) => setMismatch(mismatchOf(info, page))}
           onSchemaRecovered={() => setMismatch(null)}
@@ -358,6 +362,8 @@ function usePageChrome(page: Page, person: string | null, linkThread: string | n
 export const refreshPage = (id: string) => docs().page(id).then(() => undefined);
 export const pageKey = paths.page;
 export { useDocsQuery };
+
+const sameSelectedText = (a: SelectionInfo | null, b: SelectionInfo | null) => a === b || (!!a && !!b && a.empty === b.empty && a.text === b.text);
 
 const sameOutline = (a: OutlineItem[], b: OutlineItem[]) =>
   a.length === b.length && a.every((x, i) => x.id === b[i]?.id && x.level === b[i]?.level && x.text === b[i]?.text);

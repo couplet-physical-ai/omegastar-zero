@@ -3,6 +3,7 @@
  * for the tests and the visual QA mock. It follows contract/tasks.md; it is never part of the app bundle.
  */
 import { COMMENTS, LABELS, ME, PEOPLE, PROJECTS, STATUSES, sampleTasks } from "./fixtures";
+import { isAssigned } from "./state";
 import type { Comment, Label, Link, Project, Task, TaskDraft, TaskEvent, TaskPatch } from "./types";
 
 /** `on`: Tasks runs. `off`: installed but switched off. `absent`: not installed. `engine`: on, engine down. */
@@ -54,7 +55,15 @@ export function createTasksMock({ today, mode = "on", admin = true }: { today: s
     if (patch.description !== undefined) next.description = patch.description;
     if (patch.status !== undefined) next.status = patch.status;
     if (patch.priority !== undefined) next.priority = patch.priority;
-    if (patch.assignee_id !== undefined) next.assignee_id = patch.assignee_id;
+    // As the server: `assignee_ids` sets the list, `assignee_id` alone makes it that one person.
+    // A task without the list is one a server before 0.3.0 sent, which keeps one assignee.
+    if (task.assignee_ids === undefined) {
+      if (patch.assignee_id !== undefined) next.assignee_id = patch.assignee_id;
+    } else {
+      if (patch.assignee_ids !== undefined) next.assignee_ids = [...new Set(patch.assignee_ids)];
+      else if (patch.assignee_id !== undefined) next.assignee_ids = patch.assignee_id ? [patch.assignee_id] : [];
+      next.assignee_id = next.assignee_ids?.[0] ?? null;
+    }
     if (patch.start_date !== undefined) next.start_date = patch.start_date;
     if (patch.due_date !== undefined) next.due_date = patch.due_date;
     if (patch.label_ids !== undefined) next.labels = labels.filter((label) => patch.label_ids?.includes(label.id));
@@ -96,7 +105,7 @@ export function createTasksMock({ today, mode = "on", admin = true }: { today: s
       labels = [...labels, label];
       return ok(label, 201);
     }
-    if (method === "GET" && head === "mine") return items(tasks.filter((task) => task.assignee_id === ME));
+    if (method === "GET" && head === "mine") return items(tasks.filter((task) => isAssigned(task, ME)));
     if (head === "projects" && rest.length === 1) {
       if (method === "GET") return items(projects);
       const draft = body as { name: string; key: string; description?: string };
@@ -130,6 +139,7 @@ export function createTasksMock({ today, mode = "on", admin = true }: { today: s
           status: STATUSES[0]?.id ?? "to-do",
           priority: "no-priority",
           assignee_id: null,
+          assignee_ids: [],
           creator_id: ME,
           start_date: null,
           due_date: null,
@@ -230,6 +240,14 @@ export function createTasksMock({ today, mode = "on", admin = true }: { today: s
     },
     addLabel: (name: string) => {
       labels = [...labels, { id: `l-${counter++}`, name, color: "#5b6b7a" }];
+    },
+    /** Serves the task as a server before 0.3.0 did: one assignee, no `assignee_ids`. */
+    asOldServer: (ref: string) => {
+      tasks = tasks.map((one) => {
+        if (one.ref !== ref) return one;
+        const { assignee_ids: _list, ...rest } = one;
+        return rest;
+      });
     },
     addLink: (ref: string, link: Link) => {
       const task = findTask(ref);

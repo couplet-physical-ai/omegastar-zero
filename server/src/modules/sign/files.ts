@@ -216,6 +216,7 @@ export async function forget(app: AppState, id: number): Promise<void> {
   const pool = app.db().sql;
   await pool.unsafe("DELETE FROM omz.sign_files WHERE document_id = $1", [id]);
   await pool.unsafe("DELETE FROM omz.sign_shares WHERE document_id = $1", [id]);
+  await pool.unsafe("DELETE FROM omz.sign_nda_sent WHERE document_id = $1", [id]);
 }
 
 /** Shown in the browser, or saved. */

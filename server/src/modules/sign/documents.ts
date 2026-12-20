@@ -30,9 +30,12 @@ import {
   routeBodyLimit,
   uploadBodyLimit,
 } from "./api.ts";
-import { hasSmtp } from "./engine.ts";
+import { hasSmtp, load, stateBase } from "./engine.ts";
 import { forget, shares, stored } from "./files.ts";
+import { known, senders } from "./people.ts";
 import { changeNew, publish } from "./live.ts";
+import { keepWaiting, keptWaiting, waitingGeneration } from "./waiting.ts";
+import { mapInOrder } from "../../lib/ordered/index.ts";
 import {
   type AuditEntry,
   type Distribution,
@@ -40,6 +43,7 @@ import {
   type DocumentStatus,
   type DocumentSummary,
   type FieldInput,
+  type Person,
   type Items,
   type RecipientInput,
   type RecipientStatus,
@@ -275,6 +279,42 @@ export interface Link {
   url: string;
 }
 
+/** A sent document waiting for the signed-in person's signature, with their own signing link. */
+export interface Waiting {
+  document_id: string;
+  title: string;
+  sender: Person;
+  recipient_id: string;
+  role: Role;
+  status: RecipientStatus;
+  /** The same signing link the recipient's email holds. */
+  url: string;
+  sent_at: string;
+}
+
+/** The rows of `doc` waiting for `email`: a pending document where they are a recipient who has not signed or declined. */
+export function waitingIn(doc: Document, email: string): Waiting[] {
+  const want = email.trim().toLowerCase();
+  if (doc.status !== "pending" || want === "") return [];
+  const out: Waiting[] = [];
+  for (const r of doc.recipients) {
+    if (r.email.trim().toLowerCase() !== want) continue;
+    if (!roleOpens(r.role) || r.status === "signed" || r.status === "declined") continue;
+    if (r.signing_url === null) continue;
+    out.push({
+      document_id: doc.id,
+      title: doc.title,
+      sender: doc.sender,
+      recipient_id: r.id,
+      role: r.role,
+      status: r.status,
+      url: r.signing_url,
+      sent_at: doc.updated_at,
+    });
+  }
+  return out;
+}
+
 /** `{recipient_ids?}`. */
 export interface RemindBody {
   /** Default: everyone who has not signed yet. */
@@ -304,15 +344,20 @@ export const VoidBodySchema = serde(z.object({ reason: opt(string()) }).strict()
 
 // Logic
 
-/** How many of the caller's documents have each status, keyed in sorted order as a `BTreeMap`. */
+/**
+ * How many of the caller's documents have each status, keyed in sorted order as a `BTreeMap`.
+ * The statuses are counted at once; the first status in order that fails gives the error.
+ */
 export async function counts(who: Caller): Promise<Record<string, Int>> {
-  const found = new Map<string, Int>();
-  for (const status of DOCUMENT_STATUS_ALL) {
-    const page = await who.engine.get<unknown>("/document", [
+  const pages = await mapInOrder(DOCUMENT_STATUS_ALL, DOCUMENT_STATUS_ALL.length, (status) =>
+    who.engine.get<unknown>("/document", [
       ["perPage", "1"],
       ["status", documentStatusEngine(status)],
-    ]);
-    found.set(status, asU64(get(page, "count")) ?? 0);
+    ]),
+  );
+  const found = new Map<string, Int>();
+  for (const [index, status] of DOCUMENT_STATUS_ALL.entries()) {
+    found.set(status, asU64(get(pages[index], "count")) ?? 0);
   }
   const out: Record<string, Int> = {};
   for (const key of [...found.keys()].toSorted()) out[key] = found.get(key) ?? 0;
@@ -350,7 +395,7 @@ export function planRecipients(
   current: readonly unknown[],
   wanted: readonly RecipientInput[],
 ): [Obj[], Obj[], number[]] {
-  const known = new Set(current.map((r) => idText(r, "id")));
+  const seen = new Set(current.map((r) => idText(r, "id")));
   const engine = engineRecipients(wanted) as Obj[];
   const updates: Obj[] = [];
   const adds: Obj[] = [];
@@ -360,7 +405,7 @@ export function planRecipients(
     const input = wanted[index] as RecipientInput;
     const value = engine[index] as Obj;
     const id = input.id ?? null;
-    if (id !== null && known.has(id)) {
+    if (id !== null && seen.has(id)) {
       kept.add(id);
       setKey(value, "id", parseI64(id) ?? 0);
       updates.push(value);
@@ -412,8 +457,8 @@ export function engineFields(recipients: readonly unknown[], inputs: readonly Fi
       }
       const email = input.recipient_email;
       if (email === null || email === undefined) return false;
-      const known = asStr(get(r, "email"));
-      return known !== null && asciiLower(known) === asciiLower(email.trim());
+      const address = asStr(get(r, "email"));
+      return address !== null && asciiLower(address) === asciiLower(email.trim());
     });
     if (found === undefined) {
       throw invalid(`fields[${index}].recipient_id`, "names no recipient of this document");
@@ -678,8 +723,78 @@ async function auditTrail(app: AppState, c: Context<OmzEnv>): Promise<Response> 
   return json(c, out, 200);
 }
 
+const WAITING_PAGES = 20;
+/** How many senders' documents are read at once. */
+const WAITING_SENDERS_AT_ONCE = 8;
+
+/** The rows of `person`'s pending documents that wait for `email`, read page by page and document by document. */
+async function waitingFrom(
+  app: AppState,
+  person: string,
+  base: string,
+  signal: AbortSignal,
+  email: string,
+  publicUrl: string | null,
+): Promise<Waiting[]> {
+  const want = email.trim().toLowerCase();
+  const items: Waiting[] = [];
+  const account = await known(app, person);
+  if (account === null) return items;
+  const engine = account.client(app, base, signal);
+  for (let page = 1; page <= WAITING_PAGES; page += 1) {
+    const found = await engine.get<unknown>("/document", [
+      ["page", String(page)],
+      ["perPage", "100"],
+      ["orderByColumn", "createdAt"],
+      ["orderByDirection", "desc"],
+      ["status", documentStatusEngine("pending")],
+    ]);
+    for (const value of asArray(get(found, "data")) ?? []) {
+      const brief = summary(value, account.person);
+      if (!brief.recipients.some((r) => r.email.trim().toLowerCase() === want)) continue;
+      const full = document(await engine.get<unknown>(`/document/${brief.id}`, []), account.person, publicUrl);
+      items.push(...waitingIn(full, email));
+    }
+    const total = asU64(get(found, "totalPages")) ?? 1;
+    if (page >= Number(total)) break;
+  }
+  return items;
+}
+
+/**
+ * Pending documents of every sender, read with each sender's own account, that wait for the caller to sign.
+ * Senders are read at once, at most 8 at a time.
+ * Their rows join in sender order, so the answer and any error match reading them one after another.
+ * The answer is kept for 30 s, until a document changes.
+ */
+async function waitingList(app: AppState, c: Context<OmzEnv>): Promise<Response> {
+  const actor = actorOf(c);
+  const signal = c.req.raw.signal;
+  const who = await caller(app, actor, "Read", signal);
+  const email = who.me().email;
+  const want = email.trim().toLowerCase();
+  const base = stateBase(await load(app));
+  const items: Waiting[] = [];
+  if (base === null || base === undefined || want === "") return json(c, { items } satisfies List<Waiting>, 200);
+  const key = JSON.stringify([base, who.publicUrl, email]);
+  const at = performance.now();
+  const since = waitingGeneration();
+  const kept = keptWaiting(who.person, key, at);
+  if (kept !== null) return json(c, { items: kept } satisfies List<Waiting>, 200);
+  const people = await senders(app);
+  const found = await mapInOrder(people, WAITING_SENDERS_AT_ONCE, (person) =>
+    waitingFrom(app, person, base, signal, email, who.publicUrl),
+  );
+  for (const rows of found) items.push(...rows);
+  items.sort((a, b) => b.sent_at.localeCompare(a.sent_at));
+  keepWaiting(who.person, key, since, items, at);
+  const out: List<Waiting> = { items };
+  return json(c, out, 200);
+}
+
 export function routes(state: AppState): Hono<OmzEnv> {
   return new Hono<OmzEnv>()
+    .get("/api/v1/sign/waiting", (c) => waitingList(state, c))
     .get("/api/v1/sign/documents", (c) => list(state, c))
     .post("/api/v1/sign/documents", uploadBodyLimit, (c) => create(state, c))
     .get("/api/v1/sign/documents/:id", (c) => show(state, c))

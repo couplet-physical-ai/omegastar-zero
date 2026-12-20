@@ -8,14 +8,15 @@ You install the server once on a Linux VM, then pair the desktop app or a browse
 
 - Ubuntu 24.04 on x86_64. The installer refuses other systems, because the bundled chat server image exists for x86_64 only.
 - At least 8 GB of memory and about 20 GB of free disk for the container images and chat uploads.
+- For [Drive](modules/drive.md), once an admin installs it: up to 3 GB more memory (its engine and Tika), and disk for the files, 100 GiB by default. With K3s's default storage the files go on the root disk; see [Drive's storage](modules/drive.md#storage-and-quotas) to put them on a data disk.
 - Root access over SSH.
 - Node.js, for `npx`. On a fresh Ubuntu 24.04: `sudo apt-get update && sudo apt-get install -y nodejs npm`.
 - Outbound HTTPS to GitHub (the release), `quay.io` and `docker.io` (the service images), and `api.ipify.org` (to find the public address). With a domain, also Let's Encrypt.
 
 **A PostgreSQL database that you own**
 
-- PostgreSQL 14 or newer, reachable from the VM.
-- One empty database with the UTF-8 encoding, and a role that may create schemas in it. The role also needs `CREATEROLE` and `CREATEDB`: Tasks and the service modules make a database and a login of their own. The server creates four schemas: `omz` for its own tables, and `keycloak`, `vault` and `zulip` for the bundled services. Nothing is written outside them.
+- PostgreSQL 14 or newer, reachable from the VM and from the K3s pods on it. The bundled services run in pods, which see `127.0.0.1` as themselves, so setup refuses `localhost` and loopback addresses. For a PostgreSQL on the VM itself, make it listen on the VM's own address and allow the pod network `10.42.0.0/16` in `pg_hba.conf`, as [K3s](k3s.md#requirements) shows.
+- One empty database with the UTF-8 encoding, and a role that may create schemas in it. The role also needs `CREATEROLE` and `CREATEDB`: Tasks, CRM, Sign and the service modules make a database or a login of their own. Setup runs without them, but the database step warns. The server creates four schemas: `omz` for its own tables, and `keycloak`, `vault` and `zulip` for the bundled services.
 - `max_connections` of at least 60. The daemon and the three services each keep a pool. Setup still runs with fewer, but it shows a warning on the database step.
 
 For example, as a superuser:
@@ -27,7 +28,7 @@ CREATE DATABASE omz OWNER omz ENCODING 'UTF8' LC_COLLATE 'C.UTF-8' LC_CTYPE 'C.U
 
 A cluster created without a locale gives new databases the `SQL_ASCII` encoding, which setup refuses; the `ENCODING` clause above avoids that. Check an existing database with `SELECT pg_encoding_to_char(encoding) FROM pg_database WHERE datname = 'omz';`, which must say `UTF8`.
 
-The connection string is then `postgres://omz:choose-a-long-password@db.example.com:5432/omz`. Make sure `pg_hba.conf` and any firewall in front of the database let the VM connect.
+The connection string is then `postgres://omz:choose-a-long-password@db.example.com:5432/omz`. Make sure `pg_hba.conf` and any firewall in front of the database let the VM and its pods (`10.42.0.0/16`) connect.
 
 **Open ports on the VM**
 
@@ -35,6 +36,7 @@ The connection string is then `postgres://omz:choose-a-long-password@db.example.
 |------|------|-----|
 | 7443/tcp | Always | The app, the API, MCP and the install page. |
 | 443/tcp | With a domain | Browsers, and the Let's Encrypt TLS-ALPN-01 check. |
+| One port from 7446 to 7499/tcp | Without a domain, for Drive's sync apps | The Drive host, which `omzero drive sync-get` shows. With a domain it is `drive.<domain>` on 443. |
 
 The server does not listen on port 80. Keycloak, Vaultwarden and Zulip listen on `127.0.0.1` only and are reached through the daemon, so do not open their ports.
 
@@ -67,7 +69,7 @@ npx -y https://github.com/couplet-physical-ai/omegastar-zero/releases/latest/dow
 
 The installer asks for confirmation; pass `--yes` to skip the question. It then:
 
-1. installs single-node [K3s](k3s.md) with its own script (`curl -sfL https://get.k3s.io | sh -`) when `k3s` is missing;
+1. installs single-node [K3s](k3s.md) v1.37.4+k3s1 with its own script from `https://get.k3s.io` when `k3s` is missing, and waits for its API;
 2. puts the release (the binary, the web app and the progress view) in `/usr/local/lib/omegastar-zero/versions/` and links `/usr/local/bin/omzero` and the web app to it;
 3. writes `/etc/omegastar-zero/server.toml` with a fresh setup token and creates the data directory `/var/lib/omegastar-zero`;
 4. writes and starts the systemd unit `omegastar-zero.service`, and writes `omegastar-zero-update.service`, the one-shot unit the server uses to [update itself](admin/updates.md).
@@ -80,7 +82,7 @@ The daemon starts in setup mode and begins pulling the service images at once. T
 Pairing code: OMZ1-eyJ2IjoxLCJoIjpbIjIwMy4wLjExMy43Il0s…
 In a browser:  https://203.0.113.7:7443/install#t=…
 
-[running] Download service images 12%: docker-zulip 120 of 974 MB
+[running] Download service images 16%: pulling keycloak 12s, docker-zulip 12s, memcached 0s
 Waiting for the PostgreSQL connection string: continue in the app with the pairing code above.
 ```
 
@@ -92,6 +94,7 @@ Options:
 | `--port <port>` | HTTPS port instead of 7443. |
 | `--yes` | Do not ask for confirmation. |
 | `--watch` | Install nothing; follow the progress of the server already on this machine. |
+| `--no-follow` | Print the pairing code and the browser link, then exit with status 0 instead of following setup. Use it in cloud-init and other provisioning scripts. |
 
 You can close the installer at any time; the daemon keeps going. `sudo omzero pair` prints the pairing code again and `sudo omzero status` shows the service and setup state.
 
@@ -271,7 +274,11 @@ sudo -i
 npx -y https://github.com/couplet-physical-ai/omegastar-zero/releases/latest/download/omegastar-zero.tgz install --yes
 ```
 
-It lays out the new release next to the old one and points `/usr/local/bin/omzero` at it. When the release changed it restarts the service, then ends: a server that was set up before has no pairing code to wait for. The npm package keeps the downloaded build in `~/.cache/omegastar-zero/bin/<version>/` and, on every run, checks it against the release's `SHA256SUMS`, so a rebuilt release is downloaded again. `install --refresh` downloads it again regardless. The daemon runs new migrations as it starts. Your configuration, data directory and database stay as they are.
+It lays out the new release next to the old one and points `/usr/local/bin/omzero` at it. When the release changed it restarts the service.
+
+It then waits up to 2 minutes for the server to answer as the new release, as an update from the app does. `OMZ_UPDATE_HEALTH_SECS` in the installer's environment changes the limit. If the server does not answer, the installer shows the service's state and last log lines and exits with status 1; go back as [Rolling back by hand](admin/updates.md#rolling-back-by-hand) says. Run on the release the server already runs, it says so and changes nothing. A server that was set up before has no pairing code to wait for, so the installer ends there.
+
+The npm package keeps the downloaded build in `~/.cache/omegastar-zero/bin/<version>/` and, on every run, checks it against the release's `SHA256SUMS`, so a rebuilt release is downloaded again. `install --refresh` downloads it again regardless. The daemon runs new migrations as it starts. Your configuration, data directory and database stay as they are.
 
 Upgrade the CLI on your computer with `omzero self-update`, or with the same `bun add -g` or `npm install -g` command as before. The desktop app checks the releases page itself every 6 hours. **Settings → About → Update now** downloads and installs a new version and restarts the app. The app also says so when its server runs a newer version. The update is signed, and the app installs only what the project's update key signed.
 
@@ -285,27 +292,53 @@ come with it. If an admin sets it to `fs`, new uploads go to `docs-blobs` in the
 omzero api PUT /api/v1/platform/settings/docs.blob_store --data '{"value": "fs"}'
 ```
 
+Drive's files are on its own volumes, outside the database: back them up with `omzero services backup --id drive`, or copy the volume directories. See [Drive backups](modules/drive.md#backups).
+
 ## Uninstall
 
-On the VM, as root:
+On the VM:
 
 ```sh
-systemctl disable --now omegastar-zero.service
-k3s kubectl delete namespace omz --wait=true
-rm -f /etc/systemd/system/omegastar-zero.service /etc/systemd/system/omegastar-zero-update.service /usr/local/bin/omzero /usr/local/bin/omzero-tui
-rm -rf /etc/systemd/system/omegastar-zero.service.d
-rm -rf /usr/local/lib/omegastar-zero /usr/local/share/omegastar-zero
-rm -rf /etc/omegastar-zero /var/lib/omegastar-zero
-systemctl daemon-reload
+sudo omzero uninstall
 ```
 
-Deleting the namespace removes the services and their volume claims: `omz-zulip-data` holds chat uploads, and `omz-vault-data` Vaultwarden's files. `/var/lib/omegastar-zero` holds the TLS material and the local secrets of the bundled services. Everything else lives in your database. To remove it too:
+It lists what it would remove and removes nothing. Copy what you want to keep first: it names the backup folders that hold files. Then:
 
-```sql
-DROP SCHEMA omz, keycloak, vault, zulip CASCADE;
+```sh
+sudo omzero uninstall --yes
 ```
+
+It removes from the VM:
+
+- the server, its update unit, and its service modules' units and files;
+- the K3s namespace, with its services, volumes and images, and the K3s settings the installer added;
+- the installer's cache, `/etc/omegastar-zero` and `/var/lib/omegastar-zero`.
+
+In the database it drops what the server made, and the database itself stays:
+
+- the schemas `omz`, `keycloak`, `vault` and `zulip`, and each service module's schema;
+- the engines' databases, such as `<database>_tasks`, and the roles made for the modules.
+
+- `--keep-database` leaves the database as it is.
+- `--k3s` also removes K3s, with the uninstall script its installer left.
+
+A step that fails is reported at the end, and the others still run. Fix the cause and run it again: what is already gone is skipped.
 
 On your computer, `omzero profile remove <name>` forgets the server, and `~/.config/omegastar-zero/profiles.toml` holds every saved profile.
+
+## Reinstall or move a server
+
+Setup takes an empty database only. A database that already holds a server that finished setup belongs to that server, with its people, passwords and the bundled services' accounts. Setup refuses it with the error `database_in_use`.
+
+To start over, uninstall as above, drop the schemas with the SQL there, then install again.
+
+To reinstall a server and keep its data, on the same VM or a new one:
+
+1. Copy `/etc/omegastar-zero` and `/var/lib/omegastar-zero` from the old install. `server.toml` holds the connection string and the passwords of the bundled services. The data directory holds their other secrets and the TLS material.
+2. Put both directories back, then run the installer. It finds the connection string, so it skips setup and starts the server on its database.
+3. In a new namespace, the services answer at new addresses. Delete `[keycloak] url`, `[vault] url`, `[zulip] url` and `[runtime] keycloak_health_url` from `server.toml` and restart the daemon, so it looks them up again, as [K3s](k3s.md#how-the-daemon-reaches-the-services) describes.
+
+Chat uploads and Vaultwarden's files are not in the database. They live on the K3s volumes `omz-zulip-data` and `omz-vault-data`, which `local-path` keeps under `/var/lib/rancher/k3s/storage`, so a new VM starts without them. A server whose address changed makes a new pinned certificate, so pair the apps and the CLI again.
 
 ## Troubleshooting
 
@@ -322,14 +355,18 @@ On your computer, `omzero profile remove <name>` forgets the server, and `~/.con
 | Code | Fix |
 |------|-----|
 | `invalid_database_url` | Use the form `postgres://user:password@host:5432/database`. |
+| `database_in_use` | The database holds a server that finished setup. Give setup an empty database, or keep that server as [Reinstall or move a server](#reinstall-or-move-a-server) describes. |
+| `database_on_loopback` | Give an address the K3s pods reach, not `localhost` or `127.0.0.1`. For a PostgreSQL on the VM, make it listen on the VM's own address and allow `10.42.0.0/16` in `pg_hba.conf`; see [K3s](k3s.md#requirements). |
 | `database_unreachable` | Check the host, port, password, `pg_hba.conf` and firewalls between the VM and the database. |
 | `database_no_create` | Grant the role `CREATE` on the database, or make it the owner. |
 | `database_too_old` | Use PostgreSQL 14 or newer. |
 | `database_not_utf8` | Create the database with `ENCODING 'UTF8'`, as shown under the requirements, and give setup its connection string. |
 
-**A step failed.** Its detail holds the error. Fix the cause, then press **Retry** next to the step in the app, or run `omzero api POST /api/setup/retry --data '{"step": "zulip"}'` with the step id.
+**A step failed.** Its detail holds the error. Fix the cause, then press **Retry** next to the step in the app.
 
-**Image downloads are slow.** The chat image is close to 1 GB. The progress moves with the bytes downloaded; a step that sits still for a long time usually means the VM cannot reach `docker.io` or `quay.io`.
+On the server, `sudo omzero setup retry zulip` does the same for the step with that id. `omzero setup status --json` lists the ids. From a machine paired with `omzero setup pair`, `omzero setup retry zulip` works without sudo. Running `sudo omzero install` again retries every failed step too.
+
+**Image downloads are slow.** The chat image is close to 1 GB. Three images download at a time, and the step names each running download with its seconds so far. Each service starts once the database is connected and its own images are in, so Keycloak does not wait for the chat image. One image that keeps counting for many minutes usually means the VM cannot reach `docker.io` or `quay.io`.
 
 **The certificate for the domain does not arrive.** Run `omzero server domain check <domain>`. It compares the DNS records with the server's addresses, tests port 443 and says what to fix. `omzero server domain show` has the error Let's Encrypt gave. The server retries on its own; until the certificate is issued, it keeps answering with the pinned one.
 

@@ -1,0 +1,21 @@
+// The page's plain logic, kept out of the component so `bun test` checks it without the app.
+
+/** The config API this plugin reads and writes: apis/__SLUG__.json. */
+export const API = "__SLUG__";
+
+export interface Note {
+  id: string;
+  created_at: string;
+  title: string;
+  body?: string | null;
+}
+
+/** The record to create from what was typed. */
+export function newNote(title: string): { title: string } {
+  return { title: title.trim() };
+}
+
+/** Newest first, the order the page shows. */
+export function newestFirst(notes: readonly Note[]): Note[] {
+  return [...notes].sort((a, b) => b.created_at.localeCompare(a.created_at));
+}

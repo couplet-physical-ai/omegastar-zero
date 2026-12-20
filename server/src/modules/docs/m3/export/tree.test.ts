@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
 
 import { Zip, ZipDeflate } from "fflate";
 
@@ -91,10 +91,20 @@ describe("tree", () => {
       if (error !== null) throw error;
       parts.push(chunk);
     });
-    const file = new ZipDeflate("e/index.md", { level: 6 });
-    stream.add(file);
-    file.push(new TextEncoder().encode("x"), true);
-    stream.end();
+    // One time for the entry. Given none, fflate reads the clock for each header,
+    // and two reads can straddle a DOS two-second tick.
+    // The clock here moves 2 s at each read, so a header that read it would not match.
+    let clock = Date.UTC(2026, 0, 1, 11, 6, 10);
+    const tick = spyOn(Date, "now").mockImplementation(() => (clock += 2000));
+    try {
+      const file = new ZipDeflate("e/index.md", { level: 6 });
+      file.mtime = new Date(2000, 0, 1, 12, 0, 0);
+      stream.add(file);
+      file.push(new TextEncoder().encode("x"), true);
+      stream.end();
+    } finally {
+      tick.mockRestore();
+    }
     const [streamed] = await readZip(Buffer.concat(parts));
     expect(streamed?.descriptor).toBe(true);
     expect(streamed).not.toMatchObject(RUST_ENTRY);

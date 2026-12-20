@@ -103,6 +103,7 @@ describe("install", () => {
       "notify:send",
       "chat:read",
       "chat:write",
+      "connections:read",
     ]);
   });
 

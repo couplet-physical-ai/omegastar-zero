@@ -81,10 +81,11 @@ NAME=${OMZ_LIVE_NAME:-omz-live}-$KIND
 ROOT=${OMZ_LIVE_ROOT:-/var/lib/omz-live}/$KIND
 PORT=${OMZ_LIVE_PORT:-17444}
 DB=${OMZ_LIVE_DB:-omz_live_$KIND}
-DB_HOST=${OMZ_LIVE_DB_HOST:-127.0.0.1}
 NAMESPACE=${OMZ_LIVE_NAMESPACE:-omz-live}
 INTERNAL_PORT=${OMZ_LIVE_INTERNAL_PORT:-}
 ADDRESS=${OMZ_LIVE_ADDRESS:-$(ip -4 route get 192.0.2.1 | sed -n 's/.* src \([0-9.]*\).*/\1/p')}
+# Setup refuses a loopback database: in the pods it is the pod itself.
+DB_HOST=${OMZ_LIVE_DB_HOST:-$ADDRESS}
 ADMIN_EMAIL=${OMZ_LIVE_ADMIN_EMAIL:-admin@example.com}
 STATE=${XDG_STATE_HOME:-$HOME/.local/state}/omz-live/$KIND
 BASE="https://127.0.0.1:$PORT"

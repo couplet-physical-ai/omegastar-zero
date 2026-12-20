@@ -5,7 +5,7 @@ use base64::engine::general_purpose::STANDARD;
 use omz_profile::{Profile, Secret};
 use serde_json::{Value, json};
 
-use crate::server::{AppError, RequestIn, Server};
+use crate::server::{AppError, RequestIn, Server, asset_allowed};
 
 /// An account to sign in with during the smoke check.
 #[derive(Debug, Clone, Copy)]
@@ -47,8 +47,8 @@ async fn call(
     }
 }
 
-/// Fetches `/healthz` pinned to `fingerprint`, then with `login` signs in and reads `/api/me` and `/api/modules`
-/// over the session the app would keep. Returns one line per step.
+/// Fetches `/healthz` pinned to `fingerprint`, then with `login` signs in and reads `/api/me`, `/api/modules`
+/// and each plugin's remote entry over the session the app would keep. Returns one line per step.
 pub(crate) async fn check(
     url: &str,
     fingerprint: &str,
@@ -85,6 +85,36 @@ pub(crate) async fn check(
         .and_then(Value::as_array)
         .map_or_default(|all| all.iter().map(|m| text(m, "id")).collect());
     lines.push(format!("modules {}", names.join(" ")));
+    lines.extend(plugin_lines(&server).await?);
+    Ok(lines)
+}
+
+/// Each plugin in the person's layout, its remote entry fetched as the web view's `omzserver` scheme fetches it.
+async fn plugin_lines(server: &Server) -> Result<Vec<String>, AppError> {
+    let layout = call(server, "GET", "/api/v1/platform/layout", None).await?;
+    let mut lines = Vec::new();
+    for plugin in layout
+        .get("plugins")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let id = text(plugin, "id");
+        let entry = plugin
+            .pointer("/remote/entry")
+            .and_then(Value::as_str)
+            .unwrap_or_default();
+        if asset_allowed(entry) {
+            let asset = server.asset(entry).await?;
+            lines.push(format!(
+                "plugin {id} {entry} {} {} bytes",
+                asset.status,
+                asset.body.len()
+            ));
+        } else {
+            lines.push(format!("plugin {id} loads from {entry}, not this server"));
+        }
+    }
     Ok(lines)
 }
 
@@ -141,6 +171,25 @@ mod tests {
             .route(
                 "/api/modules",
                 get(|| async { Json(json!({"items": [{"id": "people"}, {"id": "chat"}]})) }),
+            )
+            .route(
+                "/api/v1/platform/layout",
+                get(|| async {
+                    Json(json!({"plugins": [
+                        {"id": "board", "remote": {"entry": "/plugins/board/remoteEntry.js?v=1"}},
+                        {"id": "far", "remote": {"entry": "https://plugins.example.com/far/remoteEntry.js"}},
+                    ]}))
+                }),
+            )
+            .route(
+                "/plugins/board/remoteEntry.js",
+                get(|headers: HeaderMap| async move {
+                    if bearer(&headers) == "Bearer omz_s_7" {
+                        (StatusCode::OK, "export {};")
+                    } else {
+                        (StatusCode::UNAUTHORIZED, "")
+                    }
+                }),
             );
         let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
         let addr = listener.local_addr().unwrap();
@@ -165,7 +214,12 @@ mod tests {
         let lines = check(&url, "", Some(login)).await.unwrap();
         assert_eq!(
             lines[1..],
-            ["signed in as Ada <ada@example.com>", "modules people chat"]
+            [
+                "signed in as Ada <ada@example.com>",
+                "modules people chat",
+                "plugin board /plugins/board/remoteEntry.js?v=1 200 10 bytes",
+                "plugin far loads from https://plugins.example.com/far/remoteEntry.js, not this server",
+            ]
         );
     }
 

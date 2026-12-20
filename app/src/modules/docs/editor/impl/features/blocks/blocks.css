@@ -142,4 +142,23 @@
   font-variant-numeric: tabular-nums;
 }
 .os-blk-sheet-foot .os-kbd { height: 18px; min-width: 18px; margin-left: 4px; }
+
+/* Phones. The find bar takes the screen's width: the field and Close on the first row, the options and the steps on
+   the second; Replace gets its own rows. */
+@media (max-width: 640px) {
+  .os-pop.os-find { width: calc(100vw - 16px); }
+  .os-find-row:first-child { flex-wrap: wrap; row-gap: 4px; }
+  .os-find-field { order: -2; flex: 1 1 calc(100% - 48px); min-width: 0; margin-right: 0; }
+  .os-find-field .os-field { width: 100%; }
+  .os-find-row:first-child > .os-ib:last-child { order: -1; }
+  .os-find-row:first-child > .os-tb-sep { margin-left: auto; visibility: hidden; }
+  .os-find-replace { flex-wrap: wrap; padding-left: 0; }
+  .os-find-replace .os-field { flex: 1 1 100%; width: 100%; margin-right: 0; }
+  .os-find-text { flex: 1; }
+}
+/* Below 720px the text column has a 20px gutter, too narrow for the handle: it stays hidden (the block menu still
+   anchors on it) and the toolbar's More menu opens the block's actions instead (Block actions…). */
+@media (max-width: 720px) {
+  .os-blk-handle { visibility: hidden; }
+}
 /* nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written */

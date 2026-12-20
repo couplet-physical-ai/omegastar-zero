@@ -14,11 +14,16 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use omz_profile::default_path;
 use serde_json::Value;
 use tauri::async_runtime::{JoinHandle, block_on, spawn};
+use tauri::http::{Method, Request, Response, StatusCode};
 use tauri::ipc::Channel;
-use tauri::{AppHandle, Builder, Manager, State, generate_context, generate_handler};
+use tauri::{
+    AppHandle, Builder, Manager, State, UriSchemeResponder, generate_context, generate_handler,
+};
 
 use crate::profile::{ProfileView, load_current, save_current};
-use crate::server::{AppError, RequestIn, ResponseOut, Server, StreamMessage, probe, pump};
+use crate::server::{
+    AppError, RequestIn, ResponseOut, Server, StreamMessage, asset_allowed, probe, pump,
+};
 pub use crate::smoke::Login;
 
 #[derive(Debug, Default)]
@@ -144,6 +149,49 @@ fn omz_stream_cancel(state: State<'_, AppState>, id: u64) {
     }
 }
 
+/// A bodiless answer of the `omzserver` scheme.
+fn plain(status: StatusCode) -> Response<Vec<u8>> {
+    let mut response = Response::new(Vec::new());
+    *response.status_mut() = status;
+    response
+}
+
+/// `omzserver://localhost/<path>`: plugin and module files from the paired server, so plugin remote entries
+/// and their chunks load in the app's web view as they do on the server's own origin.
+#[cfg_attr(test, mutants::skip)]
+fn omzserver(app: &AppHandle, request: &Request<Vec<u8>>, responder: UriSchemeResponder) {
+    let path = request
+        .uri()
+        .path_and_query()
+        .map_or_else(|| request.uri().path().to_owned(), ToString::to_string);
+    if request.method() != Method::GET || !asset_allowed(&path) {
+        responder.respond(plain(StatusCode::NOT_FOUND));
+        return;
+    }
+    let app = app.clone();
+    spawn(async move {
+        let asset = match app.state::<AppState>().server() {
+            Ok(server) => server.asset(&path).await,
+            Err(error) => Err(error),
+        };
+        let response = match asset {
+            Ok(asset) => {
+                let mut builder = Response::builder()
+                    .status(asset.status)
+                    .header("access-control-allow-origin", "*");
+                for (name, value) in &asset.headers {
+                    builder = builder.header(name.as_str(), value.as_str());
+                }
+                builder
+                    .body(asset.body)
+                    .unwrap_or_else(|_| plain(StatusCode::BAD_GATEWAY))
+            }
+            Err(_) => plain(StatusCode::BAD_GATEWAY),
+        };
+        responder.respond(response);
+    });
+}
+
 /// The `--smoke` check without a window: the lines to print, or the failure with its causes.
 pub fn smoke(
     url: &str,
@@ -164,6 +212,9 @@ pub fn run() -> Result<(), tauri::Error> {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .plugin(tauri_plugin_process::init());
     builder
+        .register_asynchronous_uri_scheme_protocol("omzserver", |ctx, request, responder| {
+            omzserver(ctx.app_handle(), &request, responder);
+        })
         .manage(AppState::default())
         .manage(docs_ws::Sockets::default())
         .invoke_handler(generate_handler![
@@ -196,6 +247,14 @@ mod tests {
 
     use super::AppState;
     use crate::server::{AppError, Server};
+
+    #[test]
+    fn a_plain_answer_has_its_status_and_no_body() {
+        let answer = super::plain(super::StatusCode::NOT_FOUND);
+        assert_eq!(answer.status(), super::StatusCode::NOT_FOUND);
+        assert_eq!(answer.body().as_slice(), [0_u8; 0]);
+        assert_eq!(answer.headers().len(), 0);
+    }
 
     #[test]
     fn a_failed_smoke_check_reports_the_cause() {

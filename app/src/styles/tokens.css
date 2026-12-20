@@ -272,6 +272,14 @@
 @media (max-width: 640px) {
   :root {
     --content-px: 14px;
-    --topbar-h: 48px;
+    --topbar-h: 52px;
+  }
+}
+
+/* phones and touch screens: every button, field, select and tab is a 44 px target */
+@media (max-width: 640px), (pointer: coarse) {
+  :root {
+    --control-h: 44px;
+    --control-h-sm: 44px;
   }
 }

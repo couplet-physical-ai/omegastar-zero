@@ -5,6 +5,8 @@
 // WORDING covers error messages, hints, help layout, and phrasing.
 // Phrasing can follow the argument-parsing library used by the port.
 
+import { propertyPointer } from "./properties.ts";
+
 export type CaseKind = "success" | "help" | "version" | "error";
 
 const HELP_PREFIXES = ["help--", "help-short--", "help-cmd--", "help-sub--", "live-module--", "live-op--", "live--"];
@@ -42,6 +44,17 @@ export function optionTokens(text: string): Set<string> {
 
 function flagColumn(line: string): string {
   return line.trim().split(/\s{2,}/)[0] ?? "";
+}
+
+/**
+ * The options a help text declares: the flag column of its option lines and its usage line.
+ * Prose (a description quoting `bash -s -- <code>`) declares nothing.
+ */
+export function declaredOptions(text: string): Set<string> {
+  const lines = text.split("\n");
+  const out = optionTokens(usageText(lines));
+  for (const line of lines) if (/^\s+-/.test(line)) for (const t of optionTokens(flagColumn(line))) out.add(t);
+  return out;
 }
 
 /** The usage text: `Usage:` and its continuation lines, or the first line of a generated `live-op` help. */
@@ -155,10 +168,233 @@ function listedCommands(text: string): string[] | undefined {
   return out;
 }
 
+/** True for a generated listing (`omzero sign --help` with a server): rows, no `Usage:` line. */
+export function isListing(text: string): boolean {
+  const lines = text.split("\n");
+  return usageText(lines) === "" && lines.some((l) => l.trim() !== "");
+}
+
+/** The command phrases of a generated listing, in order (`  sign info   Whether…` → `sign info`). */
+export function listingRows(text: string): string[] {
+  const out: string[] = [];
+  for (const line of text.split("\n")) {
+    if (/^([A-Z][A-Za-z ]*):\s*$/.test(line) || line.trim() === "" || /^\s+-/.test(line)) continue;
+    const m = /^ {2}(\S(?:.*?\S)?)(?:\s{2,}|\s*$)/.exec(line);
+    if (m?.[1] !== undefined) out.push(m[1]);
+  }
+  return out;
+}
+
 export interface SurfaceDiff {
-  severity: "error" | "warning";
+  /** info: an addition named in golden/added-0.3.0.json (`cli`), shown and never counted. */
+  severity: "error" | "warning" | "info";
   field: string;
   message: string;
+}
+
+/** An option v0.2.5's `omzero <command>` lacks, added on purpose since (golden/added-0.3.0.json, `cli`). */
+export interface AddedOption {
+  command: string;
+  option: string;
+  reason: string;
+  ref: string;
+}
+
+/**
+ * A command (`drive`, `people teams`, `sign nda create`) v0.2.5 lacks, added on purpose since.
+ * In a generated listing (`omzero sign --help`) the row must follow the row `after` names (absent: the first row).
+ */
+export interface AddedCommand {
+  command: string;
+  after?: string;
+  /** A hand-written command of omzero; v0.2.5 refused its words, since the built-in parent hid the generated command. */
+  builtin?: boolean;
+  reason: string;
+  ref: string;
+}
+
+/** A JSON scalar: a value of one added row. */
+export type RowValue = string | number | boolean | null;
+
+/**
+ * A record (`id` drive) v0.2.5's successful stdout lacks in the named `cases`, added on purpose since. It sits
+ * right after the record whose `id` is `after`: an item of a JSON `items` list, or a table row (its ID column).
+ * Every v0.2.5 byte around it stays exact.
+ */
+export interface AddedRow {
+  id: string;
+  after: string;
+  cases: string[];
+  value: Record<string, RowValue>;
+  reason: string;
+  ref: string;
+}
+
+/**
+ * Response properties the JSON stdout of the named `cases` gains since v0.2.5, each with its pinned value.
+ * They go into every object the pointer `at` selects, at their place in key order.
+ * In `at`, `*` is every element of an array, and "" is the whole answer.
+ * Then the stdout is compared byte for byte.
+ */
+export interface AddedProperties {
+  cases: string[];
+  at: string;
+  values: Record<string, unknown>;
+  reason: string;
+  ref: string;
+}
+
+/**
+ * golden/added-0.3.0.json, key `cli`: CLI additions since v0.2.5, the way golden/migrations-added.json names migrations.
+ * golden/cli stays the v0.2.5 record; a listed addition is reported as an info line, not a difference.
+ */
+export interface CliAdded {
+  options: AddedOption[];
+  commands: AddedCommand[];
+  rows: AddedRow[];
+  properties: AddedProperties[];
+}
+
+export const NO_CLI_ADDITIONS: CliAdded = { options: [], commands: [], rows: [], properties: [] };
+
+function addedList<T>(value: unknown, key: string, fields: (keyof T & string)[]): T[] {
+  const list = (value as Record<string, unknown>)[key] ?? [];
+  if (!Array.isArray(list)) throw new Error(`cli additions: ${key} must be an array`);
+  return list.map((item, i) => {
+    const o = item as Record<string, unknown>;
+    for (const f of fields) if (typeof o?.[f] !== "string" || o[f] === "") throw new Error(`cli additions: ${key}[${i}].${f} must be a non-empty string`);
+    return item as T;
+  });
+}
+
+function isScalar(v: unknown): v is RowValue {
+  return v === null || ["string", "number", "boolean"].includes(typeof v);
+}
+
+export function parseCliAdded(value: unknown): CliAdded {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) throw new Error("cli additions: expected an object");
+  const commands = addedList<AddedCommand>(value, "commands", ["command", "reason", "ref"]);
+  commands.forEach((c, i) => {
+    if (c.after !== undefined && (typeof c.after !== "string" || c.after === "")) throw new Error(`cli additions: commands[${i}].after must be a non-empty string`);
+  });
+  const rows = addedList<AddedRow>(value, "rows", ["id", "after", "reason", "ref"]);
+  rows.forEach((r, i) => {
+    if (!Array.isArray(r.cases) || r.cases.length === 0 || !r.cases.every((c) => typeof c === "string" && c !== "")) {
+      throw new Error(`cli additions: rows[${i}].cases must be a non-empty array of case ids`);
+    }
+    const v = r.value as unknown;
+    if (typeof v !== "object" || v === null || Array.isArray(v) || !Object.values(v).every(isScalar)) throw new Error(`cli additions: rows[${i}].value must be an object of JSON scalars`);
+    if (r.value.id !== r.id) throw new Error(`cli additions: rows[${i}].value.id must be "${r.id}"`);
+  });
+  const properties = addedList<AddedProperties>(value, "properties", ["reason", "ref"]);
+  properties.forEach((p, i) => {
+    if (!Array.isArray(p.cases) || p.cases.length === 0 || !p.cases.every((c) => typeof c === "string" && c !== "")) {
+      throw new Error(`cli additions: properties[${i}].cases must be a non-empty array of case ids`);
+    }
+    if (typeof p.at !== "string") throw new Error(`cli additions: properties[${i}].at must be a JSON pointer ("" for the whole answer)`);
+    try {
+      propertyPointer(p.at);
+    } catch (error) {
+      throw new Error(`cli additions: properties[${i}].at: ${(error as Error).message}`, { cause: error });
+    }
+    const v = p.values as unknown;
+    if (typeof v !== "object" || v === null || Array.isArray(v) || Object.keys(v).length === 0) throw new Error(`cli additions: properties[${i}].values must be an object of property → value`);
+  });
+  return { options: addedList<AddedOption>(value, "options", ["command", "option", "reason", "ref"]), commands, rows, properties };
+}
+
+/**
+ * The named built-in command whose help a case asks for, when v0.2.5 refused it: `setup retry --help` exited 2.
+ * Only an exact match counts. The case must ask for help and name exactly a `builtin` command.
+ */
+export function builtinHelpCase(args: readonly string[], goldenExit: number, added: CliAdded): AddedCommand | undefined {
+  if (goldenExit === 0) return undefined;
+  const asksHelp = args.some((a) => a === "--help" || a === "-h") || args.includes("help");
+  if (!asksHelp) return undefined;
+  const command = caseCommand(args);
+  return added.commands.find((c) => c.builtin === true && c.command === command);
+}
+
+/** The command a help case describes: its words before the first option, without the word `help`. */
+export function caseCommand(args: readonly string[]): string {
+  const words: string[] = [];
+  for (const a of args) {
+    if (a.startsWith("-")) break;
+    words.push(a);
+  }
+  // clap's `help` subcommand: `help server`, `server help` and `server help domain` describe `server` and `server domain`.
+  return words.filter((w) => w !== "help").join(" ");
+}
+
+/**
+ * What the named additions allow in the help of one command: its added options and the names of its added subcommands
+ * (a clap `Commands:` list). They also allow its added command phrases (a generated listing, `sign nda create`).
+ */
+export interface HelpAdditions {
+  options: ReadonlyMap<string, AddedOption>;
+  commands: ReadonlyMap<string, AddedCommand>;
+  listing: ReadonlyMap<string, AddedCommand>;
+}
+
+export function helpAdditions(added: CliAdded, command: string): HelpAdditions {
+  const options = new Map(added.options.filter((o) => o.command === command).map((o) => [o.option, o] as const));
+  const commands = new Map<string, AddedCommand>();
+  const listing = new Map<string, AddedCommand>();
+  for (const c of added.commands) {
+    const words = c.command.split(" ");
+    const name = words.pop() ?? "";
+    if (words.join(" ") === command) commands.set(name, c);
+    if (command !== "" && c.command.startsWith(`${command} `)) listing.set(c.command, c);
+  }
+  return { options, commands, listing };
+}
+
+const NO_HELP_ADDITIONS: HelpAdditions = { options: new Map(), commands: new Map(), listing: new Map() };
+
+/**
+ * The actual help text without the lines of named additions: rows of named commands in a generated listing,
+ * and option lines whose every flag is a named added option. What is left is compared with the golden as WORDING.
+ */
+export function withoutNamedLines(goldenText: string, actualText: string, added: HelpAdditions): string {
+  const goldenRows = new Set(isListing(goldenText) ? listingRows(goldenText) : []);
+  const mentioned = optionTokens(goldenText);
+  return actualText
+    .split("\n")
+    .filter((line) => {
+      if (/^\s+-/.test(line)) {
+        const flags = [...optionTokens(flagColumn(line))];
+        return !(flags.length > 0 && flags.every((f) => added.options.has(f) && !mentioned.has(f)));
+      }
+      const row = listingRows(line)[0];
+      return !(isListing(goldenText) && row !== undefined && added.listing.has(row) && !goldenRows.has(row));
+    })
+    .join("\n");
+}
+
+/**
+ * Rows of a generated listing the golden lacks. A named one is info when it follows the row its entry names,
+ * and an error anywhere else (or twice). An unnamed one is an error.
+ */
+function listingDiffs(goldenText: string, actualText: string, added: HelpAdditions): SurfaceDiff[] {
+  const golden = new Set(listingRows(goldenText));
+  const rows = listingRows(actualText);
+  const out: SurfaceDiff[] = [];
+  const unnamed: string[] = [];
+  rows.forEach((row, at) => {
+    if (golden.has(row)) return;
+    const a = added.listing.get(row);
+    if (a === undefined) {
+      unnamed.push(row);
+      return;
+    }
+    const prev = at > 0 ? rows[at - 1] : undefined;
+    if (rows.indexOf(row) !== at) out.push({ severity: "error", field: "help commands", message: `added since v0.2.5, listed more than once: ${row}` });
+    else if (prev !== a.after) {
+      out.push({ severity: "error", field: "help commands", message: `added since v0.2.5 but out of place: ${row} follows ${prev ?? "nothing"}, named after ${a.after ?? "nothing"}` });
+    } else out.push({ severity: "info", field: "help commands", message: `added since v0.2.5: ${row} (${a.ref})` });
+  });
+  if (unnamed.length > 0) out.push({ severity: "error", field: "help commands", message: `only in actual: ${unnamed.join(", ")}` });
+  return out;
 }
 
 const HELP_FLAGS = new Set(["--help", "-h", "--version", "-V"]);
@@ -168,23 +404,39 @@ const HELP_FLAGS = new Set(["--help", "-h", "--version", "-V"]);
  * Every golden subcommand, option, and positional must appear in the actual text.
  * An option absent from the golden is an error, except --help, -h, --version, and -V.
  * Those four extra options produce warnings.
- * An actual-only subcommand produces a warning.
+ * An actual-only subcommand is an error unless it is named; the library's own `help` subcommand is a warning.
+ * Options and subcommands named in `added` (golden/added-0.3.0.json, `cli`) produce info lines instead.
+ * In a generated listing, a row the golden lacks is an error unless it is named and sits after the row named
+ * for it; then it is an info line.
  */
-export function compareHelpSurface(goldenText: string, actualText: string): SurfaceDiff[] {
+export function compareHelpSurface(goldenText: string, actualText: string, added: HelpAdditions = NO_HELP_ADDITIONS): SurfaceDiff[] {
   const g = parseGoldenHelp(goldenText);
   const out: SurfaceDiff[] = [];
   const missingCommands = g.commands.filter((c) => !hasWords(actualText, c));
   if (missingCommands.length > 0) out.push({ severity: "error", field: "help commands", message: `missing in actual: ${missingCommands.join(", ")}` });
+  if (isListing(goldenText)) out.push(...listingDiffs(goldenText, actualText, added));
   if (g.commandsSection) {
-    const extra = (listedCommands(actualText) ?? []).filter((c) => !g.commands.includes(c));
-    if (extra.length > 0) out.push({ severity: "warning", field: "help commands", message: `only in actual: ${[...new Set(extra)].join(", ")}` });
+    const listed = (listedCommands(actualText) ?? []).filter((c) => !g.commands.includes(c));
+    const extra = listed.filter((c) => !added.commands.has(c));
+    for (const c of new Set(listed.filter((n) => added.commands.has(n)))) {
+      const a = added.commands.get(c);
+      out.push({ severity: "info", field: "help commands", message: `added since v0.2.5: ${c} (${a?.ref ?? ""})` });
+    }
+    // The argument library's own `help` subcommand is a warning, as --help is; any other unnamed subcommand is an error.
+    const extraReal = [...new Set(extra)].filter((c) => c !== "help");
+    if (extraReal.length > 0) out.push({ severity: "error", field: "help commands", message: `only in actual: ${extraReal.join(", ")}` });
+    if (extra.includes("help")) out.push({ severity: "warning", field: "help commands", message: "only in actual: help" });
   }
   const actualOptions = optionTokens(actualText);
   const missingOptions = g.options.filter((o) => !actualOptions.has(o));
   if (missingOptions.length > 0) out.push({ severity: "error", field: "help options", message: `missing in actual: ${missingOptions.join(", ")}` });
   const mentioned = optionTokens(goldenText);
-  const extraOptions = [...actualOptions].filter((o) => !mentioned.has(o));
-  const extraReal = extraOptions.filter((o) => !HELP_FLAGS.has(o));
+  // Only options the actual help declares can be extra; prose may quote any flag.
+  const extraOptions = [...declaredOptions(actualText)].filter((o) => !mentioned.has(o));
+  for (const o of extraOptions.filter((x) => added.options.has(x))) {
+    out.push({ severity: "info", field: "help options", message: `added since v0.2.5: ${o} (${added.options.get(o)?.ref ?? ""})` });
+  }
+  const extraReal = extraOptions.filter((o) => !HELP_FLAGS.has(o) && !added.options.has(o));
   const extraHelp = extraOptions.filter((o) => HELP_FLAGS.has(o));
   if (extraReal.length > 0) out.push({ severity: "error", field: "help options", message: `only in actual: ${extraReal.join(", ")}` });
   if (extraHelp.length > 0) out.push({ severity: "warning", field: "help options", message: `only in actual: ${extraHelp.join(", ")}` });

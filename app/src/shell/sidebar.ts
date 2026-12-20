@@ -61,28 +61,60 @@ export async function reloadSidebar(): Promise<void> {
 export const setSidebarLayout = (layout: EffectiveSidebar | null): void => publish(layout);
 
 const moreKey = (person: string) => `omz.sidebar.more.${person}`;
+const groupKey = (person: string, group: string) => `omz.sidebar.group.${person}.${group}`;
 
-/** Whether this person left the sidebar's More section open on this device. */
-export function moreOpen(person: string): boolean {
+function isOpen(key: string): boolean {
   try {
-    return localStorage.getItem(moreKey(person)) === "open";
+    return localStorage.getItem(key) === "open";
   } catch {
     return false;
   }
 }
 
-export function rememberMoreOpen(person: string, open: boolean): void {
+function rememberOpen(key: string, open: boolean): void {
   try {
-    if (open) localStorage.setItem(moreKey(person), "open");
-    else localStorage.removeItem(moreKey(person));
+    if (open) localStorage.setItem(key, "open");
+    else localStorage.removeItem(key);
   } catch {
     // Storage is off, as in a private window: the section just starts closed.
   }
 }
 
-/** The phone's tab bar: the first pinned pages, and everything else for More. */
-export function phoneTabs<T>(pinned: readonly T[], more: readonly T[]): { bar: T[]; more: T[] } {
-  return { bar: pinned.slice(0, PHONE_TABS), more: [...pinned.slice(PHONE_TABS), ...more] };
+/** Whether this person left the sidebar's More section open on this device. */
+export const moreOpen = (person: string): boolean => isOpen(moreKey(person));
+
+export const rememberMoreOpen = (person: string, open: boolean): void => rememberOpen(moreKey(person), open);
+
+/** Whether this person left sidebar group `group` open on this device; groups start closed. */
+export const groupOpen = (person: string, group: string): boolean => isOpen(groupKey(person, group));
+
+const groupListeners = new Set<() => void>();
+
+export function rememberGroupOpen(person: string, group: string, open: boolean): void {
+  rememberOpen(groupKey(person, group), open);
+  for (const listener of groupListeners) listener();
+}
+
+/** A group's open state and its setter, shared by the sidebar and the phone's More list. */
+export function useGroupOpen(person: string, group: string): [boolean, (open: boolean) => void] {
+  const open = useSyncExternalStore(
+    (listener) => {
+      groupListeners.add(listener);
+      return () => groupListeners.delete(listener);
+    },
+    () => groupOpen(person, group),
+    () => false,
+  );
+  return [open, (next: boolean) => rememberGroupOpen(person, group, next)];
+}
+
+/**
+ * The phone's tab bar: the first pinned pages that `tab` accepts, and everything else, in order, for More.
+ * Groups never take a tab: they open in place in the More list.
+ */
+export function phoneTabs<T>(pinned: readonly T[], more: readonly T[], tab: (item: T) => boolean = () => true): { bar: T[]; more: T[] } {
+  const bar = pinned.filter(tab).slice(0, PHONE_TABS);
+  return { bar, more: [...pinned.filter((item) => !bar.includes(item)), ...more] };
 }
 
 /** A layout being edited: module ids in each list, in order. */
@@ -130,8 +162,8 @@ export function togglePinned(draft: Draft, id: string): Draft {
 export const sameDraft = (a: Draft, b: Draft): boolean =>
   a.pinned.join() === b.pinned.join() && a.more.join() === b.more.join();
 
-/** The draft for the modules a person sees, placed as `layout` places them. */
-export function draftFor(entries: readonly { id: string }[], layout: SidebarLayout): Draft {
+/** The draft for the modules and groups a person sees, placed as `layout` places them. */
+export function draftFor(entries: readonly { id: string; group?: boolean }[], layout: SidebarLayout): Draft {
   const { primary, more } = splitNav(entries, layout);
   return { pinned: primary.map((entry) => entry.id), more: more.map((entry) => entry.id) };
 }

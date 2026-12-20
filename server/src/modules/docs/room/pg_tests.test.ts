@@ -981,6 +981,100 @@ test("a load past its own deadline answers db_busy", async () => {
   });
 }, 60_000);
 
+test("an access change during a room load leaves no writable socket", async () => {
+  await withKit(async (kit) => {
+    const server = await Server.start(kit);
+    // No sweep may be what closes the socket.
+    live.live(server.state).setSweepEvery(3_600_000);
+    const blocker = await kit.pool.reserve();
+    let bob: Promise<Ws> | null = null;
+    let ada: Promise<Ws> | null = null;
+    try {
+      // An uncommitted state row: the room's load sees none and its seed waits on this row's lock.
+      await blocker.unsafe("BEGIN");
+      await blocker.unsafe("INSERT INTO omz.docs_page_state (page_id, seq, state) VALUES ($1, 0, $2)", [
+        kit.page,
+        Y.encodeStateAsUpdate(new Y.Doc()),
+      ]);
+      bob = server.connect(kit.page, issue(user(BOB)), true);
+      expect(await lockWaits(kit.pool, 1), "Bob's open passed its access check and waits on the load").toBe(1);
+      ada = server.connect(kit.page, issue(user(ADA)), true);
+      await grants.replace(kit.pool, kit.acl, [[personKey(ADA), Level.Edit], [personKey(BOB), Level.View]], null);
+      expect(await live.accessChanged(server.state, [kit.page])).toBe(false);
+    } finally {
+      await blocker.unsafe("ROLLBACK");
+      blocker.release();
+    }
+    const b = new Client(await bob!);
+    expect(await b.closeCode(WAIT), "Bob was moved to view while his socket opened").toBe(4409);
+    const a = new Client(await ada!);
+    const open = live.live(server.state).peersWhere((id) => id === kit.page);
+    expect(open.map(([, p]) => [p.who, p.writable.value]), "no socket of Bob's is left, Ada's still writes").toEqual([
+      [ADA, true],
+    ]);
+    await a.sync();
+    const reply = await readUntil(a.ws, a.doc, WAIT, (m) => m.kind === "sync" && m.sub === 1);
+    expect(reply, "Ada's socket is served").not.toBeNull();
+    await server.stop();
+  });
+});
+
+test("trashing a page closes its sockets 4404 and purging it closes its room", async () => {
+  await withKit(async (kit) => {
+    const server = await Server.start(kit);
+    // No sweep may be what closes the socket.
+    live.live(server.state).setSweepEvery(3_600_000);
+    await grants.replace(kit.pool, kit.acl, [[personKey(ADA), Level.Admin], [personKey(BOB), Level.Edit]], null);
+    const ada = issue(user(ADA));
+    const b = new Client(await server.connect(kit.page, issue(user(BOB)), true));
+    expect(await b.pump(WAIT, (c) => c.count === 0)).toBe(true);
+    const call = (method: string, path: string): Promise<Response> =>
+      fetch(`http://127.0.0.1:${server.port}${path}`, { method, headers: { authorization: `Bearer ${ada}` } });
+    expect((await call("DELETE", `/api/v1/docs/pages/${kit.page}`)).status).toBe(200);
+    expect(await b.closeCode(WAIT), "the trashed page's socket closes as deleted").toBe(4404);
+    const rooms = live.rooms(server.state);
+    expect(rooms.peek(kit.page), "a trashed page's room stays: a restore opens what it stored").not.toBeNull();
+    expect((await call("DELETE", `/api/v1/docs/pages/${kit.page}/forever`)).status).toBe(204);
+    expect(rooms.peek(kit.page), "the purged page's room is closed").toBeNull();
+    await server.stop();
+  });
+});
+
+test("a page deleted while its room stores an update closes its sockets 4404 and its writer stops", async () => {
+  await withKit(async (kit) => {
+    const server = await Server.start(kit);
+    const rooms = live.rooms(server.state);
+    const store = rooms.store();
+    const append = store.appendBatch.bind(store);
+    let appends = 0;
+    store.appendBatch = (id, rows) => {
+      appends += 1;
+      return append(id, rows);
+    };
+    const a = new Client(await server.connect(kit.page, issue(user(ADA)), true));
+    expect(await a.pump(WAIT, (c) => c.count === 0)).toBe(true);
+    const blocker = await kit.pool.reserve();
+    let committed = false;
+    try {
+      // The page's row deleted in an open transaction: the store's insert waits on it, then breaks its foreign key.
+      await blocker.unsafe("BEGIN");
+      await blocker.unsafe("DELETE FROM omz.docs_pages WHERE id = $1", [kit.page]);
+      await a.send(markdownUpdate("typed as the page goes"));
+      expect(await lockWaits(kit.pool, 1), "the store waits on the deleted row").toBe(1);
+      await blocker.unsafe("COMMIT");
+      committed = true;
+    } finally {
+      if (!committed) await blocker.unsafe("ROLLBACK");
+      blocker.release();
+    }
+    expect(await a.closeCode(WAIT), "the socket hears the page is gone").toBe(4404);
+    expect(a.count, "the update of the deleted page was never acknowledged").toBe(0);
+    expect(rooms.peek(kit.page), "its room closed").toBeNull();
+    expect(appends, "the store was not asked again").toBe(1);
+    await server.stop();
+  });
+});
+
 test("stored content with whole-number floats seeds the page it describes", async () => {
   await withKit(async (kit) => {
     const text =

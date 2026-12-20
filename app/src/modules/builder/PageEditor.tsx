@@ -196,7 +196,11 @@ export function PageEditor({ page, push, address, onRemoved }: { page: LayoutNod
         <Field label="Address">{() => <code className="bd-code bd-addr">/p/{encodeURIComponent(page.id)}</code>}</Field>
       </div>
       {isPlugin ? (
-        <EmptyState icon="box" title={`Rendered by the plugin ${page.plugin ?? ""}`} body="Plugin pages draw themselves; you can rename, hide or move them in the sidebar." />
+        <EmptyState
+          icon="box"
+          title="Drawn by its plugin"
+          body="A plugin's pages come from the plugin itself. Change them in Plugins: upload a new version, set who sees it, or turn it off."
+        />
       ) : (
         <>
           {sections.length === 0 ? <p className="pf-muted">No views yet.</p> : null}

@@ -16,6 +16,7 @@ import {
   deleteKey,
   deleteSession,
   finishHandoff,
+  FOLLOWS_OWNER,
   keyOwner,
   listKeys,
   type LoginState,
@@ -24,6 +25,7 @@ import {
   saveLoginState,
   sessionUser,
   takeLoginState,
+  keyScopes,
   useKey,
 } from "./store.ts";
 import { stateWith, TempDb } from "./testing.ts";
@@ -108,8 +110,12 @@ describe("store", () => {
     );
     expect(stored).toEqual({ same: true, last_used_at: null } as never);
 
-    expect(await useKey(sql, first.token)).toEqual({ id: first.id, owner, scopes: odd });
-    expect(await useKey(sql, second.token)).toEqual({ id: second.id, owner, scopes: [] });
+    expect(await useKey(sql, first.token)).toEqual({ id: first.id, owner, scopes: odd, later: [] });
+    // Another module reads a key's scopes by its id, as services does for a module's own key.
+    expect(await keyScopes(state, kept.id)).toEqual(["people:read"]);
+    expect(await keyScopes(state, second.id)).toEqual([]);
+    expect(await keyScopes(state, newId())).toBeUndefined();
+    expect(await useKey(sql, second.token)).toEqual({ id: second.id, owner, scopes: [], later: [] });
     expect(await useKey(sql, "omz_k_unknown")).toBeUndefined();
 
     const lastUsed = async (id: string) =>
@@ -137,22 +143,29 @@ describe("store", () => {
         "VALUES ($1, sha256(convert_to('omz_k_legacy', 'UTF8')), $2, 'old', ARRAY['chat:read'])",
       [legacy, other],
     );
-    expect(await useKey(sql, "omz_k_legacy")).toEqual({ id: legacy, owner: other, scopes: ["chat:read"] });
+    expect(await useKey(sql, "omz_k_legacy")).toEqual({ id: legacy, owner: other, scopes: ["chat:read"], later: [] });
 
     const listed = await listKeys(sql, owner);
-    expect(listed.map((key) => Object.keys(key))).toEqual([
-      ["id", "name", "scopes", "created_at", "last_used_at"],
-      ["id", "name", "scopes", "created_at", "last_used_at"],
-    ]);
-    expect(listed.map((key) => [key.id, key.name, key.scopes])).toEqual([
-      [first.id, "ci", odd],
-      [second.id, "empty", []],
+    const fields = ["id", "name", "scopes", "created_at", "last_used_at", "follows_owner", "later"];
+    expect(listed.map((key) => Object.keys(key))).toEqual([fields, fields]);
+    expect(listed.map((key) => [key.id, key.name, key.scopes, key.follows_owner, key.later])).toEqual([
+      [first.id, "ci", odd, false, []],
+      [second.id, "empty", [], false, []],
     ]);
     expect(listed[0]?.created_at).toMatch(CHRONO);
     expect(listed[1]?.last_used_at).toMatch(CHRONO);
     const unused = await createApiKey(state, owner, "unused", []);
     expect((await listKeys(sql, owner)).find((key) => key.id === unused.id)?.last_used_at).toBeNull();
     expect(await listKeys(sql, newId())).toEqual([]);
+
+    // A key made without scopes of its own follows its owner, and the marker never shows.
+    // A module whose row is written after the key is among the key's `later` modules.
+    const agent = newId();
+    await createApiKey(state, agent, "agent", ["people:read", FOLLOWS_OWNER]);
+    await sql.unsafe("UPDATE omz.modules SET updated_at = now() + interval '1 hour' WHERE id = $1", [spec().id]);
+    expect((await listKeys(sql, agent)).map((key) => [key.scopes, key.follows_owner, key.later])).toEqual([
+      [["people:read"], true, [spec().id]],
+    ]);
 
     expect(await keyOwner(sql, kept.id)).toBe(other);
     const missing = await rejection(keyOwner(sql, newId()));
@@ -167,7 +180,7 @@ describe("store", () => {
     await deleteKey(sql, second.id);
     expect(await revokeKeys(state, owner)).toBe(2);
     expect(await revokeKeys(state, owner)).toBe(0);
-    expect(await useKey(sql, kept.token)).toEqual({ id: kept.id, owner: other, scopes: ["people:read"] });
+    expect(await useKey(sql, kept.token)).toEqual({ id: kept.id, owner: other, scopes: ["people:read"], later: [spec().id] });
     await state.db().close();
   });
 

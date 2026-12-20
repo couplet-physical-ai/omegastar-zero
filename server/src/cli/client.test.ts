@@ -8,12 +8,15 @@ import {
   UsageError,
   type Writer,
   apiError,
+  upstreamHint,
   authorization,
   follow,
   plainHex,
   repin,
   request,
+  VERSION_HEADER,
 } from "./client.ts";
+import { VERSION as CLI_VERSION } from "./commands.ts";
 import { chain, find } from "./errors.ts";
 import { jsonEqual } from "./json.ts";
 
@@ -260,5 +263,32 @@ describe("calls", () => {
     const failed = await gone.send(request("GET", "/x"), "Best").catch((error: unknown) => error);
     expect(chain(failed).startsWith("cannot reach http://127.0.0.1:9/x")).toBe(true);
     expect(find(failed, ApiError)).toBeUndefined();
+  });
+});
+
+describe("the client's own names for the update library's values", () => {
+  test("the version header and the version agree with the update library", async () => {
+    const update = await import("../lib/update/index.ts");
+    expect(VERSION_HEADER).toBe(update.VERSION_HEADER);
+    expect(CLI_VERSION).toBe(update.CURRENT);
+  });
+});
+
+describe("a connection's upstream refusing", () => {
+  test("a 401 or 403 in the upstream's own shape points at the stored secret", () => {
+    const refused = upstreamHint("/api/v1/connections/cx-quotes/proxy/v2/quotes?x=1", apiError(401, { detail: "bad token" }));
+    expect(refused.display()).toBe(
+      '401 http_error: {"detail":"bad token"}\nhint: cx-quotes answered 401, not this server: the connection\'s stored secret may be stale. An admin replaces it with `omzero connections secret set cx-quotes`.',
+    );
+    expect(upstreamHint("/api/v1/connections/cx/proxy", apiError(403, "no")).hint).toContain("cx answered 403");
+  });
+
+  test("this server's own refusals, other statuses and other paths stay as they are", () => {
+    const own = apiError(401, { error: { code: "unauthorized", message: "sign-in required", hint: "" } });
+    expect(upstreamHint("/api/v1/connections/cx/proxy/a", own)).toBe(own);
+    const missing = apiError(404, "nope");
+    expect(upstreamHint("/api/v1/connections/cx/proxy/a", missing)).toBe(missing);
+    const elsewhere = apiError(401, "no");
+    expect(upstreamHint("/api/v1/connections/cx", elsewhere)).toBe(elsewhere);
   });
 });

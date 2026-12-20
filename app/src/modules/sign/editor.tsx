@@ -1,4 +1,4 @@
-import { type ReactNode, useCallback, useEffect, useId, useRef, useState } from "react";
+import { type ReactNode, type RefObject, useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 
 import { Link, useRouter } from "../../shell/router";
 import { useLoad } from "../../shell/useLoad";
@@ -53,6 +53,25 @@ function BlankPages({ count, title, overlay }: { count: number; title: string; o
   );
 }
 
+/** The editor's width below which its grid has one column (sign.css, `.sign-editor__grid`). */
+const SIDE_PANEL_MIN = 860;
+
+/** Whether the element is narrower than `below`; follows resizes. False where ResizeObserver is missing. */
+function useNarrow(ref: RefObject<HTMLElement | null>, below: number): boolean {
+  const [narrow, setNarrow] = useState(false);
+  useLayoutEffect(() => {
+    const element = ref.current;
+    if (!element || typeof ResizeObserver === "undefined") return undefined;
+    setNarrow(element.getBoundingClientRect().width < below);
+    const observer = new ResizeObserver(([entry]) => {
+      if (entry) setNarrow(entry.contentRect.width < below);
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [ref, below]);
+  return narrow;
+}
+
 function Editor({ subject, load, back, save, onSend, status }: EditorProps) {
   const toast = useToast();
   const [draft, setDraft] = useState<Draft>(() => toDraft(subject.recipients, subject.fields, subject.order));
@@ -65,6 +84,10 @@ function Editor({ subject, load, back, save, onSend, status }: EditorProps) {
   const [showProblems, setShowProblems] = useState(false);
   const [said, setSaid] = useState("");
   const pagesRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  // One column (a phone, a narrow window): the selected field's settings dock at the bottom of the pages, next
+  // to the field. Opening above the pages would push the field out of view.
+  const narrow = useNarrow(rootRef, SIDE_PANEL_MIN);
   const instructionsId = useId();
   const pdf = usePdf(load ?? (() => Promise.reject(new Error("no file"))), load ? `${subject.kind}/${subject.id}` : "none");
 
@@ -171,7 +194,7 @@ function Editor({ subject, load, back, save, onSend, status }: EditorProps) {
   const onOrder = (order: SigningOrder) => update((old) => ({ ...old, order }));
 
   return (
-    <div className="sign-editor">
+    <div className="sign-editor" ref={rootRef}>
       <header className="sign-detail__head">
         <Link to={back.to} className="sign-back">
           <Icon name="arrowLeft" size={14} />
@@ -219,7 +242,7 @@ function Editor({ subject, load, back, save, onSend, status }: EditorProps) {
             onArm={setArmed}
             onAdd={(type) => place(type, selectedField?.page ?? 1, 50, 50)}
           />
-          {selectedField ? (
+          {selectedField && !narrow ? (
             <Properties
               field={selectedField}
               recipients={draft.recipients}
@@ -235,6 +258,18 @@ function Editor({ subject, load, back, save, onSend, status }: EditorProps) {
             Arrow keys move the field, Shift with an arrow resizes it, Alt makes the steps finer, Delete removes it.
           </p>
           {load ? <PdfPages pdf={pdf} title={subject.title} overlay={overlay} /> : <BlankPages count={pageCount} title={subject.title} overlay={overlay} />}
+          {selectedField && narrow ? (
+            <div className="sign-dock">
+              <Properties
+                field={selectedField}
+                recipients={draft.recipients}
+                pageCount={pageCount}
+                onChange={(field) => change(field, "move")}
+                onDelete={() => remove(selectedField.key)}
+                onDone={() => setSelected(null)}
+              />
+            </div>
+          ) : null}
         </section>
       </div>
       <p className="sign-sr" role="status" aria-live="polite">

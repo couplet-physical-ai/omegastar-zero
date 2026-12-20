@@ -26,9 +26,13 @@ import {
   type OmzEnv,
   OmzError,
   openUpstream,
+  type OutBody,
+  pause,
   type PingEvents,
   rawPairs,
   receiverCloseCode,
+  RETRY_WAIT_MS,
+  sendAgain,
   serde,
   setLength,
   settings,
@@ -38,7 +42,9 @@ import {
   Watch,
   WebSocket,
 } from "../../core/index.ts";
+import { readLock } from "../identity/lock.ts";
 import { SetupError } from "./error.ts";
+import { guardAnswer, serviceGate } from "./service-lock.ts";
 import { running } from "./index.ts";
 import type { Setup } from "./machine.ts";
 import type { CertStatus } from "./tls.ts";
@@ -64,8 +70,14 @@ const LOCK_KEY = 0x6f6d_7a68_6f73_7473n;
 /// The response header that tells clients the server's address once its domain's certificate is active.
 export const PUBLIC_URL_HEADER = "x-omz-public-url";
 const CONNECT_TIMEOUT_MS = 5_000;
-/// Long enough for long-polling services.
-const RESPONSE_TIMEOUT_MS = 300_000;
+/// How long a service has to start its answer, long enough for long-polling services (`responseMs`).
+/// It counts from when the request, body included, has gone to the service, so a slow upload is never cut.
+/// A body that stops moving is cut instead: no byte for `bodyIdleMs` while it is sent ends the request.
+/// That is v0.2.5's bound for a body that stalls at once. Tests shorten both.
+export const limits = { responseMs: 300_000, bodyIdleMs: 300_000 };
+/// The longest delay `setTimeout` takes, about 24.8 days, for core's `Exchange`.
+/// Its own clock starts with the request, so `AnswerClock` keeps the time instead.
+const NO_CLOCK_MS = 2 ** 31 - 1;
 const HOP_BY_HOP = [
   "connection",
   "keep-alive",
@@ -442,8 +454,16 @@ function validHeaderValue(text: string): boolean {
   return true;
 }
 
+/// Whether an answer with `status` may carry the server's address.
+/// Under the Google-only lock, only a 2xx answer carries it.
+/// So a refusal names nothing before Google sign-in.
+export function publicUrlAllowed(locked: boolean, status: number): boolean {
+  return !locked || (status >= 200 && status < 300);
+}
+
 /// The outermost layer of the server: requests for a service host go to its upstream; every other
 /// response says the server's address once the domain's certificate is active.
+/// Under the Google-only lock, only a 2xx response says it.
 export function front(setup: Setup): MiddlewareHandler<OmzEnv> {
   return async (c, next) => {
     const domain = setup.currentDomain();
@@ -452,14 +472,18 @@ export function front(setup: Setup): MiddlewareHandler<OmzEnv> {
       if (host !== undefined) {
         const entry = matching(host, domain, setup.hostnames().entries());
         if (entry !== undefined) {
-          return await proxy(entry, host, c);
+          const gate = await serviceGate(setup.app(), c.req.raw, `https://${host}${pathAndQuery(c.req.url)}`);
+          if (gate.kind === "Answer") return gate.response;
+          const path = new URL(c.req.url).pathname;
+          return await guardAnswer(gate, path, await proxy(entry, host, c, gate.strip ? { value: gate.cookie } : undefined));
         }
       }
     }
     await next();
     if (domain !== undefined && setup.tls().resolver().nameCert(domain).status === "active") {
       const value = `https://${domain}`;
-      if (validHeaderValue(value)) {
+      const locked = (await readLock(setup.app())).enabled;
+      if (validHeaderValue(value) && publicUrlAllowed(locked, c.res.status)) {
         try {
           c.res.headers.set(PUBLIC_URL_HEADER, value);
         } catch {
@@ -470,6 +494,17 @@ export function front(setup: Setup): MiddlewareHandler<OmzEnv> {
     }
     return undefined;
   };
+}
+
+/// The `Cookie` header the service gets instead of the client's: `value` undefined sends none.
+interface Cookie {
+  value: string | undefined;
+}
+
+/// The path and query the client asked for, as sent.
+function pathAndQuery(raw: string): string {
+  const url = new URL(raw);
+  return `${url.pathname}${url.search}`;
 }
 
 /// What the dedicated port of `service` serves: every request goes to the service's upstream.
@@ -484,7 +519,10 @@ export function portApp(setup: Setup, service: string): Hono<OmzEnv> {
       return OmzError.notFound("service host").toResponse();
     }
     const host = requestHost(c.req.raw) ?? `${setup.address()}:${entry.port}`;
-    return await proxy(entry, host, c);
+    const gate = await serviceGate(setup.app(), c.req.raw, `https://${host}${pathAndQuery(c.req.url)}`);
+    if (gate.kind === "Answer") return gate.response;
+    const path = new URL(c.req.url).pathname;
+    return await guardAnswer(gate, path, await proxy(entry, host, c, gate.strip ? { value: gate.cookie } : undefined));
   });
   return app;
 }
@@ -581,8 +619,9 @@ export class ProxyError extends Error {
     return "Timeout(Elapsed(()))";
   }
 
-  toResponse(): Response {
-    log.warn("service host proxy failed", { error: this.debug() });
+  /// When the caller already went away (`gone`), axum had dropped the handler: nothing is logged.
+  toResponse(gone?: AbortSignal): Response {
+    if (gone?.aborted !== true) log.warn("service host proxy failed", { error: this.debug() });
     const [status, code, hint] =
       this.variant.kind === "Header" || this.variant.kind === "Request"
         ? [400, "bad_service_request", "Check the request path and headers."]
@@ -596,12 +635,12 @@ export class ProxyError extends Error {
 }
 
 /// Sends the request to `entry`'s upstream as HTTP/1.1, bridging websocket upgrades.
-export async function proxy(entry: Entry, host: string, c: Context<OmzEnv>): Promise<Response> {
+export async function proxy(entry: Entry, host: string, c: Context<OmzEnv>, cookie?: Cookie): Promise<Response> {
   try {
-    return await send(entry.upstream, host, c);
+    return await send(entry.upstream, host, c, cookie);
   } catch (error) {
-    if (error instanceof ProxyError) return error.toResponse();
-    return new ProxyError({ kind: "Http", source: error }).toResponse();
+    if (error instanceof ProxyError) return error.toResponse(c.req.raw.signal);
+    return new ProxyError({ kind: "Http", source: error }).toResponse(c.req.raw.signal);
   }
 }
 
@@ -667,9 +706,14 @@ function isWebSocket(headers: Headers): boolean {
 
 /// One HTTP/1.1 exchange on a connection of its own, through node:http in core's proxykit.
 /// WebSocket handshakes go through core's `ws` client.
-async function send(upstream: string, host: string, c: Context<OmzEnv>): Promise<Response> {
+async function send(upstream: string, host: string, c: Context<OmzEnv>, cookie: Cookie | undefined): Promise<Response> {
   const request = c.req.raw;
   const headers = upstreamHeaders(request.headers, host, clientAddress(c));
+  if (cookie !== undefined) {
+    // The Google-only lock's cookie is the site's, not the service's.
+    if (cookie.value === undefined) headers.delete("cookie");
+    else headers.set("cookie", [cookie.value]);
+  }
   const downstream = isUpgrade(request.headers);
   if (downstream) {
     // Frames are relayed message by message, so no extension (compression) is negotiated with the service.
@@ -690,30 +734,103 @@ async function send(upstream: string, host: string, c: Context<OmzEnv>): Promise
     }
     // Only a body the client framed is sent. GET, HEAD and CONNECT drop a chunked one.
     const framed = chunked || Number(request.headers.get("content-length") ?? "0") > 0;
-    const body = setLength(
+    const sent = setLength(
       request.method,
       pairs,
       framed && request.body !== null ? { kind: "stream", stream: request.body } : { kind: "none" },
     );
-    const exchange = new Exchange({
-      socket,
-      method: request.method,
-      target,
-      headers: pairs,
-      body,
-      responseMs: RESPONSE_TIMEOUT_MS,
-      signal: request.signal,
-    });
-    const answer = await exchange.answer;
-    if (answer.kind === "upgrade") {
-      exchange.abort();
-      throw new ProxyError({ kind: "Http", source: new Error("the client cannot take the upgrade") });
+    for (let attempt = 1; ; attempt += 1) {
+      const clock = new AnswerClock(limits.responseMs, limits.bodyIdleMs, request.signal);
+      const body: OutBody = sent.kind === "stream" ? { kind: "stream", stream: clock.whenRead(sent.stream) } : sent;
+      if (body.kind !== "stream") clock.start();
+      const exchange = new Exchange({
+        socket: attempt === 1 ? socket : await dial([name], port, CONNECT_TIMEOUT_MS, request.signal),
+        method: request.method,
+        target,
+        headers: pairs,
+        body,
+        responseMs: NO_CLOCK_MS,
+        signal: clock.signal,
+      });
+      let answer: Awaited<Exchange["answer"]>;
+      try {
+        answer = await exchange.answer;
+      } catch (error) {
+        // A pod being replaced can drop a connection it took: the request goes once more where that is safe.
+        const again = attempt === 1 && !clock.elapsed() && sendAgain(error, request.method, sent);
+        if (again && (await pause(RETRY_WAIT_MS, request.signal))) continue;
+        throw clock.elapsed() ? new ProxyError({ kind: "Timeout" }) : error;
+      } finally {
+        clock.stop();
+      }
+      if (answer.kind === "upgrade") {
+        exchange.abort();
+        throw new ProxyError({ kind: "Http", source: new Error("the client cannot take the upgrade") });
+      }
+      return relay(answer.response, request.method, () => {
+        exchange.abort();
+      });
     }
-    return relay(answer.response, request.method, () => {
-      exchange.abort();
-    });
   } catch (error) {
     throw proxyError(error, upstream);
+  }
+}
+
+/// The time a service has to start its answer, from when the request's body has all been read and handed to it.
+/// While the body is sent, each byte that moves restarts an idle clock, so a body that stops is cut.
+/// `signal` aborts when the client goes away or either time runs out.
+class AnswerClock {
+  readonly signal: AbortSignal;
+  readonly #ms: number;
+  readonly #idleMs: number;
+  readonly #out = new AbortController();
+  #timer: ReturnType<typeof setTimeout> | undefined;
+  #idle: ReturnType<typeof setTimeout> | undefined;
+  #stopped = false;
+
+  constructor(ms: number, idleMs: number, client: AbortSignal) {
+    this.#ms = ms;
+    this.#idleMs = idleMs;
+    this.signal = AbortSignal.any([client, this.#out.signal]);
+  }
+
+  /// The body moved: its idle time starts over.
+  #moved(): void {
+    clearTimeout(this.#idle);
+    if (this.#stopped) return;
+    this.#idle = setTimeout(() => this.#out.abort(), this.#idleMs);
+  }
+
+  /// Starts the time, once; never after `stop`.
+  start(): void {
+    clearTimeout(this.#idle);
+    if (this.#stopped || this.#timer !== undefined) return;
+    this.#timer = setTimeout(() => this.#out.abort(), this.#ms);
+  }
+
+  /// The answer came, or the exchange failed: the time stops for good.
+  stop(): void {
+    this.#stopped = true;
+    clearTimeout(this.#timer);
+    clearTimeout(this.#idle);
+  }
+
+  elapsed(): boolean {
+    return this.#out.signal.aborted;
+  }
+
+  /// `body` as it is, with the idle time running while it is read and the answer time once its last byte is.
+  whenRead(body: ReadableStream<Uint8Array>): ReadableStream<Uint8Array> {
+    this.#moved();
+    return body.pipeThrough(
+      new TransformStream<Uint8Array, Uint8Array>({
+        transform: (chunk, controller) => {
+          this.#moved();
+          controller.enqueue(chunk);
+        },
+        flush: () => this.start(),
+      }),
+    );
   }
 }
 
@@ -772,7 +889,7 @@ async function bridge(
     url: `ws://${upstream}${target}`,
     headers,
     protocols,
-    responseMs: RESPONSE_TIMEOUT_MS,
+    responseMs: limits.responseMs,
     maxPayload: 0,
     signal: request.signal,
   });

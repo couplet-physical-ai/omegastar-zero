@@ -33,7 +33,10 @@
 }
 
 .topbar .notify-bell__count {
-  box-shadow: 0 0 0 2px var(--bg);
+  /* on the bell's shoulder inside the phone header's 44 px button */
+  top: 6px;
+  right: 5px;
+  box-shadow: 0 0 0 2px var(--surface);
 }
 
 /* inbox */
@@ -162,8 +165,7 @@
 .notify-row__time {
   padding-top: 1px;
   color: var(--faint);
-  font-family: var(--mono);
-  font-size: 11.5px;
+  font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
@@ -324,6 +326,12 @@
 
   .notify-row {
     padding: 10px var(--s-1);
+  }
+
+  /* the whole title reads on a phone: it wraps instead of cutting off after one line */
+  .notify-row__title {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 
   .notify-row__body {

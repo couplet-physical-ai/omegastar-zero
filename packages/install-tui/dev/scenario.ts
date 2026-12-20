@@ -1,6 +1,7 @@
 /**
  * A realistic install, as a function of time: what the daemon's setup state looks like `t` seconds in.
- * Mirrors server/src/modules/setup: step order and labels, the `<image> X of Y MB` pull detail, `needs`, done details.
+ * Mirrors server/src/modules/setup: step order and labels,
+ * three image downloads at a time with the `pulling <image> <seconds>s, …` detail, `needs`, done details.
  */
 import type { Need, SetupState, Step, StepStatus } from "../src/types";
 
@@ -20,26 +21,49 @@ const LABELS: [string, string][] = [
   ["admin", "Create the first admin"],
 ];
 
-/** Image short names as the daemon reports them, with sizes in MB. */
+/** Image short names as the daemon reports them, in the order it starts them, with sizes in MB. */
 const IMAGES: [string, number][] = [
   ["keycloak", 452],
   ["server", 96],
   ["docker-zulip", 1184],
-  ["redis", 17],
   ["memcached", 5],
+  ["redis", 17],
   ["rabbitmq", 108],
 ];
-const TOTAL = IMAGES.reduce((sum, [, size]) => sum + size, 0);
+/** Downloads at once, as the daemon runs them. */
+const CONCURRENCY = 3;
 
-/** Download speed in MB/s: uneven, like a real registry. */
+/** Download speed in MB/s, shared by the running downloads: uneven, like a real registry. */
 const speed = (t: number): number => 25 + 7 * Math.sin(t / 3.3) + 3.5 * Math.sin(t / 1.1 + 1) + (t > 30 && t < 38 ? -12 : 0);
 
-const STEP = 0.05;
-const bytesAt: number[] = [0];
-for (let i = 1; bytesAt[bytesAt.length - 1]! < TOTAL; i += 1) bytesAt.push(bytesAt[i - 1]! + speed(i * STEP) * STEP);
+/** When each download starts and ends, in seconds. */
+const SPANS: [number, number][] = (() => {
+  const STEP = 0.05;
+  const spans: [number, number][] = IMAGES.map(() => [Infinity, Infinity]);
+  const left = IMAGES.map(([, size]) => size);
+  let next = 0;
+  let t = 0;
+  const running = new Set<number>();
+  while (next < IMAGES.length || running.size > 0) {
+    while (running.size < CONCURRENCY && next < IMAGES.length) {
+      spans[next] = [t, Infinity];
+      running.add(next);
+      next += 1;
+    }
+    t += STEP;
+    const share = (speed(t) * STEP) / running.size;
+    for (const index of running) {
+      left[index] = (left[index] ?? 0) - share;
+      if ((left[index] ?? 0) <= 0) {
+        spans[index] = [spans[index]?.[0] ?? 0, t];
+        running.delete(index);
+      }
+    }
+  }
+  return spans;
+})();
 /** When the downloads finish. */
-export const PULLED = (bytesAt.length - 1) * STEP;
-const fetchedAt = (t: number): number => Math.min(TOTAL, bytesAt[Math.min(bytesAt.length - 1, Math.floor(t / STEP))] ?? TOTAL);
+export const PULLED = Math.max(...SPANS.map(([, to]) => to));
 
 export interface Timeline {
   /** When the person submits the database URL in the app. */
@@ -80,16 +104,14 @@ function step(id: string, label: string, status: StepStatus = "pending", progres
   return { id, label, status, progress, detail };
 }
 
-function pullDetail(fetched: number): { detail: string; progress: number } {
-  let before = 0;
-  for (const [name, size] of IMAGES) {
-    if (fetched < before + size || name === IMAGES[IMAGES.length - 1]![0]) {
-      const own = Math.max(0, Math.min(size, fetched - before));
-      return { detail: `${name} ${Math.ceil(own)} of ${size} MB`, progress: Math.floor((fetched * 100) / TOTAL) };
-    }
-    before += size;
-  }
-  return { detail: "", progress: 100 };
+/** The images step at `t`: the share of images done, and the running downloads with their whole seconds. */
+function pullDetail(t: number): { detail: string; progress: number } {
+  const landed = SPANS.filter(([, to]) => to <= t).length;
+  const running = IMAGES.flatMap(([name], index) => {
+    const [from, to] = SPANS[index] ?? [Infinity, Infinity];
+    return from <= t && t < to ? [`${name} ${Math.floor(t - from)}s`] : [];
+  });
+  return { detail: running.length > 0 ? `pulling ${running.join(", ")}` : "", progress: Math.floor((landed * 100) / IMAGES.length) };
 }
 
 const within = (t: number, [from, to]: [number, number]) => t >= from && t < to;
@@ -101,8 +123,8 @@ export function stateAt(t: number, kind: Kind, code: string): SetupState {
     const found = steps.find((candidate) => candidate.id === id);
     if (found) Object.assign(found, { status, progress, detail });
   };
-  if (t < PULLED) set("images", "running", pullDetail(fetchedAt(t)).progress, pullDetail(fetchedAt(t)).detail);
-  else set("images", "done", 100, `${IMAGES.length} images, ${TOTAL} MB`);
+  if (t < PULLED) set("images", "running", pullDetail(t).progress, pullDetail(t).detail);
+  else set("images", "done", 100, `${IMAGES.length} images pulled on the K3s node`);
 
   if (t >= line.database + 5.5) set("database", "done", 100, "PostgreSQL 16.6, database omz as omz");
   else if (t >= line.database) set("database", "running", 0);

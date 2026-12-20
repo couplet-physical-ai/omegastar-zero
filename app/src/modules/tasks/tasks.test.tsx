@@ -4,8 +4,9 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
-import { useTransport } from "../../api/client";
+import { activeTransport, useTransport } from "../../api/client";
 import { webTransport } from "../../api/transport";
+import { forgetGates } from "../../shell/gate";
 import { RouterProvider } from "../../shell/router";
 import { SessionProvider } from "../../shell/session";
 import { ToastProvider } from "../../ui";
@@ -13,6 +14,7 @@ import { fieldError, storedDrafts, unmarkedFields } from "../../ui/form/testing"
 import { isoDay } from "./state";
 import { createTasksMock, type MockMode } from "./mockServer";
 import TasksModule, { tasksRoute } from "./index";
+import { readyTiming } from "./Screens";
 import type { TaskEvent } from "./types";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -129,6 +131,7 @@ const panel = () => document.querySelector<HTMLDialogElement>("dialog.tasks-pane
 beforeEach(() => {
   localStorage.clear();
   sessionStorage.clear();
+  forgetGates();
 });
 
 afterEach(() => {
@@ -149,29 +152,166 @@ describe("routes", () => {
   });
 });
 
-describe("not set up", () => {
-  it("tells an admin how to turn Tasks on when the module is absent", async () => {
+describe("not installed yet", () => {
+  it("gives an admin Install Tasks when the module is absent, which opens module settings", async () => {
     const host = await mount("/tasks", { mode: "absent" });
-    await until(() => byText("Tasks is not set up on this server"), "title");
-    expect(host.textContent).toContain("Find Tasks and switch it on");
-    expect(button("Open module settings")).not.toBeNull();
+    await until(() => byText("Tasks is not installed yet"), "title");
+    expect(host.querySelector(".ui-page-header__title")?.textContent).toBe("Tasks");
+    expect(host.textContent).toContain("find Tasks and switch it on");
+    expect(host.textContent).not.toContain("Ask an admin");
+    expect(button("Install Tasks")).not.toBeNull();
     await expectAccessible(host);
-    await click(button("Open module settings") as Element);
+    await click(button("Install Tasks") as Element);
     expect(window.location.pathname).toBe("/settings/modules");
   });
 
-  it("tells a member to ask an admin, without the settings button", async () => {
-    const host = await mount("/tasks", { mode: "off", admin: false });
-    await until(() => byText("Tasks is turned off"), "title");
-    expect(host.textContent).toContain("Ask an admin");
-    expect(button("Open module settings")).toBeNull();
+  it("tells a member to ask an admin, with no action", async () => {
+    const host = await mount("/tasks", { mode: "absent", admin: false });
+    await until(() => byText("Tasks is not installed yet"), "title");
+    expect(host.textContent).toContain("Ask an admin to install it.");
+    expect(button("Install Tasks")).toBeNull();
   });
 
-  it("explains an engine that does not answer, with a retry", async () => {
+  it("gives an admin Turn Tasks on when it is off, and a member who to ask", async () => {
+    await mount("/tasks", { mode: "off" });
+    await until(() => byText("Tasks is turned off"), "title");
+    await click(button("Turn Tasks on") as Element);
+    await until(() => mock.log.some((request) => request.method === "PATCH" && request.path === "/api/modules/tasks"), "the module switch");
+    act(() => root?.unmount());
+    document.body.innerHTML = "";
+
+    const host = await mount("/tasks", { mode: "off", admin: false });
+    await until(() => byText("Tasks is turned off"), "member title");
+    expect(host.textContent).toContain("Ask an admin to turn it on.");
+    expect(button("Turn Tasks on")).toBeNull();
+  });
+
+  it("explains an engine that does not answer, with a retry, and asks again by itself", async () => {
+    readyTiming.retryMs = 50;
     const host = await mount("/tasks", { mode: "engine" });
-    await until(() => byText("Tasks is starting or stopped"), "title");
+    await until(() => byText("Tasks is starting…"), "title");
+    expect(host.textContent).toContain("This page tries again by itself.");
     expect(button("Try again")).not.toBeNull();
     await expectAccessible(host);
+    const before = mock.log.length;
+    await until(() => mock.log.length > before, "a second read");
+    readyTiming.retryMs = 5000;
+  });
+});
+
+/** Leaves Tasks, then opens it again with the workspaces read held until `open` (answered by `reply` if given). */
+async function again(reply?: { status: number; body: unknown }) {
+  act(() => root?.unmount());
+  document.body.innerHTML = "";
+  const inner = activeTransport();
+  const asked: string[] = [];
+  const gate: { open: () => void } = { open: () => undefined };
+  const held = new Promise<void>((resolve) => {
+    gate.open = resolve;
+  });
+  useTransport({
+    ...inner,
+    request: async (method, url, headers, body) => {
+      const bare = url.split("?")[0] ?? url;
+      asked.push(bare);
+      if (bare === "/api/v1/tasks/workspaces") {
+        await held;
+        if (reply) return { status: reply.status, contentType: "application/json", body: encoder.encode(JSON.stringify(reply.body)) };
+      }
+      return inner.request(method, url, headers, body);
+    },
+  });
+  const me = { id: "p-me", email: "sam@example.org", name: "Sam Rivera", roles: ["admin"], permissions: [], photo_url: null };
+  const host = document.createElement("main");
+  document.body.append(host);
+  root = createRoot(host);
+  await act(async () =>
+    root?.render(
+      <RouterProvider>
+        <ToastProvider>
+          <SessionProvider me={me} onSignOut={() => Promise.resolve()}>
+            <TasksModule />
+          </SessionProvider>
+        </ToastProvider>
+      </RouterProvider>,
+    ),
+  );
+  return { host, asked, open: () => act(async () => gate.open()) };
+}
+
+/** Watches the page from now on; `seen()` says whether a task card or row was ever on it. */
+function watchTasks() {
+  let seen = document.querySelector("[data-task-ref]") !== null;
+  const observer = new MutationObserver(() => {
+    if (document.querySelector("[data-task-ref]")) seen = true;
+  });
+  observer.observe(document.body, { childList: true, subtree: true });
+  return {
+    seen: () => {
+      observer.disconnect();
+      return seen;
+    },
+  };
+}
+
+describe("a second visit in the session", () => {
+  it("paints the Tasks frame at once, asks for My tasks beside the workspaces, and shows only this visit's", async () => {
+    await mount("/tasks");
+    await until(() => document.querySelector("[data-task-ref]"), "the first visit's tasks");
+    const second = await again();
+    expect(document.querySelector(".shell__loading")).toBeNull();
+    expect(document.querySelector('.tasks-skeleton[aria-label="Loading Tasks"]')).not.toBeNull();
+    expect(document.querySelector(".ui-page-header__title")?.textContent).toBe("My tasks");
+    expect(byText("My tasks")).not.toBeNull();
+    expect(document.querySelector("[data-task-ref]")).toBeNull();
+    expect(second.asked).toContain("/api/v1/tasks/workspaces");
+    expect(second.asked).toContain("/api/v1/tasks/mine");
+    await second.open();
+    await until(() => document.querySelector("[data-task-ref]"), "this visit's tasks");
+    expect(second.asked.filter((path) => path === "/api/v1/tasks/mine")).toHaveLength(1);
+  });
+
+  it("on a first visit, asks for My tasks beside the workspaces and shows them from that one request", async () => {
+    await mount("/tasks");
+    await until(() => document.querySelector("[data-task-ref]"), "the first visit's tasks");
+    forgetGates();
+    const first = await again();
+    expect(first.asked).toContain("/api/v1/tasks/mine");
+    expect(document.querySelector(".shell__loading")).not.toBeNull();
+    await first.open();
+    await until(() => document.querySelector("[data-task-ref]"), "the tasks");
+    expect(first.asked.filter((path) => path === "/api/v1/tasks/mine")).toHaveLength(1);
+  });
+
+  it("switches to the starting page when the engine now does not answer", async () => {
+    await mount("/tasks");
+    await until(() => document.querySelector("[data-task-ref]"), "the first visit's tasks");
+    const second = await again({ status: 503, body: { error: { code: "tasks_not_set_up", message: "The task engine is not reachable." } } });
+    const tasks = watchTasks();
+    await second.open();
+    await until(() => byText("Tasks is starting…"), "the starting page");
+    expect(tasks.seen()).toBe(false);
+  });
+
+  it("shows the off screen, and no tasks, when Tasks was turned off between visits", async () => {
+    await mount("/tasks");
+    await until(() => document.querySelector("[data-task-ref]"), "the first visit's tasks");
+    act(() => root?.unmount());
+    document.body.innerHTML = "";
+    const tasks = watchTasks();
+    await mount("/tasks", { mode: "off" });
+    await until(() => byText("Tasks is turned off"), "the off screen");
+    expect(tasks.seen()).toBe(false);
+  });
+
+  it("lands on no access after the grant is revoked, without showing the last visit's tasks", async () => {
+    await mount("/tasks");
+    await until(() => document.querySelector("[data-task-ref]"), "the first visit's tasks");
+    const second = await again({ status: 403, body: { error: { code: "forbidden", message: "no" } } });
+    const tasks = watchTasks();
+    await second.open();
+    await until(() => byText("You have no Tasks access yet"), "no access");
+    expect(tasks.seen()).toBe(false);
   });
 });
 
@@ -181,7 +321,11 @@ describe("my tasks", () => {
     await until(() => byText("Overdue"), "groups");
     const groups = [...host.querySelectorAll(".tasks-group__head span:first-child")].map((element) => element.textContent);
     expect(groups).toEqual(["Overdue", "Today", "Next 7 days", "Later", "No due date"]);
-    expect(host.querySelector("h1")?.textContent).toContain("My tasks");
+    // The shared page header comes first, with the open count beside the title and the Tasks tabs under it.
+    const header = host.querySelector(".ui-page-header");
+    expect(header?.querySelector("h1")?.textContent).toBe("My tasks");
+    expect(header?.querySelector(".ui-page-header__description")?.textContent).toMatch(/^\d+ open$/);
+    expect(header?.nextElementSibling?.querySelector('[role="tablist"]')?.getAttribute("aria-label")).toBe("Tasks");
     expect(host.textContent).not.toContain("Survey the access road");
     await expectAccessible(host);
   });
@@ -232,6 +376,16 @@ describe("my tasks", () => {
     const patch = mock.log.find((request) => request.method === "PATCH");
     expect(patch?.body).toEqual({ status: "done" });
     expect(host.textContent).not.toContain("Order the inverter spares");
+  });
+
+  it("lists a task I share, with the faces of everyone on it", async () => {
+    const host = await mount("/tasks");
+    await until(() => byText("OPS-1"), "my tasks");
+    expect(host.querySelector('.tasks-row__main[data-task-ref="OPS-1"] .tasks-assignees')).toBeNull();
+    mock.elsewhere.saveTask("OPS-4", { assignee_ids: ["p-ria", "p-me"] });
+    await act(async () => mock.emit("task.updated", { kind: "task.updated", project_id: "pr-ops", task_id: "t-OPS-4", ref: "OPS-4", actor_id: "p-ria" }));
+    const row = await until(() => host.querySelector('.tasks-row__main[data-task-ref="OPS-4"]'), "the shared task");
+    expect(row.querySelectorAll(".tasks-assignees__face")).toHaveLength(2);
   });
 
   it("adds a task with n, assigned to me, and keeps the field ready", async () => {
@@ -337,6 +491,10 @@ describe("projects", () => {
     await until(() => host.querySelector(".tasks-card"), "cards");
     const columns = [...host.querySelectorAll(".tasks-column__title")].map((element) => element.textContent);
     expect(columns).toEqual(["To do", "In progress", "In review", "Done"]);
+    // Board and List sit in the page header's actions, both shown, with the way back to Projects in the title.
+    const actions = host.querySelector(".ui-page-header__actions");
+    expect([...(actions?.querySelectorAll('[role="tab"]') ?? [])].map((tab) => tab.textContent)).toEqual(["Board", "List"]);
+    expect(host.querySelector(".ui-page-header h1 a")?.getAttribute("href")).toBe("/tasks/projects");
     // The board's filter has its own name, apart from the task panel's "Assignee" picker.
     expect(host.querySelectorAll('[aria-label="Filter by assignee"]')).toHaveLength(1);
     expect(host.querySelectorAll('[aria-label="Assignee"]')).toHaveLength(0);
@@ -429,6 +587,26 @@ describe("projects", () => {
     expect(storedDrafts()).toBe("");
   });
 
+  it("shows every assignee on cards and rows, and Assigned to me finds a task I share", async () => {
+    const host = await mount("/tasks/projects/pr-ops?view=board");
+    await until(() => byText("OPS-4"), "board");
+    // Ria's task, shared with Otto, me and someone the directory does not know.
+    mock.elsewhere.saveTask("OPS-4", { assignee_ids: ["p-ria", "p-otto", "p-me", "p-zed"] });
+    await act(async () => mock.emit("task.updated", { kind: "task.updated", project_id: "pr-ops", task_id: "t-OPS-4", ref: "OPS-4", actor_id: "p-ria" }));
+    const card = () => host.querySelector<HTMLElement>('.tasks-card[data-task-ref="OPS-4"]');
+    await until(() => card()?.querySelectorAll(".tasks-assignees__face").length === 2, "two faces and a count");
+    expect(card()?.querySelector(".tasks-assignees__more")?.textContent).toBe("+2");
+    expect(card()?.querySelector(".tasks-assignees .ui-visually-hidden")?.textContent).toBe("Assigned to Ria Patel, Otto Lind, Sam Rivera and Someone");
+    await choose(host.querySelector('select[aria-label="Filter by assignee"]') as HTMLSelectElement, "me");
+    expect(card()).not.toBeNull();
+    await choose(host.querySelector('select[aria-label="Filter by assignee"]') as HTMLSelectElement, "p-otto");
+    expect([...host.querySelectorAll<HTMLElement>(".tasks-card")].map((one) => one.dataset.taskRef).toSorted()).toEqual(["OPS-4", "OPS-5"]);
+    await click(button("List") as Element);
+    const row = await until(() => host.querySelector('.tasks-row__main[data-task-ref="OPS-4"]'), "row");
+    expect(row.querySelector(".tasks-assignees__more")?.textContent).toBe("+2");
+    await expectAccessible(host);
+  });
+
   it("filters the board by priority", async () => {
     const host = await mount("/tasks/projects/pr-ops");
     await until(() => host.querySelector(".tasks-card"), "cards");
@@ -439,6 +617,21 @@ describe("projects", () => {
 });
 
 describe("task panel", () => {
+  it("shows No date in an empty date field instead of a date", async () => {
+    await mount("/tasks?task=OPS-3");
+    const dialog = await until(panel, "panel");
+    await until(() => dialog.querySelectorAll('input[type="date"]').length === 2, "date fields");
+    const [startInput, dueInput] = [...dialog.querySelectorAll<HTMLInputElement>('input[type="date"]')] as [HTMLInputElement, HTMLInputElement];
+    expect(startInput.value).toBe("");
+    expect(startInput.hasAttribute("data-empty")).toBe(true);
+    expect(startInput.parentElement?.textContent).toBe("No date");
+    expect(dueInput.value).not.toBe("");
+    expect(dueInput.hasAttribute("data-empty")).toBe(false);
+    expect(dueInput.parentElement?.textContent).not.toContain("No date");
+    await click(dialog.querySelector('[aria-label="Clear due date"]') as Element);
+    await until(() => dueInput.parentElement?.textContent === "No date", "due date empty");
+  });
+
   it("edits status, priority and due date, and posts a comment", async () => {
     const host = await mount("/tasks?task=OPS-3");
     const dialog = await until(panel, "panel");
@@ -460,6 +653,42 @@ describe("task panel", () => {
     await press(composer, "Enter", { ctrlKey: true });
     await until(() => dialog.querySelectorAll(".tasks-comment").length === 3, "new comment");
     expect(host.isConnected).toBe(true);
+  });
+
+  it("assigns several people, then takes one off", async () => {
+    await mount("/tasks?task=OPS-3");
+    const dialog = await until(panel, "panel");
+    const input = await until(() => dialog.querySelector<HTMLInputElement>('input[aria-label="Assignees"]'), "assignees field");
+    const patches = () => mock.log.filter((request) => request.method === "PATCH").map((request) => request.body);
+    await type(input, "ria");
+    await until(() => dialog.querySelector('[role="option"]')?.textContent?.includes("Ria Patel"), "Ria in the list");
+    await press(input, "Enter");
+    expect(patches().at(-1)).toEqual({ assignee_ids: ["p-me", "p-ria"] });
+    await type(input, "otto");
+    await until(() => dialog.querySelector('[role="option"]')?.textContent?.includes("Otto Lind"), "Otto in the list");
+    await press(input, "Enter");
+    expect(patches().at(-1)).toEqual({ assignee_ids: ["p-me", "p-ria", "p-otto"] });
+    expect(mock.tasks().find((one) => one.ref === "OPS-3")?.assignee_id).toBe("p-me");
+    await click(await until(() => dialog.querySelector('[aria-label="Remove Sam Rivera"]'), "Sam's chip"));
+    expect(patches().at(-1)).toEqual({ assignee_ids: ["p-ria", "p-otto"] });
+    // Off the task, "Assign to me" puts me back at the end.
+    await click(await until(() => button("Assign to me"), "assign to me"));
+    expect(patches().at(-1)).toEqual({ assignee_ids: ["p-ria", "p-otto", "p-me"] });
+    expect(mock.tasks().find((one) => one.ref === "OPS-3")?.assignee_ids).toEqual(["p-ria", "p-otto", "p-me"]);
+  });
+
+  it("keeps one assignee for a server before 0.3.0", async () => {
+    await mount("/tasks/projects/pr-ops?view=list");
+    await until(() => byText("OPS-5"), "list");
+    mock.elsewhere.asOldServer("OPS-5");
+    await act(async () => window.history.pushState(null, "", "/tasks/projects/pr-ops?view=list&task=OPS-5"));
+    await act(async () => window.dispatchEvent(new PopStateEvent("popstate")));
+    const dialog = await until(panel, "panel");
+    const input = await until(() => dialog.querySelector<HTMLInputElement>('input[aria-label="Assignee"]'), "assignee field");
+    await type(input, "ria");
+    await until(() => dialog.querySelector('[role="option"]')?.textContent?.includes("Ria Patel"), "Ria in the list");
+    await press(input, "Enter");
+    expect(mock.log.filter((request) => request.method === "PATCH").at(-1)?.body).toEqual({ assignee_id: "p-ria" });
   });
 
   it("toggles a label and edits the title", async () => {
@@ -617,6 +846,19 @@ describe("server answers and live updates", () => {
     await act(async () => mock.emit("comment.created", event("comment.created", "OPS-1")));
     await wait(50);
     expect(dialog.querySelectorAll(".tasks-comment").length).toBe(3);
+  });
+
+  it("deletes your comment only after asking", async () => {
+    await mount("/tasks?task=OPS-3");
+    const dialog = await until(panel, "panel");
+    await until(() => dialog.querySelectorAll(".tasks-comment").length === 2, "comments");
+    await click(dialog.querySelector('[aria-label="Delete comment"]') as Element);
+    const confirm = await until(() => document.querySelector('dialog[role="alertdialog"][open]'), "confirm");
+    expect(confirm.textContent).toContain("Delete this comment?");
+    expect(mock.log.some((request) => request.method === "DELETE")).toBe(false);
+    await act(async () => confirm.querySelector<HTMLFormElement>("form")?.requestSubmit());
+    await until(() => dialog.querySelectorAll(".tasks-comment").length === 1, "comment gone");
+    expect(mock.log.filter((request) => request.method === "DELETE").at(-1)?.path).toMatch(/^\/api\/v1\/tasks\/comments\//);
   });
 
   it("sets and clears the start date", async () => {

@@ -1,9 +1,8 @@
 import { useState } from "react";
 
 import { useCan } from "../../ui";
-import type { LinkStatus } from "./events";
 import { type View, viewKey } from "./narrow";
-import { Avatar, EmojiGlyph, Icon, Popover } from "./parts";
+import { ActionSheet, Avatar, EmojiGlyph, Icon, Popover, type SheetAction, usePhone } from "./parts";
 import { type ChatState, dmKey, presenceOf, type UnreadCounts } from "./reducer";
 import { avatarUrl, type RewriteOptions } from "./sanitize";
 
@@ -11,7 +10,6 @@ interface Props {
   state: ChatState;
   counts: UnreadCounts;
   current: View;
-  status: LinkStatus;
   rewrite: RewriteOptions;
   emojiCode(name: string): string | undefined;
   onOpen(view: View): void;
@@ -35,7 +33,13 @@ export function Sidebar(props: Props) {
   const { state, counts, current } = props;
   const [query, setQuery] = useState("");
   const [addMenu, setAddMenu] = useState(false);
+  const phone = usePhone();
   const chatAdmin = useCan()("chat:admin");
+  const channelActions: SheetAction[] = [
+    { label: "Browse channels", icon: "search", onSelect: props.onBrowse },
+    { label: "Create a channel", icon: "plus", onSelect: props.onCreate },
+    ...(chatAdmin ? [{ label: "Archived channels", icon: "archive", onSelect: props.onArchived }] : []),
+  ];
   const currentKey = viewKey(current.kind === "topic" ? { kind: "channel", streamId: current.streamId } : current);
   const subs = Object.values(state.subscriptions).toSorted(
     (a, b) => Number(Boolean(b.pin_to_top)) - Number(Boolean(a.pin_to_top)) || a.name.localeCompare(b.name),
@@ -45,14 +49,6 @@ export function Sidebar(props: Props) {
 
   return (
     <aside className="chat-sidebar" aria-label="Conversations">
-      <div className="chat-side-head">
-        <h1>Chat</h1>
-        {props.status !== "live" ? (
-          <span className={`chat-link-status ${props.status}`}>
-            <span className="chat-dot" /> {props.status === "connecting" ? "Connecting" : props.status === "starting" ? "Starting" : "Reconnecting"}
-          </span>
-        ) : null}
-      </div>
       <form
         className="chat-side-search"
         role="search"
@@ -62,7 +58,7 @@ export function Sidebar(props: Props) {
         }}
       >
         <Icon name="search" size={14} />
-        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search messages" aria-label="Search messages" />
+        <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search messages" aria-label="Search messages" enterKeyHint="search" />
       </form>
       <nav className="chat-side-scroll">
         <div className="chat-side-section">
@@ -71,37 +67,21 @@ export function Sidebar(props: Props) {
             <button type="button" className="chat-icon-btn small" aria-label="Add channels" title="Add channels" onClick={() => setAddMenu(true)}>
               <Icon name="plus" size={14} />
             </button>
-            {addMenu ? (
+            {addMenu && phone ? <ActionSheet title="Channels" actions={channelActions} onClose={() => setAddMenu(false)} /> : null}
+            {addMenu && !phone ? (
               <Popover onClose={() => setAddMenu(false)} className="chat-menu">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAddMenu(false);
-                    props.onBrowse();
-                  }}
-                >
-                  Browse channels
-                </button>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setAddMenu(false);
-                    props.onCreate();
-                  }}
-                >
-                  Create a channel
-                </button>
-                {chatAdmin ? (
+                {channelActions.map((action) => (
                   <button
+                    key={action.label}
                     type="button"
                     onClick={() => {
                       setAddMenu(false);
-                      props.onArchived();
+                      action.onSelect();
                     }}
                   >
-                    Archived channels
+                    {action.label}
                   </button>
-                ) : null}
+                ))}
               </Popover>
             ) : null}
           </div>
@@ -171,7 +151,7 @@ export function Sidebar(props: Props) {
                     <Avatar
                       name={single.full_name}
                       url={avatarUrl(single.avatar_url, props.rewrite)}
-                      size={18}
+                      size={phone ? 24 : 18}
                       presence={presenceOf(state.presences[single.user_id], state.serverNow)}
                     />
                   ) : (

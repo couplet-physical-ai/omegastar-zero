@@ -18,6 +18,8 @@ export interface Health {
   /** `starting` once set up while a bundled service does not answer yet, e.g. after a reboot. */
   mode: "setup" | "starting" | "ready";
   services?: Record<string, "up" | "starting">;
+  /** The server has the Google-only lock on and answers only those signed in; `version` is empty then. */
+  locked?: boolean;
 }
 
 let baseUrl = "";
@@ -37,10 +39,31 @@ export const desktop = {
     baseUrl = profile.url;
   },
   /** Checks that `url` answers `/healthz` over TLS pinned to `fingerprint`. */
-  probe(url: string, fingerprint: string): Promise<Health> {
-    return invoke<Health>("omz_probe", { url, fingerprint });
+  async probe(url: string, fingerprint: string): Promise<Health> {
+    try {
+      return await invoke<Health>("omz_probe", { url, fingerprint });
+    } catch (failure) {
+      throw probeFailure(failure, fingerprint);
+    }
   },
 };
+
+/**
+ * The Rust side answers with the TLS library's text ("invalid peer certificate: ApplicationVerificationFailure").
+ * People see plain words instead; the original stays as the cause.
+ */
+export function probeFailure(failure: unknown, fingerprint: string): Error {
+  const text = failure instanceof Error ? failure.message : String(failure);
+  let message: string | null = null;
+  if (/invalid peer certificate|certificate/i.test(text)) {
+    message = fingerprint
+      ? "This server's certificate does not match the fingerprint. Check the fingerprint with your admin."
+      : "This device does not trust this server's certificate. Ask your admin for its certificate fingerprint.";
+  } else if (/connect|dns|resolve|timed out|refused|unreachable/i.test(text)) {
+    message = "The server did not answer. Check the address and that the server is running.";
+  }
+  return message === null ? (failure instanceof Error ? failure : new Error(text)) : new Error(message, { cause: failure });
+}
 
 /** Routes the API client through the pinned Rust transport when running as the desktop app. */
 export function installTransport(): void {

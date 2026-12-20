@@ -32,6 +32,20 @@ interface Built extends Described {
 /// The key of each server's last description in [`AppState.extension`].
 const LAST = Symbol("omz_mcp.described");
 
+/// The text of each config API or services document already serialized for a key.
+/// Both parts answer the same object while nothing in them changed, so an unchanged one is serialized once.
+const SERIALIZED = new WeakMap<OpenApi, string>();
+
+/// The document's text, serialized once per document object.
+function serialized(doc: OpenApi): string {
+  let text = SERIALIZED.get(doc);
+  if (text === undefined) {
+    text = serializeOpenApi(doc);
+    SERIALIZED.set(doc, text);
+  }
+  return text;
+}
+
 /// The API description served at `/api/openapi.json` includes operations from every enabled module.
 /// It includes generated config APIs while the platform module is enabled and the database is up.
 /// It also includes operations from every enabled service module.
@@ -48,15 +62,36 @@ export async function describe(state: AppState): Promise<Described> {
   const dynamic = await configApis(state);
   const services = await servicesOpenapi(state);
   const ids = enabled.map((module) => module.spec.id).join(",");
-  const key = `${ids}\u0000${dynamic === undefined ? "" : serializeOpenApi(dynamic)}\u0000${serializeOpenApi(services)}`;
-  const last = state.extension(LAST, () => ({ built: undefined as Built | undefined }));
+  const key = `${ids}\u0000${dynamic === undefined ? "" : serialized(dynamic)}\u0000${serialized(services)}`;
+  const last = state.extension(LAST, () => ({
+    built: undefined as Built | undefined,
+    building: undefined as { key: string; done: Promise<Built> } | undefined,
+  }));
   if (last.built !== undefined && last.built.key === key) {
     return last.built;
   }
-  const doc = merged(enabled, dynamic, services);
-  const built: Built = { key, doc, text: serializeOpenApi(doc) };
-  last.built = built;
-  return built;
+  // Calls that need the same description while it is built wait for that one build.
+  if (last.building !== undefined && last.building.key === key) {
+    return last.building.done;
+  }
+  const done = (async (): Promise<Built> => {
+    const doc = await merged(enabled, dynamic, services);
+    return { key, doc, text: serializeOpenApi(doc) };
+  })();
+  const building = { key, done };
+  last.building = building;
+  try {
+    const built = await done;
+    last.built = built;
+    return built;
+  } finally {
+    if (last.building === building) last.building = undefined;
+  }
+}
+
+/// Lets requests that wait run before the next module's fragment, so a first build does not hold the thread.
+function yieldToRequests(): Promise<void> {
+  return new Promise((resolve) => setImmediate(resolve));
 }
 
 /// The config APIs while the platform module is enabled; `undefined` when it is off or they cannot be read.
@@ -73,10 +108,12 @@ async function configApis(state: AppState): Promise<OpenApi | undefined> {
 }
 
 /// The modules' fragments in order, then the config APIs, then the service modules.
-function merged(enabled: readonly Module[], dynamic: OpenApi | undefined, services: OpenApi): OpenApi {
+/// A module makes its fragment once (in 5 to 25 ms); requests get the thread between modules.
+async function merged(enabled: readonly Module[], dynamic: OpenApi | undefined, services: OpenApi): Promise<OpenApi> {
   const doc = newOpenApi("Omegastar Zero", VERSION);
   for (const module of enabled) {
     mergeOpenApi(doc, module.spec.openapi());
+    await yieldToRequests();
   }
   if (dynamic !== undefined) {
     mergeOpenApi(doc, dynamic);

@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { createServer, type AddressInfo } from "node:net";
 
 import { Hono } from "hono";
@@ -20,6 +20,7 @@ import {
   type HostCert,
   type Hostname,
   isLabel,
+  limits,
   list,
   matching,
   place,
@@ -496,6 +497,32 @@ describe("hostnames", () => {
     void upstream.stop(true);
   });
 
+  test("a request the service dropped before answering goes once more only where that is safe", async () => {
+    const fx = fixture([]);
+    // The first connection is dropped once the request arrived, as a pod being replaced does; later ones answer.
+    let connections = 0;
+    const service = createServer((socket) => {
+      connections += 1;
+      const first = connections === 1;
+      socket.on("error", () => undefined);
+      socket.once("data", () => {
+        if (first) socket.destroy();
+        else socket.end("HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok");
+      });
+    });
+    await new Promise<void>((resolve) => service.listen(0, "127.0.0.1", resolve));
+    const erp = entry("erp", "erp", 7446);
+    erp.upstream = `127.0.0.1:${(service.address() as AddressInfo).port}`;
+    fx.setup.setHostnames([erp]);
+    const get = await portApp(fx.setup, "erp").request("/a");
+    expect([get.status, await get.text(), connections]).toEqual([200, "ok", 2]);
+    // A POST may have reached the service, so it is not sent twice.
+    connections = 0;
+    const post = await portApp(fx.setup, "erp").request("/a", { method: "POST" });
+    expect([post.status, connections]).toEqual([502, 1]);
+    service.close();
+  });
+
   test("dedicated ports proxy their service only", async () => {
     const fx = fixture([]);
     const upstream = echo();
@@ -509,6 +536,149 @@ describe("hostnames", () => {
     expect(gone.status).toBe(404);
     upstream.stop();
   });
+
+  test("a client that leaves while the service is silent is not logged as a failed proxy", async () => {
+    const fx = fixture([]);
+    const arrived = Promise.withResolvers<void>();
+    const silent = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      idleTimeout: 0,
+      fetch() {
+        arrived.resolve();
+        return new Promise<Response>(() => {});
+      },
+    });
+    const erp = entry("erp", "erp", 7446);
+    erp.upstream = `127.0.0.1:${silent.port}`;
+    fx.setup.setHostnames([erp]);
+    let log = "";
+    const spy = spyOn(process.stderr, "write").mockImplementation((chunk: unknown) => {
+      log += typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk as Uint8Array);
+      return true;
+    });
+    try {
+      const client = new AbortController();
+      const answer = Promise.resolve(portApp(fx.setup, "erp").request(new Request("http://localhost/a", { signal: client.signal }))).catch(
+        (error: unknown) => error,
+      );
+      await arrived.promise;
+      client.abort();
+      await answer;
+    } finally {
+      spy.mockRestore();
+      await silent.stop(true);
+    }
+    // axum dropped the handler future of a client that left: no `service host proxy failed`.
+    expect(log).not.toContain("service host proxy failed");
+  });
+
+  test("a slow upload is not cut: the service's time to answer starts once the body has gone to it", async () => {
+    const fx = fixture([]);
+    const saved = limits.responseMs;
+    limits.responseMs = 1_000;
+    // Reads the whole body, then answers with its length, or never while `silent` is set.
+    let silent = false;
+    const service = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      idleTimeout: 0,
+      async fetch(request) {
+        const text = await request.text();
+        return silent ? new Promise<Response>(() => {}) : new Response(String(text.length));
+      },
+    });
+    const erp = entry("erp", "erp", 7446);
+    erp.upstream = `127.0.0.1:${service.port}`;
+    fx.setup.setHostnames([erp]);
+    const proxy = serving(portApp(fx.setup, "erp"));
+    /// Sends four chunks of 10 bytes, `gapMs` apart.
+    const upload = async (gapMs: number): Promise<Response> => {
+      const chunks = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          for (let i = 0; i < 4; i++) {
+            if (i > 0) await Bun.sleep(gapMs);
+            controller.enqueue(new TextEncoder().encode("0123456789"));
+          }
+          controller.close();
+        },
+      });
+      return await fetch(`http://127.0.0.1:${proxy.port}/up`, { method: "POST", body: chunks, duplex: "half" });
+    };
+    try {
+      // The body takes three times the service's time to arrive.
+      const started = performance.now();
+      const slow = await upload(1_000);
+      expect([slow.status, await slow.text()]).toEqual([200, "40"]);
+      expect(performance.now() - started).toBeGreaterThanOrEqual(2_900);
+      // A service that does not answer once it has the body is still given up on.
+      silent = true;
+      const given = await upload(0);
+      expect(given.status).toBe(502);
+      expect(((await body(given))["error"] as Record<string, unknown>)["code"]).toBe("service_unreachable");
+    } finally {
+      limits.responseMs = saved;
+      proxy.stop();
+      await service.stop(true);
+    }
+  }, 20_000);
+
+  test("a body that stops moving is cut within the idle limit; one that keeps moving and a large one go through", async () => {
+    const fx = fixture([]);
+    const saved = { ...limits };
+    limits.bodyIdleMs = 1_000;
+    const service = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      idleTimeout: 0,
+      maxRequestBodySize: Number.MAX_SAFE_INTEGER,
+      async fetch(request) {
+        return new Response(String((await request.arrayBuffer()).byteLength));
+      },
+    });
+    const erp = entry("erp", "erp", 7446);
+    erp.upstream = `127.0.0.1:${service.port}`;
+    fx.setup.setHostnames([erp]);
+    const proxy = serving(portApp(fx.setup, "erp"));
+    const url = `http://127.0.0.1:${proxy.port}/up`;
+    try {
+      // One chunk, then nothing: the client neither sends more nor ends the body.
+      let stalled: ReadableStreamDefaultController<Uint8Array> | undefined;
+      const stopping = new ReadableStream<Uint8Array>({
+        start(controller) {
+          stalled = controller;
+          controller.enqueue(new Uint8Array(10));
+        },
+      });
+      const started = performance.now();
+      const cut = await fetch(url, { method: "POST", body: stopping, duplex: "half" });
+      const took = performance.now() - started;
+      stalled?.error(new Error("done"));
+      expect(cut.status).toBe(502);
+      expect(((await body(cut))["error"] as Record<string, unknown>)["code"]).toBe("service_unreachable");
+      expect(took).toBeGreaterThanOrEqual(900);
+      expect(took).toBeLessThan(5_000);
+      // Chunks 600 ms apart for 2.4 s: each one restarts the idle time, so the body goes through.
+      const moving = new ReadableStream<Uint8Array>({
+        async start(controller) {
+          for (let i = 0; i < 5; i++) {
+            if (i > 0) await Bun.sleep(600);
+            controller.enqueue(new Uint8Array(10));
+          }
+          controller.close();
+        },
+      });
+      const through = await fetch(url, { method: "POST", body: moving, duplex: "half" });
+      expect([through.status, await through.text()]).toEqual([200, "50"]);
+      // No size cap on the way through, as in v0.2.5: 24 MiB arrive whole.
+      const large = await fetch(url, { method: "POST", body: new Uint8Array(24 * 1024 * 1024) });
+      expect([large.status, await large.text()]).toEqual([200, String(24 * 1024 * 1024)]);
+    } finally {
+      Object.assign(limits, saved);
+      proxy.stop();
+      await service.stop(true);
+    }
+  }, 30_000);
 
   test("the registry is stored sorted and keeps ports", async () => {
     const found = await fixtureWithDb([]);

@@ -5,13 +5,15 @@
  */
 import type { Context } from "hono";
 
-import { ADMIN, Actor, type AppState, type OmzEnv, query } from "../../core/index.ts";
+import { ADMIN, Actor, type AppState, type OmzEnv, logger, query } from "../../core/index.ts";
 
 import { verifiedRequired } from "./error.ts";
 import { hub } from "./hub.ts";
 import * as principals from "./principals.ts";
 import { EVERYONE, UnitKind } from "./principals.ts";
 import { CACHE_SWEEP_AT, DOCS_ADMIN, Origin, PRINCIPALS_TTL, type Principals, READ, WRITE } from "./level.ts";
+
+const log = logger("omz_docs::caller");
 
 // The Level scale, Origin and the constants live in the leaf `level.ts`, so cyclic importers can read them at load.
 export {
@@ -171,20 +173,75 @@ export function roleKeys(actor: Actor): string[] {
   return out;
 }
 
-/** Principals per person, reused for [`PRINCIPALS_TTL`]. */
+/** A hit this close to the end of its [`PRINCIPALS_TTL`] is served and loaded again meanwhile (ms). */
+export const REFRESH_AHEAD = 5_000;
+
+/** How a person's principals are read (the database and the identity provider; tests count them). */
+export type PrincipalsLoader = (state: AppState, person: string) => Promise<Principals | null>;
+
+// One load of a person's principals in flight: when it started and its answer.
+interface Flight {
+  at: number;
+  answer: Promise<Principals | null>;
+}
+
+/**
+ * Principals per person, reused for [`PRINCIPALS_TTL`]. Callers that miss at once share one load. A hit near
+ * the end of its life starts the next load, so a steady reader never waits for one. Nothing older than the TTL
+ * is served.
+ */
 export class PrincipalCache {
   readonly map = new Map<string, [number, Principals]>();
+  private readonly flights = new Map<string, Flight>();
+  // Bumped by `clear`: a load that started before it serves its own callers and caches nothing.
+  private generation = 0;
+
+  constructor(private readonly loader: PrincipalsLoader = load) {}
 
   async getOrLoad(state: AppState, person: string, maxAge: number): Promise<Principals | null> {
-    const hit = this.fresh(person, maxAge, performance.now());
-    if (hit !== null) return hit;
-    const loaded = await load(state, person);
-    if (loaded === null) {
-      this.lock().delete(person);
-      return null;
+    const now = performance.now();
+    const entry = this.lock().get(person);
+    const hit = this.fresh(person, maxAge, now);
+    if (hit !== null) {
+      const at = (entry as [number, Principals])[0];
+      if (maxAge >= PRINCIPALS_TTL && since(now, at) >= PRINCIPALS_TTL - REFRESH_AHEAD && !this.flights.has(person)) {
+        this.start(state, person).catch((error: unknown) => {
+          log.debug("refreshing principals ahead failed; the next miss loads them", { person, error: String(error) });
+        });
+      }
+      return hit;
     }
-    this.put(person, loaded, performance.now());
-    return loaded;
+    // A load in flight serves this call when it started within `maxAge` (a fresh read starts its own).
+    const flight = this.flights.get(person);
+    if (flight !== undefined && since(now, flight.at) < maxAge) {
+      return flight.answer;
+    }
+    return this.start(state, person);
+  }
+
+  // Loads `person`'s principals now and caches them, unless `clear` ran meanwhile.
+  private start(state: AppState, person: string): Promise<Principals | null> {
+    const generation = this.generation;
+    const flight: Flight = { at: performance.now(), answer: Promise.resolve(null) };
+    flight.answer = (async () => {
+      try {
+        const loaded = await this.loader(state, person);
+        if (generation === this.generation) {
+          if (loaded === null) {
+            this.lock().delete(person);
+          } else {
+            this.put(person, loaded, flight.at);
+          }
+        }
+        return loaded;
+      } finally {
+        if (this.flights.get(person) === flight) {
+          this.flights.delete(person);
+        }
+      }
+    })();
+    this.flights.set(person, flight);
+    return flight.answer;
   }
 
   /** Expired entries are dropped once the map is big, so people who stopped calling do not pile up. */
@@ -206,6 +263,8 @@ export class PrincipalCache {
   }
 
   clear(): void {
+    this.generation += 1;
+    this.flights.clear();
     this.lock().clear();
   }
 

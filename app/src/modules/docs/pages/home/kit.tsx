@@ -1,7 +1,7 @@
 // What Docs' list views share (home, space, search, trash, templates): links that open in place, page rows,
 // sections, the spaces by key, a space picker, a typeahead, debouncing and a doc's read-only render.
 
-import { memo, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKey, type MouseEvent, type ReactNode } from "react";
+import { memo, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent as ReactKey, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import { BookOpen, X } from "lucide-react";
 import { type Creator, type SelectOption, useCreateEntry } from "../../../../ui";
 import type { PageRef } from "../../host/omega";
@@ -11,6 +11,7 @@ import type { DocSpace, PageSummary } from "../../data/types";
 import { docsHref, isPlainClick } from "../../shell/nav";
 import { loadStatic, type DocServices, type StaticModule } from "../../shell/editorApi";
 import { PageGlyph, Restricted } from "../../shell/ui";
+import { cancelWarm, warmOnPress, warmSoon } from "../../shell/sidebar/tree/prefetch";
 import "./views.css";
 import { useDocsPerson } from "../../data/person";
 
@@ -31,7 +32,14 @@ export function DocsLink({ to, open, className, children, onOpen, ...rest }: {
     onOpen?.();
     open(to);
   };
-  return <a href={docsHref(to)} data-own-click className={className} onClick={click} {...rest}>{children}</a>;
+  // A page link warms its page on hover, focus or a touch (prefetch.ts), as the sidebar's rows do.
+  const pg = to.kind === "docs.page" ? to.params?.pg ?? "" : "";
+  const page = /^[0-9a-f-]{36}$/i.test(pg) ? pg.toLowerCase() : null;
+  useEffect(() => (page ? () => cancelWarm(page) : undefined), [page]);
+  const warmth = page
+    ? { onPointerEnter: () => warmSoon(page), onPointerLeave: () => cancelWarm(page), onPointerDown: (e: PointerEvent<HTMLAnchorElement>) => warmOnPress(page, e.pointerType), onFocus: () => warmSoon(page), onBlur: () => cancelWarm(page) }
+    : {};
+  return <a href={docsHref(to)} data-own-click className={className} onClick={click} {...warmth} {...rest}>{children}</a>;
 }
 
 export interface RowPage {

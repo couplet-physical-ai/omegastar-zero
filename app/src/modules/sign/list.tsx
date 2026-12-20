@@ -1,5 +1,6 @@
 import { type ReactNode, useEffect, useRef, useState } from "react";
 
+import { takeEarly } from "../../shell/early";
 import { Link, useRouter } from "../../shell/router";
 import { Button, EmptyState, SearchField, Skeleton, Tabs } from "../../ui";
 import { errorText, signApi } from "./api";
@@ -77,6 +78,9 @@ function Row({ doc }: { doc: DocumentSummary }) {
   );
 }
 
+/** The list's first page: every status, no search. The page may start it beside Sign's info. */
+export const firstDocuments = () => signApi.documents({ status: undefined, q: undefined });
+
 /** `/sign`: every document you sent or received, by status. */
 export function DocumentList({ onNew }: { onNew: (() => void) | null }) {
   const { info, version } = useSign();
@@ -96,7 +100,8 @@ export function DocumentList({ onNew }: { onNew: (() => void) | null }) {
   useEffect(() => {
     const mine = ++round.current;
     setState((old) => ({ ...old, loading: true, error: null }));
-    signApi.documents({ status: filter === "all" ? undefined : filter, q: search.trim() || undefined }).then(
+    const first = filter === "all" && !search.trim();
+    (first ? takeEarly("sign/documents", firstDocuments) : signApi.documents({ status: filter === "all" ? undefined : filter, q: search.trim() || undefined })).then(
       (found) => mine === round.current && setState({ key, items: found.items, next: found.next_cursor, error: null, loading: false, more: false }),
       (error: unknown) => mine === round.current && setState((old) => ({ ...old, loading: false, error })),
     );

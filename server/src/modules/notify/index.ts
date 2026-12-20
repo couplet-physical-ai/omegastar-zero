@@ -26,7 +26,7 @@ export { serve as serveBouncer } from "./bouncer.ts";
 export * as bouncer from "./bouncer.ts";
 export { Category, type ChatTarget, type InboxItem, Kind, Notification } from "./model.ts";
 export * as model from "./model.ts";
-export { nameOf, personByEmail, send } from "./send.ts";
+export { nameOf, personByEmail, STOP_GRACE_MS, send, stop } from "./send.ts";
 
 /** Module id, also the prefix of its permissions. */
 export { ID };

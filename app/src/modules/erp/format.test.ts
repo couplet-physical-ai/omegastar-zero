@@ -5,7 +5,9 @@ import {
   compareDecimals,
   currencyDigits,
   endOfMonth,
+  formatAgo,
   formatDate,
+  formatDateTime,
   formatDecimal,
   formatMoney,
   formatWhen,
@@ -97,6 +99,14 @@ describe("dates", () => {
     expect(formatDate(null)).toBe("");
   });
 
+  it("shows date and time with the year only outside the current year", () => {
+    const now = new Date(2026, 11, 16, 12, 0);
+    expect(nbsp(formatDateTime(new Date(2026, 11, 1, 15, 4).toISOString(), "en-US", now))).toBe("Dec 1, 3:04 PM");
+    expect(nbsp(formatDateTime(new Date(2025, 11, 1, 15, 4).toISOString(), "en-US", now))).toBe("Dec 1, 2025, 3:04 PM");
+    expect(formatDateTime("bad", "en-US", now)).toBe("bad");
+    expect(formatDateTime(null)).toBe("");
+  });
+
   it("moves calendar dates without time zone drift", () => {
     expect(addDays("2026-12-16", 30)).toBe("2027-01-15");
     expect(addDays("2024-02-28", 1)).toBe("2024-02-29");
@@ -105,11 +115,25 @@ describe("dates", () => {
     expect(todayDate(new Date(2026, 11, 16, 23, 59))).toBe("2026-12-16");
   });
 
-  it("says today and yesterday for recent moments", () => {
+  it("writes recent moments with the shared wording", () => {
     const now = new Date(2026, 11, 16, 12, 0);
-    expect(formatWhen(new Date(2026, 11, 16, 9, 0).toISOString(), "en-US", now)).toBe("today");
+    expect(formatWhen(new Date(2026, 11, 16, 9, 0).toISOString(), "en-US", now)).toBe("3 h ago");
     expect(formatWhen(new Date(2026, 11, 15, 9, 0).toISOString(), "en-US", now)).toBe("yesterday");
     expect(formatWhen(new Date(2026, 10, 2, 9, 0).toISOString(), "en-US", now)).toBe("Nov 2");
     expect(formatWhen("nope", "en-US", now)).toBe("nope");
+  });
+
+  it("says when something happened the same way in every module", () => {
+    const now = new Date(2026, 11, 16, 12, 0, 0);
+    const ago = (ms: number) => new Date(now.getTime() - ms).toISOString();
+    expect(formatAgo(ago(30_000), "en-US", now)).toBe("just now");
+    expect(formatAgo(ago(5 * 60_000), "en-US", now)).toBe("5 min ago");
+    expect(formatAgo(ago(3 * 3_600_000), "en-US", now)).toBe("3 h ago");
+    expect(formatAgo(new Date(2026, 11, 15, 9, 0).toISOString(), "en-US", now)).toBe("yesterday");
+    expect(formatAgo(new Date(2026, 11, 13, 12, 0).toISOString(), "en-US", now)).toBe("Dec 13");
+    expect(formatAgo(new Date(2026, 10, 6, 12, 0).toISOString(), "en-US", now)).toBe("Nov 6");
+    expect(formatAgo(new Date(2025, 11, 1, 12, 0).toISOString(), "en-US", now)).toBe("Dec 1, 2025");
+    expect(formatAgo("nope", "en-US", now)).toBe("nope");
+    expect(formatAgo(null, "en-US", now)).toBe("");
   });
 });

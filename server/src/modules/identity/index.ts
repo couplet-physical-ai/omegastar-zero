@@ -6,18 +6,37 @@ import { type AppState, Migrator, type ModuleSpec, type OmzEnv } from "../../cor
 import * as access from "./access.ts";
 import * as flows from "./flows.ts";
 import * as http from "./http.ts";
+import * as lockApi from "./lock-api.ts";
 import m3000 from "./migrations/3000_access.sql" with { type: "text" };
 import m3001 from "./migrations/3001_passkeys.sql" with { type: "text" };
 import { openapi } from "./openapi.ts";
 import { proxy } from "./proxy.ts";
 import * as security from "./security.ts";
 
-export { type Me, authenticator, forgetUser, me, membership } from "./auth.ts";
-export { type GoogleSso, PUBLIC_URL_SETTING, bootstrap, configureGoogle, reconfigure, setPublicUrl } from "./bootstrap.ts";
+export {
+  type Me,
+  authenticator,
+  forgetUser,
+  forgetUsers,
+  me,
+  membership,
+  rememberGroups,
+  userGroups,
+  usersGroups,
+} from "./auth.ts";
+export {
+  type GoogleSso,
+  PUBLIC_URL_SETTING,
+  bootstrap,
+  bootstrapModule,
+  configureGoogle,
+  reconfigure,
+  setPublicUrl,
+} from "./bootstrap.ts";
 export { checkNewPassword } from "./credentials.ts";
 export { type LoginAnswer, publicOrigin, signIn } from "./flows.ts";
 export { DEFAULT_ROLES, type ModuleAccess, announce, registerModule, unregisterModule, withdraw } from "./modules.ts";
-export { type KeyView, type NewKey, createApiKey, createSession, revokeKeys } from "./store.ts";
+export { type KeyView, type NewKey, createApiKey, createSession, keyScopes, revokeKeys } from "./store.ts";
 export {
   SESSION_COOKIE,
   hash as tokenHash,
@@ -102,6 +121,11 @@ function routes(state: AppState): Hono<OmzEnv> {
 
   const nested = new Hono<OmzEnv>();
   route(nested, "/permissions", [["GET", access.listPermissions(state)]]);
+  route(nested, "/google-lock", [
+    ["GET", lockApi.lockGet(state)],
+    ["PUT", lockApi.lockSet(state)],
+  ]);
+  route(nested, "/google-lock/test", [["GET", lockApi.lockTest(state)]]);
   route(nested, "/roles", [
     ["GET", access.listRoles(state)],
     ["POST", access.createRole(state)],

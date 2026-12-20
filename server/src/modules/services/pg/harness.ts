@@ -21,7 +21,7 @@
 //! `Router`. Unmatched paths get axum's default fallback: an empty 404.
 
 import { createPublicKey, verify as verifySignature } from "node:crypto";
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -36,6 +36,8 @@ import {
   type Authenticator,
   Config,
   Db,
+  type ModuleSpec,
+  newId,
   type OmzEnv,
   settings,
   type Sql,
@@ -53,6 +55,7 @@ import type { Engine, EngineFuture, OwnBackup } from "../engines.ts";
 import { dispatch } from "../events.ts";
 import { type Manifest, fromValue } from "../manifest.ts";
 import { proxy, spec as servicesSpec } from "../index.ts";
+import { HOST_PATHS } from "../runtime.ts";
 import * as store from "../store.ts";
 
 /** A JSON value as the tests read it (Rust's `serde_json::Value`). */
@@ -321,6 +324,101 @@ export function fakeKeycloak(): string {
   return `http://127.0.0.1:${listen(app)}/kc`;
 }
 
+/**
+ * A Keycloak that takes every change an install makes: the module's roles, its account and the account's grants.
+ * It keeps nothing, so every list reads back empty and every role has no composites.
+ */
+export function openKeycloak(): string {
+  const app = new Hono();
+  const realm = "/kc/admin/realms/r";
+  app.post("/kc/realms/r/protocol/openid-connect/token", (c) => c.json({ access_token: "t", expires_in: 300 }));
+  app.post(`${realm}/users`, (c) => {
+    const location = `${new URL(c.req.url).origin}${realm}/users/${newId()}`;
+    return new Response(null, { status: 201, headers: { location } });
+  });
+  app.get(`${realm}/users/:id/role-mappings/realm/composite`, (c) => c.json([{ name: "member" }]));
+  app.get(`${realm}/users/:id`, (c) => {
+    const id = c.req.param("id");
+    return c.json({ email: "svc@service.invalid", enabled: true, firstName: "Svc", id, lastName: "Module" });
+  });
+  app.get(`${realm}/roles/:name`, (c) => c.json({ id: newId(), name: c.req.param("name") }));
+  app.get("*", (c) => c.json([]));
+  app.post("*", () => new Response(null, { status: 201 }));
+  app.on(["PUT", "DELETE"], "*", () => new Response(null, { status: 204 }));
+  return `http://127.0.0.1:${listen(app)}/kc`;
+}
+
+/** A `k3s` that runs every module of the server as one ready pod, and what the server asked of it. */
+export interface FakeK3s {
+  /** The program to set as `[runtime] k3s`. */
+  program: string;
+  /** The arguments of every call, one line each. */
+  calls(): string[];
+  /** Every list of manifests the server applied, as JSON text. */
+  applied(): string[];
+  /** Takes the Deployment away (`missing`) or puts it back: `get deployment` prints nothing, `scale` fails. */
+  setMissing(missing: boolean): void;
+}
+
+/**
+ * A `k3s` in `dir` whose module Deployment `name` has one ready pod.
+ * Its Service sends to that pod at `127.0.0.1:<port>`.
+ * Every other change it is asked for succeeds and changes nothing.
+ */
+export function fakeK3s(dir: string, name: string, port: number): FakeK3s {
+  const write = (file: string, value: unknown): void => writeFileSync(join(dir, file), JSON.stringify(value));
+  const revision = { "deployment.kubernetes.io/revision": "1" };
+  const hash = { "pod-template-hash": "h" };
+  const pod = `${name}-h-p`;
+  const deployment = {
+    metadata: { annotations: revision, generation: 1, labels: {}, name },
+    spec: { replicas: 1 },
+    status: { availableReplicas: 1, observedGeneration: 1, readyReplicas: 1, replicas: 1, updatedReplicas: 1 },
+  };
+  write("deployment.json", deployment);
+  write("replicasets.json", { items: [{ metadata: { annotations: revision, labels: hash, name: `${name}-h` } }] });
+  write("pods.json", {
+    items: [
+      {
+        metadata: { annotations: {}, labels: hash, name: pod },
+        status: { conditions: [{ status: "True", type: "Ready" }], phase: "Running" },
+      },
+    ],
+  });
+  write("slices.json", {
+    items: [{ endpoints: [{ conditions: { ready: true }, targetRef: { kind: "Pod", name: pod } }] }],
+  });
+  write("service.json", { spec: { clusterIP: "127.0.0.1", ports: [{ name: "http", port }] } });
+  const script =
+    `#!/bin/sh\ndir='${dir}'\necho "$*" >> "$dir/calls.log"\ncase " $* " in\n` +
+    `  *" crictl "*) ;;\n` +
+    `  *" get namespace "*) echo namespace/omz ;;\n` +
+    `  *" apply "*) cat >> "$dir/applied.log"; echo >> "$dir/applied.log" ;;\n` +
+    `  *" get "*" deployment "*) if [ -f "$dir/deployment.json" ]; then cat "$dir/deployment.json"; fi ;;\n` +
+    `  *" scale "*) if [ ! -f "$dir/deployment.json" ]; then echo 'Error from server (NotFound)' >&2; exit 1; fi ;;\n` +
+    `  *" get "*" replicaset "*) cat "$dir/replicasets.json" ;;\n` +
+    `  *" get "*" pod "*) cat "$dir/pods.json" ;;\n` +
+    `  *" get "*" endpointslice "*) cat "$dir/slices.json" ;;\n` +
+    `  *" get "*" service "*) cat "$dir/service.json" ;;\n` +
+    "esac\n";
+  const program = join(dir, "k3s");
+  writeFileSync(program, script);
+  chmodSync(program, 0o755);
+  const lines = (file: string): string[] => {
+    const path = join(dir, file);
+    return existsSync(path) ? readFileSync(path, "utf8").split("\n").filter((line) => line !== "") : [];
+  };
+  return {
+    program,
+    calls: () => lines("calls.log"),
+    applied: () => lines("applied.log"),
+    setMissing: (missing) => {
+      if (missing) rmSync(join(dir, "deployment.json"), { force: true });
+      else write("deployment.json", deployment);
+    },
+  };
+}
+
 function list(text: string): string[] {
   return text.split(",").filter((s) => s !== "");
 }
@@ -356,21 +454,36 @@ export interface Harness {
   data: string;
 }
 
-export async function harness(): Promise<Harness | null> {
+/** What a test changes about the harness. */
+export interface HarnessOptions {
+  /** The Keycloak the server talks to; [`fakeKeycloak`] when unset. */
+  keycloak?: string;
+  /** Modules the server has besides services and platform, such as access for the module's API key. */
+  modules?: ModuleSpec[];
+}
+
+export async function harness(options: HarnessOptions = {}): Promise<Harness | null> {
   const temp = await TempDb.create();
   if (temp === null) return null;
-  return harnessOn(temp, temp.url);
+  return harnessOn(temp, temp.url, options);
 }
 
 /** The harness on `temp`, connected as `url`, which may name another user. */
-export async function harnessOn(temp: TempDb, url: string): Promise<Harness> {
+export async function harnessOn(temp: TempDb, url: string, options: HarnessOptions = {}): Promise<Harness> {
   try {
     const data = mkdtempSync(join(tmpdir(), "omz-services-"));
     temp.onDrop(() => rmSync(data, { recursive: true, force: true }));
+    // Binary modules' executables, units and state live in the test's own directory, never on the host.
+    const host = { ...HOST_PATHS };
+    const own = (name: string): string => join(data, "host", name);
+    Object.assign(HOST_PATHS, { binaries: own("binaries"), state: own("state"), units: own("units") });
+    temp.onDrop(() => {
+      Object.assign(HOST_PATHS, host);
+    });
     const config = Config.default();
-    config.keycloak = { url: fakeKeycloak() };
+    config.keycloak = { url: options.keycloak ?? fakeKeycloak() };
     config.dataDir = data;
-    const state = new AppState(config, [servicesSpec(), platformSpec()], authenticate);
+    const state = new AppState(config, [servicesSpec(), platformSpec(), ...(options.modules ?? [])], authenticate);
     await state.attachDb(await Db.connect(url));
     const pool = state.db().pool();
     temp.onDrop(() => state.db().close());

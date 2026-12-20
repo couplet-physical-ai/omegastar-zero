@@ -264,16 +264,17 @@ export async function directory(state: AppState): Promise<Directory> {
   if (hit !== null) {
     return hit;
   }
-  try {
-    const found = await loadDirectory(state);
-    h.directory.put(found, performance.now());
-    return found;
-  } catch (error) {
-    log.warn("docs: cannot list identity provider groups; teams and groups confer nothing", {
-      error: String(error instanceof Error ? error.message : error),
-    });
-    return new Directory();
-  }
+  // Callers that miss at once share one listing of the groups.
+  return h.directory.once(async () => {
+    try {
+      return { found: await loadDirectory(state), keep: true };
+    } catch (error) {
+      log.warn("docs: cannot list identity provider groups; teams and groups confer nothing", {
+        error: String(error instanceof Error ? error.message : error),
+      });
+      return { found: new Directory(), keep: false };
+    }
+  });
 }
 
 async function loadDirectory(state: AppState): Promise<Directory> {
@@ -290,6 +291,8 @@ async function loadDirectory(state: AppState): Promise<Directory> {
  * read) the person resolves with fewer keys, never more.
  */
 export async function groupKeys(state: AppState, person: string): Promise<string[]> {
+  // The directory is read alongside the membership (it never fails: no groups when it cannot be read).
+  const listed = directory(state);
   let paths: string[];
   try {
     paths = (await state.membership(person)).groups;
@@ -300,13 +303,40 @@ export async function groupKeys(state: AppState, person: string): Promise<string
     });
     return [];
   }
-  const dir = await directory(state);
+  const dir = await listed;
   return dir.units.filter((unit) => paths.includes(unit.path)).map((unit) => unitKey(unit.kind, unit.id));
 }
 
 /** The directory snapshot the hub holds. */
 export class DirectoryCache {
   private slot: [number, Directory] | null = null;
+  private loading: Promise<Directory> | null = null;
+  // Bumped by `clear`: a read that started before it caches nothing.
+  private generation = 0;
+
+  /**
+   * `read()`, or the read already in flight: callers that miss at once share one. What it found is kept when it
+   * says so and no `clear` ran meanwhile.
+   */
+  once(read: () => Promise<{ found: Directory; keep: boolean }>): Promise<Directory> {
+    if (this.loading === null) {
+      const generation = this.generation;
+      const loading = read()
+        .then(({ found, keep }) => {
+          if (keep && generation === this.generation) {
+            this.put(found, performance.now());
+          }
+          return found;
+        })
+        .finally(() => {
+          if (this.loading === loading) {
+            this.loading = null;
+          }
+        });
+      this.loading = loading;
+    }
+    return this.loading;
+  }
 
   /** The cached directory when it was put less than [`PRINCIPALS_TTL`] before `now` (ms). */
   fresh(now: number): Directory | null {
@@ -322,7 +352,9 @@ export class DirectoryCache {
   }
 
   clear(): void {
+    this.generation += 1;
     this.slot = null;
+    this.loading = null;
   }
 }
 

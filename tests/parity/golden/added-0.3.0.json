@@ -1,0 +1,2672 @@
+{
+  "mcp_tools": {
+    "tools": [
+      {
+        "name": "access_google_lock_get",
+        "after": "api_request"
+      },
+      {
+        "name": "access_google_lock_set",
+        "after": "access_google_lock_get"
+      },
+      {
+        "name": "access_google_lock_test",
+        "after": "access_google_lock_set"
+      },
+      {
+        "name": "audit_list",
+        "after": "access_users"
+      },
+      {
+        "name": "crm_admin_install",
+        "after": "connections_update"
+      },
+      {
+        "name": "crm_admin_purge",
+        "after": "crm_admin_install"
+      },
+      {
+        "name": "crm_admin_remove",
+        "after": "crm_admin_purge"
+      },
+      {
+        "name": "crm_companies_create",
+        "after": "crm_admin_remove"
+      },
+      {
+        "name": "crm_companies_delete",
+        "after": "crm_companies_create"
+      },
+      {
+        "name": "crm_companies_get",
+        "after": "crm_companies_delete"
+      },
+      {
+        "name": "crm_companies_list",
+        "after": "crm_companies_get"
+      },
+      {
+        "name": "crm_companies_update",
+        "after": "crm_companies_list"
+      },
+      {
+        "name": "crm_deals_create",
+        "after": "crm_companies_update"
+      },
+      {
+        "name": "crm_deals_delete",
+        "after": "crm_deals_create"
+      },
+      {
+        "name": "crm_deals_get",
+        "after": "crm_deals_delete"
+      },
+      {
+        "name": "crm_deals_list",
+        "after": "crm_deals_get"
+      },
+      {
+        "name": "crm_deals_update",
+        "after": "crm_deals_list"
+      },
+      {
+        "name": "crm_notes_create",
+        "after": "crm_deals_update"
+      },
+      {
+        "name": "crm_notes_delete",
+        "after": "crm_notes_create"
+      },
+      {
+        "name": "crm_notes_get",
+        "after": "crm_notes_delete"
+      },
+      {
+        "name": "crm_notes_list",
+        "after": "crm_notes_get"
+      },
+      {
+        "name": "crm_notes_update",
+        "after": "crm_notes_list"
+      },
+      {
+        "name": "crm_people_create",
+        "after": "crm_notes_update"
+      },
+      {
+        "name": "crm_people_delete",
+        "after": "crm_people_create"
+      },
+      {
+        "name": "crm_people_get",
+        "after": "crm_people_delete"
+      },
+      {
+        "name": "crm_people_list",
+        "after": "crm_people_get"
+      },
+      {
+        "name": "crm_people_update",
+        "after": "crm_people_list"
+      },
+      {
+        "name": "crm_status",
+        "after": "crm_people_update"
+      },
+      {
+        "name": "drive_admin_disable",
+        "after": "docs_unfurl_sign"
+      },
+      {
+        "name": "drive_admin_enable",
+        "after": "drive_admin_disable"
+      },
+      {
+        "name": "drive_admin_install",
+        "after": "drive_admin_enable"
+      },
+      {
+        "name": "drive_admin_purge",
+        "after": "drive_admin_install"
+      },
+      {
+        "name": "drive_admin_quota_get",
+        "after": "drive_admin_purge"
+      },
+      {
+        "name": "drive_admin_quota_set",
+        "after": "drive_admin_quota_get"
+      },
+      {
+        "name": "drive_admin_reconfigure",
+        "after": "drive_admin_quota_set"
+      },
+      {
+        "name": "drive_admin_remove",
+        "after": "drive_admin_reconfigure"
+      },
+      {
+        "name": "drive_admin_secret_rotate",
+        "after": "drive_admin_remove"
+      },
+      {
+        "name": "drive_admin_settings_get",
+        "after": "drive_admin_secret_rotate"
+      },
+      {
+        "name": "drive_admin_settings_set",
+        "after": "drive_admin_settings_get"
+      },
+      {
+        "name": "drive_admin_status",
+        "after": "drive_admin_settings_set"
+      },
+      {
+        "name": "drive_admin_sync",
+        "after": "drive_admin_status"
+      },
+      {
+        "name": "drive_app_tokens_create",
+        "after": "drive_admin_sync"
+      },
+      {
+        "name": "drive_app_tokens_delete",
+        "after": "drive_app_tokens_create"
+      },
+      {
+        "name": "drive_app_tokens_list",
+        "after": "drive_app_tokens_delete"
+      },
+      {
+        "name": "drive_comments_create",
+        "after": "drive_app_tokens_list"
+      },
+      {
+        "name": "drive_comments_delete",
+        "after": "drive_comments_create"
+      },
+      {
+        "name": "drive_comments_list",
+        "after": "drive_comments_delete"
+      },
+      {
+        "name": "drive_comments_update",
+        "after": "drive_comments_list"
+      },
+      {
+        "name": "drive_drives_create",
+        "after": "drive_comments_update"
+      },
+      {
+        "name": "drive_drives_delete",
+        "after": "drive_drives_create"
+      },
+      {
+        "name": "drive_drives_get",
+        "after": "drive_drives_delete"
+      },
+      {
+        "name": "drive_drives_list",
+        "after": "drive_drives_get"
+      },
+      {
+        "name": "drive_drives_update",
+        "after": "drive_drives_list"
+      },
+      {
+        "name": "drive_events",
+        "after": "drive_drives_update"
+      },
+      {
+        "name": "drive_files_content",
+        "after": "drive_events"
+      },
+      {
+        "name": "drive_files_download",
+        "after": "drive_files_content"
+      },
+      {
+        "name": "drive_files_link",
+        "after": "drive_files_download"
+      },
+      {
+        "name": "drive_files_replace",
+        "after": "drive_files_link"
+      },
+      {
+        "name": "drive_files_text",
+        "after": "drive_files_replace"
+      },
+      {
+        "name": "drive_files_upload",
+        "after": "drive_files_text"
+      },
+      {
+        "name": "drive_folders_create",
+        "after": "drive_files_upload"
+      },
+      {
+        "name": "drive_handovers_assign",
+        "after": "drive_folders_create"
+      },
+      {
+        "name": "drive_handovers_delete",
+        "after": "drive_handovers_assign"
+      },
+      {
+        "name": "drive_handovers_list",
+        "after": "drive_handovers_delete"
+      },
+      {
+        "name": "drive_items_copy",
+        "after": "drive_handovers_list"
+      },
+      {
+        "name": "drive_items_delete",
+        "after": "drive_items_copy"
+      },
+      {
+        "name": "drive_items_get",
+        "after": "drive_items_delete"
+      },
+      {
+        "name": "drive_items_list",
+        "after": "drive_items_get"
+      },
+      {
+        "name": "drive_items_update",
+        "after": "drive_items_list"
+      },
+      {
+        "name": "drive_links_create",
+        "after": "drive_items_update"
+      },
+      {
+        "name": "drive_links_delete",
+        "after": "drive_links_create"
+      },
+      {
+        "name": "drive_links_list",
+        "after": "drive_links_delete"
+      },
+      {
+        "name": "drive_links_update",
+        "after": "drive_links_list"
+      },
+      {
+        "name": "drive_live_base",
+        "after": "drive_links_update"
+      },
+      {
+        "name": "drive_live_save",
+        "after": "drive_live_base"
+      },
+      {
+        "name": "drive_members_add",
+        "after": "drive_live_save"
+      },
+      {
+        "name": "drive_members_list",
+        "after": "drive_members_add"
+      },
+      {
+        "name": "drive_members_remove",
+        "after": "drive_members_list"
+      },
+      {
+        "name": "drive_members_update",
+        "after": "drive_members_remove"
+      },
+      {
+        "name": "drive_previews_get",
+        "after": "drive_members_update"
+      },
+      {
+        "name": "drive_public_content",
+        "after": "drive_previews_get"
+      },
+      {
+        "name": "drive_public_get",
+        "after": "drive_public_content"
+      },
+      {
+        "name": "drive_public_upload",
+        "after": "drive_public_get"
+      },
+      {
+        "name": "drive_quota_get",
+        "after": "drive_public_upload"
+      },
+      {
+        "name": "drive_search",
+        "after": "drive_quota_get"
+      },
+      {
+        "name": "drive_shared_list",
+        "after": "drive_search"
+      },
+      {
+        "name": "drive_shares_create",
+        "after": "drive_shared_list"
+      },
+      {
+        "name": "drive_shares_delete",
+        "after": "drive_shares_create"
+      },
+      {
+        "name": "drive_shares_list",
+        "after": "drive_shares_delete"
+      },
+      {
+        "name": "drive_shares_update",
+        "after": "drive_shares_list"
+      },
+      {
+        "name": "drive_sync_get",
+        "after": "drive_shares_update"
+      },
+      {
+        "name": "drive_trash_delete",
+        "after": "drive_sync_get"
+      },
+      {
+        "name": "drive_trash_empty",
+        "after": "drive_trash_delete"
+      },
+      {
+        "name": "drive_trash_list",
+        "after": "drive_trash_empty"
+      },
+      {
+        "name": "drive_trash_restore",
+        "after": "drive_trash_list"
+      },
+      {
+        "name": "drive_uploads_cancel",
+        "after": "drive_trash_restore"
+      },
+      {
+        "name": "drive_uploads_create",
+        "after": "drive_uploads_cancel"
+      },
+      {
+        "name": "drive_uploads_get",
+        "after": "drive_uploads_create"
+      },
+      {
+        "name": "drive_uploads_list",
+        "after": "drive_uploads_get"
+      },
+      {
+        "name": "drive_uploads_put",
+        "after": "drive_uploads_list"
+      },
+      {
+        "name": "drive_versions_content",
+        "after": "drive_uploads_put"
+      },
+      {
+        "name": "drive_versions_list",
+        "after": "drive_versions_content"
+      },
+      {
+        "name": "drive_versions_restore",
+        "after": "drive_versions_list"
+      },
+      {
+        "name": "expenses_create",
+        "after": "erp_suppliers_update"
+      },
+      {
+        "name": "expenses_delete",
+        "after": "expenses_create"
+      },
+      {
+        "name": "expenses_export",
+        "after": "expenses_delete"
+      },
+      {
+        "name": "expenses_export_csv",
+        "after": "expenses_export"
+      },
+      {
+        "name": "expenses_get",
+        "after": "expenses_export_csv"
+      },
+      {
+        "name": "expenses_import",
+        "after": "expenses_get"
+      },
+      {
+        "name": "expenses_import_template",
+        "after": "expenses_import"
+      },
+      {
+        "name": "expenses_list",
+        "after": "expenses_import_template"
+      },
+      {
+        "name": "expenses_policy_get",
+        "after": "expenses_list"
+      },
+      {
+        "name": "expenses_policy_set",
+        "after": "expenses_policy_get"
+      },
+      {
+        "name": "expenses_reading_get",
+        "after": "expenses_policy_set"
+      },
+      {
+        "name": "expenses_reading_models",
+        "after": "expenses_reading_get"
+      },
+      {
+        "name": "expenses_reading_set",
+        "after": "expenses_reading_models"
+      },
+      {
+        "name": "expenses_reading_test",
+        "after": "expenses_reading_set"
+      },
+      {
+        "name": "expenses_receipts_add",
+        "after": "expenses_reading_test"
+      },
+      {
+        "name": "expenses_receipts_delete",
+        "after": "expenses_receipts_add"
+      },
+      {
+        "name": "expenses_receipts_download",
+        "after": "expenses_receipts_delete"
+      },
+      {
+        "name": "expenses_receipts_read",
+        "after": "expenses_receipts_download"
+      },
+      {
+        "name": "expenses_receipts_read_stored",
+        "after": "expenses_receipts_read"
+      },
+      {
+        "name": "expenses_reimburse",
+        "after": "expenses_receipts_read_stored"
+      },
+      {
+        "name": "expenses_unreimburse",
+        "after": "expenses_reimburse"
+      },
+      {
+        "name": "expenses_update",
+        "after": "expenses_unreimburse"
+      },
+      {
+        "name": "sign_nda_create",
+        "after": "sign_info"
+      },
+      {
+        "name": "sign_nda_delete",
+        "after": "sign_nda_create"
+      },
+      {
+        "name": "sign_nda_get",
+        "after": "sign_nda_delete"
+      },
+      {
+        "name": "sign_nda_list",
+        "after": "sign_nda_get"
+      },
+      {
+        "name": "sign_nda_preview",
+        "after": "sign_nda_list"
+      },
+      {
+        "name": "sign_nda_reset",
+        "after": "sign_nda_preview"
+      },
+      {
+        "name": "sign_nda_send",
+        "after": "sign_nda_reset"
+      },
+      {
+        "name": "sign_nda_sent_get",
+        "after": "sign_nda_send"
+      },
+      {
+        "name": "sign_nda_settings_get",
+        "after": "sign_nda_sent_get"
+      },
+      {
+        "name": "sign_nda_settings_set",
+        "after": "sign_nda_settings_get"
+      },
+      {
+        "name": "sign_nda_update",
+        "after": "sign_nda_settings_set"
+      },
+      {
+        "name": "sign_waiting_list",
+        "after": "sign_templates_use"
+      },
+      {
+        "name": "tasks_assignee_add",
+        "after": "tasks_admin_sync"
+      },
+      {
+        "name": "tasks_assignee_remove",
+        "after": "tasks_assignee_add"
+      }
+    ],
+    "properties": {
+      "people_delete": [
+        "/inputSchema/properties/receiver"
+      ],
+      "platform_plugins_version_add": [
+        "/inputSchema/properties/body/properties/manifest/oneOf/0/properties/contributes/properties/spaces/items/properties/group"
+      ],
+      "services_install": [
+        "/inputSchema/properties/body/properties/manifest/oneOf/0/properties/contributes/properties/spaces/items/properties/group"
+      ],
+      "services_update": [
+        "/inputSchema/properties/body/properties/manifest/oneOf/0/properties/contributes/properties/spaces/items/properties/group"
+      ],
+      "tasks_create": [
+        "/inputSchema/properties/body/properties/assignee_ids"
+      ],
+      "tasks_update": [
+        "/inputSchema/properties/body/properties/assignee_ids"
+      ]
+    }
+  },
+  "mcp_frames": {
+    "about": "Elements v0.3.0 adds to replies recorded from v0.2.5 in golden/mcp-frames/index.json, by name and at the place the code puts them. The checker inserts each item right after the element named in `after`; every other element must be the v0.2.5 one, byte for byte and in order. `properties` puts response properties with their pinned values into tool results, in the structured content and in the JSON of the text content, into every object `at` selects. Applied after mcp-frames/accepted.json. Format: golden/mcp-frames/README.md, \"Named v0.3.0 additions\".",
+    "tools_list": {
+      "from": "mcp_tools",
+      "scenarios": [
+        "http--script",
+        "stdio--script",
+        "stdio--script-pin-colons"
+      ],
+      "frames": [
+        3
+      ],
+      "reason": "tools/list gains the tools of the operations v0.3.0 adds, at their module's place. The key mcp_tools names them as {name, after}; this frame compares them by name and position, --mcp compares their definitions.",
+      "ref": "key mcp_tools of this file"
+    },
+    "insert": [
+      {
+        "scenarios": [
+          "http--script",
+          "stdio--script",
+          "stdio--script-pin-colons"
+        ],
+        "frames": [
+          {
+            "n": 4,
+            "tool": "list_modules"
+          },
+          {
+            "n": 19,
+            "tool": "api_request",
+            "path": "/api/modules"
+          },
+          {
+            "n": 26,
+            "tool": "api_request",
+            "path": "/api/modules?limit=9007199254740993"
+          }
+        ],
+        "array": "items",
+        "key": "id",
+        "items": [
+          {
+            "after": "sign",
+            "value": {
+              "enabled": true,
+              "id": "drive",
+              "kind": "built_in",
+              "name": "Drive"
+            }
+          },
+          {
+            "after": "ui",
+            "value": {
+              "enabled": true,
+              "id": "expenses",
+              "kind": "built_in",
+              "name": "Expenses"
+            }
+          },
+          {
+            "after": "expenses",
+            "value": {
+              "enabled": true,
+              "id": "crm",
+              "kind": "built_in",
+              "name": "CRM"
+            }
+          },
+          {
+            "after": "crm",
+            "value": {
+              "enabled": true,
+              "id": "audit",
+              "kind": "built_in",
+              "name": "Audit"
+            }
+          }
+        ],
+        "reason": "The built-in modules drive, expenses, crm and audit are new in v0.3.0 and on by default. GET /api/modules lists built-in modules in the order of server/src/server/modules.ts all() (drive after sign, expenses after ui, crm after expenses, audit after crm), then service modules.",
+        "ref": "server/src/server/modules.ts; server/src/modules/drive; server/src/modules/expenses; server/src/modules/crm"
+      },
+      {
+        "scenarios": [
+          "http--script",
+          "stdio--script",
+          "stdio--script-pin-colons"
+        ],
+        "frames": [
+          {
+            "n": 32,
+            "tool": "whoami"
+          }
+        ],
+        "array": "permissions",
+        "items": [
+          {
+            "after": "sign:admin",
+            "value": "drive:read"
+          },
+          {
+            "after": "drive:read",
+            "value": "drive:write"
+          },
+          {
+            "after": "drive:write",
+            "value": "drive:admin"
+          },
+          {
+            "after": "ui:admin",
+            "value": "expenses:read"
+          },
+          {
+            "after": "expenses:read",
+            "value": "expenses:write"
+          },
+          {
+            "after": "expenses:write",
+            "value": "expenses:admin"
+          },
+          {
+            "after": "expenses:admin",
+            "value": "crm:read"
+          },
+          {
+            "after": "crm:read",
+            "value": "crm:write"
+          },
+          {
+            "after": "crm:write",
+            "value": "crm:admin"
+          },
+          {
+            "after": "crm:admin",
+            "value": "audit:read"
+          },
+          {
+            "after": "audit:read",
+            "value": "audit:write"
+          },
+          {
+            "after": "audit:write",
+            "value": "audit:admin"
+          },
+          {
+            "after": "audit:admin",
+            "value": "drive:share_public"
+          }
+        ],
+        "reason": "The admin holds every catalog permission. The catalog lists read, write and admin of each built-in module in module order (drive after sign, expenses after ui, crm after expenses, audit after crm), then the permissions modules announce, in module id order: drive:share_public comes first of those, before erp:approve.",
+        "ref": "server/src/modules/identity/auth.ts catalog(); server/src/modules/identity/modules.ts addedCatalog(); server/src/modules/drive/sso.ts access()"
+      }
+    ],
+    "properties": [
+      {
+        "scenarios": [
+          "http--added-fields",
+          "stdio--added-fields"
+        ],
+        "frames": [
+          {
+            "n": 3,
+            "tool": "keys_list"
+          }
+        ],
+        "at": "/items/*",
+        "values": {
+          "cannot_reach": [],
+          "current": true,
+          "follows_owner": false
+        },
+        "reason": "API keys list whether they follow their owner, which modules they cannot reach and whether they make the request. The admin's own setup key follows no owner, reaches every module and is the key asking.",
+        "ref": "v030/key-hint"
+      },
+      {
+        "scenarios": [
+          "http--added-fields",
+          "stdio--added-fields"
+        ],
+        "frames": [
+          {
+            "n": 4,
+            "tool": "tasks_list"
+          }
+        ],
+        "at": "/items/*",
+        "values": {
+          "assignee_ids": [
+            "<fixture:person_id>"
+          ]
+        },
+        "reason": "A task has several assignees and lists them all in assignee_ids. The fixture task has one, the admin the fixtures name person_id.",
+        "ref": "v032/tasks-assignees"
+      },
+      {
+        "scenarios": [
+          "http--added-fields",
+          "stdio--added-fields"
+        ],
+        "frames": [
+          {
+            "n": 5,
+            "tool": "docs_page_get"
+          }
+        ],
+        "at": "",
+        "values": {
+          "labels": []
+        },
+        "reason": "Every page answer carries the page's labels. The fixture page has none.",
+        "ref": "v032 docs labels"
+      }
+    ]
+  },
+  "cli": {
+    "about": "CLI additions since v0.2.5 (golden/cli stays the v0.2.5 record). options: an option of `omzero <command>` (command words without omzero) that the help of that command may list; an unnamed extra option is still an error. commands: a generated command a module listing (omzero <module> --help) may list, right after the row `after` names; an unnamed extra row, or a named one elsewhere, is an error. rows: a record a successful stdout of the named cases may hold, right after the record whose id is `after` (JSON items, or the table row by its ID column, in the golden's own columns); every v0.2.5 byte must still match, so an unnamed, moved or changed row, or a changed v0.2.5 row, is an error. properties: response properties the JSON stdout of the named cases gains, each with its pinned value, put into every object `at` selects (`*` is every element of an array, \"\" the whole answer) at its sorted place; then the stdout compares byte for byte, so a changed value, a missing property or an unnamed one is an error. Human tables and field views leave them out, so those cases keep v0.2.5's bytes. Generated commands outside any v0.2.5 case (drive, expenses) are not named here: the OpenAPI operations they come from are. changes: a behaviour of a command that differs from v0.2.5 only in a situation no golden case sets up; no check reads it, it is the record of the change and its reason. Update an entry in the same change as the CLI or module it names.",
+    "options": [
+      {
+        "command": "login",
+        "option": "--api-key",
+        "reason": "Save an API key made in the app (Connect an agent) as the profile's credential, no password sign-in.",
+        "ref": "v032/connect-agent cd47fbf5"
+      },
+      {
+        "command": "people delete",
+        "option": "--receiver",
+        "reason": "Generated from the optional query parameter receiver of people.delete: who receives the person's Drive files.",
+        "ref": "v032/drive b841ac85"
+      },
+      {
+        "command": "install",
+        "option": "--no-follow",
+        "reason": "Print the pairing code and the install link, then exit 0 without following setup, so cloud-init and provisioning scripts return. Without it the installer follows setup as v0.2.5 did.",
+        "ref": "v030/cli-install"
+      }
+    ],
+    "commands": [
+      {
+        "command": "access google lock get",
+        "reason": "Generated from the operation access.google_lock_get (Google-only sign-in lock); the first row of the omzero access listing.",
+        "ref": "v032/sso-lock 4c0f08b9"
+      },
+      {
+        "command": "access google lock set",
+        "after": "access google lock get",
+        "reason": "Generated from the operation access.google_lock_set (Google-only sign-in lock).",
+        "ref": "v032/sso-lock 4c0f08b9"
+      },
+      {
+        "command": "access google lock test",
+        "after": "access google lock set",
+        "reason": "Generated from the operation access.google_lock_test (test Google sign-in before turning the lock on).",
+        "ref": "v032/sso-lock 4c0f08b9"
+      },
+      {
+        "command": "logout",
+        "after": "login",
+        "builtin": true,
+        "reason": "Delete the profile's own API key on the server (the key the server marks current for the request, never by name) and forget the profile; the profile is forgotten even when the key cannot be deleted.",
+        "ref": "v030/cli-login"
+      },
+      {
+        "command": "server google-lock-off",
+        "after": "update",
+        "reason": "Root-only break-glass on the server: turn the Google-only sign-in lock off when nobody can sign in.",
+        "ref": "v032/sso-lock 4c0f08b9"
+      },
+      {
+        "command": "setup retry",
+        "after": "setup status",
+        "builtin": true,
+        "reason": "Run a failed setup step again (POST /api/setup/retry), locally as root or through the profile, as the install hint and the docs now say.",
+        "ref": "v030/cli-login"
+      },
+      {
+        "command": "sign nda create",
+        "after": "sign info",
+        "reason": "Generated from the operation sign.nda_create (NDA and MNDA wording, preview and send through Sign); it is a row of the omzero sign listing.",
+        "ref": "v032/nda bdb8e516"
+      },
+      {
+        "command": "sign nda delete",
+        "after": "sign nda create",
+        "reason": "Generated from the operation sign.nda_delete (NDA and MNDA wording, preview and send through Sign); it is a row of the omzero sign listing.",
+        "ref": "v032/nda bdb8e516"
+      },
+      {
+        "command": "sign nda get",
+        "after": "sign nda delete",
+        "reason": "Generated from the operation sign.nda_get (NDA and MNDA wording, preview and send through Sign); it is a row of the omzero sign listing.",
+        "ref": "v032/nda bdb8e516"
+      },
+      {
+        "command": "sign nda list",
+        "after": "sign nda get",
+        "reason": "Generated from the operation sign.nda_list (NDA and MNDA wording, preview and send through Sign); it is a row of the omzero sign listing.",
+        "ref": "v032/nda bdb8e516"
+      },
+      {
+        "command": "sign nda preview",
+        "after": "sign nda list",
+        "reason": "Generated from the operation sign.nda_preview (NDA and MNDA wording, preview and send through Sign); it is a row of the omzero sign listing.",
+        "ref": "v032/nda bdb8e516"
+      },
+      {
+        "command": "sign nda reset",
+        "after": "sign nda preview",
+        "reason": "Generated from the operation sign.nda_reset (NDA and MNDA wording, preview and send through Sign); it is a row of the omzero sign listing.",
+        "ref": "v032/nda bdb8e516"
+      },
+      {
+        "command": "sign nda send",
+        "after": "sign nda reset",
+        "reason": "Generated from the operation sign.nda_send (NDA and MNDA wording, preview and send through Sign); it is a row of the omzero sign listing.",
+        "ref": "v032/nda bdb8e516"
+      },
+      {
+        "command": "sign nda sent get",
+        "after": "sign nda send",
+        "reason": "Generated from the operation sign.nda_sent_get (NDA and MNDA wording, preview and send through Sign); it is a row of the omzero sign listing.",
+        "ref": "v032/nda bdb8e516"
+      },
+      {
+        "command": "sign nda settings get",
+        "after": "sign nda sent get",
+        "reason": "Generated from the operation sign.nda_settings_get (NDA and MNDA wording, preview and send through Sign); it is a row of the omzero sign listing.",
+        "ref": "v032/nda bdb8e516"
+      },
+      {
+        "command": "sign nda settings set",
+        "after": "sign nda settings get",
+        "reason": "Generated from the operation sign.nda_settings_set (NDA and MNDA wording, preview and send through Sign); it is a row of the omzero sign listing.",
+        "ref": "v032/nda bdb8e516"
+      },
+      {
+        "command": "sign nda update",
+        "after": "sign nda settings set",
+        "reason": "Generated from the operation sign.nda_update (NDA and MNDA wording, preview and send through Sign); it is a row of the omzero sign listing.",
+        "ref": "v032/nda bdb8e516"
+      },
+      {
+        "command": "sign waiting list",
+        "after": "sign templates use",
+        "reason": "Generated from the operation sign.waiting_list (documents waiting for your signature, from every sender); it is a row of the omzero sign listing.",
+        "ref": "v032/polish-signwait d1242635"
+      },
+      {
+        "command": "tasks assignee add",
+        "after": "tasks admin sync",
+        "reason": "Generated from the operation tasks.assignee_add (several assignees per task); a row of the omzero tasks listing.",
+        "ref": "v032/tasks-assignees 39fe36c7"
+      },
+      {
+        "command": "tasks assignee remove",
+        "after": "tasks assignee add",
+        "reason": "Generated from the operation tasks.assignee_remove (several assignees per task); a row of the omzero tasks listing.",
+        "ref": "v032/tasks-assignees 39fe36c7"
+      },
+      {
+        "command": "uninstall",
+        "after": "install",
+        "reason": "Remove the server from this machine with its services, volumes, images, files and its data in the database; without --yes it only lists what it would remove.",
+        "ref": "v030/uninstall"
+      }
+    ],
+    "rows": [
+      {
+        "id": "drive",
+        "after": "sign",
+        "cases": [
+          "live-call--api-modules",
+          "live-call--api-modules-json",
+          "live-call--local-api"
+        ],
+        "value": {
+          "enabled": true,
+          "id": "drive",
+          "kind": "built_in",
+          "name": "Drive"
+        },
+        "reason": "The built-in module Drive, on by default; GET /api/modules lists it in module order, after sign.",
+        "ref": "v032/drive 8349fe0f"
+      },
+      {
+        "id": "expenses",
+        "after": "ui",
+        "cases": [
+          "live-call--api-modules",
+          "live-call--api-modules-json",
+          "live-call--local-api"
+        ],
+        "value": {
+          "enabled": true,
+          "id": "expenses",
+          "kind": "built_in",
+          "name": "Expenses"
+        },
+        "reason": "The built-in module Expenses, on by default; GET /api/modules lists it in module order, after ui.",
+        "ref": "v032/expenses 78cb7ae9"
+      },
+      {
+        "id": "crm",
+        "after": "expenses",
+        "cases": [
+          "live-call--api-modules",
+          "live-call--api-modules-json",
+          "live-call--local-api"
+        ],
+        "value": {
+          "enabled": true,
+          "id": "crm",
+          "kind": "built_in",
+          "name": "CRM"
+        },
+        "reason": "The built-in module CRM, on by default and not installed; GET /api/modules lists it after expenses.",
+        "ref": "v032/crm-api"
+      },
+      {
+        "id": "audit",
+        "after": "crm",
+        "cases": [
+          "live-call--api-modules",
+          "live-call--api-modules-json",
+          "live-call--local-api"
+        ],
+        "value": {
+          "enabled": true,
+          "id": "audit",
+          "kind": "built_in",
+          "name": "Audit"
+        },
+        "reason": "The built-in module Audit, the read-only audit log, on by default; GET /api/modules lists it last of the built-in modules, after crm and before the service modules.",
+        "ref": "v032/audit-view"
+      }
+    ],
+    "changes": [
+      {
+        "command": "<module> --help, <module> <command> --help (generated commands)",
+        "change": "Help reads the cached API description: a module listing no longer fetches it again while the cache is fresh, and when the server does not answer or refuses the key, a cached copy of any age is used (exit 0, the help on stdout, one line on stderr saying it may be out of date). With nothing cached, help fails as in v0.2.5 (exit 1, the error on stderr, nothing on stdout) with a hint line on where module commands come from.",
+        "reason": "Help must not depend on the server once its commands are known: a person whose key was revoked, or who is offline, can still read how a command is called.",
+        "ref": "v030/cli"
+      }
+    ],
+    "properties": [
+      {
+        "cases": [
+          "live-call--keys-list-json"
+        ],
+        "at": "/items/*",
+        "values": {
+          "cannot_reach": [],
+          "current": true,
+          "follows_owner": false
+        },
+        "reason": "API keys list whether they follow their owner, which modules they cannot reach and whether they make the request. The admin's own setup key follows no owner, reaches every module and is the key asking.",
+        "ref": "v030/key-hint"
+      },
+      {
+        "cases": [
+          "live-call--tasks-list-json"
+        ],
+        "at": "/items/*",
+        "values": {
+          "assignee_ids": [
+            "<fixture:person_id>"
+          ]
+        },
+        "reason": "A task has several assignees and lists them all in assignee_ids. The fixture task has one, the admin the fixtures name person_id.",
+        "ref": "v032/tasks-assignees"
+      },
+      {
+        "cases": [
+          "live-call--docs-page-get-json"
+        ],
+        "at": "",
+        "values": {
+          "labels": []
+        },
+        "reason": "Every page answer carries the page's labels. The fixture page has none.",
+        "ref": "v032 docs labels"
+      }
+    ]
+  },
+  "openapi": {
+    "about": "OpenAPI additions of 0.3.0 on top of v0.2.5, generated from ADDED_SINCE_V025 and MODULES_ADDED_SINCE_V025 (server/src/core/openapi-testing.ts) and the served document; server/src/core/openapi-added.test.ts keeps it equal. The checker removes exactly these from the actual document after checking each one is there, in its place (map keys in key order; tags, parameters and required entries right after the named one), and compares the rest with the golden.",
+    "modules_added": [
+      "expenses",
+      "drive",
+      "crm",
+      "audit"
+    ],
+    "modules": {
+      "expenses": {
+        "reason": "The Expenses module, new as a whole.",
+        "paths": [
+          {
+            "path": "/api/v1/expenses",
+            "operations": {
+              "get": "expenses.list",
+              "post": "expenses.create"
+            }
+          },
+          {
+            "path": "/api/v1/expenses/export",
+            "operations": {
+              "get": "expenses.export"
+            }
+          },
+          {
+            "path": "/api/v1/expenses/export.csv",
+            "operations": {
+              "get": "expenses.export_csv"
+            }
+          },
+          {
+            "path": "/api/v1/expenses/import",
+            "operations": {
+              "post": "expenses.import"
+            }
+          },
+          {
+            "path": "/api/v1/expenses/import/template",
+            "operations": {
+              "get": "expenses.import_template"
+            }
+          },
+          {
+            "path": "/api/v1/expenses/policy",
+            "operations": {
+              "get": "expenses.policy.get",
+              "put": "expenses.policy.set"
+            }
+          },
+          {
+            "path": "/api/v1/expenses/read",
+            "operations": {
+              "post": "expenses.receipts.read"
+            }
+          },
+          {
+            "path": "/api/v1/expenses/reading",
+            "operations": {
+              "get": "expenses.reading.get",
+              "put": "expenses.reading.set"
+            }
+          },
+          {
+            "path": "/api/v1/expenses/reading/models",
+            "operations": {
+              "get": "expenses.reading.models"
+            }
+          },
+          {
+            "path": "/api/v1/expenses/reading/test",
+            "operations": {
+              "post": "expenses.reading.test"
+            }
+          },
+          {
+            "path": "/api/v1/expenses/{id}",
+            "operations": {
+              "get": "expenses.get",
+              "delete": "expenses.delete",
+              "patch": "expenses.update"
+            }
+          },
+          {
+            "path": "/api/v1/expenses/{id}/receipts",
+            "operations": {
+              "post": "expenses.receipts.add"
+            }
+          },
+          {
+            "path": "/api/v1/expenses/{id}/receipts/{receipt}",
+            "operations": {
+              "get": "expenses.receipts.download",
+              "delete": "expenses.receipts.delete"
+            }
+          },
+          {
+            "path": "/api/v1/expenses/{id}/receipts/{receipt}/read",
+            "operations": {
+              "post": "expenses.receipts.read_stored"
+            }
+          },
+          {
+            "path": "/api/v1/expenses/{id}/reimburse",
+            "operations": {
+              "post": "expenses.reimburse"
+            }
+          },
+          {
+            "path": "/api/v1/expenses/{id}/unreimburse",
+            "operations": {
+              "post": "expenses.unreimburse"
+            }
+          }
+        ],
+        "schemas": [
+          "Expense",
+          "ExpenseImportResult",
+          "ExpensePage",
+          "ExpensePolicy",
+          "ReadingSettings",
+          "ReadingSettingsInput",
+          "Receipt"
+        ],
+        "tags": [
+          {
+            "name": "expenses",
+            "after": "ui"
+          }
+        ]
+      },
+      "drive": {
+        "reason": "The Drive module, new as a whole.",
+        "paths": [
+          {
+            "path": "/api/v1/drive/admin/disable",
+            "operations": {
+              "post": "drive.admin_disable"
+            }
+          },
+          {
+            "path": "/api/v1/drive/admin/enable",
+            "operations": {
+              "post": "drive.admin_enable"
+            }
+          },
+          {
+            "path": "/api/v1/drive/admin/install",
+            "operations": {
+              "post": "drive.admin_install"
+            }
+          },
+          {
+            "path": "/api/v1/drive/admin/purge",
+            "operations": {
+              "post": "drive.admin_purge"
+            }
+          },
+          {
+            "path": "/api/v1/drive/admin/quota/{person}",
+            "operations": {
+              "get": "drive.admin_quota_get",
+              "put": "drive.admin_quota_set"
+            }
+          },
+          {
+            "path": "/api/v1/drive/admin/reconfigure",
+            "operations": {
+              "post": "drive.admin_reconfigure"
+            }
+          },
+          {
+            "path": "/api/v1/drive/admin/remove",
+            "operations": {
+              "post": "drive.admin_remove"
+            }
+          },
+          {
+            "path": "/api/v1/drive/admin/secrets/rotate",
+            "operations": {
+              "post": "drive.admin_secret_rotate"
+            }
+          },
+          {
+            "path": "/api/v1/drive/admin/settings",
+            "operations": {
+              "get": "drive.admin_settings_get",
+              "patch": "drive.admin_settings_set"
+            }
+          },
+          {
+            "path": "/api/v1/drive/admin/status",
+            "operations": {
+              "get": "drive.admin_status"
+            }
+          },
+          {
+            "path": "/api/v1/drive/admin/sync",
+            "operations": {
+              "post": "drive.admin_sync"
+            }
+          },
+          {
+            "path": "/api/v1/drive/app-tokens",
+            "operations": {
+              "get": "drive.app_tokens_list",
+              "post": "drive.app_tokens_create"
+            }
+          },
+          {
+            "path": "/api/v1/drive/app-tokens/{token}",
+            "operations": {
+              "delete": "drive.app_tokens_delete"
+            }
+          },
+          {
+            "path": "/api/v1/drive/dl/{token}",
+            "operations": {
+              "get": "drive.files_download"
+            }
+          },
+          {
+            "path": "/api/v1/drive/drives",
+            "operations": {
+              "get": "drive.drives_list",
+              "post": "drive.drives_create"
+            }
+          },
+          {
+            "path": "/api/v1/drive/drives/{drive}",
+            "operations": {
+              "get": "drive.drives_get",
+              "delete": "drive.drives_delete",
+              "patch": "drive.drives_update"
+            }
+          },
+          {
+            "path": "/api/v1/drive/drives/{drive}/members",
+            "operations": {
+              "get": "drive.members_list",
+              "post": "drive.members_add"
+            }
+          },
+          {
+            "path": "/api/v1/drive/drives/{drive}/members/{member}",
+            "operations": {
+              "delete": "drive.members_remove",
+              "patch": "drive.members_update"
+            }
+          },
+          {
+            "path": "/api/v1/drive/drives/{drive}/trash",
+            "operations": {
+              "get": "drive.trash_list",
+              "delete": "drive.trash_empty"
+            }
+          },
+          {
+            "path": "/api/v1/drive/drives/{drive}/trash/{entry}",
+            "operations": {
+              "delete": "drive.trash_delete"
+            }
+          },
+          {
+            "path": "/api/v1/drive/drives/{drive}/trash/{entry}/restore",
+            "operations": {
+              "post": "drive.trash_restore"
+            }
+          },
+          {
+            "path": "/api/v1/drive/events",
+            "operations": {
+              "get": "drive.events"
+            }
+          },
+          {
+            "path": "/api/v1/drive/files",
+            "operations": {
+              "post": "drive.files_upload"
+            }
+          },
+          {
+            "path": "/api/v1/drive/folders",
+            "operations": {
+              "post": "drive.folders_create"
+            }
+          },
+          {
+            "path": "/api/v1/drive/handovers",
+            "operations": {
+              "get": "drive.handovers_list"
+            }
+          },
+          {
+            "path": "/api/v1/drive/handovers/{handover}",
+            "operations": {
+              "delete": "drive.handovers_delete"
+            }
+          },
+          {
+            "path": "/api/v1/drive/handovers/{handover}/assign",
+            "operations": {
+              "post": "drive.handovers_assign"
+            }
+          },
+          {
+            "path": "/api/v1/drive/items",
+            "operations": {
+              "get": "drive.items_list"
+            }
+          },
+          {
+            "path": "/api/v1/drive/items/{id}",
+            "operations": {
+              "get": "drive.items_get",
+              "delete": "drive.items_delete",
+              "patch": "drive.items_update"
+            }
+          },
+          {
+            "path": "/api/v1/drive/items/{id}/comments",
+            "operations": {
+              "get": "drive.comments_list",
+              "post": "drive.comments_create"
+            }
+          },
+          {
+            "path": "/api/v1/drive/items/{id}/comments/{comment}",
+            "operations": {
+              "delete": "drive.comments_delete",
+              "patch": "drive.comments_update"
+            }
+          },
+          {
+            "path": "/api/v1/drive/items/{id}/content",
+            "operations": {
+              "get": "drive.files_content",
+              "put": "drive.files_replace"
+            }
+          },
+          {
+            "path": "/api/v1/drive/items/{id}/copy",
+            "operations": {
+              "post": "drive.items_copy"
+            }
+          },
+          {
+            "path": "/api/v1/drive/items/{id}/link",
+            "operations": {
+              "post": "drive.files_link"
+            }
+          },
+          {
+            "path": "/api/v1/drive/items/{id}/links",
+            "operations": {
+              "get": "drive.links_list",
+              "post": "drive.links_create"
+            }
+          },
+          {
+            "path": "/api/v1/drive/items/{id}/links/{link}",
+            "operations": {
+              "delete": "drive.links_delete",
+              "patch": "drive.links_update"
+            }
+          },
+          {
+            "path": "/api/v1/drive/items/{id}/live/base",
+            "operations": {
+              "get": "drive.live_base"
+            }
+          },
+          {
+            "path": "/api/v1/drive/items/{id}/live/save",
+            "operations": {
+              "post": "drive.live_save"
+            }
+          },
+          {
+            "path": "/api/v1/drive/items/{id}/preview",
+            "operations": {
+              "get": "drive.previews_get"
+            }
+          },
+          {
+            "path": "/api/v1/drive/items/{id}/shares",
+            "operations": {
+              "get": "drive.shares_list",
+              "post": "drive.shares_create"
+            }
+          },
+          {
+            "path": "/api/v1/drive/items/{id}/shares/{share}",
+            "operations": {
+              "delete": "drive.shares_delete",
+              "patch": "drive.shares_update"
+            }
+          },
+          {
+            "path": "/api/v1/drive/items/{id}/text",
+            "operations": {
+              "get": "drive.files_text"
+            }
+          },
+          {
+            "path": "/api/v1/drive/items/{id}/versions",
+            "operations": {
+              "get": "drive.versions_list"
+            }
+          },
+          {
+            "path": "/api/v1/drive/items/{id}/versions/{version}/content",
+            "operations": {
+              "get": "drive.versions_content"
+            }
+          },
+          {
+            "path": "/api/v1/drive/items/{id}/versions/{version}/restore",
+            "operations": {
+              "post": "drive.versions_restore"
+            }
+          },
+          {
+            "path": "/api/v1/drive/public/{token}",
+            "operations": {
+              "get": "drive.public_get"
+            }
+          },
+          {
+            "path": "/api/v1/drive/public/{token}/content",
+            "operations": {
+              "get": "drive.public_content"
+            }
+          },
+          {
+            "path": "/api/v1/drive/public/{token}/files",
+            "operations": {
+              "post": "drive.public_upload"
+            }
+          },
+          {
+            "path": "/api/v1/drive/quota",
+            "operations": {
+              "get": "drive.quota_get"
+            }
+          },
+          {
+            "path": "/api/v1/drive/search",
+            "operations": {
+              "get": "drive.search"
+            }
+          },
+          {
+            "path": "/api/v1/drive/shared",
+            "operations": {
+              "get": "drive.shared_list"
+            }
+          },
+          {
+            "path": "/api/v1/drive/sync",
+            "operations": {
+              "get": "drive.sync_get"
+            }
+          },
+          {
+            "path": "/api/v1/drive/uploads",
+            "operations": {
+              "get": "drive.uploads_list",
+              "post": "drive.uploads_create"
+            }
+          },
+          {
+            "path": "/api/v1/drive/uploads/{upload}",
+            "operations": {
+              "get": "drive.uploads_get",
+              "delete": "drive.uploads_cancel",
+              "patch": "drive.uploads_put"
+            }
+          }
+        ],
+        "schemas": [
+          "DriveAppToken",
+          "DriveAppTokenPage",
+          "DriveChange",
+          "DriveChunkForm",
+          "DriveComment",
+          "DriveCommentPage",
+          "DriveCopyItem",
+          "DriveCrumb",
+          "DriveDownloadLink",
+          "DriveDrivePatch",
+          "DriveFileForm",
+          "DriveFolderPage",
+          "DriveHandover",
+          "DriveHandoverAssign",
+          "DriveHandoverPage",
+          "DriveInstallBody",
+          "DriveItem",
+          "DriveItemPatch",
+          "DriveLink",
+          "DriveLinkPage",
+          "DriveLinkPatch",
+          "DriveLiveSave",
+          "DriveMember",
+          "DriveMemberPage",
+          "DriveMemberPatch",
+          "DriveNewAppToken",
+          "DriveNewComment",
+          "DriveNewDownloadLink",
+          "DriveNewDrive",
+          "DriveNewFolder",
+          "DriveNewLink",
+          "DriveNewMember",
+          "DriveNewShare",
+          "DriveNewUpload",
+          "DrivePrincipal",
+          "DrivePublicFileForm",
+          "DrivePublicItem",
+          "DrivePublicLink",
+          "DrivePublicUploaded",
+          "DrivePurgeBody",
+          "DriveQuota",
+          "DriveQuotaBody",
+          "DriveReplaceForm",
+          "DriveRestoreTrash",
+          "DriveSearchHit",
+          "DriveSearchPage",
+          "DriveSettings",
+          "DriveSettingsPatch",
+          "DriveShare",
+          "DriveSharePage",
+          "DriveSharePatch",
+          "DriveSharedItem",
+          "DriveSharedItemPage",
+          "DriveSpace",
+          "DriveSpacePage",
+          "DriveStatus",
+          "DriveSyncInfo",
+          "DriveTextFile",
+          "DriveTrashEntry",
+          "DriveTrashPage",
+          "DriveUpload",
+          "DriveUploadPage",
+          "DriveVersion",
+          "DriveVersionPage"
+        ],
+        "tags": [
+          {
+            "name": "drive",
+            "after": "chat"
+          }
+        ]
+      },
+      "access": {
+        "reason": "The Google-only lock: read, set and test it (access.google_lock_get, access.google_lock_set, access.google_lock_test). API keys list whether they follow their owner, which modules they cannot reach and which one makes the request (follows_owner, cannot_reach, current).",
+        "paths": [
+          {
+            "path": "/api/v1/access/google-lock",
+            "operations": {
+              "get": "access.google_lock_get",
+              "put": "access.google_lock_set"
+            }
+          },
+          {
+            "path": "/api/v1/access/google-lock/test",
+            "operations": {
+              "get": "access.google_lock_test"
+            }
+          }
+        ],
+        "schemas": [
+          "GoogleLock",
+          "GoogleLockSet"
+        ],
+        "properties": [
+          {
+            "schema": "KeyView",
+            "name": "follows_owner",
+            "member": null,
+            "required": true,
+            "required_after": "created_at"
+          },
+          {
+            "schema": "KeyView",
+            "name": "cannot_reach",
+            "member": null,
+            "required": true,
+            "required_after": "follows_owner"
+          },
+          {
+            "schema": "KeyView",
+            "name": "current",
+            "member": null,
+            "required": true,
+            "required_after": "cannot_reach"
+          },
+          {
+            "schema": "Items_KeyView",
+            "at": "/properties/items/items",
+            "name": "follows_owner",
+            "member": null,
+            "required": true,
+            "required_after": "created_at"
+          },
+          {
+            "schema": "Items_KeyView",
+            "at": "/properties/items/items",
+            "name": "cannot_reach",
+            "member": null,
+            "required": true,
+            "required_after": "follows_owner"
+          },
+          {
+            "schema": "Items_KeyView",
+            "at": "/properties/items/items",
+            "name": "current",
+            "member": null,
+            "required": true,
+            "required_after": "cannot_reach"
+          }
+        ]
+      },
+      "crm": {
+        "reason": "The CRM module, new as a whole.",
+        "paths": [
+          {
+            "path": "/api/v1/crm/admin/install",
+            "operations": {
+              "post": "crm.admin_install"
+            }
+          },
+          {
+            "path": "/api/v1/crm/admin/purge",
+            "operations": {
+              "post": "crm.admin_purge"
+            }
+          },
+          {
+            "path": "/api/v1/crm/admin/remove",
+            "operations": {
+              "post": "crm.admin_remove"
+            }
+          },
+          {
+            "path": "/api/v1/crm/companies",
+            "operations": {
+              "get": "crm.companies.list",
+              "post": "crm.companies.create"
+            }
+          },
+          {
+            "path": "/api/v1/crm/companies/{id}",
+            "operations": {
+              "get": "crm.companies.get",
+              "delete": "crm.companies.delete",
+              "patch": "crm.companies.update"
+            }
+          },
+          {
+            "path": "/api/v1/crm/deals",
+            "operations": {
+              "get": "crm.deals.list",
+              "post": "crm.deals.create"
+            }
+          },
+          {
+            "path": "/api/v1/crm/deals/{id}",
+            "operations": {
+              "get": "crm.deals.get",
+              "delete": "crm.deals.delete",
+              "patch": "crm.deals.update"
+            }
+          },
+          {
+            "path": "/api/v1/crm/notes",
+            "operations": {
+              "get": "crm.notes.list",
+              "post": "crm.notes.create"
+            }
+          },
+          {
+            "path": "/api/v1/crm/notes/{id}",
+            "operations": {
+              "get": "crm.notes.get",
+              "delete": "crm.notes.delete",
+              "patch": "crm.notes.update"
+            }
+          },
+          {
+            "path": "/api/v1/crm/people",
+            "operations": {
+              "get": "crm.people.list",
+              "post": "crm.people.create"
+            }
+          },
+          {
+            "path": "/api/v1/crm/people/{id}",
+            "operations": {
+              "get": "crm.people.get",
+              "delete": "crm.people.delete",
+              "patch": "crm.people.update"
+            }
+          },
+          {
+            "path": "/api/v1/crm/status",
+            "operations": {
+              "get": "crm.status"
+            }
+          }
+        ],
+        "schemas": [
+          "CrmCompany",
+          "CrmCompanyPage",
+          "CrmDeal",
+          "CrmDealPage",
+          "CrmNote",
+          "CrmNotePage",
+          "CrmPerson",
+          "CrmPersonPage",
+          "CrmPurgeBody",
+          "CrmStatus"
+        ],
+        "tags": [
+          {
+            "name": "CRM",
+            "after": "expenses"
+          }
+        ]
+      },
+      "audit": {
+        "reason": "The Audit module, new as a whole: the audit log, read only.",
+        "paths": [
+          {
+            "path": "/api/v1/audit",
+            "operations": {
+              "get": "audit.list"
+            }
+          }
+        ],
+        "schemas": [
+          "AuditLogEntry",
+          "AuditLogPage"
+        ],
+        "tags": [
+          {
+            "name": "audit",
+            "after": "CRM"
+          }
+        ]
+      },
+      "people": {
+        "reason": "people.delete takes an optional receiver for the person's Drive files, answered with 400 or 502 only when given.",
+        "parameters": [
+          {
+            "operation": "DELETE /api/v1/people/{id}",
+            "in": "query",
+            "name": "receiver",
+            "required": false,
+            "after": "path id"
+          }
+        ],
+        "responses": {
+          "DELETE /api/v1/people/{id}": [
+            "400",
+            "502"
+          ]
+        }
+      },
+      "tasks": {
+        "reason": "Several assignees per task.",
+        "paths": [
+          {
+            "path": "/api/v1/tasks/items/{task}/assignees/{person}",
+            "operations": {
+              "put": "tasks.assignee_add",
+              "delete": "tasks.assignee_remove"
+            }
+          }
+        ],
+        "properties": [
+          {
+            "schema": "Task",
+            "name": "assignee_ids",
+            "member": null,
+            "required": true,
+            "required_after": "updated_at"
+          },
+          {
+            "schema": "NewTask",
+            "name": "assignee_ids",
+            "member": null,
+            "required": false
+          },
+          {
+            "schema": "TaskPatch",
+            "name": "assignee_ids",
+            "member": null,
+            "required": false
+          }
+        ]
+      },
+      "docs": {
+        "reason": "Every page answer carries the page's labels.",
+        "properties": [
+          {
+            "schema": "DocsPage",
+            "name": "labels",
+            "member": 1,
+            "required": true,
+            "required_after": "watching"
+          }
+        ]
+      },
+      "platform": {
+        "reason": "A plugin space may say whether it is a sidebar group.",
+        "properties": [
+          {
+            "schema": "ContributedSpace",
+            "name": "group",
+            "member": null,
+            "required": false
+          }
+        ]
+      },
+      "sign": {
+        "reason": "NDA and MNDA wording, preview and send; documents waiting for your signature.",
+        "paths": [
+          {
+            "path": "/api/v1/sign/documents/{id}/nda",
+            "operations": {
+              "get": "sign.nda_sent_get"
+            }
+          },
+          {
+            "path": "/api/v1/sign/nda",
+            "operations": {
+              "get": "sign.nda_list",
+              "post": "sign.nda_create"
+            }
+          },
+          {
+            "path": "/api/v1/sign/nda-settings",
+            "operations": {
+              "get": "sign.nda_settings_get",
+              "put": "sign.nda_settings_set"
+            }
+          },
+          {
+            "path": "/api/v1/sign/nda/{kind}",
+            "operations": {
+              "get": "sign.nda_get",
+              "delete": "sign.nda_delete",
+              "patch": "sign.nda_update"
+            }
+          },
+          {
+            "path": "/api/v1/sign/nda/{kind}/preview",
+            "operations": {
+              "post": "sign.nda_preview"
+            }
+          },
+          {
+            "path": "/api/v1/sign/nda/{kind}/reset",
+            "operations": {
+              "post": "sign.nda_reset"
+            }
+          },
+          {
+            "path": "/api/v1/sign/nda/{kind}/send",
+            "operations": {
+              "post": "sign.nda_send"
+            }
+          },
+          {
+            "path": "/api/v1/sign/waiting",
+            "operations": {
+              "get": "sign.waiting_list"
+            }
+          }
+        ],
+        "schemas": [
+          "NdaCreateBody",
+          "NdaDocument",
+          "NdaFieldKey",
+          "NdaKind",
+          "NdaList",
+          "NdaPreview",
+          "NdaPreviewBody",
+          "NdaSendBody",
+          "NdaSendResult",
+          "NdaSent",
+          "NdaSettings",
+          "NdaSettingsBody",
+          "NdaStarter",
+          "NdaUpdateBody",
+          "List_Waiting",
+          "Waiting"
+        ]
+      }
+    }
+  },
+  "permissions": {
+    "about": "Permissions the modules new since v0.2.5 (drive, expenses, crm, audit) add, per place, generated from the code by `bun src/core/openapi-added.ts`. catalog: the new entries of the access permission catalog. permission_roles: the new permission roles (kind permission) with what each grants. builtin_roles: exactly what each built-in role gains, as the 0.3.0 defaults give it (admin every new permission; member the planned ones and the module's own defaults). /api/me and a person's effective permissions may gain only what that person's built-in roles gain here. A v0.2.5 custom role, a person's direct grants or any other v0.2.5 permission list gaining anything is not named here and stays a difference. Reasons per module: openapi.modules.<id> and ADDED_REASONS.",
+    "reason": "The Drive, Expenses, CRM and Audit modules are new as a whole; each brings its read, write and admin permissions, Drive also drive:share_public. Members get Drive (read, write, public links), Expenses and CRM (read, write) by default; admins get everything.",
+    "ref": "MODULES_ADDED_SINCE_V025, identity rolePlan, drive access()",
+    "catalog": [
+      {
+        "id": "audit:read",
+        "module": "audit",
+        "level": "read"
+      },
+      {
+        "id": "audit:write",
+        "module": "audit",
+        "level": "write"
+      },
+      {
+        "id": "audit:admin",
+        "module": "audit",
+        "level": "admin"
+      },
+      {
+        "id": "crm:read",
+        "module": "crm",
+        "level": "read"
+      },
+      {
+        "id": "crm:write",
+        "module": "crm",
+        "level": "write"
+      },
+      {
+        "id": "crm:admin",
+        "module": "crm",
+        "level": "admin"
+      },
+      {
+        "id": "drive:read",
+        "module": "drive",
+        "level": "read"
+      },
+      {
+        "id": "drive:write",
+        "module": "drive",
+        "level": "write"
+      },
+      {
+        "id": "drive:admin",
+        "module": "drive",
+        "level": "admin"
+      },
+      {
+        "id": "drive:share_public",
+        "module": "drive",
+        "level": "share_public",
+        "description": "Make public links to files and folders"
+      },
+      {
+        "id": "expenses:read",
+        "module": "expenses",
+        "level": "read"
+      },
+      {
+        "id": "expenses:write",
+        "module": "expenses",
+        "level": "write"
+      },
+      {
+        "id": "expenses:admin",
+        "module": "expenses",
+        "level": "admin"
+      }
+    ],
+    "permission_roles": [
+      {
+        "name": "audit:read",
+        "description": "omz audit:read",
+        "permissions": [
+          "audit:read"
+        ]
+      },
+      {
+        "name": "audit:write",
+        "description": "omz audit:write",
+        "permissions": [
+          "audit:read",
+          "audit:write"
+        ]
+      },
+      {
+        "name": "audit:admin",
+        "description": "omz audit:admin",
+        "permissions": [
+          "audit:read",
+          "audit:write",
+          "audit:admin"
+        ]
+      },
+      {
+        "name": "crm:read",
+        "description": "omz crm:read",
+        "permissions": [
+          "crm:read"
+        ]
+      },
+      {
+        "name": "crm:write",
+        "description": "omz crm:write",
+        "permissions": [
+          "crm:read",
+          "crm:write"
+        ]
+      },
+      {
+        "name": "crm:admin",
+        "description": "omz crm:admin",
+        "permissions": [
+          "crm:read",
+          "crm:write",
+          "crm:admin"
+        ]
+      },
+      {
+        "name": "drive:read",
+        "description": "omz drive:read",
+        "permissions": [
+          "drive:read"
+        ]
+      },
+      {
+        "name": "drive:write",
+        "description": "omz drive:write",
+        "permissions": [
+          "drive:read",
+          "drive:write"
+        ]
+      },
+      {
+        "name": "drive:admin",
+        "description": "omz drive:admin",
+        "permissions": [
+          "drive:read",
+          "drive:write",
+          "drive:admin",
+          "drive:share_public"
+        ]
+      },
+      {
+        "name": "drive:share_public",
+        "description": "Make public links to files and folders",
+        "permissions": [
+          "drive:share_public"
+        ]
+      },
+      {
+        "name": "expenses:read",
+        "description": "omz expenses:read",
+        "permissions": [
+          "expenses:read"
+        ]
+      },
+      {
+        "name": "expenses:write",
+        "description": "omz expenses:write",
+        "permissions": [
+          "expenses:read",
+          "expenses:write"
+        ]
+      },
+      {
+        "name": "expenses:admin",
+        "description": "omz expenses:admin",
+        "permissions": [
+          "expenses:read",
+          "expenses:write",
+          "expenses:admin"
+        ]
+      }
+    ],
+    "builtin_roles": {
+      "admin": [
+        "audit:admin",
+        "audit:read",
+        "audit:write",
+        "crm:admin",
+        "crm:read",
+        "crm:write",
+        "drive:admin",
+        "drive:read",
+        "drive:share_public",
+        "drive:write",
+        "expenses:admin",
+        "expenses:read",
+        "expenses:write"
+      ],
+      "member": [
+        "crm:read",
+        "crm:write",
+        "drive:read",
+        "drive:share_public",
+        "drive:write",
+        "expenses:read",
+        "expenses:write"
+      ],
+      "guest": []
+    },
+    "config_api": {
+      "per": "Each config API the server holds when it starts as 0.3.0, archived ones included; <slug> is its slug.",
+      "catalog": [
+        {
+          "id": "x.<slug>:read",
+          "module": "x.<slug>",
+          "level": "read"
+        },
+        {
+          "id": "x.<slug>:write",
+          "module": "x.<slug>",
+          "level": "write"
+        },
+        {
+          "id": "x.<slug>:admin",
+          "module": "x.<slug>",
+          "level": "admin"
+        }
+      ],
+      "permission_roles": [
+        {
+          "name": "x.<slug>:read",
+          "description": "omz x.<slug>:read",
+          "permissions": [
+            "x.<slug>:read"
+          ]
+        },
+        {
+          "name": "x.<slug>:write",
+          "description": "omz x.<slug>:write",
+          "permissions": [
+            "x.<slug>:read",
+            "x.<slug>:write"
+          ]
+        },
+        {
+          "name": "x.<slug>:admin",
+          "description": "omz x.<slug>:admin",
+          "permissions": [
+            "x.<slug>:read",
+            "x.<slug>:write",
+            "x.<slug>:admin"
+          ]
+        }
+      ],
+      "builtin_roles": {
+        "admin": [
+          "x.<slug>:admin",
+          "x.<slug>:read",
+          "x.<slug>:write"
+        ],
+        "member": [],
+        "guest": []
+      },
+      "reason": "Config-API permissions can be granted to roles and people; v0.2.5 answered 400 unknown_permission. Admins hold them as they hold every permission.",
+      "ref": "platform 3d148557, e80a0fcd; CHANGELOG Modules: config-API permissions"
+    },
+    "composites": [
+      {
+        "role": "erp:admin",
+        "adds": "erp:approve",
+        "match": {
+          "keycloak": "role composite",
+          "role": "erp:admin",
+          "composite_added": "erp:approve"
+        },
+        "reason": "A module's admin role holds the module's own permissions; on v0.2.5 erp:admin lacked erp:approve. Not a widening: v0.2.5 already let erp:write approve (require_approver checks WRITE first), and erp:admin includes erp:write.",
+        "ref": "61a8e5f crates/omz-erp/src/api.rs:282 require_approver; identity modules.ts registerModule"
+      }
+    ]
+  },
+  "fixes": {
+    "about": "Behaviour v0.3.0 changes on purpose where v0.2.5 was wrong, each with its CHANGELOG line, written by hand. Checks that compare a v0.2.5 server with v0.3.0 (upgrade read-backs, live replays) accept a difference only where an entry here names it, in the place `where` says. Each item's `match` (one object or a list) says where it applies: method, router path, query conditions (per parameter, the values it applies to: null for an absent parameter, a value for a list that includes it), and the status (and error code) before and after.",
+    "items": [
+      {
+        "id": "mentions-search-docs",
+        "where": "GET /api/v1/mentions/search without kinds or with kinds=doc: v0.2.5 answered 500 database_error; v0.3.0 answers 200 with only the pages the caller may read. golden/http-edges.json accepted MENTIONS cases.",
+        "changelog": "Mentions: `mentions.search` with pages in it (no `kinds`, or `kinds=doc`) answers. In v0.2.5 it failed with `500 database_error` on every call, because it read Docs columns that v0.2.5's own Docs upgrade had renamed. It lists only the pages the caller may open, by the same check as opening a page.",
+        "ref": "overseer ruling, v03-collab",
+        "match": {
+          "method": "GET",
+          "path": "/api/v1/mentions/search",
+          "query": {
+            "kinds": [
+              null,
+              "doc"
+            ]
+          },
+          "status_before": 500,
+          "code_before": "database_error",
+          "status_after": 200
+        }
+      },
+      {
+        "id": "config-api-grants",
+        "where": "Granting a config API's permission (x.<slug>:read, write or admin) to a role, a person or a group. v0.2.5 refused it; 0.3.0 accepts it. Nothing widens until an admin grants, so no existing credential gains anything at the update (overseer ruling 4).",
+        "changelog": "Modules: config-API permissions such as `x.tasks:read` can be granted to roles and people. Archiving a config API keeps them and every grant, so a restore gives people the access they had; a purge removes them. v0.2.5 answered 400 `unknown_permission`.",
+        "ref": "platform 3d148557, e80a0fcd; overseer ruling 4 (RC2)",
+        "match": [
+          {
+            "method": "POST",
+            "path": "/api/v1/access/roles",
+            "body": {
+              "permissions": {
+                "permission_pattern": "^x\\.[a-z0-9-]+:(read|write|admin)$"
+              }
+            },
+            "status_before": 400,
+            "code_before": "unknown_permission",
+            "status_after": 201
+          },
+          {
+            "method": "PUT",
+            "path": "/api/v1/access/roles/{name}",
+            "body": {
+              "permissions": {
+                "permission_pattern": "^x\\.[a-z0-9-]+:(read|write|admin)$"
+              }
+            },
+            "status_before": 400,
+            "code_before": "unknown_permission",
+            "status_after": 200
+          },
+          {
+            "method": "PUT",
+            "path": "/api/v1/access/users/{id}/roles",
+            "body": {
+              "roles": {
+                "permission_pattern": "^x\\.[a-z0-9-]+:(read|write|admin)$"
+              }
+            },
+            "status_before": null,
+            "code_before": null,
+            "status_after": 200,
+            "note": "status_before null: any refusal; v0.2.5 had no such role to grant"
+          },
+          {
+            "method": "PUT",
+            "path": "/api/v1/access/groups/{id}/roles",
+            "body": {
+              "roles": {
+                "permission_pattern": "^x\\.[a-z0-9-]+:(read|write|admin)$"
+              }
+            },
+            "status_before": null,
+            "code_before": null,
+            "status_after": 200,
+            "note": "status_before null: any refusal; v0.2.5 had no such role to grant"
+          }
+        ]
+      }
+    ]
+  },
+  "settings": {
+    "about": "Rows of omz.settings that 0.3.0 adds to a v0.2.5 database, also those written only on first use, written by hand; the test in server/src/core/openapi-added.test.ts checks each key is in its `source`. Values are not compared.",
+    "rows": [
+      {
+        "key": "passwords.admin_session",
+        "module": "passwords",
+        "when": "the first time the server signs in to the password manager's admin after the upgrade",
+        "reason": "The admin session is kept, so a restarted server reuses it instead of signing in again (the password manager rate-limits admin sign-ins).",
+        "ref": "vault admin.ts SESSION_SETTING",
+        "match": {
+          "table": "omz.settings",
+          "key": "passwords.admin_session",
+          "change": "row added",
+          "value": "any"
+        },
+        "source": "server/src/modules/vault/admin.ts"
+      },
+      {
+        "key": "drive.member_granted",
+        "module": "drive",
+        "when": "Drive's first start",
+        "reason": "Members get Drive once; an admin who takes the grant away later keeps it that way.",
+        "ref": "drive sso.ts GRANTED_SETTING",
+        "match": {
+          "table": "omz.settings",
+          "key": "drive.member_granted",
+          "change": "row added",
+          "value": "any"
+        },
+        "source": "server/src/modules/drive/sso.ts"
+      },
+      {
+        "key": "access.role_defaults_given",
+        "module": "access",
+        "when": "the first 0.3.0 start",
+        "reason": "Each module's Member and Guest defaults are given once and recorded here, so a permission an admin takes away stays away after a restart.",
+        "ref": "identity 6abcadd2, 479b8e22",
+        "match": {
+          "table": "omz.settings",
+          "key": "access.role_defaults_given",
+          "change": "row added",
+          "value": "any"
+        },
+        "source": "server/src/modules/identity/role-defaults.ts"
+      },
+      {
+        "key": "expenses.currency",
+        "module": "expenses",
+        "when": "on first use: an admin sets the Expenses policy",
+        "reason": "Expenses is new; its policy currency.",
+        "source": "server/src/modules/expenses/routes.ts",
+        "match": {
+          "table": "omz.settings",
+          "key": "expenses.currency",
+          "change": "row added",
+          "value": "any"
+        }
+      },
+      {
+        "key": "expenses.receipt_required_above",
+        "module": "expenses",
+        "when": "on first use: an admin sets the Expenses policy",
+        "reason": "Expenses is new; the amount above which a receipt is required.",
+        "source": "server/src/modules/expenses/routes.ts",
+        "match": {
+          "table": "omz.settings",
+          "key": "expenses.receipt_required_above",
+          "change": "row added",
+          "value": "any"
+        }
+      },
+      {
+        "key": "expenses.reading",
+        "module": "expenses",
+        "when": "on first use of receipt reading",
+        "reason": "Expenses is new; receipt reading settings.",
+        "source": "server/src/modules/expenses/reading.ts",
+        "match": {
+          "table": "omz.settings",
+          "key": "expenses.reading",
+          "change": "row added",
+          "value": "any"
+        }
+      },
+      {
+        "key": "expenses.encryption_key",
+        "module": "expenses",
+        "when": "on first use of receipt reading",
+        "reason": "Expenses is new; the key that encrypts the reading service's secret.",
+        "source": "server/src/modules/expenses/reading.ts",
+        "match": {
+          "table": "omz.settings",
+          "key": "expenses.encryption_key",
+          "change": "row added",
+          "value": "any"
+        }
+      },
+      {
+        "key": "drive.engine",
+        "module": "drive",
+        "when": "Drive's first start",
+        "reason": "Drive is new; its engine's state.",
+        "source": "server/src/modules/drive/model.ts",
+        "match": {
+          "table": "omz.settings",
+          "key": "drive.engine",
+          "change": "row added",
+          "value": "any"
+        }
+      },
+      {
+        "key": "drive.settings",
+        "module": "drive",
+        "when": "on first use: an admin changes Drive's settings",
+        "reason": "Drive is new; its settings.",
+        "source": "server/src/modules/drive/model.ts",
+        "match": {
+          "table": "omz.settings",
+          "key": "drive.settings",
+          "change": "row added",
+          "value": "any"
+        }
+      },
+      {
+        "key": "crm.engine",
+        "module": "crm",
+        "when": "CRM's first install",
+        "reason": "CRM is new; its engine's state.",
+        "source": "server/src/modules/crm/install.ts",
+        "match": {
+          "table": "omz.settings",
+          "key": "crm.engine",
+          "change": "row added",
+          "value": "any"
+        }
+      },
+      {
+        "key": "audit.epoch",
+        "module": "audit",
+        "when": "the first 0.3.0 start",
+        "reason": "Audit is new; the epoch its chain starts from.",
+        "source": "server/src/core/audit.ts",
+        "match": {
+          "table": "omz.settings",
+          "key": "audit.epoch",
+          "change": "row added",
+          "value": "any"
+        }
+      },
+      {
+        "key": "access.google_lock",
+        "module": "access",
+        "when": "on first use: an admin sets the Google-only lock",
+        "reason": "The Google-only lock is new.",
+        "source": "server/src/modules/identity/lock.ts",
+        "match": {
+          "table": "omz.settings",
+          "key": "access.google_lock",
+          "change": "row added",
+          "value": "any"
+        }
+      },
+      {
+        "key": "access.google_lock_secret",
+        "module": "access",
+        "when": "on first use of the Google-only lock",
+        "reason": "The Google-only lock's cookie secret.",
+        "source": "server/src/modules/identity/lock-cookie.ts",
+        "match": {
+          "table": "omz.settings",
+          "key": "access.google_lock_secret",
+          "change": "row added",
+          "value": "any"
+        }
+      },
+      {
+        "key": "access.google_lock_previous_flow",
+        "module": "access",
+        "when": "on first use: the Google-only lock is turned on",
+        "reason": "What the Google-only lock changed in the identity provider, kept so turning it off restores it.",
+        "source": "server/src/modules/identity/lock-kc.ts",
+        "match": {
+          "table": "omz.settings",
+          "key": "access.google_lock_previous_flow",
+          "change": "row added",
+          "value": "any"
+        }
+      },
+      {
+        "key": "access.google_lock_previous_first_login",
+        "module": "access",
+        "when": "on first use: the Google-only lock is turned on",
+        "reason": "What the Google-only lock changed in the identity provider, kept so turning it off restores it.",
+        "source": "server/src/modules/identity/lock-kc.ts",
+        "match": {
+          "table": "omz.settings",
+          "key": "access.google_lock_previous_first_login",
+          "change": "row added",
+          "value": "any"
+        }
+      },
+      {
+        "key": "access.google_lock_previous_required_actions",
+        "module": "access",
+        "when": "on first use: the Google-only lock is turned on",
+        "reason": "What the Google-only lock changed in the identity provider, kept so turning it off restores it.",
+        "source": "server/src/modules/identity/lock-kc.ts",
+        "match": {
+          "table": "omz.settings",
+          "key": "access.google_lock_previous_required_actions",
+          "change": "row added",
+          "value": "any"
+        }
+      },
+      {
+        "key": "access.google_lock_previous_store_token",
+        "module": "access",
+        "when": "on first use: the Google-only lock is turned on",
+        "reason": "What the Google-only lock changed in the identity provider, kept so turning it off restores it.",
+        "source": "server/src/modules/identity/lock-kc.ts",
+        "match": {
+          "table": "omz.settings",
+          "key": "access.google_lock_previous_store_token",
+          "change": "row added",
+          "value": "any"
+        }
+      },
+      {
+        "key": "access.google_lock_read_token_added",
+        "module": "access",
+        "when": "on first use: the Google-only lock is turned on",
+        "reason": "Whether the Google-only lock added the read-token role, so turning it off removes only what it added.",
+        "source": "server/src/modules/identity/lock-kc.ts",
+        "match": {
+          "table": "omz.settings",
+          "key": "access.google_lock_read_token_added",
+          "change": "row added",
+          "value": "any"
+        }
+      }
+    ]
+  },
+  "stored": {
+    "about": "Stored data 0.3.0 writes beyond new tables and settings rows, written by hand; checked against the code by server/src/core/openapi-added.test.ts. A row that existed before the update never changes; only rows 0.3.0 makes carry these.",
+    "items": [
+      {
+        "id": "api-key-marks",
+        "module": "access",
+        "where": "omz.access_api_keys.scopes of a key made on 0.3.0 carries one mark: `~grants` on a key scoped to the member or guest role (the role stands for its permissions), `~owner` on a key made without scopes (it follows its owner). Keys that existed at the update carry none and keep v0.2.5's effect. The API answers show the scopes without the marks.",
+        "reason": "Only keys made on 0.3.0 get the role's permissions or follow their owner (overseer ruling on 4ed5064d and keys-follow). A rolled-back v0.2.5 reads the marks as scope names that grant nothing. So there a marked key opens nothing unless its stored scopes also hold `admin`: a key made on 0.3.0 without scopes by an admin is stored as [\"admin\", \"~owner\"] and reaches everything on v0.2.5, as v0.2.5's own admin keys do. Keys made on v0.2.5 are unchanged.",
+        "ref": "identity 3686b4d8, 364d183c, 34b3f957",
+        "match": {
+          "table": "omz.access_api_keys",
+          "column": "scopes",
+          "array_elements_added": [
+            "~grants",
+            "~owner"
+          ],
+          "rows": "made after the update only (not in the v0.2.5 snapshot)",
+          "existing_rows": "unchanged"
+        }
+      },
+      {
+        "id": "catalog-follow-update",
+        "module": "services",
+        "where": "At the first start after the update, every enabled add-on installed from a catalog image that the catalog now pins newer is updated to that pin, as an update with no body does. v0.2.5 does the same at each start (crates/omz-services/src/install.rs follow_catalog, called first in lib.rs watch); 0.3.0 only ships a newer catalog, so the move happens at the update. The update registers the new manifest's permissions as v0.2.5's update does (install.rs:242 deploy -> register_module) but gives no member/guest defaults (overseer ruling: defaults only at a first install). The module's token is NOT part of this item: v0.2.5 kept it (install.rs module_token: made once and kept).",
+        "reason": "Same rule as v0.2.5, not a behaviour change: a server upgrade brings its add-ons along.",
+        "ref": "61a8e5f crates/omz-services/src/install.rs:677 follow_catalog, :184 update, :240 deploy, :242 register_module; crates/omz-identity/src/modules.rs register_module (Origin::Added defaults)",
+        "match": {
+          "condition": {
+            "module_source": "image",
+            "enabled": true,
+            "catalog_pin": "newer than the installed image"
+          },
+          "per_module": "<id> = each module that meets the condition",
+          "changes": [
+            {
+              "table": "omz.services_modules",
+              "row": "id = <id>",
+              "columns": [
+                "version",
+                "manifest",
+                "image",
+                "updated_at",
+                "status",
+                "detail",
+                "openapi"
+              ]
+            },
+            {
+              "schema": "the add-on's own database schema (<id>)",
+              "change": "any rows: its own migrations to the new version and its own running (job queue, users, instance)",
+              "note": "the add-on's data is its own; OMZ does not compare it"
+            },
+            {
+              "table": "omz.platform_plugins",
+              "row": "service.<id>",
+              "change": "updated or added"
+            },
+            {
+              "table": "omz.platform_plugin_versions",
+              "row": "(service.<id>, the new version)",
+              "change": "row added"
+            },
+            {
+              "kubernetes": "Deployment/omz-svc-<id>",
+              "change": "new image and pod template"
+            },
+            {
+              "keycloak": "the module's own permission roles and their composites",
+              "change": "as the new manifest's permissions say (register_module, as v0.2.5)",
+              "note": "no member/guest defaults: an update gives none (overseer ruling); member and guest role composites stay unchanged"
+            },
+            {
+              "table": "omz.audit_log",
+              "row": "action modules.update, target module:<id>",
+              "change": "row added"
+            }
+          ],
+          "existing_rows": "rows of every other module unchanged; member, guest and admin role composites and every person's grants unchanged"
+        }
+      },
+      {
+        "id": "module-token-connections-read",
+        "module": "services",
+        "where": "A service module installed on 0.3.0 gets a token whose scopes also hold connections:read, and its account gets the connections:read role mapping, so it can ask for a connection and call it. A module installed before the update keeps its v0.2.5 token (same secret bytes and scopes) through any update, catalog follow included, and its account gains no mapping; a reissue or a new mapping on such a module is a difference.",
+        "reason": "v0.2.5 bug fix (overseer ruling on 63b77d43): the docs say a service module can ask for a connection; v0.2.5's module tokens lacked connections:read (install.rs:81) and answered 403. A token's scopes are fixed when it is first made, and an update never reissues it (v0.2.5 install.rs:305-317 kept it).",
+        "ref": "platform 63b77d43 and its follow-up (token kept on update); overseer ruling",
+        "match": {
+          "condition": {
+            "module_installed": "on 0.3.0 (no row in the v0.2.5 snapshot's omz.services_modules)"
+          },
+          "changes": [
+            {
+              "table": "omz.access_api_keys",
+              "row": "the module's own key (owner = the module's account)",
+              "column": "scopes",
+              "contains": "connections:read"
+            },
+            {
+              "keycloak": "user_role_mapping of the module's account",
+              "role_added": "connections:read"
+            }
+          ],
+          "existing_rows": "for a module in the v0.2.5 snapshot: its key row, OMZ_MODULE_TOKEN secret bytes (omz-svc-<id>-env), services_secrets row and its account's role mappings unchanged"
+        }
+      }
+    ]
+  }
+}

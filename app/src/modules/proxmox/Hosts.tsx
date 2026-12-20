@@ -36,8 +36,9 @@ import type { EnrollCode, Host, PveSettings } from "./types";
 const hostTone = (status: string) => (status === "ok" ? "ok" : status === "unreachable" ? "error" : "neutral");
 const hostWord = (status: string) => (status === "ok" ? "Connected" : status === "unreachable" ? "Unreachable" : status === "pending" ? "Waiting for the first poll" : status);
 
-function minutesLeft(expires: string, now: number): number {
-  return Math.max(0, Math.ceil((Date.parse(expires) - now) / 60000));
+export function minutesLeft(expires: string, now: number): number {
+  // Rounded, so a 30-minute code reads 30 min and not 31 while its first seconds pass.
+  return Math.max(0, Math.round((Date.parse(expires) - now) / 60000));
 }
 
 /** The one-line enroll command, then a live wait that turns into "Added <node>" once the host has run it. */
@@ -303,7 +304,7 @@ export function HostList() {
         }
       >
         <p>
-          Its {removing?.nodes.length ?? 0} node{removing?.nodes.length === 1 ? "" : "s"} leave every Proxmox view and stop raising alerts. History stays on the hosts. To delete the API user
+          Its {removing?.nodes.length ?? 0} {removing?.nodes.length === 1 ? "node leaves every Proxmox view and stops" : "nodes leave every Proxmox view and stop"} raising alerts. History stays on the hosts. To delete the API user
           there too, run the enroll script with <code>--remove</code> on the host.
         </p>
         {remove.error ? <LoadError text={errorText(remove.error)} /> : null}

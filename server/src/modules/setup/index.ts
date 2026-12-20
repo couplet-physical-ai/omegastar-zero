@@ -124,7 +124,7 @@ export async function prepareFor(
   installCryptoProvider();
   await endpointsMod.resolve(config, configPath);
   serverfileMod.complete(config, configPath);
-  const hosts = await hostMod.detect(publicIp);
+  const hosts = await hostMod.detect(publicIp, { remembered: hostMod.rememberedIn(config.dataDir) });
   const names = tlsMod.names(hosts);
   const tls = await tlsMod.createOrLoad(config, names);
   return [config, new Prepared(configPath, hosts, tls)];
@@ -181,10 +181,8 @@ export async function loadHostnames(setup: Setup): Promise<void> {
 
 async function runSetup(setup: Setup, code: PairingCode): Promise<void> {
   pairingMod.save(setup.app().config().dataDir, code);
-  log.info("waiting for setup", {
-    pairing_code: PairingCode.encode(code),
-    install_url: PairingCode.installUrl(code),
-  });
+  // The code holds the setup token, so it stays out of the log, which more people may read than `pairing.txt`.
+  log.info("waiting for setup; `sudo omzero pair` prints the pairing code", { url: PairingCode.origin(code) });
   await setup.save();
   spawn(driver.run(setup.clone()));
 }

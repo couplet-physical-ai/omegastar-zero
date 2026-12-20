@@ -205,6 +205,8 @@ describe("Multipart", () => {
   const ok = `${part("a", "1")}${part("f", "hello", "f.txt", "text/plain")}--${B}--\r\n`;
   const OK = "[a null null 1][f f.txt text/plain 5]";
   const BAD = "Invalid `boundary` for `multipart/form-data` request";
+  const INCOMPLETE = "incomplete multipart stream";
+  const CUT_A = 'field "a" received with incomplete data';
   const cases: [string, Record<string, string>, string, number, string][] = [
     ["ok", MP, ok, 200, OK],
     ["no content type", {}, ok, 400, BAD],
@@ -214,15 +216,15 @@ describe("Multipart", () => {
     ["form-data-x", { "content-type": `multipart/form-data-x; boundary=${B}` }, ok, 400, BAD],
     ["xboundary", { "content-type": `multipart/form-data; xboundary=${B}` }, ok, 400, BAD],
     ["quoted", { "content-type": `multipart/form-data; boundary="${B}"` }, ok, 200, OK],
-    ["empty boundary", { "content-type": "multipart/form-data; boundary=" }, ok, 400, "Invalid multipart boundary ending"],
+    ["empty boundary", { "content-type": "multipart/form-data; boundary=" }, ok, 400, INCOMPLETE],
     ["case", { "content-type": `Multipart/Form-Data; Boundary=${B}` }, ok, 200, OK],
-    ["empty body", MP, "", 400, "Multipart stream not finished"],
-    ["garbage", MP, "garbage", 400, "Multipart stream not finished"],
-    ["only boundary", MP, `--${B}\r\n`, 400, "Multipart stream not finished"],
-    ["no closing", MP, part("a", "1"), 400, "Multipart stream not finished"],
+    ["empty body", MP, "", 400, INCOMPLETE],
+    ["garbage", MP, "garbage", 400, INCOMPLETE],
+    ["only boundary", MP, `--${B}\r\n`, 400, INCOMPLETE],
+    ["no closing", MP, part("a", "1"), 400, CUT_A],
     ["no disposition", MP, `--${B}\r\nContent-Type: text/plain\r\n\r\nx\r\n--${B}--\r\n`, 200, "[ null text/plain 1]"],
-    ["cut data", MP, `--${B}\r\nContent-Disposition: form-data; name="a"\r\n\r\nx`, 400, "Multipart stream not finished"],
-    ["bad header", MP, `--${B}\r\nContent-Disposition: form-data; name="a"\r\nbad header\r\n\r\nx\r\n--${B}--\r\n`, 200, "[a null null 1]"],
+    ["cut data", MP, `--${B}\r\nContent-Disposition: form-data; name="a"\r\n\r\nx`, 400, CUT_A],
+    ["bad header", MP, `--${B}\r\nContent-Disposition: form-data; name="a"\r\nbad header\r\n\r\nx\r\n--${B}--\r\n`, 400, "failed to read headers"],
     ["no fields", MP, `--${B}--\r\n`, 200, ""],
     ["over limit", MP, `${part("a", "x".repeat(2 * 1024 * 1024 + 10))}--${B}--\r\n`, 413, "Request payload is too large"],
     ["preamble", MP, `preamble\r\n${ok}`, 200, OK],
@@ -252,6 +254,8 @@ describe("Multipart", () => {
     expect(error.status()).toBe(413);
     expect(error.bodyText()).toBe("Request payload is too large");
     expect(error.multerText).toBe("failed to read stream");
+    expect(error.display()).toBe("Error parsing `multipart/form-data` request");
+    expect(new MultipartError(400, "incomplete multipart stream").display()).toBe("Error parsing `multipart/form-data` request");
   });
 });
 

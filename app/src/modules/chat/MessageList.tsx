@@ -3,6 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, typ
 import { type MessageActions, MessageItem } from "./MessageItem";
 import { Icon, dayKey, formatDay } from "./parts";
 import { type Row, buildRows, landingIndex } from "./rows";
+import type { EditPolicy } from "./reducer";
 import type { RewriteOptions } from "./sanitize";
 import { useVirtualRows } from "./virtual";
 import type { Message, User } from "./zulip";
@@ -17,6 +18,7 @@ interface Props {
   me: number;
   users: Record<number, User>;
   realmEmoji: Record<string, string>;
+  editPolicy?: EditPolicy;
   rewrite: RewriteOptions;
   unreadTopics?: Record<string, number>;
   actions: MessageActions;
@@ -214,6 +216,7 @@ export function MessageList(props: Props) {
             me={props.me}
             users={props.users}
             realmEmoji={props.realmEmoji}
+            editPolicy={props.editPolicy}
             rewrite={props.rewrite}
             inThread={props.inThread}
             actions={actions}

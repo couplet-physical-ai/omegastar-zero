@@ -6,7 +6,9 @@ import { TempDb, testState } from "../../core/testing.ts";
 import {
   cachedSession,
   forgetSession,
+  forgetSetting,
   keepSession,
+  keptSetting,
   keySecret,
   memberPermissions,
   notSetUp,
@@ -14,9 +16,14 @@ import {
   workspace,
   connect,
 } from "./bridge.ts";
-import { ENDPOINT_SETTING } from "./engine.ts";
+import { ENDPOINT_SETTING, EndpointSchema } from "./engine.ts";
 import { url as hookUrl, URL_SETTING as HOOK_URL_SETTING } from "./hooks.ts";
 import { engineError, Kaneo } from "./kaneo.ts";
+
+/** An adopted engine's endpoint at `url`. */
+function at(url: string): { url: string; origin: string; managed: boolean } {
+  return { url, origin: "http://o", managed: false };
+}
 
 /** An engine like Kaneo with password registration off: only its first account signs up. */
 class Engine {
@@ -161,4 +168,43 @@ describe("bridge", () => {
       await temp.drop();
     }
   });
+
+  // The endpoint is read once per server state and kept until the module writes it again.
+  test("a kept setting is read again once the module writes it", async () => {
+    const temp = await TempDb.create();
+    if (temp === null) return;
+    const state = testState([]);
+    await state.attachDb(await temp.connect());
+    const pool = state.db().sql;
+    try {
+      expect(await keptSetting(state, ENDPOINT_SETTING, EndpointSchema)).toBeUndefined();
+      // Unset is not kept: the first write is seen at once.
+      await settings.set(pool, ENDPOINT_SETTING, at("http://127.0.0.1:1"));
+      expect((await keptSetting(state, ENDPOINT_SETTING, EndpointSchema))?.url).toBe("http://127.0.0.1:1");
+      // A write the module does not make is not seen until it forgets the value.
+      await settings.set(pool, ENDPOINT_SETTING, at("http://127.0.0.1:2"));
+      expect((await keptSetting(state, ENDPOINT_SETTING, EndpointSchema))?.url).toBe("http://127.0.0.1:1");
+      forgetSetting(state, ENDPOINT_SETTING);
+      expect((await keptSetting(state, ENDPOINT_SETTING, EndpointSchema))?.url).toBe("http://127.0.0.1:2");
+      // An adopted engine or a restore forgets every kept value.
+      await settings.set(pool, ENDPOINT_SETTING, at("http://127.0.0.1:3"));
+      forgetSession();
+      expect((await keptSetting(state, ENDPOINT_SETTING, EndpointSchema))?.url).toBe("http://127.0.0.1:3");
+      // Each server state keeps its own.
+      const other = testState([]);
+      const second = await TempDb.create();
+      if (second === null) return;
+      try {
+        await other.attachDb(await second.connect());
+        expect(await keptSetting(other, ENDPOINT_SETTING, EndpointSchema)).toBeUndefined();
+      } finally {
+        await other.db().close();
+        await second.drop();
+      }
+    } finally {
+      await state.db().close();
+      await temp.drop();
+    }
+    // Two new databases take a while on a busy machine.
+  }, 30_000);
 });

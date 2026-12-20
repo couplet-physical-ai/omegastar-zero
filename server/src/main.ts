@@ -89,6 +89,11 @@ async function main(): Promise<void> {
   const defaultPath = argv.includes("serve") ? (await import("./core/config.ts")).DEFAULT_PATH : "";
   const picked = route(argv, process.env, defaultPath);
   if (picked.kind === "version") {
+    // A server that binds its own ports runs this on the release it downloaded, as root, before it restarts into it.
+    if (process.getuid?.() === 0) {
+      const said = await (await import("./lib/update/handover.ts")).keepOldListeners();
+      if (said !== undefined) process.stderr.write(`${said}\n`);
+    }
     process.stdout.write(`omzero ${VERSION}\n`);
     return;
   }

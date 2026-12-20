@@ -1,7 +1,8 @@
 // A tiny MCP server for the checker's tests: stdio (newline-delimited JSON-RPC) by default,
 // or streamable HTTP in JSON mode with `--http` (prints "listening <port>" once ready).
-// FAKE_MCP_VARIANT=changed serves a slightly different tool list, to test the diff; =error answers
-// tools/list with a JSON-RPC error; =env adds the PARITY_OUTER, EXTRA and OWN variables to initialize.
+// FAKE_MCP_VARIANT=changed serves a slightly different tool list, to test the diff. =error answers
+// tools/list with a JSON-RPC error. =env adds the PARITY_OUTER, EXTRA and OWN variables to initialize.
+// =added serves a release's additions: the tool people_export after people_delete, and people_delete.receiver.
 
 const variant = process.env.FAKE_MCP_VARIANT ?? "same";
 
@@ -26,9 +27,15 @@ const tools = [
   {
     name: "people_delete",
     description: "Delete a person\n\nDELETE /api/v1/people/{id}",
-    inputSchema: { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
+    inputSchema:
+      variant === "added"
+        ? { type: "object", properties: { id: { type: "string" }, receiver: { type: "string" } }, required: ["id"] }
+        : { type: "object", properties: { id: { type: "string" } }, required: ["id"] },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true },
   },
+  ...(variant === "added"
+    ? [{ name: "people_export", description: "Export people\n\nGET /api/v1/people/export", inputSchema: { type: "object", properties: {} }, annotations: { readOnlyHint: true } }]
+    : []),
 ];
 
 function answer(msg: Msg): object | undefined {

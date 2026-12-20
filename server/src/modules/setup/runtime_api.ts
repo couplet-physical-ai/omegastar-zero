@@ -179,6 +179,25 @@ export function note(detail: string): void {
   ROLLOUT.detail = detail;
 }
 
+/// Shows what the running rollout is waiting for; nothing changes when no rollout runs.
+export function live(detail: string): void {
+  if (ROLLOUT.status === "running") ROLLOUT.detail = detail;
+}
+
+/// Returns once `action` runs: at once when nothing runs or waits, else after the rollouts queued before it.
+export async function awaitTurn(action: string): Promise<void> {
+  const taken = claim(action);
+  announce(action, taken);
+  if (taken !== "Now") await waitTurn(action);
+}
+
+/// Ends the running rollout's turn while it waits to try again, so the rollouts queued behind it run meanwhile.
+/// It shows as failed, with `detail`, until it takes its next turn.
+export function pause(detail: string): void {
+  ROLLOUT.status = "failed";
+  ROLLOUT.detail = detail;
+}
+
 /// Records how the running rollout ended.
 export function finish(outcome: Outcome): void {
   if (outcome === undefined) {

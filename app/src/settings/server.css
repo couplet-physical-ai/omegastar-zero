@@ -203,3 +203,38 @@
   align-items: center;
   gap: var(--s-2);
 }
+
+/* Google-only sign-in: domains, the test sign-in and the switch, under the Google group's hairline */
+.server__lock {
+  padding: var(--s-3) var(--s-4) var(--s-4);
+  border-top: var(--hair) solid var(--hairline-soft);
+  min-width: 0;
+}
+
+.server__lock-test,
+.server__lock-result {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  min-width: 0;
+}
+
+.server__lock-result {
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+}
+
+.server__lock code {
+  overflow-wrap: anywhere;
+}
+
+/* The break-glass command stays on one line, in the section and in the question */
+.server__lock-command {
+  white-space: nowrap;
+}
+
+/* The switch row lines up with the domains and the test above it */
+.server__lock .ui-list-item {
+  padding-inline: 0;
+}

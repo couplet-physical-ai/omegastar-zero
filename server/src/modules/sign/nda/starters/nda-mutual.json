@@ -1,0 +1,33 @@
+{
+  "id": "common-paper-mutual-nda-1.0",
+  "kind": "mnda",
+  "title": "Mutual Non-Disclosure Agreement",
+  "work": "Common Paper Mutual Non-Disclosure Agreement, Version 1.0 (Cover Page and Standard Terms)",
+  "publisher": "Common Paper, Inc.",
+  "license": "CC BY 4.0",
+  "license_url": "https://creativecommons.org/licenses/by/4.0/",
+  "attribution": "Common Paper Mutual Non-Disclosure Agreement (Version 1.0) free to use under CC BY 4.0.",
+  "attribution_links": [
+    { "text": "Version 1.0", "url": "https://commonpaper.com/standards/mutual-nda/1.0" },
+    { "text": "CC BY 4.0", "url": "https://creativecommons.org/licenses/by/4.0/" }
+  ],
+  "source_url": "https://commonpaper.com/standards/mutual-nda/",
+  "retrieved": "2026-12-20",
+  "files": [
+    {
+      "name": "nda-mutual.pdf",
+      "role": "original",
+      "url": "https://commonpaper.com/standards/mutual-nda/1.0/mutual-nda-cover-page-and-standard-terms-pdf",
+      "sha256": "8d31fe0e0eb96649b180ec4f6eec84617ff2d499576f8dccde981e58c5a829d6"
+    },
+    {
+      "name": "nda-mutual.docx",
+      "role": "editable",
+      "url": "https://commonpaper.com/standards/mutual-nda/1.0/mutual-nda-cover-page-and-standard-terms-docx",
+      "sha256": "26090ea0b193229c0d37a883e94be8666cb1539f95bdbe422b4fe83b71e7a2ec"
+    }
+  ],
+  "body": "nda-mutual.html",
+  "fields": [{ "text": "[Fill in: today’s date]", "field": "effective_date" }],
+  "signatures": ["PARTY 1", "PARTY 2"]
+}

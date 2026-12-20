@@ -28,3 +28,15 @@
 
 /* File drop target: a still line between blocks, drawn over the page (moves only with the pointer). */
 .os-media-dropline { position: fixed; z-index: 960; height: 2px; border-radius: 1px; background: var(--doc-drop-line, var(--ink-2)); pointer-events: none; }
+
+/* Phones: the image and file bars wrap onto a second row inside the screen; 44px buttons and fields; the URL prompt
+   fits the screen. */
+@media (max-width: 640px) {
+  .os-media-bar .os-tb { flex-wrap: wrap; justify-content: center; }
+  .os-media-bar .os-ib { height: 44px; min-width: 44px; }
+  .os-media-bar .os-tb-sep { margin: 10px 2px; }
+  .os-media-form .os-field, .os-media-form .btn { height: 44px; }
+  .os-media-alt { width: 100%; }
+  .os-pop.os-media-prompt { width: calc(100vw - 16px); }
+  .os-media-prompt-actions .btn { height: 44px; }
+}

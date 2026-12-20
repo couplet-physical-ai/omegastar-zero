@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import http2 from "node:http2";
 import net from "node:net";
 import { join } from "node:path";
@@ -9,8 +10,22 @@ import {
   BadScheme,
   RedirectError,
 } from "../../core/index.ts";
-import { detect, getText, merge, parseInterfaces, PublicIp } from "./host.ts";
+import { detect, getText, merge, parseInterfaces, PublicIp, type Remembered, rememberedIn } from "./host.ts";
 import { createSimpleSelfSigned, type KeyPair } from "./x509.ts";
+
+/// A remembered public IP in memory, recording what was written.
+function memory(ip: string | undefined): Remembered & { written: string[] } {
+  const written: string[] = [];
+  let now = ip;
+  return {
+    written,
+    read: () => now,
+    write: (next) => {
+      written.push(next);
+      now = next;
+    },
+  };
+}
 
 describe("host", () => {
   test("env value picks the lookup", () => {
@@ -45,6 +60,48 @@ describe("host", () => {
     const hosts = await detect(PublicIp.Given("203.0.113.7"));
     expect(hosts[0]).toBe("203.0.113.7");
     expect(hosts.includes("127.0.0.1")).toBe(false);
+  });
+
+  test("a failed lookup keeps the remembered public ip instead of moving to an interface address", async () => {
+    const remembered = memory("203.0.113.7");
+    const hosts = await detect(PublicIp.Lookup, { remembered, look: () => Promise.resolve(undefined) });
+    expect([hosts[0], remembered.written]).toEqual(["203.0.113.7", []]);
+  });
+
+  test("a slow lookup does not hold the start when the public ip is known; its answer is kept for the next one", async () => {
+    const remembered = memory("203.0.113.7");
+    const { promise: slow, resolve: answer } = Promise.withResolvers<string | undefined>();
+    const started = Date.now();
+    const hosts = await detect(PublicIp.Lookup, { remembered, look: () => slow });
+    expect(Date.now() - started).toBeLessThan(3_000);
+    expect(hosts[0]).toBe("203.0.113.7");
+    answer("198.51.100.4");
+    await slow;
+    await Bun.sleep(0);
+    expect(remembered.written).toEqual(["198.51.100.4"]);
+  });
+
+  test("a lookup that answers in time leads, and a new answer is remembered", async () => {
+    const remembered = memory("203.0.113.7");
+    const hosts = await detect(PublicIp.Lookup, { remembered, look: () => Promise.resolve("198.51.100.4") });
+    expect([hosts[0], remembered.written]).toEqual(["198.51.100.4", ["198.51.100.4"]]);
+    const first = memory(undefined);
+    const fresh = await detect(PublicIp.Lookup, { remembered: first, look: () => Promise.resolve("198.51.100.9") });
+    expect([fresh[0], first.written]).toEqual(["198.51.100.9", ["198.51.100.9"]]);
+  });
+
+  test("the remembered public ip lives in the data directory, readable by root only", () => {
+    const dir = mkdtempSync(join(tmpdir(), "omz-public-ip-"));
+    try {
+      const remembered = rememberedIn(dir);
+      expect(remembered.read()).toBeUndefined();
+      remembered.write("203.0.113.7");
+      expect([remembered.read(), statSync(join(dir, "public-ip")).mode & 0o777]).toEqual(["203.0.113.7", 0o600]);
+      writeFileSync(join(dir, "public-ip"), "not an ip\n");
+      expect(remembered.read()).toBeUndefined();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   // serde details of the `ip -j` answer (no Rust twin).

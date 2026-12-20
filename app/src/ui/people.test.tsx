@@ -6,9 +6,10 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { useTransport } from "../api/client";
-import { webTransport } from "../api/transport";
+import { type RawResponse, webTransport } from "../api/transport";
 import { type CreateFormProps, type Creator, PermissionsProvider } from "./form/create";
 import { MentionInput, MentionText, PeopleMenu, PeoplePicker, PersonSearch, menuKey } from "./people";
+import type { MentionSource } from "./mentionSearch";
 import { type PersonRef, type PrincipalRef, searchPrincipals } from "./peopleSearch";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -102,6 +103,18 @@ describe("PeopleMenu", () => {
       <PeopleMenu id="m" query="zed" results={{ people: [], loading: false, failed: false, recent: false }} active={0} onActive={() => undefined} onPick={() => undefined} />,
     );
     expect(html).toContain("No one matches “zed”.");
+  });
+
+  it("shows no Recent heading while there is nobody recent", () => {
+    const empty = renderToStaticMarkup(
+      <PeopleMenu id="m" query="" results={{ people: [], loading: false, failed: false, recent: true }} active={0} onActive={() => undefined} onPick={() => undefined} />,
+    );
+    expect(empty).not.toContain("Recent");
+    expect(empty).toContain("Type a name or email.");
+    const some = renderToStaticMarkup(
+      <PeopleMenu id="m" query="" results={{ people: [ADA], loading: false, failed: false, recent: true }} active={0} onActive={() => undefined} onPick={() => undefined} />,
+    );
+    expect(some).toContain("Recent");
   });
 
   it("brings itself into view as it opens and as its rows change", async () => {
@@ -344,11 +357,11 @@ describe("PersonSearch", () => {
   });
 });
 
-function Mentions({ start = "" }: { start?: string }) {
+function Mentions({ start = "", kindSource }: { start?: string; kindSource?: MentionSource | null }) {
   const [value, setValue] = useState(start);
   return (
     <>
-      <MentionInput aria-label="Comment" value={value} onChange={setValue} source={source} />
+      <MentionInput aria-label="Comment" value={value} onChange={setValue} source={source} kindSource={kindSource} />
       <output>{value}</output>
     </>
   );
@@ -399,6 +412,132 @@ describe("MentionInput", () => {
       area.dispatchEvent(enter);
     });
     expect(enter.defaultPrevented).toBe(false);
+  });
+});
+
+const SEARCH = "/api/v1/mentions/search";
+const reply = (status: number, body: unknown): RawResponse => ({ status, contentType: "application/json", body: new TextEncoder().encode(JSON.stringify(body)) });
+const hit = (kind: string, id: string, label: string, detail = "") => ({ kind, id, label, detail, url: `/${kind}s/${id}`, markup: `@[${label}](${kind}:${id})` });
+const NOTE = hit("note", "n-1", "Grace's notes", "Notebook");
+const FILE = hit("file", "f-1", "Grace plan.pdf", "Shared");
+const DOC = hit("doc", "d-1", "Grace page", "Engineering");
+const TASK = hit("task", "t-1", "Grace task", "OPS-3");
+const GRACE_HIT = hit("person", "p-grace", "Grace Hopper", "grace@example.org");
+
+/** Answers `mentions.search` with `answer` and everything else as the suite's default transport does. */
+function serveMentions(answer: () => Promise<RawResponse>, asked: string[] = []) {
+  useTransport({
+    ...webTransport,
+    request: (_method, path) => {
+      if (path.startsWith(SEARCH)) {
+        asked.push(path);
+        return answer();
+      }
+      return Promise.resolve(path.startsWith("/api/v1/people/p-ada") ? reply(200, ADA) : reply(404, {}));
+    },
+  });
+}
+
+/** The open @ menu's markup with the generated list id written as `LIST`. */
+function menuMarkup(host: HTMLElement): string {
+  const menu = host.querySelector(".ui-people-menu") as HTMLElement;
+  const id = host.querySelector("[role=listbox]")?.id ?? "";
+  return menu.outerHTML.replaceAll(id, "LIST");
+}
+
+/** What the @ menu shows for `typed`, and the markup after Enter picks the active row. */
+async function mentionMenu(typed: string, kindSource?: MentionSource | null) {
+  const host = await render(<Mentions kindSource={kindSource} />);
+  const area = host.querySelector("textarea") as HTMLTextAreaElement;
+  await type(area, typed);
+  const shown = { options: options(host), heads: [...host.querySelectorAll(".ui-people-menu__head")].map((head) => head.textContent), markup: menuMarkup(host) };
+  act(() => root?.unmount());
+  root = null;
+  document.body.innerHTML = "";
+  return shown;
+}
+
+describe("MentionInput with the kinds modules add", () => {
+  it("shows exactly the people menu when the answer has no module kinds, only people, pages or tasks, or fails", async () => {
+    const people = await mentionMenu("Thanks @gra", null);
+    expect(people.options).toEqual(["Grace Hoppergrace@example.org"]);
+    expect(people.heads).toEqual(["People"]);
+    const answers: Array<() => Promise<RawResponse>> = [
+      () => Promise.resolve(reply(200, { items: [], next_cursor: null })),
+      () => Promise.resolve(reply(200, { items: [GRACE_HIT, DOC, TASK], next_cursor: null })),
+      () => Promise.resolve(reply(403, { error: { code: "forbidden", message: "no" } })),
+      () => Promise.resolve(reply(500, {})),
+      () => Promise.reject(new Error("offline")),
+    ];
+    for (const answer of answers) {
+      serveMentions(answer);
+      expect(await mentionMenu("Thanks @gra")).toEqual(people);
+    }
+  });
+
+  it("adds a group per module kind below the people and stores the pick as that kind's mention", async () => {
+    const asked: string[] = [];
+    serveMentions(() => Promise.resolve(reply(200, { items: [GRACE_HIT, DOC, TASK, NOTE, FILE], next_cursor: null })), asked);
+    const host = await render(<Mentions />);
+    const area = host.querySelector("textarea") as HTMLTextAreaElement;
+    await type(area, "Thanks @gra");
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toContain("q=gra");
+    expect(asked[0]).not.toContain("kinds=");
+    expect(options(host)).toEqual(["Grace Hoppergrace@example.org", "Grace's notesNotebook", "Grace plan.pdfShared"]);
+    expect([...host.querySelectorAll(".ui-people-menu__head")].map((head) => head.textContent)).toEqual(["People", "note", "file"]);
+    const group = host.querySelector("[role=group]") as HTMLElement;
+    expect(group.getAttribute("aria-labelledby")).toBe(group.querySelector(".ui-people-menu__head")?.id);
+    expect(host.querySelector("[role=option]")?.textContent).toBe("Grace Hoppergrace@example.org");
+    await press(area, "ArrowDown");
+    expect(area.getAttribute("aria-activedescendant")).toBe(host.querySelectorAll("[role=option]")[1]?.id);
+    await press(area, "Enter");
+    expect(host.querySelector("output")?.textContent).toBe("Thanks @[Grace's notes](note:n-1) ");
+    expect(area.value).toBe("Thanks @Grace's notes ");
+    expect(renderToStaticMarkup(<MentionText text="@[Grace's notes](note:n-1)" />)).toBe('<a class="ui-mention" href="/notes/n-1">@Grace&#x27;s notes</a>');
+  });
+
+  it("picks a module hit with the mouse", async () => {
+    serveMentions(() => Promise.resolve(reply(200, { items: [FILE], next_cursor: null })));
+    const host = await render(<Mentions start="see " />);
+    const area = host.querySelector("textarea") as HTMLTextAreaElement;
+    await type(area, "see @plan");
+    expect(options(host)).toEqual(["Grace plan.pdfShared"]);
+    expect(host.querySelector('[role="status"]')?.textContent).toBe("No one matches “plan”.");
+    await act(async () => (host.querySelector("[role=option]") as HTMLElement).click());
+    expect(host.querySelector("output")?.textContent).toBe("see @[Grace plan.pdf](file:f-1) ");
+  });
+
+  it("shows the people first and appends the module hits when they come", async () => {
+    const pending: { answer?: (response: RawResponse) => void } = {};
+    serveMentions(() => new Promise<RawResponse>((resolve) => (pending.answer = resolve)));
+    const host = await render(<Mentions />);
+    const area = host.querySelector("textarea") as HTMLTextAreaElement;
+    await type(area, "Thanks @gra");
+    expect(options(host)).toEqual(["Grace Hoppergrace@example.org"]);
+    expect(host.querySelector("[role=group]")).toBeNull();
+    await act(async () => pending.answer?.(reply(200, { items: [NOTE], next_cursor: null })));
+    await wait(0);
+    expect(options(host)).toEqual(["Grace Hoppergrace@example.org", "Grace's notesNotebook"]);
+  });
+
+  it("asks nothing while the query is empty, and once for a burst of keys", async () => {
+    const asked: string[] = [];
+    serveMentions(() => Promise.resolve(reply(200, { items: [], next_cursor: null })), asked);
+    const host = await render(<Mentions />);
+    const area = host.querySelector("textarea") as HTMLTextAreaElement;
+    await type(area, "Thanks @");
+    expect(asked).toEqual([]);
+    for (const typed of ["Thanks @g", "Thanks @gr"]) {
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, "value")?.set?.call(area, typed);
+        area.setSelectionRange(typed.length, typed.length);
+        area.dispatchEvent(new Event("input", { bubbles: true }));
+      });
+    }
+    await type(area, "Thanks @gra");
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toContain("q=gra");
   });
 });
 

@@ -3,8 +3,8 @@ import { useEffect, useRef, useState } from "react";
 import { isEnabled } from "../../shell/nav";
 import { useRouter } from "../../shell/router";
 import { useSession } from "../../shell/session";
-import { useLoad } from "../../shell/useLoad";
-import { Button, EmptyState, PageHeader, Select, Skeleton, Tabs, useToast } from "../../ui";
+import { useGate } from "../../shell/gate";
+import { Button, NoAccess, PageHeader, Skeleton, Tabs, useToast } from "../../ui";
 import { erpApi } from "./api";
 import { ApprovalsView } from "./approvals";
 import { DetailPanel, deskLink } from "./detail";
@@ -13,7 +13,7 @@ import { DOCTYPE_TAB, LIST_KINDS, type ListTab, type TabId, canCreate, parseRout
 import { ListView } from "./list";
 import { errorText } from "./parts";
 import { ReportsView } from "./reports";
-import { NotSetUp, isNotInstalled, setupReason } from "./setup";
+import { ABOUT, NotSetUp, isNotInstalled, setupReason } from "./setup";
 import { rowElement } from "./table";
 import type { DoctypeSlug, ErpInfo } from "./types";
 import "./erp.css";
@@ -123,17 +123,6 @@ function Workspace({ info, onChanged }: { info: ErpInfo; onChanged: () => void }
         onChange={(next) => navigate(routePath(next as TabId))}
         tabs={tabs.map((id) => ({ id, label: <TabText tab={id} info={info} /> }))}
       />
-      <label className="erp-section-pick">
-        <span className="erp-sr">ERP section</span>
-        <Select
-          value={tab}
-          onChange={(next) => navigate(routePath(next as TabId))}
-          options={tabs.map((id) => {
-            const count = tabCount(id, info);
-            return { value: id, label: count === undefined ? tabLabel(id) : `${tabLabel(id)} (${count})` };
-          })}
-        />
-      </label>
       <div className={detailId ? "erp-body erp-body--detail" : "erp-body"} role="tabpanel" aria-label={tabLabel(tab)}>
         {tab === "approvals" ? (
           <ApprovalsView version={version} onOpen={open} onChanged={changed} />
@@ -193,7 +182,14 @@ export default function ErpPage() {
   const known = modules !== null;
   const installed = known ? modules.some((module) => module.id === ERP_MODULE) : true;
   const enabled = known ? isEnabled(modules, ERP_MODULE) : true;
-  const loaded = useLoad(() => (installed && enabled ? erpApi.info() : Promise.resolve(null)), `${installed}/${enabled}`);
+  // Info is asked on every visit. When it last said ERP is ready, the page paints its frame with skeletons
+  // at once; company, currency, roles and tabs wait for this visit's info.
+  const loaded = useGate(
+    ERP_MODULE,
+    () => (installed && enabled ? erpApi.info() : Promise.resolve(null)),
+    `${installed}/${enabled}`,
+    (answer) => answer !== null && answer.configured,
+  );
   const info = loaded.data ?? null;
   const error = loaded.error;
   const missing = isNotInstalled(error) && !info;
@@ -202,27 +198,25 @@ export default function ErpPage() {
 
   if (reason) return <NotSetUp reason={reason} isAdmin={isAdmin} detail={info?.detail} onRetry={loaded.reload} />;
   if (error && !info) {
+    if (error.status === 403) return <NoAccess title="ERP" about={ABOUT} permission="a Purchase, Accounts or Approver role" className="erp-page" />;
     return (
       <section className="page erp-page">
         <PageHeader title="ERP" />
-        {error.status === 403 ? (
-          <EmptyState icon="lock" title="You have no ERP role yet" body="Ask an admin to give you a Purchase, Accounts or Approver role in Access." />
-        ) : (
-          <div className="erp-card erp-error" role="alert">
-            <span>ERP could not be loaded. {errorText(error)}</span>
-            <Button size="sm" onClick={loaded.reload}>
-              Try again
-            </Button>
-          </div>
-        )}
+        <div className="erp-card erp-error" role="alert">
+          <span>ERP could not be loaded. {errorText(error)}</span>
+          <Button size="sm" onClick={loaded.reload}>
+            Try again
+          </Button>
+        </div>
       </section>
     );
   }
   if (!info) {
     return (
       <section className="page erp-page" aria-busy="true">
-        <PageHeader title="ERP" />
+        <PageHeader title="ERP" description={loaded.kept ? <Skeleton width={220} height={14} /> : undefined} />
         <div className="erp-card erp-skeleton" aria-label="Loading ERP">
+          {loaded.kept ? <Skeleton height={32} width="min(360px, 60%)" /> : null}
           <Skeleton height={28} />
           <Skeleton height={28} />
           <Skeleton height={28} />

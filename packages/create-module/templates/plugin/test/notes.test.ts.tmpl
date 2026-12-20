@@ -1,0 +1,16 @@
+import { describe, expect, test } from "bun:test";
+
+import { newestFirst, newNote, type Note } from "../src/notes";
+
+const note = (id: string, created_at: string): Note => ({ id, created_at, title: id });
+
+describe("__NAME__ notes", () => {
+  test("a new note keeps the title without the spaces around it", () => {
+    expect(newNote("  Call the supplier ")).toEqual({ title: "Call the supplier" });
+  });
+
+  test("the list shows the newest note first", () => {
+    const notes = [note("a", "2026-01-01T09:00:00Z"), note("c", "2026-03-01T09:00:00Z"), note("b", "2026-02-01T09:00:00Z")];
+    expect(newestFirst(notes).map((n) => n.id)).toEqual(["c", "b", "a"]);
+  });
+});

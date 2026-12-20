@@ -3,6 +3,7 @@
 // peer receives the same content, the stored rows decode to the same document and the room keeps its client id.
 // While a large page is written or read, other requests are answered at once.
 import { afterAll, expect, test } from "bun:test";
+import { existsSync, readFileSync } from "node:fs";
 
 import * as decoding from "lib0/decoding";
 import * as Y from "yjs";
@@ -18,8 +19,11 @@ import {
   writeY,
 } from "../../lib/docmodel/index.ts";
 import * as content from "./content.ts";
+import { ServerPeer } from "../../lib/live/peer.ts";
 import * as live from "./live.ts";
+import { Author } from "./room/index.ts";
 import { ANA, BO, CHEN, type Json, RW, type Space, TestDb, person, user } from "./m3/search/fixture.ts";
+import { setPieceSizes } from "./db/pieces.ts";
 import { corpus } from "./offload_fixture.ts";
 import { Depths } from "./room/depth.ts";
 import { OFFLOAD_BYTES, applyUpdateLocal } from "./room/index.ts";
@@ -217,17 +221,29 @@ test(
         const md = corpus(bytes);
         const a = await db.page(eng, `Inline ${bytes}`, "");
         const b = await db.page(eng, `Pool ${bytes}`, "");
+        const c = await db.page(eng, `Pieces ${bytes}`, "");
         const inline = await scenario(db, a, "inline", md);
         const pool = await scenario(db, b, "pool", md);
+        // Every value past 4 Ki units goes to the database in pieces of 64 Ki.
+        // A snapshot reads its rows in pieces of 64 KiB (`db/pieces.ts`).
+        setPieceSizes({ stage: 4096, piece: 64 * 1024, bytes: 64 * 1024 });
+        let pieces: Step[];
+        try {
+          pieces = await scenario(db, c, "pool", md);
+        } finally {
+          setPieceSizes(undefined);
+        }
         for (const [name, status, text] of inline) {
           if (name === "state route" || name === "peer" || name === "stored rows" || name === "client id") {
             expect(text, `${bytes}: ${name}`).toMatch(/^(same|kept)$/);
           }
           expect(status, `${bytes}: ${name}`).toBeLessThan(500);
         }
-        expect(pool.map((s) => s.slice(0, 2)), `${bytes}: statuses`).toEqual(inline.map((s) => s.slice(0, 2)));
-        for (let i = 0; i < inline.length; i++) {
-          expect(pool[i]?.[2], `${bytes}: ${inline[i]?.[0]}`).toBe(inline[i]?.[2] as string);
+        for (const [mode, steps] of [["pool", pool], ["pieces", pieces]] as const) {
+          expect(steps.map((s) => s.slice(0, 2)), `${bytes} ${mode}: statuses`).toEqual(inline.map((s) => s.slice(0, 2)));
+          for (let i = 0; i < inline.length; i++) {
+            expect(steps[i]?.[2], `${bytes} ${mode}: ${inline[i]?.[0]}`).toBe(inline[i]?.[2] as string);
+          }
         }
       }
     }),
@@ -380,15 +396,40 @@ test(
   SLOW,
 );
 
-// The longest the event loop stalled while `work` ran (a 1 ms interval's largest gap past its period), and how long
-// a small request took meanwhile, at worst.
+// Linux's scheduler counters for this process's main thread, the one running JavaScript.
+const SCHEDSTAT = `/proc/self/task/${process.pid}/schedstat`;
+const HAS_SCHEDSTAT = existsSync(SCHEDSTAT);
+
+// The CPU time the main thread has run so far (ms). Without the counters (not Linux) it is the wall time.
+function threadCpu(): number {
+  if (!HAS_SCHEDSTAT) {
+    return performance.now();
+  }
+  return Number(readFileSync(SCHEDSTAT, "utf8").split(" ")[0]) / 1e6;
+}
+
+// Keeps the main thread busy for `ms` of its own CPU time, as a synchronous step of that length would.
+function busyFor(ms: number): void {
+  const until = threadCpu() + ms;
+  while (threadCpu() < until) {
+    // Spins.
+  }
+}
+
+// The longest the event loop was kept busy while `work` ran, and how many small requests were answered meanwhile.
+// A 1 ms interval's gap past its period counts only up to the main thread's CPU time in it.
+// Under load, neighbouring processes kept this thread waiting for a CPU for 115 ms of a 121 ms gap.
+// That wait is not the work's.
 async function lagDuring(db: TestDb, small: string, work: () => Promise<unknown>): Promise<[number, number]> {
   let last = performance.now();
+  let ran = threadCpu();
   let worst = 0;
   const probe = setInterval(() => {
     const now = performance.now();
-    worst = Math.max(worst, now - last - 1);
+    const cpu = threadCpu();
+    worst = Math.max(worst, Math.min(now - last - 1, cpu - ran));
     last = now;
+    ran = cpu;
   }, 1);
   const state = { done: false };
   let answered = 0;
@@ -417,39 +458,37 @@ async function lagDuring(db: TestDb, small: string, work: () => Promise<unknown>
 const MAX_LAG = 50;
 
 /**
- * Runs `work` (made fresh by `attempt`) up to three times while another request is answered back to back. A busy
- * machine (other processes, a collection of a large heap) can stall any one run. Work that blocks the loop stalls
- * every run, so the best run must stay under [`MAX_LAG`].
+ * Runs `work` (made by `attempt`) once while another request is answered back to back. The longest event-loop stall
+ * must stay under [`MAX_LAG`], and the other request must be answered meanwhile.
+ *
+ * The garbage of the setup is collected first. Building a 4 MiB page allocates hundreds of MB.
+ * A full collection of it paused this process for 90 to 270 ms (`BUN_JSC_logGC=1`, docs group on a c7i).
+ * Landing in `work`, such a pause would be measured as the work's own.
  */
 async function bounded(db: TestDb, small: string, name: string, attempt: () => Promise<() => Promise<unknown>>): Promise<void> {
-  let best: [number, number] = [Number.POSITIVE_INFINITY, 0];
-  for (let run = 0; run < 3 && best[0] >= MAX_LAG; run++) {
-    const work = await attempt();
-    const got = await lagDuring(db, small, work);
-    console.log(`${name}: longest stall ${got[0].toFixed(0)} ms, ${got[1]} other requests answered`);
-    if (got[0] < best[0]) best = got;
-  }
-  expect(best[0], `${name}: longest event-loop stall (ms)`).toBeLessThan(MAX_LAG);
-  expect(best[1], `${name}: other requests answered meanwhile`).toBeGreaterThan(0);
-}
-
-/**
- * Most the event loop may be late while a 4 MiB page's document is rebuilt in the room.
- * The first write of a blank page, an overwrite and a restore all do it.
- * They allocate up to about 183 MB of Yjs structs in the room's document, which lives on the event loop.
- * One JavaScriptCore young-generation collection then pauses the main thread for 40 to 60 ms.
- * The code between turns stays under 30 ms. Building the document off the event loop is open work.
- */
-const MAX_BUILD_LAG = 100;
-
-/** One run of `work` (made fresh by `attempt`) under [`MAX_BUILD_LAG`], with no second try. */
-async function boundedBuild(db: TestDb, small: string, name: string, attempt: () => Promise<() => Promise<unknown>>): Promise<void> {
   const work = await attempt();
+  Bun.gc(true);
   const [lag, answered] = await lagDuring(db, small, work);
   console.log(`${name}: longest stall ${lag.toFixed(0)} ms, ${answered} other requests answered`);
-  expect(lag, `${name}: longest event-loop stall (ms)`).toBeLessThan(MAX_BUILD_LAG);
+  expect(lag, `${name}: longest event-loop stall (ms)`).toBeLessThan(MAX_LAG);
   expect(answered, `${name}: other requests answered meanwhile`).toBeGreaterThan(0);
 }
+
+test(
+  "a 120 ms synchronous step on the event loop is measured as a stall",
+  () =>
+    withDb(async (db) => {
+      const eng = await space(db);
+      const small = await db.page(eng, "Small", "");
+      const [lag] = await lagDuring(db, small, async () => {
+        await Bun.sleep(5);
+        busyFor(120);
+      });
+      console.log(`a 120 ms synchronous step: longest stall ${lag.toFixed(0)} ms`);
+      expect(lag).toBeGreaterThanOrEqual(MAX_LAG);
+    }),
+  SLOW,
+);
 
 test(
   "while a large page is written or read, other requests are answered at once",
@@ -563,13 +602,13 @@ test(
   () =>
     withDb(async (db) => {
       const big = await bigPage(db);
-      await boundedBuild(db, big.small, "first write of a blank page", async () => {
+      await bounded(db, big.small, "first write of a blank page", async () => {
         const blank = await db.page(big.eng, "Blank", "");
         await live.room(db.state, blank).read();
         return () => putMarkdown(db, blank, big.md, null);
       });
       let edit = 0;
-      await boundedBuild(db, big.small, "overwrite with an edit", async () => {
+      await bounded(db, big.small, "overwrite with an edit", async () => {
         edit += 1;
         const next = withTerms(big.ids, 40 + edit);
         return () => putMarkdown(db, big.page, next, null);
@@ -618,7 +657,7 @@ test(
       // A write onto a blank page takes no snapshot: the edit below makes version 1, the 4 MiB page. Each run edits
       // the page again, then restores version 1 over the edit.
       let edit = 0;
-      await boundedBuild(db, big.small, "restore of the 4 MiB version over an edit", async () => {
+      await bounded(db, big.small, "restore of the 4 MiB version over an edit", async () => {
         edit += 1;
         await putMarkdown(db, big.page, withTerms(big.ids, 40 + edit), null);
         return async () => {
@@ -639,6 +678,21 @@ test(
       await bounded(db, big.small, "room load from the stored rows", async () => {
         await evicted(db, big.page);
         return () => live.room(db.state, big.page).read();
+      });
+      // A socket joining with no copy of the page (a new browser, a phone's first visit) gets the whole document.
+      await bounded(db, big.small, "SyncStep2 for a peer with no copy", async () => {
+        const room = live.room(db.state, big.page);
+        await room.read();
+        return () => room.syncStep2(new Map());
+      });
+      // A server copy (as Drive's file rooms keep one) takes the whole document when it joins.
+      await bounded(db, big.small, "a server copy joining the room", async () => {
+        const room = live.room(db.state, big.page);
+        await room.read();
+        return async () => {
+          const copy = await ServerPeer.join(room, { author: Author.default() });
+          await copy.leave();
+        };
       });
       await bounded(db, big.small, "room load seeding a page from its content_json", async () => {
         const seeded = await db.page(big.eng, "Seeded", "");

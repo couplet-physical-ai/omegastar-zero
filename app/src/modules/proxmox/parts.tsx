@@ -22,13 +22,18 @@ export function NodeStatus({ status, label = true }: { status: string; label?: b
   return <StatusDot tone={statusTone(status)} label={label ? statusWord(status) : <span className="pve-sr">{statusWord(status)}</span>} />;
 }
 
-/** `Live`, or `Reconnecting` while the stream is down; with the age of the newest numbers. */
+/** The stream's word: `Live`, `Connecting` before the first numbers, or `Reconnecting` once it drops. */
+export function liveWord(connected: boolean, updatedAt: number | null | undefined): string {
+  return connected ? "Live" : updatedAt ? "Reconnecting" : "Connecting";
+}
+
+/** The stream's state with the age of the newest numbers. */
 export function LiveState() {
   const { connected, updatedAt } = useLiveState();
   const now = useNow(5_000);
   return (
     <span className="pve-live" aria-live="off">
-      <StatusDot tone={connected ? "ok" : "warn"} label={connected ? "Live" : "Reconnecting"} />
+      <StatusDot tone={connected ? "ok" : updatedAt ? "warn" : "neutral"} label={liveWord(connected, updatedAt)} />
       {updatedAt ? <span className="pve-muted">updated {ago(updatedAt / 1000, now)}</span> : null}
     </span>
   );

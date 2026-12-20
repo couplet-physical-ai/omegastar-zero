@@ -155,22 +155,60 @@ const PEOPLE_SQL =
   "ORDER BY lower(name) LIKE $2 DESC, lower(email) LIKE $2 DESC, lower(name), id " +
   "LIMIT $3 OFFSET $4";
 
-/** The registered page search's hits, or none when docs registered none or it fails, so people still come back. */
+/**
+ * Every registered page search's hits, in registration order, as one list paged by `query.offset` and `take`.
+ * A search that fails is logged and adds nothing while another one answers.
+ * When every search asked fails, the first failure is the answer, as v0.2.5's one page query failed the whole search.
+ */
 async function findPages(state: AppState, query: Find): Promise<PageHit[]> {
-  const provider = pages.registered();
-  if (provider === undefined) {
-    return [];
+  const providers = pages.registered(state);
+  const hits: PageHit[] = [];
+  const failures: unknown[] = [];
+  let answered = false;
+  let skip = query.offset;
+  for (const provider of providers) {
+    const take = query.take - hits.length;
+    if (take <= 0) break;
+    const found = await askPages(state, provider, query, skip, take);
+    if (!found.ok) {
+      failures.push(found.error);
+      continue;
+    }
+    answered = true;
+    hits.push(...found.hits);
+    if (found.hits.length > 0 || skip === 0n) {
+      // This search held more pages than were left to skip, or there was nothing to skip.
+      skip = 0n;
+    } else if (providers.length > 1) {
+      // Every page of this search was skipped: count them, so the next one starts at the right page.
+      const counted = await askPages(state, provider, query, 0n, pagesUpTo(skip));
+      if (counted.ok) skip -= BigInt(counted.hits.length);
+    }
   }
-  try {
-    return await provider(state, query.actor, {
-      words: query.words,
-      prefix: query.prefix,
-      take: query.take,
-      offset: query.offset,
-    });
-  } catch (error) {
+  if (!answered && failures.length > 0) throw failures[0];
+  for (const error of failures) {
     log.warn("a mention kind could not be searched", { kind: MentionKind.asStr("doc"), error });
-    return [];
+  }
+  return hits;
+}
+
+/** How many pages to ask for when counting: `skip`, within what a `LIMIT` takes. */
+function pagesUpTo(skip: bigint): number {
+  return Number(skip < 2_147_483_647n ? skip : 2_147_483_647n);
+}
+
+/** One page search's hits, or how it failed. */
+async function askPages(
+  state: AppState,
+  provider: pages.PageSearch,
+  query: Find,
+  offset: bigint,
+  take: number,
+): Promise<{ ok: true; hits: PageHit[] } | { ok: false; error: unknown }> {
+  try {
+    return { ok: true, hits: await provider(state, query.actor, { words: query.words, prefix: query.prefix, take, offset }) };
+  } catch (error) {
+    return { ok: false, error };
   }
 }
 

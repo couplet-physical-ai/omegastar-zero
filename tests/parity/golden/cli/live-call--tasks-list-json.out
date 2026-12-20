@@ -1,0 +1,24 @@
+{
+  "items": [
+    {
+      "assignee_id": "<fixture:person_id>",
+      "created_at": "<timestamp>",
+      "creator_id": null,
+      "description": "",
+      "due_date": null,
+      "id": "<fixture:task_id>",
+      "labels": [],
+      "links": [],
+      "number": 1,
+      "position": 1.0,
+      "priority": "no-priority",
+      "project_id": "<fixture:project_id>",
+      "ref": "PAR-1",
+      "start_date": null,
+      "status": "to-do",
+      "title": "Parity task",
+      "updated_at": "<timestamp>"
+    }
+  ],
+  "next_cursor": null
+}

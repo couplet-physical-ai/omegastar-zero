@@ -7,14 +7,14 @@ function memory(): Pick<Storage, "getItem" | "setItem"> & { values: Map<string, 
   return { values, getItem: (key) => values.get(key) ?? null, setItem: (key, value) => void values.set(key, value) };
 }
 
-function tab(options: { desktop?: boolean; dev?: boolean } = {}) {
+function tab(options: { desktop?: boolean; dev?: boolean; busy?: () => boolean } = {}) {
   const session = memory();
   const reload = vi.fn();
   const later = vi.fn((run: () => void, ms: number) => {
     expect(ms).toBe(RELOAD_DELAY_MS);
     run();
   });
-  const store = createServerVersion({ desktop: () => options.desktop ?? false, dev: options.dev ?? false, session, reload, later });
+  const store = createServerVersion({ desktop: () => options.desktop ?? false, dev: options.dev ?? false, session, reload, later, busy: options.busy });
   return { store, session, reload };
 }
 
@@ -79,5 +79,16 @@ describe("server version", () => {
       expect(reload).not.toHaveBeenCalled();
       expect(store.get().server).toBe("99.0.0");
     }
+  });
+
+  it("an open dialog holds the reload until it closes", () => {
+    let open = 3;
+    const busy = vi.fn(() => open-- > 0);
+    const { store, reload } = tab({ busy });
+    store.heard("0.3.0");
+    store.heard("0.3.1");
+    expect(busy).toHaveBeenCalledTimes(4);
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(store.get().reloading?.kind).toBe("updated");
   });
 });

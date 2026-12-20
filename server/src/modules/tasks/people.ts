@@ -217,14 +217,23 @@ async function find(state: AppState, bridge: Bridge, email: string): Promise<str
   return text(match, "id");
 }
 
-async function remember(pool: Pool, person: Person, user: string): Promise<void> {
-  await pool.unsafe(
-    "INSERT INTO omz.tasks_people (person_id, user_id, email, name, active) " +
-      "VALUES ($1, $2, $3, $4, true) " +
-      "ON CONFLICT (person_id) DO UPDATE SET user_id = excluded.user_id, email = excluded.email, " +
-      "name = excluded.name, active = true, synced_at = now()",
-    [person.id, user, person.email, person.name],
-  );
+/**
+ * Records that `person` uses engine user `user`.
+ * The engine keeps one user per email.
+ * A person deleted and invited again keeps the email but gets a new id, and with it the old person's engine user.
+ * So the old row lets go of that user first; otherwise the user_id key refuses the new row.
+ */
+export async function remember(pool: Pool, person: Person, user: string): Promise<void> {
+  await pool.begin(async (tx) => {
+    await tx.unsafe("DELETE FROM omz.tasks_people WHERE user_id = $1 AND person_id <> $2", [user, person.id]);
+    await tx.unsafe(
+      "INSERT INTO omz.tasks_people (person_id, user_id, email, name, active) " +
+        "VALUES ($1, $2, $3, $4, true) " +
+        "ON CONFLICT (person_id) DO UPDATE SET user_id = excluded.user_id, email = excluded.email, " +
+        "name = excluded.name, active = true, synced_at = now()",
+      [person.id, user, person.email, person.name],
+    );
+  });
 }
 
 async function knownRows(pool: Pool): Promise<Known[]> {
@@ -271,6 +280,14 @@ export async function ensure(state: AppState, bridge: Bridge, person: string): P
   return create(state, bridge, listed);
 }
 
+/** The engine user and admin flag of `person`'s active account, in one read; `null` while they have none. */
+export async function activeAccount(pool: Pool, person: string): Promise<{ user_id: string; admin: boolean } | null> {
+  const rows = (await pool.unsafe("SELECT user_id, admin FROM omz.tasks_people WHERE person_id = $1 AND active", [
+    person,
+  ])) as unknown as { user_id: string; admin: boolean }[];
+  return rows[0] ?? null;
+}
+
 export function isInactive(error: unknown): boolean {
   return error instanceof OmzError && error.kind === "domain" && error.code === "tasks_person_inactive";
 }
@@ -299,13 +316,16 @@ export async function alignRole(
   person: string,
   user: string,
   role: Role,
+  known?: { admin: boolean },
 ): Promise<void> {
   const admin = role === Role.Admin;
   const pool = state.db().sql;
-  const rows = (await pool.unsafe("SELECT admin FROM omz.tasks_people WHERE person_id = $1", [
-    person,
-  ])) as unknown as { admin: boolean }[];
-  const was = rows[0];
+  // `known` is the person's row as the caller just read it, which spares a second read.
+  const was =
+    known ??
+    ((await pool.unsafe("SELECT admin FROM omz.tasks_people WHERE person_id = $1", [person])) as unknown as {
+      admin: boolean;
+    }[])[0];
   if (was !== undefined && was.admin === admin) {
     return;
   }

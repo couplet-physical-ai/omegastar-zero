@@ -8,6 +8,7 @@ import { basename, dirname, isAbsolute, join, relative, sep } from "node:path";
 
 import { UpdateError } from "./errors.ts";
 import { sha256, sha256File } from "./sums.ts";
+import { markListenStore } from "./systemd.ts";
 import { BINARY } from "./unpack.ts";
 
 /// Where the installer puts the releases.
@@ -320,6 +321,8 @@ export class Layout {
 
   private async fill(staging: string, version: string, files: Loose): Promise<string> {
     await copyFile(files.binary, join(staging, BINARY), 0o755);
+    // The installer runs the release it lays out, which takes its listening sockets from the store.
+    markListenStore(staging);
     if (files.tui !== undefined && isFile(files.tui)) {
       await copyFile(files.tui, join(staging, TUI), 0o755);
     }

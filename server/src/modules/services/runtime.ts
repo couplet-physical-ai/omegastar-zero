@@ -11,7 +11,21 @@
 
 import { createHash } from "node:crypto";
 import { STATUS_CODES } from "node:http";
-import { chmod, mkdir, readFile, rename, rm, rmdir, stat, unlink, writeFile } from "node:fs/promises";
+import { constants } from "node:fs";
+import {
+  chmod,
+  type FileHandle,
+  lstat,
+  mkdir,
+  open,
+  readFile,
+  rename,
+  rm,
+  rmdir,
+  stat,
+  unlink,
+  writeFile,
+} from "node:fs/promises";
 
 import {
   type AppState,
@@ -26,12 +40,15 @@ import {
 } from "../../core/index.ts";
 import {
   Container,
+  Health,
   Policy,
+  type Rollout,
   Runtime,
   RuntimeError,
   type ServiceSpec,
   type Target,
 } from "../../lib/runtime/index.ts";
+import { withRootCert } from "./database.ts";
 import * as engines from "./engines.ts";
 import { MANIFEST_FILE, type Manifest } from "./manifest.ts";
 
@@ -43,9 +60,14 @@ const SHORT = 60_000;
 const PULL = 30 * 60_000;
 /** `DOWNLOAD`: 15 min. */
 const DOWNLOAD = 15 * 60_000;
-/** Where single binaries live: readable by the units' dynamic users, unlike the server's data directory. */
-const BINARIES = "/usr/local/lib/omz-services";
-const UNITS = "/etc/systemd/system";
+/** Where binary modules live on the host. Tests point these at a directory of their own. */
+export const HOST_PATHS = {
+  /** The executables: readable by the units' dynamic users, unlike the server's data directory. */
+  binaries: "/usr/local/lib/omz-services",
+  units: "/etc/systemd/system",
+  /** Where systemd keeps `StateDirectory=`: `private/<name>` for a dynamic user, with a link `<name>` to it. */
+  state: "/var/lib",
+};
 /** The container's name inside a module's K3s Deployment. */
 const K3S_CONTAINER = "module";
 
@@ -241,7 +263,28 @@ export function envPath(dataDir: string, id: string): string {
 }
 
 function binaryPath(id: string): string {
-  return join(BINARIES, id, id);
+  return join(HOST_PATHS.binaries, id, id);
+}
+
+/**
+ * Where a unit finds the database's root certificate: beside its binary, where its dynamic user may read.
+ * That user cannot enter the server's data directory (mode 0700).
+ */
+export function caPath(id: string): string {
+  return join(HOST_PATHS.binaries, id, "database-ca.pem");
+}
+
+/**
+ * The variables of a unit whose database has a root certificate, which the env file cannot hold as `DATABASE_CA`:
+ * `sslrootcert` in `DATABASE_URL` names `file`, and `DATABASE_CA_FILE` does too.
+ * A secret of the module with that name comes later in the file, and systemd keeps the last one.
+ */
+export function unitVars(vars: readonly (readonly [string, string])[], file: string): [string, string][] {
+  return vars.flatMap(([key, value]): [string, string][] => {
+    if (key === "DATABASE_URL") return [[key, withRootCert(value, file)]];
+    if (key === "DATABASE_CA") return [[key, value], ["DATABASE_CA_FILE", file]];
+    return [[key, value]];
+  });
 }
 
 /**
@@ -394,6 +437,34 @@ async function writePrivate(path: string, text: string): Promise<void> {
   });
 }
 
+/**
+ * Writes the database's root certificate where unit `id` reads it, and replaces the file at once.
+ * Everyone may read it, as a root certificate is public. Without one, a file left from before is deleted.
+ */
+async function writeCa(id: string, ca: string | undefined): Promise<void> {
+  const path = caPath(id);
+  if (ca === undefined) {
+    await rm(path, { force: true }).catch((e: unknown) => {
+      throw runtimeError(`cannot delete ${path}: ${errorText(e)}`);
+    });
+    return;
+  }
+  const dir = parent(path) ?? HOST_PATHS.binaries;
+  await mkdir(dir, { recursive: true }).catch((e: unknown) => {
+    throw runtimeError(`cannot create ${dir}: ${errorText(e)}`);
+  });
+  const partial = withExtension(path, "partial");
+  await writeFile(partial, ca).catch((e: unknown) => {
+    throw runtimeError(`cannot write ${partial}: ${errorText(e)}`);
+  });
+  await chmod(partial, 0o644).catch((e: unknown) => {
+    throw runtimeError(`cannot share ${partial}: ${errorText(e)}`);
+  });
+  await rename(partial, path).catch((e: unknown) => {
+    throw runtimeError(`cannot move ${path} in place: ${errorText(e)}`);
+  });
+}
+
 // lifecycle
 
 /** Fetches the image or binary and (re)starts the service with `vars`. */
@@ -413,8 +484,10 @@ export async function deploy(
     case "Systemd": {
       const id = manifest.id;
       const env = envPath(state.config().dataDir, id);
-      await writePrivate(env, envText(vars));
+      const ca = vars.find(([key]) => key === "DATABASE_CA")?.[1];
+      await writePrivate(env, envText(ca === undefined ? vars : unitVars(vars, caPath(id))));
       await installBinary(state, id, kind.binary, manifest.runtime.sha256 ?? undefined);
+      await writeCa(id, ca);
       await runUnit(id, manifest.name, env);
       break;
     }
@@ -460,7 +533,7 @@ async function runImage(
 }
 
 async function runUnit(id: string, name: string, env: string): Promise<void> {
-  const unitPath = join(UNITS, unit(id));
+  const unitPath = join(HOST_PATHS.units, unit(id));
   await writePrivate(unitPath, unitText(id, name, env));
   await command("systemctl", ["daemon-reload"], SHORT);
   await command("systemctl", ["enable", unit(id)], SHORT);
@@ -497,21 +570,63 @@ function asciiLower(text: string): string {
   return text.replace(/[A-Z]/g, (c) => c.toLowerCase());
 }
 
+/** Whether a file's mode lets everyone read it and has an execute bit. */
+function shareable(mode: number): boolean {
+  return (mode & 0o004) !== 0 && (mode & 0o111) !== 0;
+}
+
+/**
+ * The bytes of the binary `source` names.
+ * They are downloaded from an `http(s)` URL, or read from a path (or `file://`) on the server.
+ *
+ * KEEP (security): the server reads the path as root and installs a copy that everyone may read.
+ * So a path must name a regular file, not a link, that everyone may already read and that has an execute bit.
+ * Anything else is refused with a field error, so an admin cannot copy a file only root may read.
+ * The file is opened without following a link and checked through that handle.
+ * So it cannot be swapped between the check and the read.
+ */
+export async function readBinary(state: AppState, source: string): Promise<Uint8Array> {
+  if (source.startsWith("https://") || source.startsWith("http://")) {
+    return download(state, source);
+  }
+  const path = source.startsWith("file://") ? source.slice("file://".length) : source;
+  let file: FileHandle;
+  try {
+    // O_NONBLOCK: a FIFO named here must not hold the open until something writes to it.
+    file = await open(path, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+  } catch (error) {
+    // ELOOP: the path names a link, which O_NOFOLLOW refuses to open.
+    if ((error as NodeJS.ErrnoException).code === "ELOOP") throw notAnExecutable(path);
+    throw runtimeError(`cannot read ${path}: ${errorText(error)}`);
+  }
+  try {
+    const found = await file.stat();
+    if (!found.isFile() || !shareable(found.mode)) throw notAnExecutable(path);
+    return new Uint8Array(await file.readFile());
+  } catch (error) {
+    if (error instanceof OmzError) throw error;
+    throw runtimeError(`cannot read ${path}: ${errorText(error)}`);
+  } finally {
+    await file.close();
+  }
+}
+
+function notAnExecutable(path: string): OmzError {
+  return OmzError.field(
+    "invalid_binary",
+    "runtime.binary",
+    `${path} is not a regular file that everyone may read and run. Name a file, not a link, with mode 755 ` +
+      "(chmod 755 <file>), or an https:// URL of the binary.",
+  );
+}
+
 async function installBinary(
   state: AppState,
   id: string,
   source: string,
   sha256: string | undefined,
 ): Promise<void> {
-  let bytes: Uint8Array;
-  if (source.startsWith("https://") || source.startsWith("http://")) {
-    bytes = await download(state, source);
-  } else {
-    const path = source.startsWith("file://") ? source.slice("file://".length) : source;
-    bytes = await readFile(path).catch((e: unknown) => {
-      throw runtimeError(`cannot read ${path}: ${errorText(e)}`);
-    });
-  }
+  const bytes = await readBinary(state, source);
   if (sha256 !== undefined) {
     const actual = createHash("sha256").update(bytes).digest("hex");
     if (asciiLower(actual) !== asciiLower(sha256)) {
@@ -519,7 +634,7 @@ async function installBinary(
     }
   }
   const target = binaryPath(id);
-  const dir = parent(target) ?? BINARIES;
+  const dir = parent(target) ?? HOST_PATHS.binaries;
   await mkdir(dir, { recursive: true }).catch((e: unknown) => {
     throw runtimeError(`cannot create ${dir}: ${errorText(e)}`);
   });
@@ -548,50 +663,183 @@ export async function start(manifest: Manifest): Promise<void> {
 /**
  * Stops the service; it stays stopped across reboots until it is started again.
  * On K3s its Deployment is scaled to zero.
+ * A module whose install failed early may have no unit or Deployment yet: then there is nothing to stop.
  */
 export async function stop(state: AppState, manifest: Manifest, port: number): Promise<void> {
   const kind = kindOf(manifest);
   if (kind === undefined) return;
   switch (kind.kind) {
-    case "K3s":
-      await onRuntime(Runtime.fromConfig(state.config()).stop(shape(manifest, kind.image, port)));
+    case "K3s": {
+      const runtime = Runtime.fromConfig(state.config());
+      const spec = shape(manifest, kind.image, port);
+      try {
+        await runtime.stop(spec);
+      } catch (error) {
+        // Scaling fails when the Deployment is not there; only then is the failure nothing to report.
+        if (!(error instanceof RuntimeError) || (await onRuntime(runtime.health(spec))) !== Health.Missing) {
+          throw error instanceof RuntimeError ? specError(error) : error;
+        }
+      }
       return;
+    }
     case "Systemd":
-      await command("systemctl", ["disable", "--now", unit(manifest.id)], SHORT);
+      if (await exists(join(HOST_PATHS.units, unit(manifest.id)))) {
+        await command("systemctl", ["disable", "--now", unit(manifest.id)], SHORT);
+      }
       return;
   }
 }
 
 /**
- * Stops the service and deletes its K3s Deployment, Service and Secret, or its unit, binary and environment
- * file.
+ * Stops the service and deletes its K3s Deployment, Service and Secret, or its unit, binary (with the database's
+ * root certificate beside it) and environment file.
+ * With `purge` a unit's state directory goes too, so a module installed again starts without its old files.
  */
-export async function remove(state: AppState, manifest: Manifest, port: number): Promise<void> {
+export async function remove(
+  state: AppState,
+  manifest: Manifest,
+  port: number,
+  options: { purge?: boolean } = {},
+): Promise<void> {
   const id = manifest.id;
   const kind = kindOf(manifest);
   if (kind?.kind === "K3s") {
-    await onRuntime(Runtime.fromConfig(state.config()).remove(shape(manifest, kind.image, port)));
-    forget(id);
+    await removeService(state, shape(manifest, kind.image, port), id);
   } else if (kind?.kind === "Systemd") {
-    const unitPath = join(UNITS, unit(id));
-    if (await exists(unitPath)) {
-      await command("systemctl", ["disable", "--now", unit(id)], SHORT);
-      await unlink(unitPath).catch((e: unknown) => {
-        throw runtimeError(`cannot delete ${unitPath}: ${errorText(e)}`);
-      });
-      await command("systemctl", ["daemon-reload"], SHORT);
-    }
-    const dir = join(BINARIES, id);
-    if (await exists(dir)) {
-      await rm(dir, { recursive: true }).catch((e: unknown) => {
-        throw runtimeError(`cannot delete ${dir}: ${errorText(e)}`);
-      });
+    await removeUnit(id, options.purge === true);
+  }
+  await removeEnvironment(state, id);
+  if (kind?.kind === "Systemd" && options.purge === true) await removeState(id);
+}
+
+/**
+ * Deletes what module `id` left on this server after a removal without purge, whichever of it is there: its K3s
+ * service, unit, binary, environment file and state directory. The manifest is gone, so both runtimes are looked
+ * at; one that cannot be asked, such as a K3s this server does not have, holds nothing. A piece that cannot be
+ * deleted is logged and the rest goes on, as in the purge of an installed module. Answers whether any was there.
+ */
+export async function purgeLeftovers(state: AppState, id: string): Promise<boolean> {
+  const spec = named(id);
+  const files = [join(HOST_PATHS.units, unit(id)), join(HOST_PATHS.binaries, id), ...statePaths(id)];
+  const env = environmentDir(state, id);
+  if (env !== undefined) files.push(env);
+  const onHost = await Promise.all(files.map(onDisk));
+  const inK3s = await deployed(state, spec);
+  if (!inK3s && !onHost.some(Boolean)) return false;
+  const steps = [
+    async (): Promise<void> => {
+      if (inK3s) await removeService(state, spec, id);
+    },
+    () => removeUnit(id, true),
+    () => removeEnvironment(state, id),
+    () => removeState(id),
+  ];
+  for (const step of steps) {
+    try {
+      await step();
+    } catch (error) {
+      log.warn("part of the removed module could not be purged", { module: id, error: errorText(error) });
     }
   }
-  const dir = parent(envPath(state.config().dataDir, id));
+  return true;
+}
+
+/** Module `id`'s K3s service as far as finding or deleting it goes, which both go by its name alone. */
+function named(id: string): ServiceSpec {
+  return { name: k3sName(id), hostname: undefined, containers: [], ports: [], volumes: [], hostAliases: [] };
+}
+
+/** Whether K3s has the Deployment of `spec`. A runtime that cannot be asked has none. */
+async function deployed(state: AppState, spec: ServiceSpec): Promise<boolean> {
+  try {
+    return (await Runtime.fromConfig(state.config()).health(spec)) !== Health.Missing;
+  } catch (error) {
+    log.info("K3s cannot be asked for a removed module", { service: spec.name, error: errorText(error) });
+    return false;
+  }
+}
+
+/** Whether `path` is there, a link included even when what it names is gone. */
+async function onDisk(path: string): Promise<boolean> {
+  return lstat(path).then(
+    () => true,
+    () => false,
+  );
+}
+
+/** Deletes the K3s Deployment, Service and Secret of `spec`, which runs module `id`. */
+async function removeService(state: AppState, spec: ServiceSpec, id: string): Promise<void> {
+  await onRuntime(Runtime.fromConfig(state.config()).remove(spec));
+  forget(id);
+}
+
+/**
+ * Stops and deletes the unit of module `id` and its binary, whichever are there.
+ * With `purge` systemd cleans the unit's state directory first.
+ */
+async function removeUnit(id: string, purge: boolean): Promise<void> {
+  const unitPath = join(HOST_PATHS.units, unit(id));
+  if (await exists(unitPath)) {
+    await command("systemctl", ["disable", "--now", unit(id)], SHORT);
+    // systemd cleans a unit's state only while it still knows the unit.
+    if (purge) await cleanState(id);
+    await unlink(unitPath).catch((e: unknown) => {
+      throw runtimeError(`cannot delete ${unitPath}: ${errorText(e)}`);
+    });
+    await command("systemctl", ["daemon-reload"], SHORT);
+  }
+  const dir = join(HOST_PATHS.binaries, id);
+  if (await exists(dir)) {
+    await rm(dir, { recursive: true }).catch((e: unknown) => {
+      throw runtimeError(`cannot delete ${dir}: ${errorText(e)}`);
+    });
+  }
+}
+
+/** `data_dir/services/<id>`, the directory of the module's environment file. */
+function environmentDir(state: AppState, id: string): string | undefined {
+  return parent(envPath(state.config().dataDir, id));
+}
+
+/** Deletes the directory of module `id`'s environment file when it is there. */
+async function removeEnvironment(state: AppState, id: string): Promise<void> {
+  const dir = environmentDir(state, id);
   if (dir !== undefined && (await exists(dir))) {
     await rm(dir, { recursive: true }).catch((e: unknown) => {
       throw runtimeError(`cannot delete ${dir}: ${errorText(e)}`);
+    });
+  }
+}
+
+/**
+ * `systemctl clean --what=state`: deletes the state directory of a stopped unit.
+ * A failure is left to [`removeState`].
+ */
+async function cleanState(id: string): Promise<void> {
+  try {
+    await command("systemctl", ["clean", "--what=state", unit(id)], SHORT);
+  } catch (error) {
+    const reason = errorText(error);
+    log.info("systemctl clean failed; the state directory is deleted by hand", { module: id, error: reason });
+  }
+}
+
+/** The state directory of module `id`'s unit and the link systemd makes to it ([`removeState`]). */
+function statePaths(id: string): string[] {
+  const name = `omz-svc-${id}`;
+  return [join(HOST_PATHS.state, "private", name), join(HOST_PATHS.state, name)];
+}
+
+/**
+ * Deletes what is left of a unit's state directory.
+ * A dynamic user's state lives in `private/omz-svc-<id>` under [`HOST_PATHS`]`.state`.
+ * systemd links `omz-svc-<id>` there to it. Nothing there is nothing to do.
+ */
+async function removeState(id: string): Promise<void> {
+  for (const path of statePaths(id)) {
+    // `rm` takes a link away without following it.
+    await rm(path, { recursive: true, force: true }).catch((e: unknown) => {
+      throw runtimeError(`cannot delete ${path}: ${errorText(e)}`);
     });
   }
 }
@@ -682,6 +930,44 @@ export function ctrUnmount(target: string): string[] {
 }
 
 // health
+
+/** Reads where the rollout of a Deployment stands (the runtime's `rollout`; tests pass their own). */
+export type ReadRollout = (name: string) => Promise<Rollout>;
+
+/**
+ * Waits until the rollout of a module on K3s is done: the new pod alone is left, it is ready, and the Service
+ * sends to it alone. Until then a health check through the Service may reach the pod being replaced.
+ * A module run as a unit has nothing to wait for.
+ */
+export async function waitRolledOut(
+  state: AppState,
+  manifest: Manifest,
+  limitMs: number,
+  read: ReadRollout = (name) => Runtime.fromConfig(state.config()).rollout(name),
+): Promise<void> {
+  if (kindOf(manifest)?.kind !== "K3s") return;
+  const name = k3sName(manifest.id);
+  const started = performance.now();
+  for (;;) {
+    let reason: string;
+    try {
+      const now = await read(name);
+      if (now.kind === "Done") return;
+      reason = now.reason;
+    } catch (error) {
+      reason = errorText(error);
+    }
+    if (performance.now() - started >= limitMs) {
+      throw OmzError.domain(
+        504,
+        "service_unhealthy",
+        `the new pod of ${manifest.id} did not take over within ${Math.floor(limitMs / 1000)}s: ${reason}`,
+        "Read its logs with services.logs; a pod that ignores SIGTERM holds its old copy for 30 s.",
+      );
+    }
+    await Bun.sleep(500);
+  }
+}
 
 /** Polls `http://<addr><path>` until it answers 2xx, for at most `limitMs`. */
 export async function waitHealthy(

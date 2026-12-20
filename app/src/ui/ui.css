@@ -79,7 +79,12 @@
 .ui-btn--ghost:active:not(:disabled) {
   background: var(--active);
 }
+/* On a page a danger button looks like any other: it only opens a titled dialog that asks first.
+   The dialog's own confirming button is the one in the error color. */
 .ui-btn--danger {
+  --btn-fg: var(--text);
+}
+dialog .ui-btn--danger {
   --btn-fg: var(--error);
 }
 .ui-btn--danger .ui-icon {
@@ -153,6 +158,23 @@
   background: var(--surface-2);
   color: var(--muted);
   opacity: 1;
+}
+/* Date, month and time fields: WebKit gives them a native look with its own minimum width.
+   That width is wider than a phone's field, so a sheet or a filter row would scroll sideways.
+   As plain fields they keep to their field like the others. */
+.ui-input:is([type="date"], [type="month"], [type="time"], [type="week"], [type="datetime-local"]) {
+  display: block;
+  min-width: 0;
+  max-width: 100%;
+  -webkit-appearance: none;
+  appearance: none;
+  /* a plain WebKit date field puts its value at the top: one line as tall as the field keeps it centred */
+  line-height: calc(var(--control-h) - 2 * var(--hair));
+  text-align: start;
+}
+.ui-input::-webkit-date-and-time-value {
+  min-width: 0;
+  text-align: start;
 }
 .ui-input--mono {
   font-family: var(--mono);
@@ -294,8 +316,10 @@
 
 /* tables and lists: 40px rows, soft hairlines, a quiet hover */
 
+/* a table fits its column: cells wrap (long words and addresses too); it never scrolls sideways */
 .ui-table-wrap {
-  overflow-x: auto;
+  max-width: 100%;
+  min-width: 0;
 }
 .ui-table {
   width: 100%;
@@ -319,6 +343,14 @@
   padding: 6px var(--s-3);
   border-bottom: var(--hair) solid var(--hairline-soft);
   vertical-align: middle;
+  overflow-wrap: anywhere;
+}
+/* Numbers, money and dates never break inside a token: right-aligned cells and <time> stay whole, text cells take
+   the squeeze. */
+.ui-table :is(td, th).ui-align-right,
+.ui-table td time {
+  white-space: nowrap;
+  overflow-wrap: normal;
 }
 .ui-table tbody tr:last-child td {
   border-bottom-color: transparent;
@@ -417,6 +449,7 @@
   .ui-table--cards td.ui-align-right {
     justify-content: flex-start;
     padding-top: var(--s-1);
+    text-align: left;
   }
   .ui-table--cards td:empty {
     display: none;
@@ -547,6 +580,7 @@
 .ui-dialog {
   width: min(480px, calc(100vw - 32px));
   max-height: calc(100vh - 64px);
+  max-height: calc(100dvh - 64px);
   padding: 0;
   border: var(--hair) solid var(--hairline-strong);
   border-radius: var(--r-xl);
@@ -594,11 +628,13 @@
 
 .ui-drawer {
   position: fixed;
-  inset: 8px 8px 8px auto;
-  width: min(460px, calc(100vw - 16px));
+  /* clear of the notch and the home indicator in a standalone app; the insets are 0 elsewhere */
+  inset: calc(8px + env(safe-area-inset-top)) calc(8px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) auto;
+  width: min(460px, calc(100vw - 16px - env(safe-area-inset-left) - env(safe-area-inset-right)));
   max-width: calc(100vw - 16px);
   height: auto;
   max-height: calc(100vh - 16px);
+  max-height: calc(100dvh - 16px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
   margin: 0;
   padding: 0;
   border: var(--hair) solid var(--hairline-strong);
@@ -711,14 +747,48 @@
   font-size: var(--fs);
   font-weight: var(--fw-medium);
 }
+/* the scrim behind a menu that opens as a bottom sheet on phones; nothing on wider screens */
+.ui-menu-backdrop {
+  display: none;
+}
 
 /* tabs: quiet pills; the current one is filled */
 
+/* The strip never scrolls sideways: tabs that do not fit go under the trailing More menu (Tabs in layout.tsx). */
 .ui-tabs {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-width: 0;
+}
+.ui-tabs__list {
   display: flex;
   gap: 2px;
-  overflow-x: auto;
-  scrollbar-width: none;
+  min-width: 0;
+}
+.ui-tabs__list > .ui-tab {
+  min-width: 0;
+}
+.ui-tabs__more .ui-icon {
+  color: var(--muted);
+}
+/* the hidden copy the strip measures its tabs on: same look, no room taken, never seen or reached;
+   a 0 x 0 clip, so nothing can scroll to it */
+.ui-tabs__measure {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 0;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+  pointer-events: none;
+}
+.ui-tabs__measure-row {
+  display: flex;
+  gap: 2px;
+  width: max-content;
 }
 .ui-tab {
   position: relative;
@@ -907,6 +977,69 @@ button.ui-chip:hover {
   margin-top: var(--s-3);
 }
 
+/* ModuleNotReady and NoAccess: an empty state under the module's own header, at the same place in every module */
+.page.ui-state-page {
+  --stack-gap: 0px;
+  display: block;
+}
+h2.ui-empty__title {
+  line-height: 1.3;
+}
+.ui-state__note {
+  display: grid;
+  gap: var(--s-2);
+}
+.ui-state__note p {
+  margin: 0;
+}
+.ui-state__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: var(--s-2) var(--s-4);
+}
+.ui-state__link {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font: inherit;
+  cursor: pointer;
+}
+.ui-state__link:hover {
+  text-decoration: underline;
+}
+.ui-state__more {
+  width: min(100%, 560px);
+  margin-top: var(--s-6);
+  color: var(--text);
+  text-align: left;
+}
+.ui-state__more summary {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  width: fit-content;
+  margin: 0 auto;
+  list-style: none;
+  color: var(--muted);
+  cursor: pointer;
+}
+.ui-state__more summary::-webkit-details-marker {
+  display: none;
+}
+.ui-state__more summary .ui-icon {
+  transition: rotate var(--dur) var(--ease);
+}
+.ui-state__more[open] summary .ui-icon {
+  rotate: 90deg;
+}
+.ui-state__more-body {
+  margin-top: var(--s-3);
+  line-height: var(--lh);
+}
+
 .ui-spinner {
   display: inline-block;
   flex: none;
@@ -950,11 +1083,22 @@ button.ui-chip:hover {
   position: fixed;
   right: var(--s-4);
   bottom: var(--s-4);
+  left: auto;
   z-index: var(--z-toast);
   display: flex;
   flex-direction: column;
   gap: var(--s-2);
   width: min(380px, calc(100vw - 32px));
+}
+/* The toasts are a manual popover, so they share the top layer with open dialogs: undo the popover's own box. */
+.ui-toasts[popover] {
+  top: auto;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  overflow: visible;
 }
 .ui-toast {
   display: flex;
@@ -1181,9 +1325,217 @@ button.ui-chip:hover {
 .ui-copy__text {
   flex: 1;
   min-width: 0;
+  white-space: pre-wrap;
   overflow-wrap: anywhere;
   font-family: var(--mono);
   font-size: var(--fs-sm);
   line-height: 1.5;
   user-select: all;
+}
+
+/* phones and touch screens: 44 px targets. Buttons, fields, selects and tabs take it from --control-h (tokens.css);
+   small marks (chips, checkboxes, switches) keep their look and get an invisible 44 px hit area around them. */
+@media (max-width: 640px), (pointer: coarse) {
+  .ui-page-header__actions .ui-btn:not(.ui-btn--sm) {
+    height: var(--control-h);
+  }
+  .ui-page-header__actions .ui-btn--icon:not(.ui-btn--sm) {
+    width: var(--control-h);
+  }
+  .ui-check {
+    min-height: 44px;
+  }
+  :where(input[type="checkbox"]) {
+    position: relative;
+  }
+  :where(input[type="checkbox"])::before {
+    content: "";
+    position: absolute;
+    inset: -14px;
+  }
+  .ui-switch::before {
+    content: "";
+    position: absolute;
+    inset: -13px -6px;
+  }
+  button.ui-chip {
+    position: relative;
+  }
+  button.ui-chip::after {
+    content: "";
+    position: absolute;
+    inset: -11px 0;
+  }
+  .ui-menu-item {
+    height: 44px;
+  }
+  /* a group header grows around a 44 px action instead of letting it spill over */
+  .ui-group {
+    height: auto;
+    min-height: 34px;
+    padding-block: 4px;
+  }
+}
+
+/* phones: a menu rises as a bottom sheet over a scrim; dialogs keep their title and buttons in view while they scroll */
+@media (max-width: 640px) {
+  .ui-menu-backdrop {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-popover);
+    display: block;
+    background: var(--overlay);
+    animation: ui-fade-in var(--dur-base) var(--ease-enter);
+  }
+  .ui-menu-list,
+  .ui-menu-list--down-end,
+  .ui-menu-list--down-start,
+  .ui-menu-list--up-start {
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: calc(var(--z-popover) + 1);
+    min-width: 0;
+    max-height: min(80dvh, calc(var(--vv-height, 100dvh) - 48px));
+    overflow-y: auto;
+    padding: var(--s-2) calc(var(--s-2) + env(safe-area-inset-right)) calc(var(--s-2) + env(safe-area-inset-bottom))
+      calc(var(--s-2) + env(safe-area-inset-left));
+    border: none;
+    border-top: var(--hair) solid var(--hairline-strong);
+    border-radius: var(--r-xl) var(--r-xl) 0 0;
+    box-shadow: var(--shadow-pop);
+    animation: ui-sheet-in var(--dur-slow) var(--ease-enter);
+  }
+  .ui-menu-item {
+    gap: var(--s-3);
+    height: 48px;
+    padding: 0 var(--s-3);
+  }
+  .ui-menu-label {
+    padding: var(--s-2) var(--s-3);
+  }
+  .ui-menu-sep {
+    margin: var(--s-1) calc(-1 * var(--s-2));
+  }
+
+  .ui-dialog,
+  .ui-dialog--wide {
+    width: calc(100vw - 24px);
+    max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  }
+  :where(.ui-dialog, .ui-drawer, .ui-sheet) .ui-dialog__head {
+    position: sticky;
+    top: 0;
+    z-index: 2;
+    padding-bottom: var(--s-2);
+    background: var(--raised);
+  }
+  :where(.ui-dialog, .ui-sheet) .ui-dialog__head + .ui-dialog__body {
+    padding-top: var(--s-2);
+  }
+  /* the sticky head and footer lie over the fields: scrolling to a field stops short of them */
+  :where(.ui-dialog, .ui-drawer, .ui-sheet) {
+    scroll-padding-top: 64px;
+  }
+  :where(.ui-dialog, .ui-drawer, .ui-sheet):has(> .ui-dialog__foot) {
+    scroll-padding-bottom: 88px;
+  }
+  /* a sheet's footer reaches its bottom edge and keeps the buttons clear of the home indicator itself, so no field
+     scrolls into a gap under the footer */
+  .ui-sheet:has(> .ui-dialog__foot) {
+    padding-bottom: 0;
+    scroll-padding-bottom: calc(88px + env(safe-area-inset-bottom));
+  }
+  .ui-sheet > .ui-dialog__foot {
+    padding-bottom: calc(var(--s-5) + env(safe-area-inset-bottom));
+  }
+  .ui-dialog__foot {
+    position: sticky;
+    bottom: 0;
+    z-index: 2;
+    flex-wrap: wrap;
+    border-top: var(--hair) solid var(--hairline-soft);
+    background: var(--raised);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ui-menu-backdrop,
+  .ui-menu-list {
+    animation: none;
+  }
+}
+
+/* Phones with the on-screen keyboard up (mobile/viewport.ts). The keyboard does not resize the page on iOS.
+   So sheets, menus, dialogs and drawers keep to the part above it instead of the page's bottom.
+   Their fields stay in view. */
+@media (max-width: 640px) {
+  /* the visible part starts under the status bar in the app (safe-area-inset-top; 0 in a browser tab) */
+  html[data-keyboard="open"] :is(.ui-sheet, .ui-menu-list) {
+    bottom: calc(100% - var(--vv-top, 0px) - var(--vv-height, 100%));
+    max-height: calc(var(--vv-height, 100dvh) - 24px - env(safe-area-inset-top));
+  }
+  /* the keyboard covers the home indicator: no room kept for it above the keys */
+  html[data-keyboard="open"] .ui-sheet {
+    padding-bottom: 0;
+    scroll-padding-bottom: 88px;
+  }
+  html[data-keyboard="open"] .ui-sheet > .ui-dialog__foot {
+    padding-bottom: var(--s-5);
+  }
+  html[data-keyboard="open"] .ui-dialog {
+    top: calc(var(--vv-top, 0px) + 8px + env(safe-area-inset-top));
+    bottom: auto;
+    margin: 0 auto;
+    max-height: calc(var(--vv-height, 100dvh) - 16px - env(safe-area-inset-top));
+  }
+  html[data-keyboard="open"] .ui-drawer {
+    top: calc(var(--vv-top, 0px) + 8px + env(safe-area-inset-top));
+    bottom: calc(100% - var(--vv-top, 0px) - var(--vv-height, 100%) + 8px);
+    max-height: calc(var(--vv-height, 100dvh) - 16px - env(safe-area-inset-top));
+  }
+}
+
+/* A command and an agent tool for the same view, folded under one quiet line (FromCode). */
+.ui-from-code {
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+.ui-from-code summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  width: fit-content;
+  list-style: none;
+  cursor: pointer;
+}
+.ui-from-code summary::-webkit-details-marker {
+  display: none;
+}
+.ui-from-code summary .ui-icon {
+  transition: rotate var(--dur) var(--ease);
+}
+.ui-from-code[open] summary .ui-icon {
+  rotate: 90deg;
+}
+.ui-from-code__body {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px var(--s-3);
+  margin: var(--s-2) 0 0;
+}
+.ui-from-code__body span {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.ui-from-code code {
+  padding: 1px 6px;
+  border-radius: var(--r-xs);
+  background: var(--surface-3);
+  color: var(--text-2);
+  font-family: var(--mono);
+  font-size: var(--fs-xs);
+  overflow-wrap: anywhere;
 }

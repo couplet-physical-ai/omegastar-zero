@@ -15,6 +15,14 @@
   color: var(--text);
 }
 
+/* The list's bar is the shared page header. It spans both columns and keeps its own padding,
+   since Meetings gives up the page's padding for its columns. */
+.meet > .ui-page-header {
+  position: static;
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
 .meet--center {
   display: flex;
   min-height: 60vh;
@@ -35,7 +43,7 @@
   justify-content: space-between;
   gap: var(--s-3);
   min-height: 52px;
-  padding: var(--s-2) var(--s-3) var(--s-2) var(--s-5);
+  padding: var(--s-2) var(--content-px);
   border-bottom: var(--hair) solid var(--hairline);
 }
 
@@ -123,12 +131,10 @@
 }
 
 .meet__group-label {
-  margin: 0 0 var(--s-2) var(--s-2);
-  color: var(--muted);
-  font-size: var(--fs-xs);
+  margin: 0 0 6px var(--s-2);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
   font-weight: var(--fw-semibold);
-  letter-spacing: var(--track-kicker);
-  text-transform: uppercase;
 }
 
 .meet__rooms {
@@ -264,12 +270,6 @@
   justify-content: center;
 }
 
-.meet__frame {
-  width: 100%;
-  min-height: 420px;
-  border: 0;
-}
-
 .meet__prejoin {
   display: grid;
   justify-items: center;
@@ -329,13 +329,89 @@
     padding: var(--s-4);
   }
 
+  .meet__bar {
+    padding: var(--s-1) var(--s-4);
+  }
+
+  .meet > .ui-page-header {
+    padding: var(--s-2) var(--s-4);
+  }
+
+  /* an open room: Back on the first row (the room's name is the page title below), its link controls on the second;
+     Start meeting stays on the list */
+  .meet--detail .meet__bar {
+    padding-left: var(--s-2);
+  }
+
+  .meet--detail .meet__start,
+  .meet--detail .meet__crumb-sep,
+  .meet--detail .meet__crumb-current {
+    display: none;
+  }
+
+  .meet--detail .meet__actions:not(:empty) {
+    width: 100%;
+    justify-content: space-between;
+  }
+
+  .meet__back {
+    min-height: 44px;
+    padding: 0 var(--s-2);
+    color: var(--text);
+    font-weight: var(--fw-medium);
+  }
+
   .meet__back .ui-icon {
     display: inline;
   }
 
-  .meet__stage,
-  .meet__frame {
-    min-height: 60vh;
+  .meet__guests {
+    min-height: 44px;
+  }
+
+  .meet__bar .meet__guests {
+    margin-right: 0;
+    padding-left: var(--s-2);
+  }
+
+  .meet__room {
+    min-height: 44px;
+  }
+
+  /* before the call the stage is a short dark panel, so the note and Delete stay in view; the call itself gets the room */
+  .meet__stage--idle {
+    flex: none;
+    min-height: 240px;
+  }
+
+  /* in a call the room fills the screen without scrolling, so Leave stays in view above the call; the invite link
+     is in the bar */
+  .meet__main--call {
+    display: flex;
+    flex-direction: column;
+    padding-bottom: var(--s-4);
+  }
+
+  .meet__room-view--call {
+    flex: 1;
+    min-height: 0;
+  }
+
+  .meet__room-view--call .meet__link,
+  .meet__room-view--call > .meet__foot {
+    display: none;
+  }
+
+  .meet__stage:not(.meet__stage--idle) {
+    min-height: 320px;
+  }
+
+  .meet__call-actions {
+    width: 100%;
+  }
+
+  .meet__call-actions > * {
+    flex: 1;
   }
 }
 

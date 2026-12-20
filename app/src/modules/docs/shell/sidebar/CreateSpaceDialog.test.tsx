@@ -79,6 +79,7 @@ describe("Create a space", () => {
     await render(dialog());
     expect(unmarkedFields(document.body)).toEqual([]);
     expect([mark("name"), mark("key"), mark("description")]).toEqual(["Required", "Required", "Optional"]);
+    expect(field("description").getAttribute("placeholder")).toBeNull();
     await submit(field("name"));
     expect(fieldError(field("name"))).toBe("Name is required.");
     expect(fieldError(field("key"))).toBe("Key is required.");

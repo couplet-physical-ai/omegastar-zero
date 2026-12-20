@@ -1,7 +1,9 @@
-import { afterAll, describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import zlib from "node:zlib";
+
 import { Hono } from "hono";
 
 import { type OmzEnv, onError, pathParam } from "../core/hono.ts";
@@ -129,7 +131,8 @@ describe("web app", () => {
       ["bytes=7-", 206, "789", "bytes 7-9/10"],
       ["bytes=-3", 206, "789", "bytes 7-9/10"],
       ["bytes=8-100", 206, "89", "bytes 8-9/10"],
-      ["bytes=0-1,4-5", 416, "", "bytes */10"],
+      // Several valid ranges: ServeDir's text; overlapping or reversed ones: no body.
+      ["bytes=0-1,4-5", 416, "Cannot serve multipart range requests", "bytes */10"],
       ["bytes=0-5,4-6", 416, "", "bytes */10"],
       ["bytes=5-2", 416, "", "bytes */10"],
       ["bytes=12-", 416, "", "bytes */10"],
@@ -139,7 +142,11 @@ describe("web app", () => {
       ["bytes=01-2", 416, "", "bytes */10"],
       ["bytes= 0-2", 416, "", "bytes */10"],
       ["bytes=-10", 206, "0123456789", "bytes 0-9/10"],
-      ["bytes=0-2, 5-6", 416, "", "bytes */10"],
+      ["bytes=0-2, 5-6", 416, "Cannot serve multipart range requests", "bytes */10"],
+      ["bytes=0-2,1-3", 416, "", "bytes */10"],
+      ["bytes=0-2,5-4", 416, "", "bytes */10"],
+      ["bytes=0-1,-11", 416, "", "bytes */10"],
+      ["bytes=0-1,8-100", 416, "Cannot serve multipart range requests", "bytes */10"],
       ["bytes=+1-2", 416, "", "bytes */10"],
       ["bytes=0-0", 206, "0", "bytes 0-0/10"],
       ["bytes=0-18446744073709551616", 416, "", "bytes */10"],
@@ -156,11 +163,91 @@ describe("web app", () => {
         contentRange,
       ]);
     }
+    const several = await get(app, "/ten.txt", { headers: { range: "bytes=0-1,4-5" } });
+    expect([several.headers.get("content-length"), several.headers.get("content-type")]).toEqual(["37", "text/plain"]);
     const part = await get(app, "/ten.txt", { headers: { range: "bytes=2-4" } });
     expect(part.headers.get("content-length")).toBe("3");
     expect(part.headers.get("content-type")).toBe("text/plain");
     const head = await get(app, "/ten.txt", { method: "HEAD", headers: { range: "bytes=2-4" } });
     expect([head.status, head.body, head.headers.get("content-range")]).toEqual([206, "", "bytes 2-4/10"]);
+  });
+
+  test("hashed assets are immutable and gzip when the client allows it (0.3.0)", async () => {
+    const { dir, app } = site();
+    const source = `export const big = ${JSON.stringify("chunk ".repeat(5000))};\n`;
+    writeFileSync(join(dir, "assets", "index-Bx_9z-Q1.js"), source);
+    writeFileSync(join(dir, "assets", "pdfium-C3dE4fG5.wasm"), new Uint8Array(4096));
+    writeFileSync(join(dir, "assets", "KaTeX_Main-Dq_IR9rO.woff2"), "w2");
+    const plain = new TextEncoder().encode(source);
+
+    const zipped = await app.request("/assets/index-Bx_9z-Q1.js", { headers: { "accept-encoding": "gzip, deflate, br" } });
+    expect(zipped.status).toBe(200);
+    expect(zipped.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+    expect(zipped.headers.get("content-encoding")).toBe("gzip");
+    expect(zipped.headers.get("vary")).toBe("accept-encoding");
+    expect(zipped.headers.get("content-type")).toBe("text/javascript");
+    const body = new Uint8Array(await zipped.arrayBuffer());
+    expect(zipped.headers.get("content-length")).toBe(String(body.byteLength));
+    expect(body.byteLength).toBeLessThan(plain.byteLength);
+    expect(Bun.gunzipSync(body)).toEqual(plain);
+    // The kept copy answers the next request too.
+    const again = await app.request("/assets/index-Bx_9z-Q1.js", { headers: { "accept-encoding": "gzip" } });
+    expect(Bun.gunzipSync(new Uint8Array(await again.arrayBuffer()))).toEqual(plain);
+
+    for (const init of [{}, { headers: { "accept-encoding": "identity" } }, { headers: { "accept-encoding": "gzip;q=0, br" } }]) {
+      const raw = await app.request("/assets/index-Bx_9z-Q1.js", init);
+      expect(raw.headers.get("content-encoding")).toBeNull();
+      expect(raw.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+      expect(raw.headers.get("content-length")).toBe(String(plain.byteLength));
+      expect(new Uint8Array(await raw.arrayBuffer())).toEqual(plain);
+    }
+    const head = await app.request("/assets/index-Bx_9z-Q1.js", { method: "HEAD", headers: { "accept-encoding": "gzip" } });
+    expect([head.status, head.headers.get("content-encoding"), await head.text()]).toEqual([200, "gzip", ""]);
+    // A range is answered from the plain bytes, as before.
+    const part = await get(app, "/assets/index-Bx_9z-Q1.js", { headers: { "accept-encoding": "gzip", range: "bytes=0-5" } });
+    expect([part.status, part.body, part.headers.get("content-encoding")]).toEqual([206, "export", null]);
+
+    const wasm = await app.request("/assets/pdfium-C3dE4fG5.wasm", { headers: { "accept-encoding": "gzip" } });
+    expect(wasm.headers.get("content-encoding")).toBe("gzip");
+    expect(Bun.gunzipSync(new Uint8Array(await wasm.arrayBuffer()))).toEqual(new Uint8Array(4096));
+    const font = await get(app, "/assets/KaTeX_Main-Dq_IR9rO.woff2", { headers: { "accept-encoding": "gzip" } });
+    expect([font.body, font.headers.get("content-encoding"), font.headers.get("vary")]).toEqual(["w2", null, null]);
+    expect(font.headers.get("cache-control")).toBe("public, max-age=31536000, immutable");
+  });
+
+  test("hashed assets are compressed on zlib's threads, once for requests that come together", async () => {
+    const { dir, app } = site();
+    const names = ["pptx-Ab12Cd34.js", "xlsx-Ef56Gh78.js", "docx-Ij90Kl12.js"];
+    const text = `export const x = ${JSON.stringify("bundle ".repeat(20_000))};`;
+    for (const name of names) writeFileSync(join(dir, "assets", name), text);
+    // A 7 MB editor bundle takes about 100 ms to compress: on the request thread that would hold every request.
+    const onThread = spyOn(Bun, "gzipSync");
+    const onWorkers = spyOn(zlib, "gzip");
+    try {
+      // Each bundle is asked for twice at once; the two share one compression.
+      const asked = [...names, ...names].map((name) => app.request(`/assets/${name}`, { headers: { "accept-encoding": "gzip" } }));
+      for (const answer of await Promise.all(asked)) {
+        expect(new TextDecoder().decode(Bun.gunzipSync(new Uint8Array(await answer.arrayBuffer())))).toBe(text);
+      }
+      expect([onThread.mock.calls.length, onWorkers.mock.calls.length]).toEqual([0, names.length]);
+    } finally {
+      onThread.mockRestore();
+      onWorkers.mockRestore();
+    }
+  });
+
+  test("index.html and unhashed files keep v0.2.5's headers: no Cache-Control, no gzip", async () => {
+    const { app } = site();
+    for (const uri of ["/", "/index.html", "/people/42", "/app.js", "/assets/logo.SVG", "/assets/nope-Bx_9z-Q1.js"]) {
+      const page = await get(app, uri, { headers: { "accept-encoding": "gzip" } });
+      expect([uri, page.headers.get("cache-control"), page.headers.get("content-encoding"), page.headers.get("vary")]).toEqual([
+        uri,
+        null,
+        null,
+        null,
+      ]);
+    }
+    expect((await get(app, "/", { headers: { "accept-encoding": "gzip" } })).body).toBe("<html>shell</html>");
   });
 
   test("without index.html the fallback is an empty 404", async () => {

@@ -18,7 +18,7 @@ The app's navigation is a layout: spaces in the sidebar, nav entries in each spa
 
 ## Plugins
 
-A **plugin** is a frontend bundle built with Module Federation. Register it with an id, then upload a built `.zip` or `.tar.gz`, or give the URL of its remote entry. The plugin's manifest can add spaces, pages and nav entries to the layout of the people it reaches. An admin turns a plugin on, picks its audience and its current version. See [Frontend plugin](../build/plugin.md).
+A **plugin** is a frontend bundle built with Module Federation. Register it with an id, then upload a built `.zip` or `.tar.gz`, or give the URL of its remote entry. The plugin's manifest can add spaces, pages and nav entries to the layout of the people it reaches. An admin turns a plugin on, picks its audience (everyone, or people by email, roles or groups) and its current version. See [Frontend plugin](../build/plugin.md).
 
 ![A plugin page](../assets/screens/plugin-page.png)
 

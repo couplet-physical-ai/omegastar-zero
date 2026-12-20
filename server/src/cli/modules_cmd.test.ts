@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { type ModulesCommand, sourceBody, summary, toRequest } from "./modules_cmd.ts";
+import { keptHint, type ModulesCommand, sourceBody, summary, toRequest } from "./modules_cmd.ts";
 
 /** The JSON body of a request: `Payload::Json(body)`, nothing for a form or no body. */
 function jsonBody(body: unknown): unknown {
@@ -92,6 +92,11 @@ describe("modules_cmd", () => {
   test("remove purges only when asked", () => {
     expect(sent(removeCommand(false))[1]).toBe("/api/v1/services/hello");
     expect(sent(removeCommand(true))).toEqual(["DELETE", "/api/v1/services/hello?purge=true", undefined]);
+  });
+
+  test("a remove without purge names the command that deletes the kept data, on standard error", () => {
+    expect(keptHint("hello", true)).toBeUndefined();
+    expect(keptHint("hello", false)).toContain("omzero modules remove hello --purge");
   });
 
   test("summaries show one line per module", () => {

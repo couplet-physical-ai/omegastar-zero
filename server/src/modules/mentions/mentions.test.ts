@@ -105,6 +105,11 @@ class Fixture {
   /** Puts back the page search registered before this fixture's own, when it registered one. */
   private unregister: () => void = () => {};
 
+  /** Takes this fixture's own page search out of the server's page searches. */
+  unregisterShelf(): void {
+    this.unregister();
+  }
+
   private constructor(
     readonly state: AppState,
     private readonly temp: TempDb,
@@ -132,7 +137,7 @@ class Fixture {
     await state.attachDb(await temp.connect());
     await state.db().sql.unsafe(TABLES).simple();
     fixture = new Fixture(state, temp);
-    if (register) fixture.unregister = pages.register(fixture.shelf.search);
+    if (register) fixture.unregister = pages.register(state, fixture.shelf.search);
     return fixture;
   }
 
@@ -399,13 +404,20 @@ async function hookModulesOff(): Promise<void> {
   }
 }
 
+/** A page search whose query names a column that does not exist, the database error v0.2.5's page query hit. */
+const missingColumn: PageSearch = async (state) => {
+  await state.db().sql.unsafe("SELECT s.visibility FROM omz.people s");
+  return [];
+};
+
+/** A page search whose database query fails. */
+const brokenPages: PageSearch = () => Promise.reject(OmzError.db(new Error("the second page search broke")));
+
 describe("mentions", () => {
-  /** Starts from an empty registry, whatever other files in this process registered, and puts it back after. */
   test("without_a_page_search_there_are_no_pages_and_people_still_come", async () => {
-    const restore = pages.register(undefined);
+    const fx = await Fixture.with(true, null, false);
+    if (fx === null) return;
     try {
-      const fx = await Fixture.with(true, null, false);
-      if (fx === null) return;
       const ada = await fx.person("Ada", "ada@example.com");
       fx.page("Team", "Ada notes", 0);
       const both = user(ada, ["people:read", "docs:read"]);
@@ -413,10 +425,9 @@ describe("mentions", () => {
       const [status, page] = await fx.call(both, "GET", "/api/v1/mentions/search?q=ada&kinds=doc");
       expect([status, page]).toEqual([200, { items: [], next_cursor: null }]);
       expect(fx.shelf.taken()).toEqual([]);
-      expect(pages.registered()).toBeUndefined();
-      await fx.drop();
+      expect(pages.registered(fx.state)).toEqual([]);
     } finally {
-      restore();
+      await fx.drop();
     }
   });
 
@@ -528,26 +539,96 @@ describe("mentions", () => {
     await fx.drop();
   });
 
-  test("a_failing_page_search_leaves_pages_out_and_people_still_come", async () => {
+  test("a_failing_page_search_fails_the_search_as_v025s_page_query_did", async () => {
+    const fx = await Fixture.with(true, null, false);
+    if (fx === null) return;
+    try {
+      const ada = await fx.person("Ada", "ada@example.com");
+      const both = user(ada, ["people:read", "docs:read"]);
+      // v0.2.5 read pages with its own query; a database error there failed the whole search with its error body.
+      const remove = pages.register(fx.state, missingColumn);
+      for (const query of ["q=ada", "q=ada&kinds=doc", "q=ada&kinds=doc,person"]) {
+        const [status, body] = await fx.call(both, "GET", `/api/v1/mentions/search?${query}`);
+        expect([query, status, (body as { error: { code: string; message: string } }).error]).toEqual([
+          query,
+          500,
+          expect.objectContaining({ code: "database_error", message: "database error" }),
+        ]);
+      }
+      // People alone never ask the page search.
+      expect(await fx.labels(both, "q=ada&kinds=person")).toEqual([["Ada"], null]);
+      // A search that throws before it answers a promise also fails the whole search with its error.
+      remove();
+      pages.register(fx.state, () => {
+        throw OmzError.db(new Error("the page search broke at once"));
+      });
+      const [status, body] = await fx.call(both, "GET", "/api/v1/mentions/search?q=ada&kinds=doc");
+      expect([status, (body as { error: { code: string } }).error.code]).toEqual([500, "database_error"]);
+    } finally {
+      await fx.drop();
+    }
+  });
+
+  test("with_several_page_searches_a_failing_one_is_left_out_unless_all_fail", async () => {
     const fx = await Fixture.create(true);
     if (fx === null) return;
-    const ada = await fx.person("Ada", "ada@example.com");
-    const tried: PageQuery[] = [];
-    pages.register((_state, _actor, query) => {
-      tried.push(query);
-      return Promise.reject(new Error("the page search broke"));
-    });
-    const both = user(ada, ["people:read", "docs:read"]);
-    expect(await fx.labels(both, "q=ada")).toEqual([["Ada"], null]);
-    expect(await fx.labels(both, "q=ada&kinds=doc")).toEqual([[], null]);
-    // A provider that throws before it answers a promise is also left out.
-    pages.register(() => {
-      tried.push({ words: [], prefix: "", take: 0, offset: 0n });
-      throw new Error("the page search broke at once");
-    });
-    expect(await fx.labels(both, "q=ada&kinds=doc,person")).toEqual([["Ada"], null]);
-    expect(tried.length).toBe(3);
-    await fx.drop();
+    try {
+      const ada = await fx.person("Ann A", "a@example.com");
+      fx.page("Team", "Ann notes", 0);
+      const reader = user(ada, ["docs:read"]);
+      const second = pages.register(fx.state, brokenPages);
+      // Docs' pages still come; the failure is logged.
+      expect(await fx.labels(reader, "q=ann&kinds=doc")).toEqual([["Ann notes"], null]);
+      // Every search failing answers the first failure, as one failing search does.
+      second();
+      const removeShelf = pages.registered(fx.state)[0];
+      expect(removeShelf).toBe(fx.shelf.search);
+      fx.unregisterShelf();
+      pages.register(fx.state, brokenPages);
+      pages.register(fx.state, () => Promise.reject(new Error("the third page search broke")));
+      const [status, body] = await fx.call(reader, "GET", "/api/v1/mentions/search?q=ann&kinds=doc");
+      expect([status, (body as { error: { code: string } }).error.code]).toEqual([500, "database_error"]);
+    } finally {
+      await fx.drop();
+    }
+  });
+
+  test("several_page_searches_answer_one_after_another_and_page_on_with_the_cursor", async () => {
+    const fx = await Fixture.create(true);
+    if (fx === null) return;
+    try {
+      const ada = await fx.person("Ann A", "a@example.com");
+      fx.page("Team", "Ann notes", 0);
+      fx.page("Team", "Ann plan", 1);
+      const other = new Shelf();
+      other.shelved.push({ id: newId(), title: "Ann wiki", space: "Wiki", age: 0 });
+      other.shelved.push({ id: newId(), title: "Ann wiki two", space: "Wiki", age: 1 });
+      other.shelved.push({ id: newId(), title: "Bob wiki", space: "Wiki", age: 2 });
+      const reader = user(ada, ["docs:read"]);
+      // The first search alone answers as before.
+      expect(await fx.labels(reader, "q=ann&kinds=doc")).toEqual([["Ann notes", "Ann plan"], null]);
+      const remove = pages.register(fx.state, other.search);
+      // Its pages first, in its order, then the next search's, in its order.
+      expect((await fx.labels(reader, "q=ann&kinds=doc"))[0]).toEqual(["Ann notes", "Ann plan", "Ann wiki", "Ann wiki two"]);
+      // Pages of one, two and five: the cursor carries across both searches.
+      const seen: string[][] = [];
+      let cursor: string | null = null;
+      for (const limit of [1, 2, 5]) {
+        const after: string = cursor === null ? "" : `&cursor=${encodeURIComponent(cursor)}`;
+        const [labels, next] = await fx.labels(reader, `q=ann&kinds=doc&limit=${limit}${after}`);
+        seen.push(labels);
+        cursor = next;
+      }
+      expect([seen, cursor]).toEqual([[["Ann notes"], ["Ann plan", "Ann wiki"], ["Ann wiki two"]], null]);
+      // A page that starts past all of the first search's pages starts in the second at the right place.
+      const [status, page] = await fx.call(reader, "GET", "/api/v1/mentions/search?q=ann&kinds=doc&limit=1&cursor=" +
+        encodeURIComponent(Buffer.from(JSON.stringify({ kind: 0, offset: 3 })).toString("base64url")));
+      expect([status, (page as { items: { label: string }[] }).items.map((hit) => hit.label)]).toEqual([200, ["Ann wiki two"]]);
+      remove();
+      expect(pages.registered(fx.state)).toEqual([fx.shelf.search]);
+    } finally {
+      await fx.drop();
+    }
   });
 
   test("pages_continue_across_kinds_with_the_cursor", async () => {

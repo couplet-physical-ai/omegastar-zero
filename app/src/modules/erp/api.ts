@@ -70,6 +70,8 @@ export const docPath = (doctype: DoctypeSlug, id?: string): string =>
 
 export const erpApi = {
   info: () => api.get<ErpInfo>(`${ERP_ROOT}/info`),
+  /** `erp.admin_install`: installs the ERP for a company; `erp.info` follows it. */
+  adminInstall: (body: { company: { name: string } }) => api.post<unknown>(`${ERP_ROOT}/admin/install`, body),
   list: <K extends DoctypeSlug>(doctype: K, query: Query = {}) => api.get<Items<DocTypes[K]>>(docPath(doctype), query),
   get: <K extends DoctypeSlug>(doctype: K, id: string) => api.get<DocTypes[K]>(docPath(doctype, id)),
   create: <K extends Exclude<DoctypeSlug, "payment">>(doctype: K, body: WriteTypes[K]) => api.post<DocTypes[K]>(docPath(doctype), body),

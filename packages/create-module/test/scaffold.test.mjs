@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { spawnSync } from "node:child_process";
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, relative } from "node:path";
 
 import { main } from "../src/cli.mjs";
 import {
@@ -13,6 +14,7 @@ import {
   nextBlock,
   parseArgs,
   serverEdits,
+  serviceText,
   titleOf,
 } from "../src/scaffold.mjs";
 
@@ -97,27 +99,31 @@ describe("arguments and names", () => {
 });
 
 describe("migration blocks", () => {
-  const table = "| Range | Owner |\n|---|---|\n| 9000 to 9999 | `omz-setup` |\n| 10000 to 19999 | Added modules |\n";
+  const table = "| Range | Owner |\n|---|---|\n| 19000 to 19999 | `expenses` |\n| 20000 to 29999 | Added modules |\n";
 
-  test("the first free block of 1000 from 10000 on", () => {
-    expect(nextBlock(table)).toBe(10000);
-    expect(nextBlock(`${table}| 10000 to 10999 | \`omz-a\` |\n| 12000 to 12999 | \`omz-c\` |\n`)).toBe(11000);
+  test("the first free block of 1000 from 20000 on", () => {
+    expect(nextBlock(table)).toBe(20000);
+    expect(nextBlock(`${table}| 20000 to 20999 | \`omz-a\` |\n| 22000 to 22999 | \`omz-c\` |\n`)).toBe(21000);
   });
 
   test("blocks with migrations count as taken, even without a row in the table", () => {
-    expect(nextBlock(table, [10000, 11000])).toBe(12000);
+    expect(nextBlock(table, [20000, 21000])).toBe(22000);
     const repo = temp();
     expect(migrationBlocks(repo)).toEqual([]);
-    migration(repo, "alpha", "10000_alpha.sql");
-    migration(repo, "alpha", "10001_more.sql");
-    migration(repo, "beta", "11500_beta.sql");
+    migration(repo, "alpha", "20000_alpha.sql");
+    migration(repo, "alpha", "20001_more.sql");
+    migration(repo, "beta", "21500_beta.sql");
     migration(repo, "beta", "index.ts");
     mkdirSync(join(repo, "server/src/modules/gamma"), { recursive: true });
-    expect(migrationBlocks(repo)).toEqual([10000, 11000]);
+    expect(migrationBlocks(repo)).toEqual([20000, 21000]);
+  });
+
+  test("the real AGENTS.md table gives an added module 20000 or later", () => {
+    expect(nextBlock(readFileSync(join(REPO, "AGENTS.md"), "utf8"), migrationBlocks(REPO))).toBeGreaterThanOrEqual(20000);
   });
 
   test("no block left is an error", () => {
-    const full = Array.from({ length: 10 }, (_, i) => `| ${10000 + i * 1000} to ${10999 + i * 1000} | x |`).join("\n");
+    const full = Array.from({ length: 10 }, (_, i) => `| ${20000 + i * 1000} to ${20999 + i * 1000} | x |`).join("\n");
     expect(() => nextBlock(full)).toThrow("every migration block");
   });
 });
@@ -143,7 +149,7 @@ describe("line inserts", () => {
       "  ];",
       "}",
     ].join("\n");
-    const [imports, entry] = serverEdits("widgets", "Widgets", 18000);
+    const [imports, entry] = serverEdits("widgets", "Widgets", 20000);
     const out = insertLine(insertLine(empty, imports.line, imports), entry.line, entry);
     expect(out.split("\n")).toEqual([
       'import type { ModuleSpec } from "../core/index.ts";',
@@ -169,7 +175,7 @@ describe("server", () => {
     expect(result.code).toBe(0);
     expect(result.err).toBe("");
     expect(result.out).not.toContain("Make these one-line edits yourself");
-    expect(result.out).toContain("bun test src/modules/widgets");
+    expect(result.out).toContain("bun run test widgets");
     expect(files(join(repo, MODULE)).sort()).toEqual([
       "index.ts",
       `migrations/${block}_widgets.sql`,
@@ -206,9 +212,20 @@ describe("server", () => {
       "widgets.update",
     ]);
 
+    // The page goes with the work modules, above the marker, so Builder stays last in the nav.
+    const registry = read(repo, "app/src/modules/registry.ts").split("\n");
+    const at = registry.findIndex((line) => line.includes('id: "widgets"'));
+    expect(registry[at + 1]).toMatch(/^\s*\/\/ Added modules go above this line/);
+    expect(registry.findIndex((line) => line.includes('id: "builder"'))).toBeGreaterThan(at);
+
+    // Schema names are global in the merged document, so each carries the module's name.
+    const openapi = read(repo, "server/src/modules/widgets/openapi.ts");
+    for (const name of ["WidgetsItem", "WidgetsItemPage", "NewWidgetsItem", "WidgetsItemPatch"]) expect(openapi).toContain(`"${name}"`);
+    expect(openapi).not.toMatch(/register\(\s*"(Item|ItemPage|NewItem|ItemPatch)"/);
+
     const page = read(repo, "app/src/modules/widgets/index.tsx");
     expect(page).toContain("export default function WidgetsPage()");
-    for (const file of [...files(join(repo, MODULE)).map((f) => `${MODULE}/${f}`), "app/src/modules/widgets/index.tsx"]) {
+    for (const file of [...files(join(repo, MODULE)).map((f) => `${MODULE}/${f}`), "app/src/modules/widgets/index.tsx", "app/src/modules/widgets/index.test.tsx", "app/src/modules/widgets/rules.ts"]) {
       expect(read(repo, file)).not.toMatch(/__[A-Z_]+__/);
     }
     for (const edit of serverEdits("widgets", "Widgets", block)) {
@@ -217,7 +234,7 @@ describe("server", () => {
     const modules = read(repo, "server/src/server/modules.ts");
     expect(modules).toMatch(/^import \{ spec as widgetsSpec \} from "\.\.\/modules\/widgets\/index\.ts";$/m);
     expect(modules).toMatch(/widgetsSpec\(\),\n(\s*\/\/.*\n)*\s*\];/);
-    const marker = agentsBefore.split("\n").find((l) => /^\|\s*\d+ to 19999\s*\|/.test(l));
+    const marker = agentsBefore.split("\n").find((l) => /^\|\s*\d+ to \d+\s*\|\s*Added modules/.test(l));
     expect(read(repo, "AGENTS.md")).toContain(`| ${block} to ${block + 999} | \`widgets\` |\n${marker}`);
   });
 
@@ -240,15 +257,15 @@ describe("server", () => {
   test("--no-edit prints the registrations instead", () => {
     const repo = fakeRepo();
     const before = SHARED.map((file) => read(repo, file));
-    const result = run(["notes", "--kind", "server", "--repo", repo, "--no-edit", "--block", "19000"]);
+    const result = run(["notes", "--kind", "server", "--repo", repo, "--no-edit", "--block", "20000"]);
     expect(result.code).toBe(0);
     expect(SHARED.map((file) => read(repo, file))).toEqual(before);
     expect(result.out).toContain("Make these one-line edits yourself");
     expect(result.out).toContain('import { spec as notesSpec } from "../modules/notes/index.ts";');
     expect(result.out).toContain("notesSpec(),");
     expect(result.out).toContain('{ id: "notes", name: "Notes", path: "/notes", page: lazy(() => import("./notes")) },');
-    expect(result.out).toContain("| 19000 to 19999 | `notes` |");
-    expect(existsSync(join(repo, "server/src/modules/notes/migrations/19000_notes.sql"))).toBe(true);
+    expect(result.out).toContain("| 20000 to 20999 | `notes` |");
+    expect(existsSync(join(repo, "server/src/modules/notes/migrations/20000_notes.sql"))).toBe(true);
   });
 
   test("--dry-run writes nothing", () => {
@@ -262,12 +279,13 @@ describe("server", () => {
 
   test("a taken or malformed block is refused", () => {
     const repo = fakeRepo();
-    migration(repo, "alpha", "19000_alpha.sql");
-    expect(run(["notes", "--kind", "server", "--repo", repo, "--block", "19000"]).err).toContain("19000 is taken already");
-    expect(run(["notes", "--kind", "server", "--repo", repo, "--block", "12000"]).err).toContain("12000 is taken already");
-    expect(run(["notes", "--kind", "server", "--repo", repo, "--block", "18500"]).err).toContain("--block is a multiple of 1000");
+    migration(repo, "alpha", "21000_alpha.sql");
+    expect(run(["notes", "--kind", "server", "--repo", repo, "--block", "21000"]).err).toContain("21000 is taken already");
+    expect(run(["notes", "--kind", "server", "--repo", repo, "--block", "19000"]).err).toContain("--block is a multiple of 1000 from 20000");
+    expect(run(["notes", "--kind", "server", "--repo", repo, "--block", "20500"]).err).toContain("--block is a multiple of 1000");
     expect(existsSync(join(repo, "server/src/modules/notes"))).toBe(false);
   });
+
 
   test("a title that would break the generated strings is refused", () => {
     const repo = fakeRepo();
@@ -284,7 +302,7 @@ describe("server", () => {
     const repo = fakeRepo();
     const result = run(["widgets", "--kind", "go", "--repo", repo]);
     expect(result.code).toBe(2);
-    expect(result.err).toContain("--kind is one of server, plugin, config");
+    expect(result.err).toContain("--kind is one of server, plugin, service, config");
     expect(existsSync(join(repo, MODULE))).toBe(false);
   });
 
@@ -307,6 +325,8 @@ describe("plugin and config", () => {
       "omegastar-plugin.json",
       "package.json",
       "src/Page.tsx",
+      "src/notes.ts",
+      "test/notes.test.ts",
       "tsconfig.json",
       "vite.config.ts",
     ]);
@@ -338,7 +358,91 @@ describe("plugin and config", () => {
   test("usage mistakes exit with 2", () => {
     expect(run([]).code).toBe(2);
     expect(run(["--help"]).code).toBe(0);
-    expect(run(["x1", "--kind", "go"]).err).toContain("--kind is one of server, plugin, config");
+    expect(run(["x1", "--kind", "go"]).err).toContain("--kind is one of server, plugin, service, config");
     expect(run(["a", "b", "--kind", "config"]).code).toBe(2);
+  });
+});
+
+describe("service", () => {
+  /** A fake checkout with the real hello-service example in it. */
+  function serviceRepo() {
+    const repo = fakeRepo();
+    cpSync(join(REPO, "examples/hello-service"), join(repo, "examples/hello-service"), {
+      recursive: true,
+      filter: (path) => !/\/(node_modules|dist)(\/|$)/.test(path),
+    });
+    return repo;
+  }
+
+  test("a service module copied from hello-service under the new id, next to the checkout's packages", () => {
+    const repo = serviceRepo();
+    const dir = join(temp(), "notes");
+    const result = run(["notes", "--kind", "service", "--repo", repo, "--dir", dir]);
+    expect(result.code).toBe(0);
+    const made = files(dir).sort();
+    expect(made).toContain("omz-module.json");
+    expect(made).toContain("ui/package.json");
+    expect(made).not.toContain("bun.lock");
+    expect(made).not.toContain("ui/bun.lock");
+    const manifest = JSON.parse(readFileSync(join(dir, "omz-module.json"), "utf8"));
+    expect(manifest.id).toBe("notes");
+    expect(manifest.name).toBe("Notes");
+    expect(manifest.runtime.image).toBe("localhost/omz-notes-service:0.1.0");
+    expect(manifest.api.prefix).toBe("/api/v1/notes");
+    expect(Object.keys(manifest.permissions)).toEqual(["notes:greet"]);
+    const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+    expect(pkg.dependencies["@omegastar-zero/service-sdk"]).toBe(`file:${relative(dir, join(repo, "packages"))}/service-sdk`);
+    const ui = JSON.parse(readFileSync(join(dir, "ui/package.json"), "utf8"));
+    expect(ui.devDependencies["@omegastar-zero/sdk"]).toBe(`file:${relative(join(dir, "ui"), join(repo, "packages"))}/sdk`);
+    expect(ui.scripts.build).toContain("bun --bun vite build");
+    expect(pkg.scripts["set-version"]).toBe("bun scripts/set-version.ts");
+    expect(made).toContain("scripts/set-version.ts");
+    for (const file of made) {
+      const text = readFileSync(join(dir, file), "utf8").replace("from examples/hello-service.", "");
+      expect(text).not.toMatch(/hello/i);
+      expect(text).not.toContain("--frozen-lockfile");
+    }
+    expect(readFileSync(join(dir, "README.md"), "utf8")).toContain(`](${relative(dir, repo)}/docs/build/service.md)`);
+    expect(result.out).toContain("omzero modules install omz-module.json");
+  });
+
+  test("a built-in module's id, a bad id and an existing directory are refused", () => {
+    const repo = serviceRepo();
+    mkdirSync(join(repo, "server/src/modules/people"), { recursive: true });
+    expect(run(["people", "--kind", "service", "--repo", repo, "--dir", join(temp(), "x")]).err).toContain("built-in module");
+    expect(run(["Notes", "--kind", "service", "--repo", repo]).code).toBe(2);
+    const dir = temp();
+    expect(run(["notes", "--kind", "service", "--repo", repo, "--dir", dir]).err).toContain("exists already");
+  });
+
+  test("set-version writes the new version in every place, and the image tag", () => {
+    const repo = serviceRepo();
+    const dir = join(temp(), "notes");
+    expect(run(["notes", "--kind", "service", "--repo", repo, "--dir", dir]).code).toBe(0);
+    const bump = spawnSync("bun", ["scripts/set-version.ts", "0.2.0"], { cwd: dir, encoding: "utf8" });
+    expect(bump.status).toBe(0);
+    const manifest = JSON.parse(readFileSync(join(dir, "omz-module.json"), "utf8"));
+    expect([manifest.version, manifest.runtime.image]).toEqual(["0.2.0", "localhost/omz-notes-service:0.2.0"]);
+    const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+    expect([pkg.version, pkg.scripts.image.includes(":0.2.0 ")]).toEqual(["0.2.0", true]);
+    expect(JSON.parse(readFileSync(join(dir, "ui/package.json"), "utf8")).version).toBe("0.2.0");
+    expect(JSON.parse(readFileSync(join(dir, "ui/omegastar-plugin.json"), "utf8")).version).toBe("0.2.0");
+    expect(readFileSync(join(dir, "src/openapi.ts"), "utf8")).toContain('version: "0.2.0"');
+    const left = files(dir).filter((file) => readFileSync(join(dir, file), "utf8").includes("0.1.0"));
+    expect(left).toEqual([]);
+    expect(spawnSync("bun", ["scripts/set-version.ts", "two"], { cwd: dir, encoding: "utf8" }).status).toBe(2);
+  });
+
+  test("the text of a file becomes the new module's", () => {
+    expect(serviceText("hello hello:greet HELLO_KEY Hello", "notes", "Notes", "../x")).toBe("notes notes:greet NOTES_KEY Notes");
+    expect(serviceText('"file:../../../packages/sdk"', "notes", "Notes", "../../x")).toBe('"file:../../x/packages/sdk"');
+    expect(serviceText("[Service module](../../docs/build/service.md)", "n", "N", "../x")).toBe("[Service module](../x/docs/build/service.md)");
+    expect(serviceText("cd ui && bun install --frozen-lockfile && vite build", "n", "N", "p")).toBe("cd ui && bun install && bun --bun vite build");
+    expect(serviceText("`${actor.name} says hello` placeholder=\"Say hello\"", "notes", "Notes", "p")).toBe("`${actor.name} sends a greeting` placeholder=\"Write a greeting\"");
+    expect(serviceText("sudo k3s ctr images import hello.tar", "notes", "Notes", "p")).toBe("sudo k3s ctr --namespace k8s.io images import notes.tar");
+    expect(serviceText('"description": "Send a greeting to a colleague; they get a notification. A service module example."', "notes", "Notes", "p")).toBe(
+      '"description": "TODO: say what Notes does. It starts as a copy of the greetings example."',
+    );
+    expect(serviceText("bun --bun vite build", "n", "N", "p")).toBe("bun --bun vite build");
   });
 });

@@ -87,6 +87,22 @@ describe("config API client", () => {
     ]);
   });
 
+  test("takes bodies typed by an interface, as form values are", async () => {
+    // An interface has no index signature, so a Record<string, unknown> parameter refused it at type check.
+    interface NewTask {
+      title: string;
+      status: "open" | "done";
+    }
+    const calls: Call[] = [];
+    sdk.installHost(fakeHost(calls));
+    const api = sdk.apiClient("tasks");
+    const values: NewTask = { title: "Write docs", status: "open" };
+    await api.create(values);
+    await api.update("id1", values);
+    await api.batch([{ op: "create", data: values }]);
+    expect(calls.map((call) => call[3])).toEqual([values, values, { ops: [{ op: "create", data: values }] }]);
+  });
+
   test("core requests and toasts go through the host", async () => {
     const calls: Call[] = [];
     sdk.installHost(fakeHost(calls));

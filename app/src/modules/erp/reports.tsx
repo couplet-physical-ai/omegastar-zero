@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import { useLoad } from "../../shell/useLoad";
-import { Button, EmptyState, Form, formKey, Skeleton, SubmitButton, TextField, useForm } from "../../ui";
+import { Button, EmptyState, Form, formKey, FromCode, Skeleton, SubmitButton, TextField, useForm } from "../../ui";
 import { erpApi } from "./api";
 import { formatDate, formatDecimal, formatMoney, todayDate } from "./format";
 import { errorText, locale } from "./parts";
@@ -110,14 +110,7 @@ function ReportPane({ report }: { report: Report }) {
           <Skeleton height={28} />
         </div>
       )}
-      <p className="erp-hint" style={{ padding: "var(--s-3) var(--s-4)" }}>
-        <span className="erp-hint__part">
-          CLI <code>{`omzero erp reports-run '${report.name}'`}</code>
-        </span>
-        <span className="erp-hint__part">
-          MCP <code>erp_reports_run</code>
-        </span>
-      </p>
+      <FromCode className="erp-hint erp-hint--report" cli={`omzero erp reports-run '${report.name}'`} mcp="erp_reports_run" />
     </section>
   );
 }

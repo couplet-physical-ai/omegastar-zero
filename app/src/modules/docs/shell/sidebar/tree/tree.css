@@ -132,4 +132,12 @@ html.pt-dragging, html.pt-dragging * { cursor: grabbing !important; }
 }
 .pt-new:hover { background: var(--press); color: var(--ink); }
 .pt-new:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; box-shadow: none; }
+
+/* Phones: 44px rows; the chevron and "New page here" are finger-sized inside them. */
+@media (max-width: 640px) {
+  .docs-app__side .pt { --pt-row-h: 44px; }
+  .pt-row.editable { padding-right: 44px; }
+  .pt-chev { width: 28px; height: 36px; margin: 0 -4px 0 -6px; }
+  .pt-add { right: 2px; width: 40px; height: 40px; }
+}
 /* nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written */

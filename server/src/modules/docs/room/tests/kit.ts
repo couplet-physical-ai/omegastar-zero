@@ -22,6 +22,7 @@ import {
 } from "../../../../core/index.ts";
 import { TempDb } from "../../../../core/testing.ts";
 import { spec as identitySpec } from "../../../identity/index.ts";
+import { spec as notifySpec } from "../../../notify/index.ts";
 import { spec as peopleSpec } from "../../../people/index.ts";
 import { Level } from "../../caller.ts";
 import * as grants from "../../db/grants.ts";
@@ -81,7 +82,8 @@ export function authenticated(state: AppState): Hono<OmzEnv> {
 }
 
 function modules(): ModuleSpec[] {
-  return [identitySpec(), peopleSpec(), docsSpec()];
+  // Notify's tables take the mention and watch notices a derive sends.
+  return [identitySpec(), peopleSpec(), notifySpec(), docsSpec()];
 }
 
 export class Kit {
@@ -93,6 +95,9 @@ export class Kit {
     readonly acl: string,
     readonly page: string,
   ) {}
+
+  // The pools of the states made by [`state`].
+  private readonly dbs: Db[] = [];
 
   static async create(): Promise<Kit | null> {
     const temp = await TempDb.create();
@@ -142,12 +147,18 @@ export class Kit {
     const config = Config.default();
     config.domain = DOMAIN;
     const state = new AppState(config, modules(), testAuth);
-    await state.attachDb(await Db.connect(this.url));
+    const db = await Db.connect(this.url);
+    await state.attachDb(db);
     state.setMembership(membership);
+    this.dbs.push(db);
     return state;
   }
 
   async close(): Promise<void> {
+    // Each state's pool closes as a server's does: the work it still runs (stores, derives) ends first.
+    for (const db of this.dbs.splice(0)) {
+      await db.close(1).catch(() => {});
+    }
     await this.pool.end({ timeout: 1 }).catch(() => {});
     await this.temp.drop();
   }

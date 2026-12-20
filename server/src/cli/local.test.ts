@@ -11,7 +11,12 @@ import { force, loadClientFor, loadLocalWanted } from "./local.ts";
 describe("local root access", () => {
   test("--local forces local root access", async () => {
     force();
-    expect(await loadLocalWanted()).toBe(true);
+    try {
+      expect(await loadLocalWanted()).toBe(true);
+    } finally {
+      // Other test files run in this process: left on, their commands would read this machine's server.toml.
+      force(false);
+    }
   });
 
   test("the local client pins the server certificate and sends the token", async () => {

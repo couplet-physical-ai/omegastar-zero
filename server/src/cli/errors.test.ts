@@ -53,15 +53,15 @@ describe("errors", () => {
     expect(chain("text")).toBe("text");
   });
 
-  test("system errors show their own message", () => {
+  test("system errors read as the system's text, without the code and the path", () => {
     let error: unknown;
     try {
       readFileSync("/nonexistent/omz-test");
     } catch (caught) {
       error = caught;
     }
-    expect(displayError(error)).toContain("ENOENT");
-    expect(chain(context("reading /nonexistent/omz-test", error))).toStartWith("reading /nonexistent/omz-test: ");
+    expect(displayError(error)).toBe("no such file or directory");
+    expect(chain(context("reading /nonexistent/omz-test", error))).toBe("reading /nonexistent/omz-test: no such file or directory");
   });
 
   test("a source property comes before the cause and cycles stop the chain", () => {

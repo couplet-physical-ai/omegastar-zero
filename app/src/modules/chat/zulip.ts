@@ -180,6 +180,10 @@ export interface RegisterResponse {
   user_status: Record<string, UserStatus>;
   server_timestamp: number;
   realm_emoji?: Record<string, { id: string; name: string; source_url: string; deactivated?: boolean }>;
+  /** From the `realm` fetch type: false when nobody may edit message content. */
+  realm_allow_message_editing?: boolean;
+  /** From the `realm` fetch type: seconds after sending that a message may still be edited; null means no limit. */
+  realm_message_content_edit_limit_seconds?: number | null;
 }
 
 export const EVENT_TYPES = [
@@ -195,6 +199,7 @@ export const EVENT_TYPES = [
   "realm_user",
   "user_status",
   "realm_emoji",
+  "realm",
 ];
 
 export const FETCH_EVENT_TYPES = [
@@ -206,6 +211,7 @@ export const FETCH_EVENT_TYPES = [
   "presence",
   "user_status",
   "realm_emoji",
+  "realm",
 ];
 
 export function register(): Promise<RegisterResponse> {

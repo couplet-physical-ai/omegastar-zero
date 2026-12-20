@@ -1,0 +1,82 @@
+/* The spreadsheet fills the frame's editor area and scrolls inside itself; the page never scrolls sideways. */
+.xlsx-editor {
+  /* OMZ's tokens under names the spreadsheet element does not define for itself (see THEME_COLORS) */
+  --xlsx-surface: var(--surface);
+  --xlsx-surface-2: var(--surface-2);
+  --xlsx-surface-3: var(--surface-3);
+  --xlsx-raised: var(--raised);
+  --xlsx-text: var(--text);
+  --xlsx-muted: var(--muted);
+  --xlsx-line: var(--hairline-strong);
+  --xlsx-hover: var(--hover);
+  --xlsx-accent: var(--accent);
+  --xlsx-accent-text: var(--accent-text);
+  --xlsx-link: var(--link);
+  --xlsx-focus: var(--focus);
+  --xlsx-danger: var(--error-fill);
+  --xlsx-selection: var(--accent-soft);
+  --xlsx-shadow: var(--shadow-pop);
+  --xlsx-grid-line: var(--n-150);
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  position: relative;
+  height: 100%;
+  overflow: hidden;
+  background: var(--surface);
+  font-family: var(--font);
+}
+
+/* Until the workbook is in, the file's first view covers the grid; the element's own empty state never shows. */
+.xlsx-editor__grid--waiting {
+  visibility: hidden;
+}
+
+.xlsx-editor__first {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+  background: var(--surface);
+}
+
+.xlsx-editor__grid {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 0;
+  max-width: 100%;
+  overflow: hidden;
+  /* the library reads --office-font for its chrome */
+  --office-font: var(--font);
+}
+
+.xlsx-editor__note {
+  margin: 0;
+  padding: var(--s-1) var(--s-3);
+  border-top: var(--hair) solid var(--hairline);
+  color: var(--muted);
+  font-size: var(--fs-sm);
+}
+
+.xlsx-editor__note--error {
+  color: var(--error);
+}
+
+/* The OMZ toolbar and frame replace the library's title bar (quick access, file name, "Tell me", people)
+   and its status bar (zoom lives in the toolbar). Both are the element's public CSS parts. */
+.xlsx-editor xlsx-editor::part(title-bar),
+.xlsx-editor xlsx-editor::part(status-bar) {
+  display: none;
+}
+
+/* The editor's own notices (a refused paste, a formula error): OMZ's quiet popover, no coloured rail. */
+.xlsx-editor xlsx-editor::part(toast) {
+  border: 1px solid var(--xlsx-line);
+  border-radius: 8px;
+  background: var(--xlsx-raised);
+  color: var(--xlsx-text);
+  box-shadow: var(--xlsx-shadow);
+  font: inherit;
+  font-size: var(--fs-sm);
+}

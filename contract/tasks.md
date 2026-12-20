@@ -24,8 +24,8 @@ Status    { id, name, position, is_final }          # a board column; id is the 
 Label     { id, name, color, task_count? }          # color is #rrggbb; task_count only from tasks.labels and label writes
 Link      { id, url, title }
 Task      { id, ref, number, project_id, title, description, status, priority,
-            assignee_id, creator_id, start_date, due_date, labels: [Label], links: [Link],
-            position, created_at, updated_at }
+            assignee_id, assignee_ids: [person id], creator_id, start_date, due_date,
+            labels: [Label], links: [Link], position, created_at, updated_at }
 Comment   { id, task_id, author_id, body, created_at, updated_at }
 ```
 
@@ -36,6 +36,7 @@ Comment   { id, task_id, author_id, body, created_at, updated_at }
 | `Task.status` | A `Status.id` of the task's project. A task whose status the project no longer has shows in the first column. |
 | `Task.priority` | One of `no-priority`, `low`, `medium`, `high`, `urgent`. |
 | `Task.assignee_id`, `creator_id`, `Comment.author_id` | OMZ person id, or `null` when the engine user maps to nobody in the directory. |
+| `Task.assignee_ids` | Everyone the task is assigned to, in order; `[]` when nobody is. `assignee_id` is always its first entry (`null` for `[]`). Since 0.3.0; see [Several assignees](#several-assignees). |
 | `Task.creator_id` | The person behind the first entry of the task's history, since the engine keeps no creator. Only answers about one task (`tasks.get`, `tasks.create`, `tasks.update`) carry it; in lists it is `null`. |
 | `Task.description`, `Comment.body` | Markdown with mentions in the [mention markup](mentions.md), `@[Name](person:<id>)`. |
 | `Status.is_final` | Tasks in a final column count as done. The first final column (by `position`) is where "mark done" moves a task; the first open one is where "mark open" moves it back. |
@@ -52,10 +53,10 @@ All under `/api/v1/tasks`, signed in. Errors use the [error envelope](errors.md)
 | `tasks.project_create` | `POST /projects` | `{workspace_id, name, key, description?}` | `201` Project; `409` when the key is taken |
 | `tasks.columns` | `GET /projects/{id}/columns` | | page of Status |
 | `tasks.list` | `GET /projects/{id}/tasks` | | page of Task |
-| `tasks.create` | `POST /projects/{id}/tasks` | `{title, description?, status?, priority?, assignee_id?, due_date?, label_ids?}` | `201` Task. No `status` means the first column. |
-| `tasks.mine` | `GET /mine` | | page of Task assigned to the caller, every project, done ones included |
+| `tasks.create` | `POST /projects/{id}/tasks` | `{title, description?, status?, priority?, assignee_id?, assignee_ids?, due_date?, label_ids?}` | `201` Task. No `status` means the first column. |
+| `tasks.mine` | `GET /mine` | | page of Task assigned to the caller, every project, done ones included. A task counts when the caller is any of its assignees. |
 | `tasks.get` | `GET /items/{ref}` | | Task. `{ref}` may also be the task id, so `task:` mention links (`/tasks/<id>`) open it. |
-| `tasks.update` | `PATCH /items/{ref}` | any of `title, description, status, priority, assignee_id, due_date, start_date, label_ids` | Task. Only fields present change; `null` clears `assignee_id`, `due_date` and `start_date`. `label_ids` replaces the set. |
+| `tasks.update` | `PATCH /items/{ref}` | any of `title, description, status, priority, assignee_id, assignee_ids, due_date, start_date, label_ids` | Task. Only fields present change; `null` clears `assignee_id`, `due_date` and `start_date`. `label_ids` replaces the set. `assignee_ids` replaces the assignees; `null` or left out keeps them. |
 | `tasks.delete` | `DELETE /items/{ref}` | | `204` |
 | `tasks.comments` | `GET /items/{ref}/comments` | | page of Comment, oldest first |
 | `tasks.comment` | `POST /items/{ref}/comments` | `{body}` | `201` Comment, written as the caller |
@@ -79,6 +80,8 @@ Also served, not used by the app's screens yet (MCP tools and `omzero tasks ...`
 | `tasks.activity` | `GET /items/{ref}/activity` | | page of Activity `{id, task_id, kind, actor_id, body, data, created_at}`, newest first |
 | `tasks.label_attach` | `PUT /items/{ref}/labels/{label id}` | | Task |
 | `tasks.label_detach` | `DELETE /items/{ref}/labels/{label id}` | | Task |
+| `tasks.assignee_add` | `PUT /items/{ref}/assignees/{person id}` | | Task. The person joins the end of `assignee_ids`; someone already on it stays where they are. `400 tasks_too_many_assignees` past 20. Since 0.3.0. |
+| `tasks.assignee_remove` | `DELETE /items/{ref}/assignees/{person id}` | | Task. The others keep their order; when the first goes, the next becomes `assignee_id`. Someone not on it changes nothing. Since 0.3.0. |
 | `tasks.link_add` | `POST /items/{ref}/links` | `{url, title?}` | `201` Link; `http` or `https` only |
 | `tasks.admin_status` | `GET /admin/status` | | engine status; `tasks:admin` |
 | `tasks.admin_sync` | `POST /admin/sync` | | people synced; `tasks:admin` |
@@ -86,6 +89,33 @@ Also served, not used by the app's screens yet (MCP tools and `omzero tasks ...`
 Rights: reading needs `tasks:read`, writing `tasks:write` (members have both), `project_delete` and the admin ops `tasks:admin`. Every call reaches the engine as the caller, so the engine records who acted.
 
 Saving a description or comment notifies the people it newly mentions, as [Mentions](mentions.md) describes. Notifications link to `/tasks/<task id>`.
+
+## Several assignees
+
+Since 0.3.0 a task has a list of assignees. Existing clients that only know `assignee_id` keep working as before.
+
+| Write | Assignees after it |
+|-------|--------------------|
+| neither field | unchanged |
+| `assignee_ids: [a, b]` | `[a, b]`, in that order, repeats dropped; `[]` is nobody. At most 20 (`400 tasks_too_many_assignees` on `assignee_ids`). |
+| `assignee_id: a` alone | `[a]`: the only assignee, whoever else was on the task. |
+| `assignee_id: null` alone | `[]` |
+| both | `assignee_ids`; `assignee_id` must be its first (`null` with `[]`), else `400 tasks_assignees_mismatch` on `assignee_id`. |
+| `assignee_ids: null` | unchanged, as when left out (on `tasks.create`, nobody unless `assignee_id` says) |
+
+People who leave keep their places. On `tasks.create` and `tasks.update` the first assignee and everyone newly added must be active, else `400 tasks_person_inactive` on the field the write used (`assignee_id` or `assignee_ids`). `tasks.assignee_add` answers the same on `person`. `tasks.assignee_remove` always works, also when the next person in line has left.
+
+Reads: `assignee_id` is `assignee_ids[0]`. The `assignee_id` filter of `tasks.list` and `tasks.mine` match a task when the person is any of its assignees. A filtered page may then hold fewer tasks than `limit`; follow `next_cursor` as usual.
+
+Notifications: each person newly on a task hears "<who> assigned you <ref>" once, as a single assignee did before. Nobody hears about their own change, and nobody hears about being taken off. Status changes and comments reach every assignee.
+
+### Where the list lives
+
+The task engine, Kaneo 2.53.0, keeps one assignee per task: the `assignee_id` column of its `task` table, set by `PUT /task/assignee/{id}` and reported by its `task.assignee_changed` webhook. It has no list. So the server keeps the whole ordered list in its own table, `omz.tasks_assignees (task_id, project_id, person_id, position)`, and gives the engine the first person.
+
+The engine stays the source of truth for that first place. Its history, its own filter by assignee and its webhook keep working on the main assignee, and a change made in the engine directly wins. A task's assignees are read as the engine's assignee followed by the other people of the stored list. No engine assignee means nobody; an engine assignee the list does not start with takes the first place and replaces the old first.
+
+The server writes the list before it calls the engine, so the engine's `task.assignee_changed` event for a first person the server just saved is not told twice. A task with no stored list, as every task made before 0.3.0, has the engine's one assignee as a list of one: upgrading copies nothing and loses nothing. Deleting a task or a project deletes its rows.
 
 ## Live updates
 

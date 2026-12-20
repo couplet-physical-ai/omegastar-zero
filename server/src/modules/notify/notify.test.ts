@@ -2,7 +2,7 @@
 // A local HTTP/2 server stands in for Apple's gateway.
 // It exports fixture helpers for bouncer-integration.test.ts, which tests the bouncer API.
 
-import { expect, test } from "bun:test";
+import { expect, spyOn, test } from "bun:test";
 import { createServer, type Http2Session, type IncomingHttpHeaders, type ServerHttp2Stream } from "node:http2";
 
 import { Actor, type AppState, type Membership, setState, type Sql, settings } from "../../core/index.ts";
@@ -19,6 +19,8 @@ import {
   personByEmail,
   send,
   spec,
+  STOP_GRACE_MS,
+  stop,
 } from "./index.ts";
 import { defaultPreferences, kindAsStr, kindCategory, preferencesAllows } from "./model.ts";
 
@@ -142,10 +144,12 @@ export class Fixture {
     this.streams.push(reader);
   }
 
+  /** Stops the module as the server's drain does, so no push is left using the database, then drops it. */
   async drop(): Promise<void> {
     for (const reader of this.streams) {
       await reader.cancel().catch(() => {});
     }
+    await stop(this.state);
     await this.state.db().close();
     await this.temp.drop();
   }
@@ -509,12 +513,18 @@ interface Pushed {
 interface Apple {
   url: string;
   seen: Pushed[];
+  /** Tokens whose push the client cancelled before Apple answered. */
+  cancelled: string[];
   close(): void;
 }
 
-/** A local HTTP/2 stand-in for Apple's gateway; returns its URL and what it received. */
+/**
+ * A local HTTP/2 stand-in for Apple's gateway; returns its URL and what it received.
+ * Tokens starting `beef` never get an answer; `dea1` gets a 410 after 50 ms.
+ */
 async function mockApple(): Promise<Apple> {
   const seen: Pushed[] = [];
+  const cancelled: string[] = [];
   const sessions = new Set<Http2Session>();
   // `node:http2`'s plain server speaks only HTTP/2 (prior knowledge), as Apple does.
   const server = createServer();
@@ -534,6 +544,18 @@ async function mockApple(): Promise<Apple> {
     const chunks: Buffer[] = [];
     stream.on("data", (chunk: Buffer) => chunks.push(chunk));
     stream.on("end", () => {
+      seen.push({ token, headers, body: JSON.parse(Buffer.concat(chunks).toString("utf8")) });
+      if (token.startsWith("beef")) {
+        stream.on("close", () => cancelled.push(token));
+        return;
+      }
+      if (token.startsWith("dea1")) {
+        setTimeout(() => {
+          stream.respond({ ":status": 410 });
+          stream.end('{"reason":"Unregistered"}');
+        }, 50);
+        return;
+      }
       let answer: [number, string];
       switch (token.slice(0, 4)) {
         case "dead":
@@ -548,7 +570,6 @@ async function mockApple(): Promise<Apple> {
         default:
           answer = [200, ""];
       }
-      seen.push({ token, headers, body: JSON.parse(Buffer.concat(chunks).toString("utf8")) });
       stream.respond({ ":status": answer[0] });
       stream.end(answer[1]);
     });
@@ -558,6 +579,7 @@ async function mockApple(): Promise<Apple> {
   return {
     url: `http://127.0.0.1:${port}`,
     seen,
+    cancelled,
     close: () => {
       for (const session of sessions) {
         session.destroy();
@@ -808,4 +830,69 @@ it("notify_send_takes_up_to_a_hundred_people", async () => {
   expect(okStatus, JSON.stringify(delivered)).toBe(200);
   expect(delivered.items.length).toBe(100);
   await fx.drop();
+});
+
+/** Lines the server logged to stderr while `body` ran. */
+async function logged(body: () => Promise<void>): Promise<string> {
+  const write = spyOn(process.stderr, "write");
+  try {
+    await body();
+    return write.mock.calls.map(([chunk]) => String(chunk)).join("");
+  } finally {
+    write.mockRestore();
+  }
+}
+
+it("the_stop_waits_for_a_push_in_flight", async () => {
+  const fx = await Fixture.create();
+  if (fx === null) return;
+  const person = v7();
+  const apple = await mockApple();
+  try {
+    await fx.post(member(person), DEVICES, device("dea101"));
+    await configureApple(fx, apple.url);
+    await sent(fx.state, person, note(Kind.Test, "slow"));
+    expect((await pushesAfter(apple.seen, 1)).length).toBe(1);
+    await stop(fx.state);
+    // Apple answered 410 within the grace, so the push finished and dropped the device.
+    expect((await fx.get(member(person), DEVICES))[1].items).toEqual([]);
+    expect(apple.cancelled).toEqual([]);
+  } finally {
+    apple.close();
+  }
+  await fx.drop();
+});
+
+it("a_push_hung_on_apple_does_not_hold_the_stop", async () => {
+  const fx = await Fixture.create();
+  if (fx === null) return;
+  const person = v7();
+  const apple = await mockApple();
+  let took = 0;
+  try {
+    await fx.post(member(person), DEVICES, device("beef01"));
+    await configureApple(fx, apple.url);
+    // `send` answers at once; the push runs on and hangs on Apple.
+    await sent(fx.state, person, note(Kind.Test, "hung"));
+    expect((await pushesAfter(apple.seen, 1)).length).toBe(1);
+    const lines = await logged(async () => {
+      const started = performance.now();
+      await stop(fx.state);
+      took = performance.now() - started;
+      // The cancelled push resets its stream and never reaches the database again.
+      for (let i = 0; i < 100 && apple.cancelled.length === 0; i += 1) {
+        await Bun.sleep(10);
+      }
+      await fx.drop();
+    });
+    expect(apple.cancelled).toEqual(["beef01"]);
+    expect(lines).not.toContain("push failed");
+    expect(lines).not.toContain("CONNECTION_ENDED");
+  } finally {
+    apple.close();
+  }
+  const report = `stop took ${took.toFixed(0)} ms with a ${STOP_GRACE_MS} ms grace`;
+  expect(took, report).toBeGreaterThanOrEqual(STOP_GRACE_MS - 5);
+  expect(took, report).toBeLessThan(1_000);
+  process.stdout.write(`${report}\n`);
 });

@@ -1,7 +1,9 @@
 {
+  "id": "/",
   "name": "Omegastar Zero",
   "short_name": "Omegastar",
   "description": "A self-hosted, agent-first work operating system",
+  "lang": "en",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",

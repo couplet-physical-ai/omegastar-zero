@@ -81,6 +81,19 @@ export function linkedJoin(search: string): string | null {
   return wanted && ROOM_NAME.test(wanted) ? wanted : null;
 }
 
+/**
+ * The join link for the call frame inside the app: Jitsi's own page that offers its mobile app is turned off,
+ * so a phone joins in the frame at once. The link people copy or open in a new window stays as it is.
+ */
+export function framedJoin(url: string): string {
+  const at = url.indexOf("#");
+  const base = at === -1 ? url : url.slice(0, at);
+  const hash = at === -1 ? "" : url.slice(at + 1);
+  const params = hash.split("&").filter((part) => part !== "" && !part.startsWith("config.disableDeepLinking="));
+  params.push("config.disableDeepLinking=true");
+  return `${base}#${params.join("&")}`;
+}
+
 const startOfDay = (date: Date): number => new Date(date.getFullYear(), date.getMonth(), date.getDate()).getTime();
 
 const RELATIVE_DAYS: ReadonlySet<string> = new Set(["Today", "Tomorrow", "Yesterday"]);
@@ -95,7 +108,7 @@ export function dayLabel(at: Date, now: Date, locale?: string): string {
 }
 
 export function clock(at: Date, locale?: string): string {
-  return at.toLocaleTimeString(locale, { hour: "2-digit", minute: "2-digit" });
+  return at.toLocaleTimeString(locale, { hour: "numeric", minute: "2-digit" });
 }
 
 /** The line under a room's title: who and how many for a live call, when for the rest. */

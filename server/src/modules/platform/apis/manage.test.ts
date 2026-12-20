@@ -288,11 +288,25 @@ describe("manage", () => {
       const archived = (await (await send(app, "GET", "/api/v1/platform/apis/things")).json()) as { status: string };
       expect(archived.status).toBe("archived");
       expect(await manage.liveDocument(state)).toMatchObject({ paths: {} });
+      // Creating it again: the same conflict, and a hint naming the restore and the purge.
+      const again = await send(app, "POST", "/api/v1/platform/apis", { slug: "things", spec: SIMPLE });
+      const taken = ((await again.json()) as ErrorJson & { error: { hint: string } }).error;
+      expect([again.status, taken.code, taken.message === "an API with the slug things exists"]).toEqual([
+        409,
+        "api_exists",
+        false,
+      ]);
+      expect([taken.hint.includes("PUT /api/v1/platform/apis/things"), taken.hint.includes("?mode=purge")]).toEqual([
+        true,
+        true,
+      ]);
       expect((await send(app, "DELETE", "/api/v1/platform/apis/things?mode=purge")).status).toBe(204);
       expect((await send(app, "GET", "/api/v1/platform/apis/things")).status).toBe(404);
       expect((await send(app, "DELETE", "/api/v1/platform/apis/things")).status).toBe(404);
       const tables = await state.db().pool().unsafe("SELECT to_regclass('omz.x_things') AS t");
       expect(tables[0]?.["t"]).toBeNull();
+      // A purge frees the slug.
+      expect((await send(app, "POST", "/api/v1/platform/apis", { slug: "things", spec: SIMPLE })).status).toBe(201);
     });
   });
 

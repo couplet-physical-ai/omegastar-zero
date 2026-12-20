@@ -30,6 +30,8 @@ export type ServerCommand =
   | { kind: "Hostnames"; command: HostnamesCommand }
   /** Updates of the server: status, check, apply (download, switch, restart, roll back) and settings */
   | { kind: "Update"; command: UpdateCommand }
+  /** Turn the Google-only sign-in lock off, as root on the server, when nobody can sign in */
+  | { kind: "GoogleLockOff"; config: string }
   /** Any other `server.*` API operation, such as `runtime show`, made from the server's API description */
   | { kind: "Api"; value: string[] };
 
@@ -244,6 +246,8 @@ export function toRequest(command: ServerCommand): ApiRequest {
       return updateCmd.toRequest(command.command);
     case "Api":
       throw usage(`server ${command.value.join(" ")} runs as a generated command`);
+    case "GoogleLockOff":
+      throw usage("server google-lock-off runs on the server itself, with its config and database");
   }
   throw new Error("unreachable");
 }
@@ -429,6 +433,11 @@ export async function run(given: ServerCommand, output: Output): Promise<void> {
   }
   if (given.kind === "Update") {
     return updateCmd.run(given.command, output);
+  }
+  if (given.kind === "GoogleLockOff") {
+    const { googleLockOff } = await import("./google_lock_off.ts");
+    process.stdout.write(`${await googleLockOff(given.config)}\n`);
+    return;
   }
   const command = await withStdinSecret(given);
   const client = await Client.loadFromEnv();

@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { useLoad } from "../../shell/useLoad";
-import { Button, EmptyState, Skeleton, useToast } from "../../ui";
+import { Button, EmptyState, FromCode, Skeleton, useToast } from "../../ui";
 import { erpApi } from "./api";
 import { formatMoney, formatWhen } from "./format";
 import { DOCTYPE_TAB, LIST_KINDS } from "./kinds";
@@ -106,14 +106,7 @@ export function ApprovalsView({ version, onOpen, onChanged }: ApprovalsProps) {
       <div className="erp-card" aria-busy={loaded.loading || undefined}>
         {body}
       </div>
-      <p className="erp-hint">
-        <span className="erp-hint__part">
-          CLI <code>omzero erp approvals-list</code>
-        </span>
-        <span className="erp-hint__part">
-          MCP <code>erp_approvals_list</code>
-        </span>
-      </p>
+      <FromCode className="erp-hint" cli="omzero erp approvals-list" mcp="erp_approvals_list" />
       {pending ? (
         <Confirm
           title={`${pending.action} ${LIST_KINDS[DOCTYPE_TAB[pending.approval.doctype]].noun} ${pending.approval.id}?`}

@@ -1,0 +1,22 @@
+{
+  "about": "The only components that may scroll sideways: their content is truly two-dimensional and the person pans it. Everything else wraps or fits. Read by app/src/no-sideways-scroll.test.ts and copied into the browser check checks/sideways.js.",
+  "allow": [
+    {
+      "name": "Org chart",
+      "selector": ".people-org-chart",
+      "reason": "People org chart: a tree that grows wide with each level, panned sideways."
+    },
+    {
+      "name": "Sheet grid",
+      "selector": ".xg-scroller",
+      "reason": "Drive xlsx editor: the spreadsheet grid's own scroller (columns run past any screen)."
+    }
+  ],
+  "zoomedOnly": [
+    {
+      "name": "Zoomed Word page",
+      "selector": ".omz-docx-compact [data-folio-scroll]",
+      "reason": "Drive docx editor on a phone: the page fits the width at default zoom and pans only after the person zooms in. The browser check runs at default zoom and does not allow it."
+    }
+  ]
+}

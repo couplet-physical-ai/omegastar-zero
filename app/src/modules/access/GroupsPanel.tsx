@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 
 import { api } from "../../api/client";
 import {
@@ -17,6 +17,7 @@ import {
 } from "../../ui";
 import { useAsync } from "../../platform/useAsync";
 import { NewGroupDialog } from "./creators";
+import { revealDetail } from "./reveal";
 import { RolesField } from "./RolesField";
 import { rolesServerCodes, type RolesValues } from "./rules";
 import type { AccessGroup, AccessRole, AccessUser, UserRoleSummary } from "./state";
@@ -62,6 +63,11 @@ export function GroupsPanel({ roles, canAdmin, onRolesChanged, onError }: Groups
     [roles],
   );
   const selectedGroup = groups.find((group) => group.id === selectedId) ?? null;
+  const detail = useRef<HTMLElement>(null);
+  const pick = (id: string) => {
+    setSelectedId(id);
+    revealDetail(detail.current);
+  };
   const tree = useMemo(() => makeTree(groups), [groups]);
 
   function openGroupDialog(parentId = selectedId ?? "") {
@@ -71,6 +77,7 @@ export function GroupsPanel({ roles, canAdmin, onRolesChanged, onError }: Groups
   function groupCreated(id: string) {
     setNewParent(null);
     setSelectedId(id);
+    revealDetail(detail.current);
     groupRequest.refresh();
     toast({ message: "Group created", tone: "ok" });
   }
@@ -131,14 +138,14 @@ export function GroupsPanel({ roles, canAdmin, onRolesChanged, onError }: Groups
           <div className="access-loading"><Spinner label="Loading groups" /></div>
         ) : tree.length ? (
           <ul className="access-group-tree" aria-label="Groups">
-            {tree.map((node) => <GroupBranch key={node.id} node={node} selectedId={selectedId} onSelect={setSelectedId} onAdd={openGroupDialog} canAdmin={canAdmin} />)}
+            {tree.map((node) => <GroupBranch key={node.id} node={node} selectedId={selectedId} onSelect={pick} onAdd={openGroupDialog} canAdmin={canAdmin} />)}
           </ul>
         ) : (
           <EmptyState title="No groups yet" body="Create a group to organize people into teams or departments." action={canAdmin ? <Button variant="primary" onClick={() => openGroupDialog("")}>Create group</Button> : null} />
         )}
       </section>
 
-      <section className="access-detail-panel" aria-labelledby="access-group-detail-title">
+      <section ref={detail} className="access-detail-panel" aria-labelledby="access-group-detail-title">
         {selectedGroup ? (
           <>
             <div className="access-section-head">

@@ -2,6 +2,7 @@
 // Escape cancels. Sending clears it at once (optimistic); a refusal puts the text back with the server's words.
 // What is typed is kept per page and thread until it is posted, so a reload or a failed post loses nothing.
 // People come from the Docs principals op, so a mention names someone the Docs server knows.
+// A comment body keeps only people as mentions (contract/mentions.md), so the menu offers no other kinds.
 
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { type FieldBinding, FieldError, FormStatus, useForm } from "../../../../../ui";
@@ -162,6 +163,7 @@ export function Composer(p: ComposerProps) {
           value={bound.value}
           onChange={bound.onChange}
           source={docsPeople}
+          kindSource={null}
           placeholder={p.placeholder}
           aria-label={p.label}
           aria-invalid={bound.error ? true : undefined}

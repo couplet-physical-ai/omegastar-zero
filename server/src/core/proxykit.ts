@@ -57,22 +57,92 @@ export class ExchangeError extends Error {
   constructor(
     readonly kind: ExchangeErrorKind,
     cause: unknown,
+    /// For `http`: no byte of the request reached the connection, so the service saw nothing of it.
+    readonly unsent = false,
   ) {
     super(cause instanceof Error ? cause.message : String(cause), { cause });
     this.name = "ExchangeError";
   }
 }
 
+/// How long [`dial`] waits before it tries the addresses once more, and a proxy before it sends a request again.
+/// A service whose pod is being replaced refuses or resets connections for a moment,
+/// until the cluster's routes lead to the new pod.
+export const RETRY_WAIT_MS = 500;
+
+/// Methods a proxy may send again after the connection broke before an answer (RFC 9110 §9.2.2).
+const IDEMPOTENT = new Set(["GET", "HEAD", "OPTIONS", "TRACE", "PUT", "DELETE"]);
+
+/// Errors of a connection the service dropped, as opposed to an answer it sent that cannot be read.
+const DROPPED = new Set(["ECONNRESET", "EPIPE", "ECONNABORTED"]);
+
+/// Whether a request that failed with `error` before its answer may go once more on a new connection.
+/// Only a body held in memory can go again, and only when nothing of the request was written,
+/// or when the method is idempotent and the service dropped the connection.
+/// A request that may have reached the service is never sent twice otherwise.
+export function sendAgain(error: unknown, method: string, body: OutBody): boolean {
+  if (!(error instanceof ExchangeError) || error.kind !== "http" || body.kind === "stream") return false;
+  if (error.unsent) return true;
+  const code = (error.cause as { code?: unknown } | undefined)?.code;
+  return IDEMPOTENT.has(method.toUpperCase()) && typeof code === "string" && DROPPED.has(code);
+}
+
+/// Resolves after `ms`, or when `stop` aborts first; answers whether the time ran out.
+export function pause(ms: number, stop: AbortSignal): Promise<boolean> {
+  if (stop.aborted) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const done = (): void => {
+      clearTimeout(timer);
+      resolve(false);
+    };
+    const timer = setTimeout(() => {
+      stop.removeEventListener("abort", done);
+      resolve(true);
+    }, ms);
+    stop.addEventListener("abort", done, { once: true });
+  });
+}
+
 /// A TCP connection to `port` on each of `hosts` in turn, `connectMs` for all of them (as hyper's connector):
 /// `timeout`, `gone`, or `connect` with the last address's error.
-export async function dial(hosts: readonly string[], port: number, connectMs: number, signal?: AbortSignal): Promise<net.Socket> {
-  const stop = AbortSignal.any([
-    AbortSignal.timeout(connectMs),
-    ...(signal === undefined ? [] : [signal]),
-  ]);
+/// When every address fails, it waits [`RETRY_WAIT_MS`] and tries them once more, within the same `connectMs`.
+export async function dial(
+  hosts: readonly string[],
+  port: number,
+  connectMs: number,
+  signal?: AbortSignal,
+  retryMs = RETRY_WAIT_MS,
+): Promise<net.Socket> {
+  // A timer cleared when dialing ends: one per request would otherwise wait out `connectMs` after every connection.
+  const deadline = new AbortController();
+  const timer = setTimeout(() => deadline.abort(), connectMs);
+  const stop = signal === undefined ? deadline.signal : AbortSignal.any([deadline.signal, signal]);
   const why = (): ExchangeError =>
     signal?.aborted === true ? new ExchangeError("gone", "the caller went away") : new ExchangeError("timeout", "connect timeout");
-  let last: unknown = new Error("could not resolve to any addresses");
+  let last: unknown;
+  try {
+    for (let round = 0; round < 2; round += 1) {
+      if (round === 1 && (hosts.length === 0 || !(await pause(retryMs, stop)))) break;
+      const socket = await dialOnce(hosts, port, stop, why, (error) => {
+        last = error;
+      });
+      if (socket !== undefined) return socket;
+    }
+    if (stop.aborted) throw why();
+    throw new ExchangeError("connect", last ?? new Error("could not resolve to any addresses"));
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/// One try of every address in turn: the first connection, or none with each address's error passed to `failed`.
+async function dialOnce(
+  hosts: readonly string[],
+  port: number,
+  stop: AbortSignal,
+  why: () => ExchangeError,
+  failed: (error: unknown) => void,
+): Promise<net.Socket | undefined> {
   for (const host of hosts) {
     if (stop.aborted) throw why();
     try {
@@ -98,10 +168,10 @@ export async function dial(hosts: readonly string[], port: number, connectMs: nu
       });
     } catch (error) {
       if (error instanceof ExchangeError) throw error;
-      last = error;
+      failed(error);
     }
   }
-  throw new ExchangeError("connect", last);
+  return undefined;
 }
 
 export type OutBody =
@@ -169,6 +239,11 @@ export type Answer =
   | { kind: "response"; response: IncomingMessage }
   | { kind: "upgrade"; response: IncomingMessage; socket: net.Socket; head: Buffer };
 
+/// The UTF-8 bytes of `text` as a latin1 string; ASCII text is its own.
+function latin1Of(text: string): string {
+  return /[\u0080-\uffff]/.test(text) ? Buffer.from(text, "utf8").toString("latin1") : text;
+}
+
 /// Hands node:http the one dialed socket. Keep-alive: no `Connection` header of node:http's own, and a request body
 /// is not cut short when the answer comes first.
 class OneSocket extends http.Agent {
@@ -203,7 +278,7 @@ export class Exchange {
     try {
       request = http.request({
         method: init.method,
-        path: Buffer.from(init.target, "utf8").toString("latin1"), // node:http writes this string byte for byte
+        path: latin1Of(init.target), // node:http writes this string byte for byte
         setHost: false,
         agent: this.#agent,
         maxHeaderSize: init.maxHeaderSize ?? MAX_HEADER_SIZE,
@@ -258,7 +333,7 @@ export class Exchange {
       resolve({ kind: "upgrade", response, socket, head });
     });
     request.on("error", (error: Error) => {
-      if (!answered) return fail(new ExchangeError("http", error));
+      if (!answered) return fail(new ExchangeError("http", error, socket.bytesWritten === 0));
       // The answer may arrive before the request body finishes.
       // Once the service answers, request-side errors do not affect the response; close after reading its body.
       this.#written = true;
@@ -328,6 +403,15 @@ class Tap {
     this.#poke();
   }
 
+  /// The rest of the body when all of it has arrived.
+  whole(): Buffer | undefined {
+    if (this.#state !== "end") return undefined;
+    const all = this.#chunks.length === 1 ? this.#chunks[0]! : Buffer.concat(this.#chunks);
+    this.#chunks.length = 0;
+    this.#held = 0;
+    return all;
+  }
+
   /// The next bytes, `undefined` at the end; throws once the bytes before a break are read.
   async read(): Promise<Buffer | undefined> {
     for (;;) {
@@ -380,6 +464,11 @@ export function bodyOf(response: IncomingMessage, abort: () => void): ReadableSt
     },
     { highWaterMark: 0 },
   );
+}
+
+/// The answer's whole body when every byte of it has already arrived, else `undefined` (read it with [`bodyOf`]).
+export function arrived(response: IncomingMessage): Buffer | undefined {
+  return tapOf(response).whole();
 }
 
 /// An answer's `rawHeaders` as `[name, value]` pairs, names lower-case, in the order they came.

@@ -1,5 +1,6 @@
 import {
   type KeyboardEvent,
+  type MouseEvent as ReactMouseEvent,
   type ReactNode,
   useEffect,
   useId,
@@ -25,6 +26,10 @@ interface ModalProps {
 
 function Modal({ open, onClose, title, children, footer, className, role, description }: ModalProps & { className: string }) {
   const ref = useRef<HTMLDialogElement>(null);
+  // Whether the press that ends in a click started on the backdrop.
+  // On a phone a tap on Save with the keyboard up can close the keyboard and move the sheet first.
+  // The click alone would then land on the backdrop.
+  const pressOnBackdrop = useRef(false);
   const titleId = useId();
   const descriptionId = useId();
   useEffect(() => {
@@ -47,8 +52,13 @@ function Modal({ open, onClose, title, children, footer, className, role, descri
         event.preventDefault();
         onClose();
       }}
+      onPointerDown={(event) => {
+        pressOnBackdrop.current = event.target === ref.current;
+      }}
       onClick={(event) => {
-        if (event.target === ref.current) onClose();
+        const fromBackdrop = pressOnBackdrop.current;
+        pressOnBackdrop.current = false;
+        if (fromBackdrop && event.target === ref.current) onClose();
       }}
     >
       {open ? (
@@ -67,11 +77,32 @@ function Modal({ open, onClose, title, children, footer, className, role, descri
             ) : null}
             {children}
           </div>
-          {footer ? <div className="ui-dialog__foot">{footer}</div> : null}
+          {footer ? (
+            <div className="ui-dialog__foot" onMouseDown={keepTyping}>
+              {footer}
+            </div>
+          ) : null}
         </>
       ) : null}
     </dialog>
   );
+}
+
+/** Whether `element` takes typed text, so a phone shows its keyboard while it has focus. */
+function takesText(element: Element | null): boolean {
+  if (!(element instanceof HTMLElement)) return false;
+  if (element.isContentEditable || element instanceof HTMLTextAreaElement || element instanceof HTMLSelectElement) return true;
+  return element instanceof HTMLInputElement && !/^(button|checkbox|color|file|hidden|image|radio|range|reset|submit)$/.test(element.type);
+}
+
+/**
+ * A press on a footer button while a field has focus keeps that focus until the click. On a phone, moving focus first
+ * closes the keyboard and moves the sheet, and the click that follows is lost: Save or Turn on did nothing.
+ */
+function keepTyping(event: ReactMouseEvent<HTMLDivElement>): void {
+  if (!(event.target instanceof Element) || !event.target.closest("button")) return;
+  const active = document.activeElement;
+  if (takesText(active) && event.currentTarget.parentElement?.contains(active)) event.preventDefault();
 }
 
 export interface DialogProps extends ModalProps {
@@ -147,6 +178,8 @@ export function Menu({ renderTrigger, items, placement = "down-end" }: MenuProps
         "aria-controls": id,
         onClick: () => setOpen((value) => !value),
       })}
+      {/* On a phone the list is a bottom sheet over this scrim (ui.css); a tap on it closes the menu without reaching the page. */}
+      {open ? <div className="ui-menu-backdrop" aria-hidden="true" onClick={() => setOpen(false)} /> : null}
       {open ? (
         <ul className={`ui-menu-list ui-menu-list--${placement}`} role="menu" id={id} ref={list} onKeyDown={onKeyDown}>
           {items.map((entry, index) => {

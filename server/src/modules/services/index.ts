@@ -12,31 +12,40 @@ import { type Context, Hono } from "hono";
 
 import {
   type AppState,
+  type Db,
   emptyOpenApi,
+  jsonParam,
   logger,
   mergeOpenApi,
   type ModuleSpec,
   type ModuleState,
+  newId,
   type OmzEnv,
+  OmzError,
   type OpenApi,
   parseJsonLossless,
 } from "../../core/index.ts";
-import { announce as identityAnnounce, registerModule } from "../identity/index.ts";
+import { announce as identityAnnounce } from "../identity/index.ts";
 import { backup, backupDelete, backupsList, restore } from "./backup.ts";
+import { newerPin } from "./catalog.ts";
+import type { ChangeRecord } from "./changes.ts";
 import { openapi as operations } from "./document.ts";
 import { dispatch } from "./events.ts";
 import { catalog, get, install, jwks, list, logs, remove, secretSet, secretUnset, setEnabled, update } from "./http.ts";
 import {
   checkAll,
-  followCatalog,
+  defaultInstallBody,
+  failInterrupted,
   JWKS_PATH,
   moduleAccess,
   notifySend,
   setEnabled as installSetEnabled,
+  update as updateModule,
 } from "./install.ts";
+import { NEW_BUILT_INS } from "./manifest.ts";
 import { MIGRATOR } from "./migrations/index.ts";
 import { parse as parseOpenApi } from "./openapi.ts";
-import { ui } from "./proxy.ts";
+import { hostingEnabled, ui } from "./proxy.ts";
 import * as store from "./store.ts";
 
 export { type Backup } from "./backup.ts";
@@ -119,7 +128,7 @@ export interface Listed {
   enabled: boolean;
 }
 
-function listed(row: store.Row): Listed {
+function listed(row: store.Lean): Listed {
   return { id: row.id, name: row.manifest.name, enabled: row.enabled };
 }
 
@@ -128,9 +137,25 @@ export async function modules(state: AppState): Promise<Listed[]> {
   const db = state.dbIfAttached();
   if (db === undefined) return [];
   try {
-    return (await store.all(db.pool())).map(listed);
+    return (await store.lean(db.pool())).map(listed);
   } catch (error) {
     log.debug("service modules left out of the module list", { error });
+    return [];
+  }
+}
+
+/**
+ * The built-in modules new in v0.3.0 that stay dormant on this server: those a service module installed on v0.2.5
+ * holds the id of. Read before the migrations run, from the rows v0.2.5 left; none when they cannot be read,
+ * as on a new server.
+ */
+export async function dormantBuiltIns(db: Db): Promise<string[]> {
+  try {
+    const rows = await db.pool().unsafe("SELECT id FROM omz.services_modules");
+    const ids = new Set(rows.map((row) => String(row["id"])));
+    return NEW_BUILT_INS.filter((id) => ids.has(id));
+  } catch (error) {
+    log.debug("no built-in module is dormant", { error });
     return [];
   }
 }
@@ -140,7 +165,7 @@ export async function isService(state: AppState, id: string): Promise<boolean> {
   const db = state.dbIfAttached();
   if (db === undefined) return false;
   try {
-    return (await store.find(db.pool(), id)) !== null;
+    return (await store.route(db.pool(), id)) !== null;
   } catch {
     return false;
   }
@@ -152,19 +177,35 @@ export async function isService(state: AppState, id: string): Promise<boolean> {
  */
 const DESCRIBED = new Map<string, { text: string; doc: OpenApi | null }>();
 
-/** The operations of every enabled service module, for `/api/openapi.json`. */
+/**
+ * The last merged document and the rows it was built from.
+ * While the rows keep their ids, order and texts, the same object is answered again,
+ * so the MCP module serializes it once instead of on every call.
+ */
+let MERGED: { rows: readonly store.Described[]; doc: OpenApi } | undefined;
+
+/** Whether two lists of stored documents hold the same ids in the same order, each with the same text. */
+function sameRows(a: readonly store.Described[], b: readonly store.Described[]): boolean {
+  return a.length === b.length && a.every((row, index) => row.id === b[index]?.id && row.text === b[index]?.text);
+}
+
+/**
+ * The operations of every enabled service module, for `/api/openapi.json`.
+ * The answer is the same object while no stored document changed, so callers must not change it.
+ */
 export async function openapi(state: AppState): Promise<OpenApi> {
-  const merged = emptyOpenApi();
   const db = state.dbIfAttached();
-  if (db === undefined) return merged;
-  if (state.module(ID)?.isEnabled() !== true) return merged;
+  if (db === undefined) return emptyOpenApi();
+  if (state.module(ID)?.isEnabled() !== true) return emptyOpenApi();
   let rows: store.Described[];
   try {
     rows = await store.described(db.pool());
   } catch (error) {
     log.debug("service operations left out of the API description", { error });
-    return merged;
+    return emptyOpenApi();
   }
+  if (MERGED !== undefined && sameRows(MERGED.rows, rows)) return MERGED.doc;
+  const merged = emptyOpenApi();
   for (const { id, text } of rows) {
     let known = DESCRIBED.get(id);
     if (known?.text !== text) {
@@ -179,79 +220,114 @@ export async function openapi(state: AppState): Promise<OpenApi> {
   for (const id of DESCRIBED.keys()) {
     if (!present.has(id)) DESCRIBED.delete(id);
   }
+  MERGED = { rows, doc: merged };
   return merged;
 }
 
 /**
  * Starts the background work.
  * Permissions of installed modules join the catalog at once, health checks run every 30 seconds
- * and events go out every 5. The modules' roles and grants are made again in the background.
+ * and events go out every 5. Add-ons follow the catalog on their own ([`followCatalog`]).
+ * All of it ends when the server drains.
+ * A start grants nothing: a module's default grants are made when it is installed or updated.
+ * So a grant an admin took away stays away at every start, and so does one v0.2.5 dropped at its own restarts.
  */
 export function start(state: AppState): void {
   void watch(state);
-  void registerInstalled(state).catch((error: unknown) => log.warn("module grants not restored", { error }));
-}
-
-/// How long the start waits between attempts while Keycloak cannot be reached, and how many it makes.
-const GRANT_RETRY_MS = 30_000;
-const GRANT_ATTEMPTS = 20;
-
-/**
- * At start, every installed module gets its roles and default grants again, and `notify:send` too.
- * v0.2.5 lost these grants at each restart; a server upgraded from it gets them back here.
- * Registering is idempotent.
- * While Keycloak cannot be reached, the start tries again for a while.
- * Tests that compose other modules only have no access module, and so nothing to grant.
- */
-export async function registerInstalled(state: AppState): Promise<void> {
-  const db = state.dbIfAttached();
-  // Before setup there is no database, and no module is installed.
-  if (state.module("access") === undefined || db === undefined) return;
-  const rows = await store.all(db.pool());
-  if (rows.length === 0) return;
-  let left = [notifySend(), ...rows.map((row) => moduleAccess(row.manifest))];
-  for (let attempt = 1; left.length > 0; attempt += 1) {
-    const failed: typeof left = [];
-    for (const access of left) {
-      try {
-        await registerModule(state, access);
-      } catch (error) {
-        failed.push(access);
-        if (attempt === GRANT_ATTEMPTS) log.warn("cannot restore a module's grants", { id: access.id, error });
-      }
-    }
-    left = failed;
-    if (left.length === 0 || attempt === GRANT_ATTEMPTS) return;
-    await sleep(GRANT_RETRY_MS);
-  }
 }
 
 async function watch(state: AppState): Promise<void> {
-  try {
-    await followCatalog(state);
-  } catch (error) {
-    log.debug("add-on pins not checked", { error });
-  }
-  let checked: number | null = null;
-  for (;;) {
-    let health: Health = "skip";
-    if (checked === null || performance.now() - checked >= CHECK_EVERY_MS) {
-      checked = performance.now();
-      health = "check";
-    }
-    await tick(state, health);
+  // A change the last run of the server did not finish shows as failed first; tried again each round until it works.
+  const markInterrupted = async (): Promise<void> => {
+    await failInterrupted(state);
+  };
+  let interrupted = await settle(markInterrupted);
+  void followCatalog(state);
+  // Health checks and events run apart, so neither waits for the other's slow module.
+  void checkHealth(state);
+  while (!state.draining().aborted) {
+    if (interrupted !== null) interrupted = await settle(markInterrupted);
+    await eventsRound(state);
     await sleep(EVENTS_EVERY_MS);
   }
 }
 
-type Health = "check" | "skip";
+async function checkHealth(state: AppState): Promise<void> {
+  while (!state.draining().aborted) {
+    await healthRound(state);
+    await sleep(CHECK_EVERY_MS);
+  }
+}
 
-async function tick(state: AppState, health: Health): Promise<void> {
+/**
+ * Checks the health of every enabled module.
+ * While the host module is off (`PATCH /api/modules/services`), its modules get no health checks.
+ */
+export async function healthRound(state: AppState): Promise<void> {
+  if (!hostingEnabled(state)) return;
+  const error = await settle(() => checkAll(state));
+  if (error !== null) log.debug("service background work skipped", { error });
+}
+
+/**
+ * Puts the modules' permissions in the catalog and sends the modules their events.
+ * While the host module is off, its modules get no events; they wait at their position until it is on.
+ */
+export async function eventsRound(state: AppState): Promise<void> {
   const announced = await settle(() => announce(state));
-  const checkedOk = health === "check" ? await settle(() => checkAll(state)) : null;
-  const sent = await settle(() => dispatch(state));
-  for (const error of [announced, checkedOk, sent]) {
+  const sent = hostingEnabled(state) ? await settle(() => dispatch(state)) : null;
+  for (const error of [announced, sent]) {
     if (error !== null) log.debug("service background work skipped", { error });
+  }
+}
+
+/**
+ * Moves every enabled add-on installed from an older catalog image to the image the catalog pins now,
+ * as an update with no body does. A server upgrade brings its add-ons along this way.
+ * It runs once the host is on, apart from the rounds: an image pull and a pod restart delay no other
+ * module's health checks or events.
+ */
+export async function followCatalog(state: AppState): Promise<void> {
+  while (!hostingEnabled(state)) {
+    if (state.draining().aborted) return;
+    await sleep(EVENTS_EVERY_MS);
+  }
+  let rows: store.Lean[];
+  try {
+    rows = await store.lean(state.db().pool());
+  } catch (error) {
+    log.debug("add-on pins not checked", { error });
+    return;
+  }
+  for (const row of rows) {
+    if (row.source.kind !== "image" || !row.enabled || newerPin(row.source.value) === null) continue;
+    await moveToPin(state, row);
+  }
+}
+
+/**
+ * Updates `row` to its catalog pin. The audit log records it as `modules.update` with the data a person's
+ * update gets (changes.ts), made by the server itself: `actor_kind` `system` and no person.
+ */
+async function moveToPin(state: AppState, row: store.Lean): Promise<void> {
+  let record: ChangeRecord;
+  try {
+    const moved = await updateModule(state, row.id, defaultInstallBody());
+    record = { kind: "service", version: moved.manifest.version, outcome: "ok" };
+  } catch (error) {
+    const failed = OmzError.from(error);
+    record = { kind: "service", version: row.manifest.version, outcome: "failed", error: failed.body().error.code };
+    log.warn("moving an add-on to its pinned image failed", { module: row.id, error: failed.message });
+  }
+  try {
+    const pool = state.db().pool();
+    await pool.unsafe(
+      "INSERT INTO omz.audit_log (id, actor_kind, actor_id, action, target, data) " +
+        "VALUES ($1, 'system', NULL, 'modules.update', $2, $3)",
+      [newId(), `module:${row.id}`, jsonParam(pool, record)],
+    );
+  } catch (error) {
+    log.warn("a module change is missing from the audit log", { module: row.id, change: "update", error });
   }
 }
 
@@ -275,7 +351,7 @@ function sleep(ms: number): Promise<void> {
 
 /** Puts the permissions of every installed module, and `notify:send`, in identity's catalog. */
 export async function announce(state: AppState): Promise<void> {
-  const rows = await store.all(state.db().pool());
+  const rows = await store.lean(state.db().pool());
   if (rows.length > 0) identityAnnounce(notifySend());
   for (const row of rows) identityAnnounce(moduleAccess(row.manifest));
 }

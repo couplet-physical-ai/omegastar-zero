@@ -76,6 +76,13 @@ export function TasksProvider({
 }) {
   const [projects, setProjects] = useState(initialProjects);
   const [labels, setLabels] = useState(initialLabels);
+  // Tasks opens again from the lists it had, and takes the fresh ones when they come.
+  const [given, setGiven] = useState({ projects: initialProjects, labels: initialLabels });
+  if (given.projects !== initialProjects || given.labels !== initialLabels) {
+    setGiven({ projects: initialProjects, labels: initialLabels });
+    if (given.projects !== initialProjects) setProjects(initialProjects);
+    if (given.labels !== initialLabels) setLabels(initialLabels);
+  }
   const statusCache = useRef(new Map<string, Promise<Status[]>>());
   const listeners = useRef(new Set<(change: TaskChange) => void>());
   useEffect(() => {

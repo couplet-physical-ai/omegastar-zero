@@ -7,7 +7,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import postgres from "postgres";
 
-import { clientOptions, newId, parsePgUrl, type Sql } from "../../../core/index.ts";
+import { clientOptions, ModuleState, newId, parsePgUrl, type Sql } from "../../../core/index.ts";
 import { TempRole } from "../../../core/testing.ts";
 import { decrypt, encrypt } from "../crypto.ts";
 import { type Access, provision, purge, roleName, serverUrl, serviceUrl } from "../database.ts";
@@ -24,6 +24,7 @@ import {
   harness,
   harnessOn,
   KEEPING,
+  listen,
   manifest,
   notes,
   RECORDING,
@@ -423,6 +424,52 @@ describe("services storage and backups (PostgreSQL)", () => {
       await temp.drop();
     },
     LIMIT_MS,
+  );
+
+  // Not in the Rust tests. v0.2.5 started a module's process after a restore even when the module was off, and left
+  // its status as it was.
+  test(
+    "a_restore_starts_only_a_module_that_is_on_and_records_its_health",
+    async () => {
+      const h = await harness();
+      if (h === null) return;
+      await using temp = h.temp;
+      const pool = h.state.db().pool();
+      const id = "zzback";
+      // A binary module: systemctl writes down its calls, and a fake answers the health path on the module's port.
+      const bin = join(h.data, "bin");
+      mkdirSync(bin);
+      const calls = join(h.data, "systemctl.log");
+      writeFileSync(join(bin, "systemctl"), `#!/bin/sh\necho "$*" >> '${calls}'\n`, { mode: 0o755 });
+      const port = listen({ fetch: () => new Response("ok") });
+      const path = process.env["PATH"];
+      process.env["PATH"] = `${bin}:${path ?? ""}`;
+      try {
+        const access = await provision(h.state, id, "pw");
+        const runtime = { binary: "/nonexistent/svc", health: "/healthz" };
+        await running(h.state, manifest(id, { database: true, runtime }), port);
+        await sql(pool, `CREATE TABLE ${id}.items (n int)`);
+        const file = await backUp(h, id);
+        const restore = async (): Promise<number> =>
+          (await call(h.app, "POST", `/api/v1/services/${id}/restore`, ADMIN_USER, { file }))[0];
+        const started = (): string[] =>
+          (existsSync(calls) ? readFileSync(calls, "utf8") : "").split("\n").filter((line) => line.includes("--now"));
+        await store.setEnabled(pool, id, ModuleState.from(false));
+        await store.setStatus(pool, id, "stopped", "");
+        expect(await restore()).toBe(200);
+        expect(started(), "a module that is off stays off").toEqual([]);
+        expect(store.rowStatus(await store.get(pool, id))).toBe("stopped");
+        await store.setEnabled(pool, id, ModuleState.from(true));
+        await store.setStatus(pool, id, "unhealthy", "");
+        expect(await restore()).toBe(200);
+        expect(started()).toEqual([`enable --now omz-svc-${id}.service`]);
+        expect(store.rowStatus(await store.get(pool, id)), "its status follows the health check").toBe("running");
+        await purge(h.state, id, access);
+      } finally {
+        process.env["PATH"] = path;
+      }
+      await temp.drop();
+    },
   );
 
   test(

@@ -10,6 +10,8 @@ import { BadgeCheck, CloudOff, Info, Lock, SmilePlus } from "lucide-react";
 import { renamePage, updatePage } from "../../data/actions";
 import type { LiveDoc } from "../../data/liveDoc";
 import type { LiveState } from "../../data/live";
+import { liveWord, SAVING_WORD, type RoomWord } from "../../../../live/status";
+import { useRoomState } from "../../../../live/roomState";
 import { atLeast, type Page } from "../../data/types";
 import { Ago, Avatar, personLabel, writerLabel } from "../../shell/ui";
 import type { DocUser } from "../../shell/editorApi";
@@ -121,7 +123,7 @@ function Head({ page, live, state, notice, roomLine, collab = null, following = 
             <Lock size={13} aria-hidden /> Restricted
           </span>
         )}
-        <LiveWord state={state} level={page.my_level} />
+        <LiveWord live={live} state={state} level={page.my_level} />
         {live?.keptSent() && <span className="dx-meta-item">Changes kept on this computer were sent</span>}
         <PresenceRow others={others} api={collab} following={following} onFollow={(c) => onFollow?.(c)} />
       </div>
@@ -173,24 +175,18 @@ function CutLine() {
   return <p className="dx-cut-line">{CUT_WHY}: it can't be copied, versioned, restored or made into a template, and exports stop where the readable part ends.</p>;
 }
 
-/** Only what's worth saying: offline (edits kept here), read-only, or the page gone. */
-const SAVING_WORD = { pending: "Saving", saved: "Saved", behind: "Not saved, reconnecting", lost: "Not saved", unknown: "Not confirmed" } as const;
-
-export type RoomWord = "level" | "gone" | "busy" | "notSaved" | "saving" | "offline";
+export type { RoomWord };
 
 /** Which word the meta row says, first match wins: what needs the person to act (their level, a shut room, too many
- *  tabs) before "Not saved", which holds through a retry's drops; then the save word; then plain offline. */
+ *  tabs) before "Not saved", which holds through a retry's drops; then the save word; then plain offline. Every live
+ *  room says it the same way (src/live/status.ts). */
 export function roomWord(state: LiveState | null, level: Page["my_level"]): RoomWord {
-  if (!atLeast(level, "edit")) return "level";
-  if (state?.status === "gone") return "gone";
-  if (state?.busy) return "busy";
-  if (state?.refused !== undefined) return "notSaved";
-  if (state?.readOnly) return "level";
-  if (state?.saving === "behind" || state?.saving === "lost") return "notSaved";
-  return !state || state.status === "live" || state.status === "connecting" ? "saving" : "offline";
+  return liveWord(state, atLeast(level, "edit"));
 }
 
-function LiveWord({ state, level }: { state: LiveState | null; level: Page["my_level"] }) {
+function LiveWord({ live, state: given, level }: { live: LiveDoc | null; state: LiveState | null; level: Page["my_level"] }) {
+  // The word follows the room itself: a keystroke's Saving and Saved render this word only.
+  const state = useRoomState(live) ?? given;
   const word = roomWord(state, level);
   if (word === "level") return <span className="dx-meta-item">{level === "comment" ? "You can comment" : "View only"}</span>;
   if (word === "gone") return null;

@@ -226,6 +226,25 @@ describe("kc", () => {
     expect([html.kind, html.message]).toEqual(["bad_request", "invalid user"]);
   });
 
+  test("keycloak_profile_refusals_name_the_request_field_in_plain_words", () => {
+    // One attribute, as Keycloak 26 answers it.
+    const one = statusError(400, "user", '{"field":"firstName","errorMessage":"error-person-name-invalid-character","params":["firstName"]}');
+    const plain = 'A name may not contain any of these characters: < > & " $ % ! # ? § ; * ~ / \\ | ^ = [ ] { } ( )';
+    expect([one.status(), one.code, one.fields]).toEqual([400, "rejected", { name: plain }]);
+    // Several attributes: first and last name are both the name field.
+    const both = statusError(
+      400,
+      "user",
+      '{"errors":[{"field":"lastName","errorMessage":"error-person-name-invalid-character","params":["lastName"]},' +
+        '{"field":"firstName","errorMessage":"error-person-name-invalid-character","params":["firstName"]},' +
+        '{"field":"email","errorMessage":"error-invalid-email","params":["email"]}]}',
+    );
+    expect([both.status(), both.code, both.fields]).toEqual([400, "rejected", { email: "Enter a valid email address", name: plain }]);
+    // An unknown key keeps Keycloak's text, still on its field.
+    const other = statusError(400, "user", '{"field":"title","errorMessage":"error-something-new","params":[]}');
+    expect([other.code, other.fields]).toEqual(["rejected", { title: "error-something-new" }]);
+  });
+
   test("failed_sign_ins_are_unauthorized_and_the_rest_bad_gateway", () => {
     const grant = '{"error":"invalid_grant","error_description":"Invalid user credentials"}';
     for (const status of [400, 401]) {
@@ -388,4 +407,81 @@ test("a_signal_aborts_the_clients_requests", async () => {
   } finally {
     server.stop(true);
   }
+});
+
+/// A Keycloak whose group tree is `children`, the top level under `root`.
+/// Each group lists its children, or answers with the status `failing` gives it after that many milliseconds.
+/// Children requests wait until `together` of them are open at once, two seconds at most.
+/// `most()` is the most that were open at once.
+function groupTree(
+  children: Record<string, { id: string; name: string; path: string; subGroupCount: number }[]>,
+  failing: Record<string, [status: number, delay: number]>,
+  together: number,
+) {
+  let open = 0;
+  let most = 0;
+  const { promise: gathered, resolve: gather } = Promise.withResolvers<void>();
+  const server = Bun.serve({
+    port: 0,
+    hostname: "127.0.0.1",
+    async fetch(request) {
+      const { pathname } = new URL(request.url);
+      if (pathname.endsWith("/token")) return json({ access_token: "t", expires_in: 300 });
+      const parent = /\/groups\/([^/]+)\/children$/.exec(pathname)?.[1] ?? "root";
+      if (parent !== "root") {
+        open += 1;
+        most = Math.max(most, open);
+        if (open >= together) gather();
+        await Promise.race([gathered, Bun.sleep(2000)]);
+        open -= 1;
+      }
+      const failure = failing[parent];
+      if (failure !== undefined) {
+        await Bun.sleep(failure[1]);
+        return answer(failure[0]);
+      }
+      return json(children[parent] ?? []);
+    },
+  });
+  servers.push(server);
+  const config = Config.default();
+  config.keycloak = { url: `http://127.0.0.1:${server.port}`, adminUser: "admin", adminPassword: new Secret("pw") };
+  return { state: testState([], { config }), most: () => most };
+}
+
+const RESEARCH = uuidFromU128(4n);
+const TREE = {
+  root: [
+    { id: TEAMS, name: "teams", path: "/teams", subGroupCount: 1 },
+    { id: DEPARTMENTS, name: "departments", path: "/departments", subGroupCount: 1 },
+  ],
+  [TEAMS]: [{ id: PLATFORM, name: "platform", path: "/teams/platform", subGroupCount: 0 }],
+  [DEPARTMENTS]: [{ id: RESEARCH, name: "research", path: "/departments/research", subGroupCount: 0 }],
+};
+
+test("the_children_of_every_group_are_asked_for_at_once", async () => {
+  const tree = groupTree(TREE, {}, 2);
+  const kc = await Keycloak.master(tree.state, "r-tree");
+  expect(await kc.listGroups()).toEqual([
+    kcGroup(DEPARTMENTS, "departments", "/departments", null),
+    kcGroup(RESEARCH, "research", "/departments/research", DEPARTMENTS),
+    kcGroup(TEAMS, "teams", "/teams", null),
+    kcGroup(PLATFORM, "platform", "/teams/platform", TEAMS),
+  ]);
+  expect(tree.most()).toBe(2);
+});
+
+test("a_failed_group_walk_fails_as_the_walk_one_group_at_a_time_did", async () => {
+  // That walk asked for the last group's children first: the departments' failure wins over the teams' faster one.
+  let tree = groupTree(TREE, { [TEAMS]: [500, 0], [DEPARTMENTS]: [404, 50] }, 1);
+  let error = await rejected((await Keycloak.master(tree.state, "r-tree")).listGroups());
+  expect([error.kind, error.what]).toEqual(["not_found", "group"]);
+  // It went down the departments before it came to the teams.
+  const nested = {
+    ...TREE,
+    [DEPARTMENTS]: [{ id: RESEARCH, name: "research", path: "/departments/research", subGroupCount: 1 }],
+  };
+  tree = groupTree(nested, { [TEAMS]: [500, 0], [RESEARCH]: [404, 50] }, 1);
+  error = await rejected((await Keycloak.master(tree.state, "r-tree")).listGroups());
+  expect([error.kind, error.what]).toEqual(["not_found", "group"]);
 });

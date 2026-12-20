@@ -1,5 +1,6 @@
 import type { Tone } from "../../ui";
 import type { DocumentStatus, FieldType, RecipientStatus, Role } from "./types";
+import { formatAgo, formatDate as formatDay, formatDateTime as formatMoment, todayDate } from "../erp/format";
 
 export const locale = (): string | undefined => (typeof navigator === "undefined" ? undefined : navigator.language || undefined);
 
@@ -79,33 +80,23 @@ export const hasOptions = (type: FieldType): boolean => type === "radio" || type
 /** Roles that open the document and can own fields. */
 export const fillsFields = (role: Role): boolean => role === "signer" || role === "approver";
 
-export function formatDate(value: string | null | undefined): string {
+/** A date as `Dec 1`, with the year outside the current year: the same rule as every other module. */
+export function formatDate(value: string | null | undefined, today = todayDate()): string {
   if (!value) return "";
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return formatDay(value, locale(), today);
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleDateString(locale(), { year: "numeric", month: "short", day: "numeric" });
+  return formatDay(todayDate(date), locale(), today);
 }
 
-export function formatDateTime(value: string | null | undefined): string {
-  if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  return date.toLocaleString(locale(), { year: "numeric", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" });
+/** A moment as `Dec 1, 3:04 PM`, with the year outside the current year: the shared rule. */
+export function formatDateTime(value: string | null | undefined, now = new Date()): string {
+  return formatMoment(value, locale(), now);
 }
 
-/** "just now", "5 min ago", "3 h ago", or the date past a week. */
+/** "just now", "5 min ago", "3 h ago", "yesterday", else the date: the shared wording. */
 export function formatWhen(value: string | null | undefined, now = new Date()): string {
-  if (!value) return "";
-  const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return value;
-  const minutes = Math.round((now.getTime() - date.getTime()) / 60000);
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes} min ago`;
-  const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours} h ago`;
-  const days = Math.round(hours / 24);
-  if (days < 7) return `${days} d ago`;
-  return formatDate(value);
+  return formatAgo(value, locale(), now);
 }
 
 /** "in 6 days", "in 3 hours", "2 days ago": the distance from `now`, in the person's language. */

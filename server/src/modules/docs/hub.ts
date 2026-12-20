@@ -192,7 +192,7 @@ export class Docs {
 
 /** Starts the docs background work of `state`; call before serving. */
 export function start(state: AppState): Docs {
-  registerMentionPages();
+  registerMentionPages(state);
   upgradeSpawn(state);
   counters(state);
   liveStart(state);

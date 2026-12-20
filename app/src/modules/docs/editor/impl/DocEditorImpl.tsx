@@ -17,6 +17,7 @@ import { pendingUploads } from "./features/media/state";
 import { recentFor } from "./features/inline/recent";
 import { reserveFor } from "../views/reserve";
 import { dropCaretWhenHidden, Follow, jumpTo, setCommenting } from "./multiplayer";
+import { KeyboardScroll } from "./keyboardScroll";
 import type { Awareness } from "y-protocols/awareness";
 
 export { fragmentProblem };
@@ -195,7 +196,7 @@ export default function DocEditorImpl(props: ImplProps) {
         user,
         placeholder,
         // oxlint-disable-next-line react/refs -- read inside a callback, not during render
-        extra: [lockExtension(() => lockedRef.current), CommentAnchors.configure({ onClick: (id) => commentClick.current?.(id), onResolved: (r) => resolved.current?.(r) }), ...FEATURES.flatMap((f) => f.extensions?.(ctx) ?? [])],
+        extra: [lockExtension(() => lockedRef.current), KeyboardScroll, CommentAnchors.configure({ onClick: (id) => commentClick.current?.(id), onResolved: (r) => resolved.current?.(r) }), ...FEATURES.flatMap((f) => f.extensions?.(ctx) ?? [])],
         onInvalidContent: (e) => lockFor(e),
       }),
     // The user is applied with updateUser below; rebuilding on it would recreate the editor.

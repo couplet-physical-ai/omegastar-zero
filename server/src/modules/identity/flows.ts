@@ -20,6 +20,7 @@ import {
 import { type Me, forgetUser, me, userInfo } from "./auth.ts";
 import { CALLBACK_PATH, GOOGLE_SETTING, PASSKEY_SETTING, publicUrl } from "./bootstrap.ts";
 import { CLIENT_ID, realmName } from "./kc.ts";
+import { readLock } from "./lock.ts";
 import {
   type Flow,
   type LoginState,
@@ -291,6 +292,16 @@ export const passkeyRegister =
 /** Asks Keycloak for the sign-in page even when the browser still has a Keycloak session. */
 export const PASSKEY_PROMPT: readonly Pair[] = [["prompt", "login"]];
 const GOOGLE_HINT: readonly Pair[] = [["kc_idp_hint", "google"]];
+/**
+ * Every Google sign-in while the lock is on goes to Google, with its account chooser.
+ * `max_age=0` makes Keycloak sign the person in again, even when the browser still has a Keycloak session.
+ * That is so after signing out. Keycloak counts whole seconds, so it applies from one second after the last sign-in.
+ * Keycloak keeps `max_age` to itself and passes `prompt` on to Google.
+ */
+export const LOCKED_GOOGLE: readonly Pair[] = [
+  ["prompt", "select_account"],
+  ["max_age", "0"],
+];
 
 /** How the system browser signs in for a handoff. */
 export type Method = "passkey" | "google";
@@ -375,7 +386,10 @@ export const handoffOpen =
     if (method === undefined) {
       return page(410, "This sign-in link expired", "Start signing in again in the app.");
     }
-    const url = await begin(state, c.req.raw.headers, { kind: "Handoff", id }, Method.extra(method));
+    // While locked, Google shows its account chooser, so a refused person can pick another account.
+    const locked = method === "google" && (await readLock(state)).enabled;
+    const extra = locked ? [...Method.extra(method), ...LOCKED_GOOGLE] : Method.extra(method);
+    const url = await begin(state, c.req.raw.headers, { kind: "Handoff", id }, extra);
     return redirectTo(url);
   };
 
@@ -439,6 +453,7 @@ export async function finish(state: AppState, flow: Flow, outcome: Outcome): Pro
         : registrationPage(result);
     }
     case "Handoff": {
+      // A round trip that did not finish leaves the handoff open, so the app can open the sign-in again.
       if (outcome.kind === "Failed") {
         return page(200, "Sign-in did not finish", "Return to the app and try again.");
       }

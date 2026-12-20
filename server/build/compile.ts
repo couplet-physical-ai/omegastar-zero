@@ -176,6 +176,8 @@ export function buildCommand(entry: string, target: Target, outfile: string): st
     "--format=esm",
     // Embedded in the executable: stack traces point at source files and lines.
     "--sourcemap=linked",
+    // An optional native canvas that emf-converter (under ooxml-core, Drive's office snapshots) tries at run time.
+    "--external=@napi-rs/canvas",
     // The daemon must not pick up a `.env` or `bunfig.toml` from whatever directory it starts in.
     "--no-compile-autoload-dotenv",
     "--no-compile-autoload-bunfig",

@@ -21,12 +21,17 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:f
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 
+import { unescape as unescapeToken } from "@swaggerexpert/json-pointer";
 import { createParser } from "eventsource-parser";
 import { isLosslessNumber, parse as losslessParse, stringify as losslessStringify, type LosslessNumber } from "lossless-json";
 
+import { ADDED_FILE } from "./added.ts";
+import { fillFixtureBytes, fillFixtures, fixtureNames, fixturePairs, fixtureProblem, FIXTURES_FILE, type FixtureResult } from "./fixtures.ts";
 import { request, type HttpOptions } from "./http.ts";
-import { commandAndEnv, mcpEndpoint } from "./mcp.ts";
+import { at, type Json } from "./json.ts";
+import { ADDED_PROPERTIES, commandAndEnv, mcpEndpoint, namedSchemaDiffs, withAdditions } from "./mcp.ts";
 import { fingerprintForms } from "./normalize.ts";
+import { insertProperties, propertyPointer } from "./properties.ts";
 import { newSection, type Finding, type Section } from "./report.ts";
 
 // Lossless JSON values
@@ -260,7 +265,352 @@ export function loadGolden(dir: string): LoadedGolden {
     const doc = JSON.parse(readFileSync(acceptedFile, "utf8")) as { accepted?: AcceptedAddition[] };
     applyAccepted(golden, doc.accepted ?? []);
   }
+  const addedFile = join(dir, "..", ADDED_FILE);
+  if (existsSync(addedFile)) applyNamedAdditions(golden, parseLossless(readFileSync(addedFile, "utf8")), toolsList);
   return { dir, golden, inputs, ...(toolsList !== undefined ? { toolsList } : {}) };
+}
+
+// Named v0.3.0 additions (golden/added-0.3.0.json, key "mcp_frames"; format in golden/mcp-frames/README.md)
+
+/** The shared file of named additions (lib/added.ts), next to the mcp-frames directory; one top-level key per surface. */
+export { ADDED_FILE };
+/** This surface's key in ADDED_FILE. */
+export const FRAMES_KEY = "mcp_frames";
+/** Member of an expected tools/list element that stands for a tool another surface names: compared by name here. */
+export const NAMED_TOOL = "<named addition>";
+/** Member of an expected v0.2.5 tools/list element that lists the pointers of its named added input properties. */
+export const NAMED_PROPERTIES = "<named properties>";
+
+/** A frame the named additions extend: its number, the tool it calls and, for api_request, the path. */
+export interface NamedFrame {
+  n: number;
+  tool: string;
+  path?: string;
+}
+
+/** Elements v0.3.0 inserts into one array of a tool's JSON result, each right after a given element. */
+export interface NamedInsert {
+  scenarios: string[];
+  frames: NamedFrame[];
+  /** The array, a member of the result (in structuredContent and in the JSON of the text content). */
+  array: string;
+  /** The member that names an object element ("id" for module rows); absent when the array holds strings. */
+  key?: string;
+  /** In order: the added element and the name of the element the code puts right before it. */
+  items: { after: string; value: LValue }[];
+  reason: string;
+  ref: string;
+}
+
+/** The frames whose tools/list answer gains the tools another key of ADDED_FILE names (`from`). */
+export interface NamedToolsList {
+  from: string;
+  scenarios: string[];
+  frames: number[];
+  reason: string;
+  ref: string;
+}
+
+/** One tools/list addition as the `from` key lists it: the tool and the tool served right before it (null: first). */
+export interface NamedTool {
+  name: string;
+  after: string | null;
+}
+
+function fail(where: string, what: string): never {
+  throw new Error(`${ADDED_FILE} ${where}: ${what}`);
+}
+
+function stringList(v: LValue | undefined, where: string): string[] {
+  if (!Array.isArray(v) || v.some((x) => typeof x !== "string")) fail(where, "expected a list of strings");
+  return v as string[];
+}
+
+function numberList(v: LValue | undefined, where: string): number[] {
+  if (!Array.isArray(v) || v.some((x) => !isLosslessNumber(x) || !Number.isInteger(Number(x.toString())))) fail(where, "expected a list of frame numbers");
+  return v.map((x) => Number((x as LosslessNumber).toString()));
+}
+
+/** The name of an element: the string itself, or its `key` member. */
+function elementName(v: LValue | undefined, key: string | undefined): string | undefined {
+  if (key === undefined) return typeof v === "string" ? v : undefined;
+  if (!isLObject(v)) return undefined;
+  const name = v[key];
+  return typeof name === "string" ? name : undefined;
+}
+
+/**
+ * `list` with each item inserted right after the element named `after`. An item may follow another item, in any
+ * order of the list. An `after` that names no element, or an item whose name the list already has, is a broken entry.
+ */
+export function insertNamed(list: readonly LValue[], items: readonly { after: string | null; value: LValue }[], key: string | undefined, where: string): LValue[] {
+  const out = [...list];
+  const names = (): (string | undefined)[] => out.map((v) => elementName(v, key));
+  for (const item of items) {
+    const name = elementName(item.value, key);
+    if (name === undefined) fail(where, `an added element without a name: ${compact(item.value)}`);
+    if (names().includes(name)) fail(where, `${name} is already in the reply`);
+  }
+  let pending = [...items];
+  while (pending.length > 0) {
+    const left = pending.filter((item) => {
+      if (item.after === null) {
+        out.unshift(item.value);
+        return false;
+      }
+      const pos = names().indexOf(item.after);
+      if (pos < 0) return true;
+      out.splice(pos + 1, 0, item.value);
+      return false;
+    });
+    if (left.length === pending.length) fail(where, `no element ${(left[0] as { after: string }).after} to put ${elementName(left[0]?.value, key)} after`);
+    pending = left;
+  }
+  return out;
+}
+
+/** The frame `n` of a scenario, checked to call `tool` and ask for `path`. */
+function namedFrame(golden: FramesGolden, scenario: string, f: NamedFrame, where: string): StdioFrame | HttpFrame {
+  const frame = golden.scenarios.find((s) => s.id === scenario)?.frames.find((x) => x.n === f.n);
+  if (frame === undefined) fail(where, "no such frame");
+  const sent = tryParse(sentText(frame));
+  const params = sent.ok && isLObject(sent.value) && isLObject(sent.value.params) ? sent.value.params : undefined;
+  if (params?.name !== f.tool) fail(where, `does not call ${f.tool}`);
+  if (f.path !== undefined && !(isLObject(params.arguments) && params.arguments.path === f.path)) fail(where, `does not ask for ${f.path}`);
+  return frame;
+}
+
+/** A tool result with `array` extended in its structured content and in the JSON of its text content. */
+function insertIntoResult(result: LObject, insert: NamedInsert, where: string): LObject {
+  const extend = (doc: LObject, part: string): LObject => {
+    const list = doc[insert.array];
+    if (!Array.isArray(list)) fail(where, `no array ${insert.array} in the ${part}`);
+    return { ...doc, [insert.array]: insertNamed(list, insert.items, insert.key, where) };
+  };
+  if (result.isError === true) fail(where, "the golden reply is a tool error");
+  if (!isLObject(result.structuredContent) || !Array.isArray(result.content)) fail(where, "the reply has no structured and text content");
+  return {
+    ...result,
+    structuredContent: extend(result.structuredContent, "structured content"),
+    content: result.content.map((c) => {
+      if (!isLObject(c) || typeof c.text !== "string") return c;
+      const inner = parseLossless(c.text);
+      if (!isLObject(inner)) fail(where, "the text content is not a JSON object");
+      return { ...c, text: compact(extend(inner, "text content")) };
+    }),
+  };
+}
+
+/**
+ * A tool result with the named properties in every object `ptr` selects.
+ * They go into its structured content and into the JSON of its text content.
+ * The text stays compact, with each key at its sorted place.
+ */
+function propertiesIntoResult(result: LObject, ptr: string, values: LObject, where: string): LObject {
+  const put = (doc: LValue, part: string): LValue => {
+    try {
+      return insertProperties(doc, ptr, values) as LValue;
+    } catch (error) {
+      return fail(where, `${part}: ${(error as Error).message}`);
+    }
+  };
+  if (result.isError === true) fail(where, "the golden reply is a tool error");
+  if (!isLObject(result.structuredContent) || !Array.isArray(result.content)) fail(where, "the reply has no structured and text content");
+  return {
+    ...result,
+    structuredContent: put(result.structuredContent, "structured content"),
+    content: result.content.map((c) => {
+      if (!isLObject(c) || typeof c.text !== "string") return c;
+      return { ...c, text: compact(put(parseLossless(c.text), "text content")) };
+    }),
+  };
+}
+
+/** The entries of `mcp_frames.properties`: named response properties with pinned values, put into tool results. */
+function applyNamedProperties(golden: FramesGolden, list: LValue): void {
+  if (!Array.isArray(list)) fail(`${FRAMES_KEY}.properties`, "not a list");
+  list.forEach((raw, i) => {
+    const entry = `${FRAMES_KEY}.properties[${i}]`;
+    if (!isLObject(raw) || !Array.isArray(raw.frames) || typeof raw.at !== "string" || !isLObject(raw.values)) fail(entry, "expected scenarios, frames, at and values");
+    if (Object.keys(raw.values).length === 0) fail(entry, "values names no property");
+    try {
+      propertyPointer(raw.at);
+    } catch (error) {
+      fail(entry, (error as Error).message);
+    }
+    const { at: ptr, values } = raw;
+    const frames = raw.frames.map((f) => {
+      if (!isLObject(f) || typeof f.tool !== "string" || !isLosslessNumber(f.n)) fail(entry, "a frame needs n and tool");
+      return { n: Number(f.n.toString()), tool: f.tool };
+    });
+    for (const id of stringList(raw.scenarios, entry)) {
+      for (const f of frames) {
+        const where = `${entry} ${id} frame ${f.n}`;
+        const frame = namedFrame(golden, id, f, where);
+        frame.replies = frame.replies.map((line) => {
+          const reply = parseLossless(line);
+          if (!isLObject(reply) || !isLObject(reply.result)) fail(where, "the reply has no result");
+          return compact({ ...reply, result: propertiesIntoResult(reply.result, ptr, values, where) });
+        });
+      }
+    }
+  });
+}
+
+/** The `{name, after}` tools the key `from` of ADDED_FILE names (its `tools`, or the key itself as a list). */
+export function namedTools(doc: LValue, from: string): NamedTool[] | undefined {
+  if (!isLObject(doc) || doc[from] === undefined) return undefined;
+  const where = `${from}.tools`;
+  const section = doc[from];
+  const list = Array.isArray(section) ? section : isLObject(section) ? section.tools : undefined;
+  if (!Array.isArray(list)) fail(where, "no list of tools");
+  return list.map((t, i) => {
+    if (!isLObject(t) || typeof t.name !== "string" || !(t.after === null || typeof t.after === "string")) fail(`${where}[${i}]`, 'expected {"name": string, "after": string or null}');
+    return { name: t.name, after: t.after };
+  });
+}
+
+/** The named added input properties of v0.2.5 tools the key `from` names (its `properties`), as --mcp reads them. */
+export function namedProperties(doc: LValue, from: string): Record<string, string[]> {
+  const section = isLObject(doc) ? doc[from] : undefined;
+  if (!isLObject(section) || section.properties === undefined) return {};
+  const parsed = ADDED_PROPERTIES.safeParse(section.properties);
+  if (!parsed.success) fail(`${from}.properties`, "expected tool name → list of /inputSchema/…/properties/<name> pointers");
+  return parsed.data;
+}
+
+/**
+ * The golden stays the v0.2.5 record. Each named addition is inserted into the expected reply at the place
+ * the code puts it. So every v0.2.5 element keeps its index relative to the others and is compared byte for byte.
+ * An element nobody named, a named one in another place, or a changed v0.2.5 one is a difference.
+ * The tools/list frames gain the tools the key `tools_list.from` names (the --mcp surface, "mcp_tools"),
+ * compared by name and position here; --mcp compares their definitions. Without that key they gain nothing.
+ */
+export function applyNamedAdditions(golden: FramesGolden, doc: LValue, toolsList?: LValue): void {
+  if (!isLObject(doc) || doc[FRAMES_KEY] === undefined) return;
+  const own = doc[FRAMES_KEY];
+  if (!isLObject(own)) fail(FRAMES_KEY, "not an object");
+  const inserts = own.insert ?? [];
+  if (!Array.isArray(inserts)) fail(`${FRAMES_KEY}.insert`, "not a list");
+  inserts.forEach((raw, i) => {
+    const entry = `${FRAMES_KEY}.insert[${i}]`;
+    if (!isLObject(raw) || typeof raw.array !== "string" || !Array.isArray(raw.frames) || !Array.isArray(raw.items)) fail(entry, "expected scenarios, frames, array and items");
+    const insert: NamedInsert = {
+      scenarios: stringList(raw.scenarios, entry),
+      frames: raw.frames.map((f) => {
+        if (!isLObject(f) || typeof f.tool !== "string" || !isLosslessNumber(f.n)) fail(entry, "a frame needs n and tool");
+        return { n: Number(f.n.toString()), tool: f.tool, ...(typeof f.path === "string" ? { path: f.path } : {}) };
+      }),
+      array: raw.array,
+      ...(typeof raw.key === "string" ? { key: raw.key } : {}),
+      items: raw.items.map((item) => {
+        if (!isLObject(item) || typeof item.after !== "string" || item.value === undefined) fail(entry, "an item needs after and value");
+        return { after: item.after, value: item.value };
+      }),
+      reason: typeof raw.reason === "string" ? raw.reason : "",
+      ref: typeof raw.ref === "string" ? raw.ref : "",
+    };
+    for (const id of insert.scenarios) {
+      for (const f of insert.frames) {
+        const where = `${entry} ${id} frame ${f.n}`;
+        const frame = namedFrame(golden, id, f, where);
+        frame.replies = frame.replies.map((line) => {
+          const reply = parseLossless(line);
+          if (!isLObject(reply) || !isLObject(reply.result)) fail(where, "the reply has no result");
+          return compact({ ...reply, result: insertIntoResult(reply.result, insert, where) });
+        });
+      }
+    }
+  });
+  if (own.properties !== undefined) applyNamedProperties(golden, own.properties);
+  if (own.tools_list === undefined) return;
+  const tl = own.tools_list;
+  if (!isLObject(tl) || typeof tl.from !== "string") fail(`${FRAMES_KEY}.tools_list`, "expected from, scenarios and frames");
+  const tools = namedTools(doc, tl.from);
+  if (tools === undefined) return;
+  const base = isLObject(toolsList) && Array.isArray(toolsList.tools) ? toolsList.tools : fail(`${FRAMES_KEY}.tools_list`, "index.json has no tools_list to extend");
+  const items = tools.map((t) => ({ after: t.after, value: { name: t.name, [NAMED_TOOL]: tl.from } as LValue }));
+  // Named input properties of v0.2.5 tools: the tool's element carries their pointers, resolved per answer.
+  const props = namedProperties(doc, tl.from);
+  const baseNames = base.map((t) => (isLObject(t) && typeof t.name === "string" ? t.name : ""));
+  const problems = withAdditions(baseNames, { tools: [], properties: props }).problems;
+  if (problems.length > 0) fail(`${tl.from}.properties`, problems.join("; "));
+  const marked = base.map((t) => (isLObject(t) && typeof t.name === "string" && props[t.name] !== undefined ? { ...t, [NAMED_PROPERTIES]: props[t.name] as string[] } : t));
+  const extended = insertNamed(marked, items, "name", `${tl.from}.tools`);
+  for (const id of stringList(tl.scenarios, `${FRAMES_KEY}.tools_list`)) {
+    for (const n of numberList(tl.frames, `${FRAMES_KEY}.tools_list`)) {
+      const where = `${FRAMES_KEY}.tools_list ${id} frame ${n}`;
+      const frame = golden.scenarios.find((s) => s.id === id)?.frames.find((x) => x.n === n);
+      if (frame === undefined) fail(where, "no such frame");
+      frame.replies = frame.replies.map((line) => {
+        const reply = parseLossless(line);
+        if (!isLObject(reply) || reply.result !== TOOLS_LIST) fail(where, "the reply is not the v0.2.5 tools/list");
+        return compact({ ...reply, result: { tools: extended } });
+      });
+    }
+  }
+}
+
+/**
+ * An expected tools/list element that stands for a named tool takes the actual element at its index
+ * when the names agree. So the named tool is compared by name and position; every other element compares in full.
+ */
+export function resolveNamedTools(golden: LValue, actual: LValue): LValue {
+  if (!isLObject(golden) || !isLObject(golden.result) || !Array.isArray(golden.result.tools)) return golden;
+  const theirs = isLObject(actual) && isLObject(actual.result) && Array.isArray(actual.result.tools) ? actual.result.tools : [];
+  const tools = golden.result.tools.map((t, i) => {
+    if (!isLObject(t) || t[NAMED_TOOL] === undefined) return t;
+    const a = theirs[i];
+    return isLObject(a) && a.name === t.name ? a : t;
+  });
+  return { ...golden, result: { ...golden.result, tools } };
+}
+
+/** `v` as plain JSON (lossless numbers become numbers), for the schema comparison. */
+function plainJson(v: LValue | undefined): Json | undefined {
+  return v === undefined ? undefined : (JSON.parse(compact(v)) as Json);
+}
+
+/** `v` with `value` put at the JSON pointer `ptr` (its parent must exist), copied along the path. */
+function putAt(v: LValue | undefined, tokens: string[], value: LValue): LValue {
+  const [head, ...rest] = tokens;
+  if (head === undefined) return value;
+  if (Array.isArray(v)) return v.map((x, i) => (String(i) === head ? putAt(x, rest, value) : x));
+  if (isLObject(v)) return { ...v, [head]: putAt(v[head], rest, value) };
+  return v ?? null;
+}
+
+/**
+ * An expected v0.2.5 tools/list element with named added input properties gains each property --mcp accepts, taken
+ * from the actual element at its index (same name). Those properties are absent from v0.2.5, at exactly the named
+ * place (lib/mcp.ts namedSchemaDiffs). So the rest of the tool still compares in full. A named property the answer
+ * lacks is a difference.
+ */
+export function resolveNamedProperties(golden: LValue, actual: LValue): { golden: LValue; diffs: Diff[] } {
+  if (!isLObject(golden) || !isLObject(golden.result) || !Array.isArray(golden.result.tools)) return { golden, diffs: [] };
+  const theirs = isLObject(actual) && isLObject(actual.result) && Array.isArray(actual.result.tools) ? actual.result.tools : [];
+  const diffs: Diff[] = [];
+  const tools = golden.result.tools.map((t, i) => {
+    if (!isLObject(t) || !Array.isArray(t[NAMED_PROPERTIES])) return t;
+    const { [NAMED_PROPERTIES]: list, ...tool } = t;
+    const named = (list as LValue[]).filter((p): p is string => typeof p === "string");
+    const a = theirs[i];
+    // Another tool at this index: the name difference reports it.
+    if (!isLObject(a) || a.name !== tool.name) return tool;
+    let out: LObject = tool;
+    const seen = new Set<string>();
+    for (const key of ["inputSchema", "outputSchema"]) {
+      for (const d of namedSchemaDiffs(key, plainJson(tool[key]), plainJson(a[key]), named).accepted) {
+        const value = at(a[key] as Json, d.actualAt) as LValue | undefined;
+        if (value === undefined) continue;
+        seen.add(d.named);
+        out = { ...out, [key]: putAt(out[key], d.goldenAt.split("/").slice(1).map(unescapeToken), value) };
+      }
+    }
+    for (const p of named.filter((x) => !seen.has(x))) diffs.push({ path: `/result/tools/${i}${p}`, cls: "behaviour", severity: "error", message: "named added property not served" });
+    return out;
+  });
+  return { golden: { ...golden, result: { ...golden.result, tools } }, diffs };
 }
 
 /**
@@ -308,6 +658,8 @@ export interface FrameNormalize {
   urls: string[];
   apiKey?: string;
   fingerprint?: string;
+  /** Scenarios that use fixtures: each captured value and its `<fixture:NAME>`, the longest first (lib/fixtures.ts). */
+  fixtures?: [string, string][];
   /** Whole strings equal to one of these become <version>. */
   versions: string[];
 }
@@ -322,6 +674,7 @@ export function normalizeString(text: string, n: FrameNormalize): string {
   if (n.fingerprint !== undefined && n.fingerprint !== "") {
     for (const form of fingerprintForms(n.fingerprint)) if (form !== "") out = out.replaceAll(form, "<fingerprint>");
   }
+  for (const [value, placeholder] of n.fixtures ?? []) if (value !== "") out = out.replaceAll(value, placeholder);
   out = out.replace(UUID, "<uuid>").replace(TIMESTAMP, "<timestamp>");
   return n.versions.includes(out) ? "<version>" : out;
 }
@@ -506,6 +859,13 @@ export function fillPlaceholders(text: string, values: Record<string, string | u
   return missing ? undefined : out;
 }
 
+/** The frame's method and body with the fixtures filled in (a body that is not UTF-8 keeps its other bytes). */
+function withFixtures(frame: HttpFrame, fixtures: FixtureResult): Pick<HttpFrame, "method" | "sent" | "sent_base64"> {
+  if (frame.sent !== undefined) return { method: frame.method, sent: fillFixtures(frame.sent, fixtures.values) };
+  if (frame.sent_base64 !== undefined) return { method: frame.method, sent_base64: Buffer.from(fillFixtureBytes(sentBytes(frame), fixtures.values)).toString("base64") };
+  return { method: frame.method };
+}
+
 /** Sends one frame with exactly `headers` (no Authorization unless they hold one). */
 export async function runHttpFrame(endpoint: string, frame: Pick<HttpFrame, "method" | "sent" | "sent_base64">, headers: Record<string, string>, http: Omit<HttpOptions, "token">): Promise<HttpRun> {
   const hasBody = frame.sent !== undefined || frame.sent_base64 !== undefined;
@@ -672,6 +1032,10 @@ export function diffMessage(golden: LValue, actual: LValue, toolsList?: LValue):
   const out: Diff[] = [];
   let g = golden;
   if (toolsList !== undefined && isLObject(g) && g.result === TOOLS_LIST) g = { ...g, result: toolsList };
+  g = resolveNamedTools(g, actual);
+  const props = resolveNamedProperties(g, actual);
+  g = props.golden;
+  out.push(...props.diffs);
   if (isLObject(g) && isLObject(actual)) {
     const gi = idText(g);
     const ai = idText(actual);
@@ -698,10 +1062,10 @@ export function diffMessage(golden: LValue, actual: LValue, toolsList?: LValue):
     if (isLObject(g.result) && g.result.isError === true && isLObject(actual.result)) {
       const texts = (r: LObject) => (Array.isArray(r.content) ? r.content.map((c) => (isLObject(c) && typeof c.text === "string" ? c.text : "")) : []);
       const gt = texts(g.result);
-      const at = texts(actual.result);
+      const actualTexts = texts(actual.result);
       gt.forEach((t, i) => {
         const gs = statusCode(t);
-        const as = statusCode(at[i] ?? "");
+        const as = statusCode(actualTexts[i] ?? "");
         if (gs !== as) out.push({ path: `/result/content/${i}/text`, cls: "behaviour", severity: "error", message: `status and code ${gs ?? "(none)"} in golden, ${as ?? "(none)"} in actual` });
       });
     }
@@ -892,6 +1256,27 @@ export interface FramesOptions {
   strictWording?: boolean;
   /** TLS for HTTP targets (the token is taken from the frames' headers). */
   http: Omit<HttpOptions, "token">;
+  /** What golden/cli/fixtures.json made on the server, for scenarios that name a fixture; without it they are skipped. */
+  fixtures?: FixtureResult;
+}
+
+/** The fixtures a scenario uses: each `<fixture:NAME>` in it (sent bodies, replies, env, headers) or in its stdin. */
+export function scenarioFixtures(s: Scenario, input?: Uint8Array): Set<string> {
+  return fixtureNames(JSON.stringify(s) + (input === undefined ? "" : Buffer.from(input).toString("latin1")));
+}
+
+/**
+ * Whether a scenario can run with the fixtures.
+ * Without them it is a skip, and a fixture it needs that failed is a problem.
+ * Otherwise the answer holds the fixtures to fill in and normalize back.
+ * A scenario that uses none gets no fixtures and runs as before.
+ */
+function scenarioUse(s: Scenario, input: Uint8Array | undefined, fixtures: FixtureResult | undefined): { skip: string } | { problem: string } | { fixtures?: FixtureResult } {
+  const names = scenarioFixtures(s, input);
+  if (names.size === 0) return {};
+  if (fixtures === undefined) return { skip: `needs the fixtures of golden/cli/${FIXTURES_FILE}, made on a live server (--live or --server-profile)` };
+  const problem = fixtureProblem(names, fixtures);
+  return problem !== undefined ? { problem } : { fixtures };
 }
 
 function placeholders(server: Server): Record<string, string | undefined> {
@@ -937,12 +1322,24 @@ export async function checkStdio(loaded: LoadedGolden, command: string, server: 
       section.skipped.push({ id: s.id, reason: `needs a live server (${[...missing].join(", ")}): --live or --server-profile, --token, --fingerprint` });
       continue;
     }
+    const golden = loaded.inputs.get(s.id) ?? new Uint8Array();
+    const use = scenarioUse(s, golden, options.fixtures);
+    if ("skip" in use) {
+      section.skipped.push({ id: s.id, reason: use.skip });
+      continue;
+    }
+    if ("problem" in use) {
+      section.findings.push({ severity: "error", group: [s.id], field: "fixtures", message: `could not run: ${use.problem}` });
+      continue;
+    }
+    const fixtures = use.fixtures;
+    if (fixtures !== undefined) for (const [k, v] of Object.entries(env)) env[k] = fillFixtures(v, fixtures.values);
+    const input = fixtures === undefined ? golden : fillFixtureBytes(golden, fixtures.values);
     const scratch = mkdtempSync(join(tmpdir(), "omz-parity-frames-"));
     const home = join(scratch, "home");
     const config = join(scratch, "config");
     mkdirSync(home);
     mkdirSync(config);
-    const input = loaded.inputs.get(s.id) ?? new Uint8Array();
     let run: StdioRun;
     try {
       run = await runStdio(resolved.argv, { HOME: home, PATH: "/usr/bin:/bin", XDG_CONFIG_HOME: config, ...commandEnv, ...env }, input, {
@@ -963,6 +1360,7 @@ export async function checkStdio(loaded: LoadedGolden, command: string, server: 
       urls,
       ...(server.apiKey !== undefined ? { apiKey: server.apiKey } : {}),
       ...(server.fingerprint !== undefined ? { fingerprint: server.fingerprint } : {}),
+      ...(fixtures !== undefined ? { fixtures: fixturePairs(fixtures) } : {}),
       versions: [...options.versions, ...serverVersions(run.lines.map(parseOrText))],
     };
     const ctx: CompareContext = { scenario: s.id, normalize, push, strictWording: options.strictWording === true, ...(loaded.toolsList !== undefined ? { toolsList: loaded.toolsList } : {}) };
@@ -1005,14 +1403,27 @@ export async function checkHttp(loaded: LoadedGolden, target: string, server: Se
       section.skipped.push({ id: s.id, reason: "needs an API key: --token or --server-profile" });
       continue;
     }
+    const use = scenarioUse(s, undefined, options.fixtures);
+    if ("skip" in use) {
+      section.skipped.push({ id: s.id, reason: use.skip });
+      continue;
+    }
+    if ("problem" in use) {
+      push({ severity: "error", group: [s.id], field: "fixtures", message: `could not run: ${use.problem}` });
+      continue;
+    }
+    const fixtures = use.fixtures;
     scenarios++;
     for (const f of s.frames) {
       frames++;
       const headers: Record<string, string> = {};
-      for (const [k, v] of Object.entries(f.headers)) headers[k] = fillPlaceholders(v, values) ?? v;
+      for (const [k, v] of Object.entries(f.headers)) {
+        const filled = fillPlaceholders(v, values) ?? v;
+        headers[k] = fixtures === undefined ? filled : fillFixtures(filled, fixtures.values);
+      }
       let run: HttpRun;
       try {
-        run = await runHttpFrame(endpoint, f, headers, options.http);
+        run = await runHttpFrame(endpoint, fixtures === undefined ? f : withFixtures(f, fixtures), headers, options.http);
       } catch (error) {
         section.failure = (error as Error).message;
         section.stats = { scenarios, frames };
@@ -1024,6 +1435,7 @@ export async function checkHttp(loaded: LoadedGolden, target: string, server: Se
         urls: [base],
         ...(server.apiKey !== undefined ? { apiKey: server.apiKey } : {}),
         ...(server.fingerprint !== undefined ? { fingerprint: server.fingerprint } : {}),
+        ...(fixtures !== undefined ? { fixtures: fixturePairs(fixtures) } : {}),
         versions,
       };
       const label = f.method === "POST" ? sentText(f) : `${f.method} /mcp`;

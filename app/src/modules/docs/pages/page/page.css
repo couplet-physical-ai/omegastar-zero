@@ -1,19 +1,6 @@
 /* docs.page: a reading column (narrow 760, wide 1080, full) under a sticky action row, the title above a quiet
    meta line, and the side panel (rail/rail.css) beside it. Neutral only: no coloured borders, rails or boxes. */
-.dx-page {
-  --dx-gutter: 56px; --dx-measure: 760px;
-  display: flex; align-items: flex-start; min-height: 0; height: 100%; overflow: auto; scroll-padding-top: 104px;
-}
-.dx-page.w-wide { --dx-measure: 1080px; }
-.dx-page.w-full { --dx-measure: 100%; }
-.dx-page-main { position: relative; flex: 1; min-width: 0; min-height: 100%; padding: 0 0 120px; }
-/* Chrome lines up with the text: the editor (.os-doc-host / .os-doc) is its measure plus a gutter each side. */
-.dx-page-main > :not(.dx-actions, .dx-version, .os-doc-host, .os-doc) { width: calc(100% - 2 * var(--dx-gutter)); max-width: var(--dx-measure); margin-inline: auto; }
-.dx-page-loading { max-width: 760px; margin: 40px auto; }
-@media (max-width: 720px) {
-  .dx-page { --dx-gutter: 20px; }
-  .dx-page .os-doc:not(.os-doc--embedded) { --doc-gutter: var(--dx-gutter); }
-}
+/* The column and its loading look are in frame.css, which the module loads for the view's fallback. */
 
 /* Header to text: s-8 plus the body's s-2 top padding, the same gap the body leaves above an H2. */
 .dx-head { position: relative; margin: 12px 0 var(--s-8); }
@@ -104,4 +91,18 @@ span.dx-here-who { cursor: default; }
 .dx-editor-failed svg { color: var(--ink-3); flex: none; }
 .dx-gone { margin-top: 0; }
 .dx-gone-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+
+/* With an on-screen keyboard up (mobile/viewport.ts), the last lines can scroll up above it. */
+html[data-keyboard="open"] .dx-page-main { padding-bottom: 50vh; }
+/* Phones. The app sets every field to 16px there (iOS zooms into smaller ones), the title included: it keeps its
+   size. The editor's toolbar takes 44px buttons. */
+@media (max-width: 640px) {
+  .dx-page { --toolbar-h: 48px; }
+  .dx-page textarea.dx-title { font-size: var(--fs-3xl) !important; }
+  .dx-add-icon { min-height: 44px; }
+  .dx-meta { gap: 0 14px; }
+  .dx-here-face, .dx-here-more { min-width: 44px; min-height: 44px; justify-content: center; align-items: center; }
+  .dx-here-who { min-height: 44px; }
+  .dx-gone-actions .btn { height: 44px; }
+}
 /* nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written */

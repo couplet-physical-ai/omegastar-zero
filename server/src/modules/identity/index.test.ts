@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
 import type { OpenApi, Operation, Parameter } from "../../core/index.ts";
+import { withoutAdditions } from "../../core/openapi-testing.ts";
 import { testState } from "../../core/testing.ts";
 import { router } from "../../server/router.ts";
 import { spec } from "./index.ts";
@@ -42,6 +43,9 @@ test("every_route_has_a_named_documented_operation", () => {
   });
   found.sort((a, b) => byteOrder(a[0], b[0]) || byteOrder(a[1], b[1]));
   const expected: [string, string][] = [
+    ["access.google_lock_get", "GET /api/v1/access/google-lock"],
+    ["access.google_lock_set", "PUT /api/v1/access/google-lock"],
+    ["access.google_lock_test", "GET /api/v1/access/google-lock/test"],
     ["access.group_member_add", "PUT /api/v1/access/groups/{id}/members/{user_id}"],
     ["access.group_member_remove", "DELETE /api/v1/access/groups/{id}/members/{user_id}"],
     ["access.group_members", "GET /api/v1/access/groups/{id}/members"],
@@ -169,7 +173,8 @@ test("the_proxy_needs_a_path_after_kc_slash", async () => {
 
 test("the_document_equals_the_v0_2_5_golden", () => {
   const golden = JSON.parse(readFileSync(new URL("../../../../tests/parity/golden/openapi-access.json", import.meta.url), "utf8"));
-  const doc = spec().openapi() as { info: { version: string } };
+  // The golden is v0.2.5's; what the module added since is left out.
+  const doc = withoutAdditions(spec().openapi(), "access") as { info: { version: string } };
   doc.info.version = "<version>";
   expect(doc).toEqual(golden);
 });

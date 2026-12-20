@@ -273,6 +273,9 @@ function declare(): OpenApiRegistry {
         updated_at: z
           .string()
           .describe("When it last changed, as far as the engine tells: `created_at` when it does not."),
+        assignee_ids: z
+          .array(z.uuid())
+          .describe("Everyone the task is assigned to, in order; `[]` when nobody is. `assignee_id` is the first of them."),
         assignee_id: z.uuid().nullish().describe("The person the task is assigned to."),
         creator_id: z.uuid().nullish().describe("The person who created it."),
         due_date: z.string().nullish().describe("`YYYY-MM-DD`."),
@@ -304,6 +307,7 @@ function declare(): OpenApiRegistry {
   const commentParam = { comment: z.string().openapi({ param: { description: "Comment id" } }) };
   const taskParam = { task: z.string().openapi({ param: { description: "Task id or ref, such as LAU-2" } }) };
   const labelParam = { label: z.string().openapi({ param: { description: "Label id from tasks.labels" } }) };
+  const personParam = { person: z.uuid().openapi({ param: { description: "Person id" } }) };
   const linkParam = { link: z.string().openapi({ param: { description: "Link id from the task's links" } }) };
   const projectParam = { project: z.string().openapi({ param: { description: "Project id or key" } }) };
   const workspaceParam = {
@@ -435,6 +439,29 @@ function declare(): OpenApiRegistry {
     summary: "Take a label off a task",
     operationId: "tasks.label_detach",
     request: { params: z.object({ ...taskParam, ...labelParam }) },
+    responses: { "200": answer(Task) },
+  });
+
+  registry.registerPath({
+    method: "put",
+    path: "/api/v1/tasks/items/{task}/assignees/{person}",
+    tags: ["tasks"],
+    summary: "Assign a task to one more person",
+    description:
+      "They join the end of `assignee_ids` and are notified. Someone already assigned stays where they are. `400 tasks_too_many_assignees` past 20.",
+    operationId: "tasks.assignee_add",
+    request: { params: z.object({ ...taskParam, ...personParam }) },
+    responses: { "200": answer(Task) },
+  });
+
+  registry.registerPath({
+    method: "delete",
+    path: "/api/v1/tasks/items/{task}/assignees/{person}",
+    tags: ["tasks"],
+    summary: "Take one person off a task's assignees",
+    description: "The others keep their order; when the first goes, the next becomes `assignee_id`.",
+    operationId: "tasks.assignee_remove",
+    request: { params: z.object({ ...taskParam, ...personParam }) },
     responses: { "200": answer(Task) },
   });
 

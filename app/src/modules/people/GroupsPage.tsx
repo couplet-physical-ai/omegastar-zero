@@ -1,8 +1,9 @@
-import { type ReactNode, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useEffect, useMemo, useRef, useState } from "react";
 
 import { Button, Field, Form, FormDialog, formKey, PersonSearch, PickerField, SubmitButton, TextAreaField, TextField, useForm } from "../../ui";
 import type { PersonRef } from "../../ui/peopleSearch";
 import { useSession } from "../../shell/session";
+import { revealDetail } from "../access/reveal";
 import { canAdminPeople, canWritePeople } from "./access";
 import { Loading, PageHeader, PeopleLink, PersonAvatar } from "./components";
 import { personCreator } from "./creators";
@@ -18,6 +19,15 @@ const EMPTY_FORM: GroupValues = { name: "", description: "", lead_id: "" };
 
 const valuesOf = (group: Group | null): GroupValues =>
   group ? { name: group.name, description: group.description ?? "", lead_id: group.lead_id ?? "" } : EMPTY_FORM;
+
+/** What an empty Teams or Departments list says: what the group is for, and the next step for who can take it. */
+export function emptyGroupsText(kind: Kind, canWrite: boolean): string {
+  const what =
+    kind === "teams"
+      ? "No teams yet. A team groups people who work together, so you can share with all of them at once."
+      : "No departments yet. Departments place people in the org chart and the directory filters.";
+  return `${what} ${canWrite ? "Fill in the form to add the first one." : "Ask an admin to add one."}`;
+}
 
 export function GroupsPage({ kind }: { kind: Kind }) {
   const { me } = useSession();
@@ -78,7 +88,12 @@ export function GroupsPage({ kind }: { kind: Kind }) {
     return () => { cancelled = true; };
   }, [kind, selectedId]);
 
+  // On a phone the form sits under the list: bring it into view after a pick (people.css stacks them at 640 px).
+  const detail = useRef<HTMLDivElement>(null);
+  const reveal = () => revealDetail(detail.current, { oneColumn: "(max-width: 640px)", heading: false });
+
   const startNew = () => {
+    reveal();
     setSelectedId("");
     setMembers([]);
     setMembersLoading(false);
@@ -86,6 +101,7 @@ export function GroupsPage({ kind }: { kind: Kind }) {
   };
 
   const selectGroup = (group: Group) => {
+    reveal();
     setSelectedId(group.id);
     setMembersLoading(true);
     setError(null);
@@ -139,10 +155,10 @@ export function GroupsPage({ kind }: { kind: Kind }) {
       {error ? <p className="people-inline-error" role="alert">{error}<button type="button" className="people-text-button" onClick={() => window.location.reload()}>Reload</button></p> : null}
       <div className="people-groups-layout">
         <nav className="people-group-list" aria-label={title}>
-          {groups.length === 0 ? <p className="people-muted">No {title.toLowerCase()} yet.</p> : null}
+          {groups.length === 0 ? <p className="people-muted">{emptyGroupsText(kind, canWrite)}</p> : null}
           {groups.map((group) => <button key={group.id} type="button" className={group.id === selectedId ? "is-selected" : ""} aria-current={group.id === selectedId ? "true" : undefined} onClick={() => selectGroup(group)}><strong>{group.name}</strong><span>{group.lead_id ? `Lead: ${people.find((person) => person.id === group.lead_id)?.name ?? "Assigned"}` : "No lead"}</span></button>)}
         </nav>
-        <div className="people-group-detail">
+        <div ref={detail} className="people-group-detail">
           {selected || canWrite ? (
             <GroupForm
               key={selected?.id ?? "new"}
@@ -158,7 +174,7 @@ export function GroupsPage({ kind }: { kind: Kind }) {
               <div className="people-section-title"><h2 id="members-title">Members</h2><span className="people-count">{members.length}</span></div>
               {canWrite ? (
                 <div className="people-add-member">
-                  <Field label="Add a person">{(id) => <PersonSearch id={id} label="Add a person" placeholder="Search by name or email" exclude={memberIds} onPick={(person) => void addMember(person)} />}</Field>
+                  <Field label="Add a person" required={false}>{(id) => <PersonSearch id={id} label="Add a person" placeholder="Search by name or email" exclude={memberIds} onPick={(person) => void addMember(person)} />}</Field>
                 </div>
               ) : null}
               {membersLoading ? <Loading label="Loading members…" /> : null}

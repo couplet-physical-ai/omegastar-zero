@@ -54,15 +54,17 @@ export const Saved = {
   },
 
   /// Every step once, in order. Steps cut short by a restart run again, as do failed background steps.
+  /// Without a database every step after `images` starts over: what they did lives in the database or was built
+  /// on it, as a `setup.json` left by an earlier install says.
   normalized(saved: Saved, database: Database): Saved {
-    const steps = StepId.ALL.map((id) => {
+    const steps = StepId.ALL.map((id, index) => {
       const found = saved.steps.find((step) => step.id === id);
-      const step: Step = found === undefined ? Step.new(id) : { ...found };
-      step.label = StepId.label(id);
+      const lostDatabase = database === Database.Missing && index > StepId.ALL.indexOf("images");
+      if (found === undefined || lostDatabase) return Step.new(id);
+      const step: Step = { ...found, label: StepId.label(id) };
       const interrupted = step.status === "running";
       const retried = step.status === "failed" && RETRIED.includes(id);
-      const lostDatabase = id === "database" && database === Database.Missing;
-      if (interrupted || retried || lostDatabase) {
+      if (interrupted || retried) {
         step.status = "pending";
       }
       return step;
@@ -183,6 +185,8 @@ export class Setup {
   /// Wake-ups that come while the driver works leave one pending wake-up, as Notify's permit did.
   readonly #wakes = new Watch(0);
   #seenWakes = 0;
+  /// Images on the node since this start: a service starts once its own images are here.
+  readonly #present = new Set<string>();
 
   constructor(parts: Parts) {
     const url = parts.app.config().databaseUrl;
@@ -453,6 +457,17 @@ export class Setup {
 
   announceDomain(domain: string): void {
     this.#domain.send(domain);
+  }
+
+  /// Notes that `image` is on the node, or left for the node to pull, and wakes the driver.
+  imagePresent(image: string): void {
+    this.#present.add(image);
+    this.wake();
+  }
+
+  /// The images on the node since this start.
+  presentImages(): ReadonlySet<string> {
+    return new Set(this.#present);
   }
 
   wake(): void {

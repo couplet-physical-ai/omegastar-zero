@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { closeSync, mkdtempSync, rmSync } from "node:fs";
 import http2 from "node:http2";
 import net from "node:net";
 import { tmpdir } from "node:os";
@@ -30,10 +30,12 @@ import {
   type Listeners,
   NO_APPLICATION_PROTOCOL_ALERT,
   type PemPair,
+  type Peer,
   serveDomain,
   serveHostnames,
   serveOn,
   type ServeEnv,
+  SHUTDOWN_GRACE_MS,
   type SniTable,
   syncPorts,
   takeInherited,
@@ -42,7 +44,9 @@ import {
 import { compose, routeTree } from "./compose.ts";
 import { MAX_STREAM_ID } from "./h2fields.ts";
 import { bounded, goaway, h2Connect, h2Events, h2Request, makeCert, parseClientHello, pinnedTls } from "./listen-testing.ts";
-import { heapPerCall } from "../core/testing.ts";
+import { KeptObjects, type KeptPerCall } from "../core/testing.ts";
+import { copyFd, listenersOf } from "../lib/update/handover.ts";
+import { LISTEN_FDNAME } from "../lib/update/systemd.ts";
 import { Watch } from "../core/watch.ts";
 
 let dir = "";
@@ -1844,58 +1848,522 @@ describe("restart handover", () => {
   });
 
   test("no socket is taken from systemd when it passed none for this process", () => {
-    expect(takeInherited(7443)).toBeUndefined();
+    expect(takeInherited(SocketAddr.of("0.0.0.0", 7443))).toBeUndefined();
+  });
+});
+
+/// The server process of [`keptChild`].
+const KEPT_CHILD = new URL("./testdata/kept-child.ts", import.meta.url).pathname;
+
+/// The fd of this process that listens on `ip` and `port`.
+function boundFd(ip: string, port: number): number {
+  const found = listenersOf(process.pid).find((one) => one.port === port && one.address.join(".") === ip);
+  if (found === undefined) throw new Error(`nothing listens on ${ip}:${port}`);
+  return found.fd;
+}
+
+/// A server bound to `ip` and `port` (a free one for 0).
+async function bound(ip: string, port: number): Promise<net.Server> {
+  const server = net.createServer();
+  await new Promise<void>((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(port, ip, () => resolve());
+  });
+  return server;
+}
+
+function closeServer(server: net.Server): Promise<void> {
+  return new Promise((resolve) => server.close(() => resolve()));
+}
+
+/// A listening socket on `ip` that nothing accepts on, as systemd's store holds it between two processes.
+/// Gives its port and `copies` fds of it; the socket closes with the last copy.
+async function keptSocket(ip: string, copies = 1): Promise<{ port: number; fds: number[] }> {
+  const server = await bound(ip, 0);
+  const port = (server.address() as net.AddressInfo).port;
+  const fds: number[] = [];
+  try {
+    for (let i = 0; i < copies; i += 1) fds.push(await copyFd(process.pid, boundFd(ip, port)));
+  } finally {
+    await closeServer(server);
+  }
+  return { port, fds };
+}
+
+function closeFds(fds: readonly number[]): void {
+  for (const fd of fds) {
+    try {
+      closeSync(fd);
+    } catch {
+      // A listener closed it.
+    }
+  }
+}
+
+/// A request on its way: the client's own address once connected, the answer, and when its first byte came.
+interface Sent {
+  connected: Promise<Peer>;
+  answer: Promise<{ status: number; body: string }>;
+  firstByteAt(): number;
+}
+
+/// One HTTP/1.1 `GET path` to `host` and `port`, over TLS when `secure`, on a connection of its own.
+function send(host: string, port: number, path: string, secure = false): Sent {
+  let firstByteAt = Number.NaN;
+  let text = "";
+  const request = `GET ${path} HTTP/1.1\r\nHost: ${host}\r\nConnection: close\r\n\r\n`;
+  // Test client only: the TLS listener under test serves a self-signed certificate.
+  const socket = secure
+    ? tls.connect({ host, port, rejectUnauthorized: false, ALPNProtocols: ["http/1.1"] }, () => socket.write(request))
+    : net.connect({ host, port }, () => socket.write(request));
+  // A TLS client connects first and shakes hands once a server reads its hello.
+  const connected = new Promise<Peer>((resolve, reject) => {
+    socket.once("connect", () => resolve({ address: socket.localAddress ?? "", port: socket.localPort ?? 0 }));
+    socket.once("error", reject);
+  });
+  socket.setEncoding("utf8");
+  socket.on("data", (chunk: string) => {
+    if (text === "") firstByteAt = performance.now();
+    text += chunk;
+  });
+  const answer = new Promise<{ status: number; body: string }>((resolve, reject) => {
+    socket.on("end", () => {
+      const [head = "", ...rest] = text.split("\r\n\r\n");
+      let body = rest.join("\r\n\r\n");
+      if (/transfer-encoding: chunked/i.test(head)) body = unchunk(body);
+      resolve({ status: Number(head.split(" ")[1]), body });
+    });
+    socket.on("error", reject);
+  });
+  const answered = bounded(answer, `GET ${path} on ${host}:${port}`);
+  // A test that fails before it reads these reports its own failure, not theirs.
+  connected.catch(() => undefined);
+  answered.catch(() => undefined);
+  return { connected, answer: answered, firstByteAt: () => firstByteAt };
+}
+
+/// Whether something accepts TCP connections on `host` and `port`.
+function acceptsAt(host: string, port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const socket = net.connect({ host, port }, () => {
+      socket.destroy();
+      resolve(true);
+    });
+    socket.on("error", () => resolve(false));
+  });
+}
+
+/// A server process (testdata/kept-child.ts) that gets `fds` as systemd passes the stored sockets, and serves
+/// `listeners` once told to.
+function keptChild(fds: readonly number[], listeners: readonly { ip: string; port: number; name: string; tls?: PemPair }[]) {
+  const env: Record<string, string | undefined> = {
+    ...process.env,
+    LISTEN_FDS: String(fds.length),
+    LISTEN_FDNAMES: fds.map(() => LISTEN_FDNAME).join(":"),
+  };
+  delete env["NOTIFY_SOCKET"];
+  delete env["INVOCATION_ID"];
+  // systemd sets LISTEN_PID to the pid of the process it starts. The shell's pid stays the server's through exec.
+  const child = Bun.spawn(["sh", "-c", 'LISTEN_PID=$$ exec "$0" "$@"', process.execPath, KEPT_CHILD, JSON.stringify(listeners)], {
+    stdio: ["pipe", "pipe", "pipe", ...fds],
+    env,
+    timeout: 25_000,
+  });
+  const stdin = child.stdin as import("bun").FileSink;
+  const reader = (child.stdout as ReadableStream<Uint8Array>).getReader();
+  const decoder = new TextDecoder();
+  const errors = new Response(child.stderr as ReadableStream<Uint8Array>).text();
+  let buffered = "";
+  return {
+    exited: child.exited,
+    send(line: string): void {
+      void stdin.write(`${line}\n`);
+      void stdin.flush();
+    },
+    /// The next line the process prints.
+    async line(): Promise<string> {
+      while (!buffered.includes("\n")) {
+        const { value, done } = await bounded(reader.read(), "a line from the server process", 10_000);
+        if (done) throw new Error(`the server process ended: ${await errors}`);
+        buffered += decoder.decode(value, { stream: true });
+      }
+      const at = buffered.indexOf("\n");
+      const line = buffered.slice(0, at);
+      buffered = buffered.slice(at + 1);
+      return line;
+    },
+    end(): void {
+      void stdin.end();
+    },
+  };
+}
+
+describe("sockets systemd kept", () => {
+  test("each goes to the listener of its address and port, and a connection made while no process serves waits for it", async () => {
+    // One port on four addresses, as the internal listeners share their port on the loopback and the node address.
+    const first = await bound("127.0.0.1", 0);
+    const port = (first.address() as net.AddressInfo).port;
+    const servers = [first, ...(await Promise.all(["127.0.0.2", "127.0.0.3", "127.0.0.4"].map((ip) => bound(ip, port))))];
+    const fds = ["127.0.0.1", "127.0.0.2", "127.0.0.3", "127.0.0.4"].map((ip) => boundFd(ip, port));
+    const child = keptChild(fds, [
+      { ip: "127.0.0.2", port, name: "node" },
+      { ip: "127.0.0.1", port, name: "loopback" },
+      { ip: "127.0.0.3", port, name: "secure", tls: pem("pinned.test") },
+    ]);
+    try {
+      // The old process is gone and the new one has not taken the sockets yet: nobody accepts.
+      await Promise.all(servers.map(closeServer));
+      const sent = [send("127.0.0.1", port, "/peer"), send("127.0.0.2", port, "/peer"), send("127.0.0.3", port, "/peer", true)];
+      const locals = await bounded(Promise.all(sent.map((one) => one.connected)), "the connections while nobody serves");
+      await Bun.sleep(200);
+      expect(sent.map((one) => one.firstByteAt())).toEqual([Number.NaN, Number.NaN, Number.NaN]);
+      const serving = performance.now();
+      child.send("serve");
+      expect(await child.line()).toBe("ready");
+      const answers = await Promise.all(sent.map((one) => one.answer));
+      expect(answers.map((answer) => answer.status)).toEqual([200, 200, 200]);
+      expect(answers.map((answer) => JSON.parse(answer.body) as unknown)).toEqual([
+        { name: "loopback", peer: locals[0] },
+        { name: "node", peer: locals[1] },
+        { name: "secure", peer: locals[2] },
+      ]);
+      for (const one of sent) expect(one.firstByteAt()).toBeGreaterThan(serving);
+      // No listener took the fourth socket. It holds connections until the server closes it, then the port refuses.
+      expect(await acceptsAt("127.0.0.4", port)).toBe(true);
+      child.send("close-unclaimed");
+      expect(await child.line()).toBe("closed");
+      expect(await acceptsAt("127.0.0.4", port)).toBe(false);
+      expect((await send("127.0.0.2", port, "/peer").answer).status).toBe(200);
+    } finally {
+      child.end();
+      await bounded(child.exited, "the server process's end", 10_000);
+    }
+  });
+
+  test("a stored socket matches by its address bytes and port; the wildcard matches only a wildcard, of either family", async () => {
+    const servers = [await bound("0.0.0.0", 0), await bound("127.0.0.5", 0)];
+    const [everywhere, one] = servers.map((server) => (server.address() as net.AddressInfo).port) as [number, number];
+    const child = keptChild([boundFd("0.0.0.0", everywhere), boundFd("127.0.0.5", one)], []);
+    try {
+      await Promise.all(servers.map(closeServer));
+      const take = async (ip: string, port: number): Promise<string> => {
+        child.send(`take ${ip} ${port}`);
+        return child.line();
+      };
+      // The stored sockets are fds 3 (the wildcard) and 4.
+      expect(await take("127.0.0.1", everywhere)).toBe("none");
+      expect(await take("0.0.0.0", one)).toBe("none");
+      expect(await take("127.0.0.1", one)).toBe("none");
+      expect(await take("127.0.0.5", one)).toBe("4");
+      expect(await take("127.0.0.5", one)).toBe("none");
+      expect(await take("::", everywhere)).toBe("3");
+    } finally {
+      child.end();
+      await bounded(child.exited, "the server process's end", 10_000);
+    }
+  });
+
+  test("a plain listener on a kept socket answers with the client's own address and port, and upgrades WebSockets", async () => {
+    const { port, fds } = await keptSocket("127.0.0.1");
+    const handle = new Handle();
+    const served = serveOn(SocketAddr.of("127.0.0.1", port), peerApp(), { handle, fd: fds[0] });
+    try {
+      expect((await bounded(handle.listening(), "the listener")).port).toBe(port);
+      const sent = send("127.0.0.1", port, "/peer");
+      const local = await sent.connected;
+      const answer = await sent.answer;
+      expect(answer.status).toBe(200);
+      const body = JSON.parse(answer.body) as Record<string, unknown>;
+      expect(body["peer"]).toEqual(local);
+      expect(body["requestIP"]).toEqual({ ...local, family: "IPv4" });
+      expect((body["connInfo"] as Peer).port).toBe(local.port);
+      expect(body["httpVersion"]).toBe("HTTP/1.1");
+      expect(body["sameServer"]).toBe(true);
+      expect(body["timeout"]).toBe("function");
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/ws`);
+      const reply = await bounded(
+        new Promise<string>((resolve, reject) => {
+          ws.addEventListener("open", () => ws.send("hi"));
+          ws.addEventListener("message", (event) => resolve(String(event.data)));
+          ws.addEventListener("error", () => reject(new Error("websocket failed")));
+        }),
+        "the WebSocket's echo",
+      );
+      expect(reply).toBe("echo hi");
+      ws.close();
+      const slow = send("127.0.0.1", port, "/slow");
+      await slow.connected;
+      await Bun.sleep(100);
+      handle.gracefulShutdown(5000);
+      expect((await slow.answer).body).toBe("done");
+    } finally {
+      handle.gracefulShutdown(1000);
+      await bounded(served, "the shutdown");
+      closeFds(fds);
+    }
+    // Stopped while the server runs on, the listener closes its socket.
+    expect(await accepts(port)).toBe(false);
+  });
+
+  test("the server's drain through a kept socket ends event streams at once, waits for open requests, then closes WebSockets; the next process answers what waited", async () => {
+    // Two copies: the listener's, and the store's that outlives the process.
+    const { port, fds } = await keptSocket("127.0.0.1", 2);
+    const [own = -1, store = -1] = fds;
+    const held = new Set<WSContext>();
+    const seen: string[] = [];
+    let hookEnded = Number.NaN;
+    const app = heldApp(held, seen);
+    const { promise: inApp, resolve: entered } = Promise.withResolvers<void>();
+    app.get("/slowest", async (c) => {
+      entered();
+      await Bun.sleep(300);
+      seen.push("request answered");
+      return c.text("done");
+    });
+    const { promise: trigger, resolve: fire } = Promise.withResolvers<void>();
+    const { handle } = drainOn(trigger);
+    handle.beforeSocketsClose(async () => {
+      seen.push("hook");
+      for (const ws of held) ws.send("final count");
+      await Bun.sleep(100);
+      hookEnded = performance.now();
+    });
+    const served = serveOn(SocketAddr.of("127.0.0.1", port), app, { handle, fd: own });
+    try {
+      await bounded(handle.listening(), "the listener");
+      const socket = await openSocket(port, "/held", false);
+      const stream = await h1Events(port, "/events", false);
+      // A kept-alive connection that answered its request and waits for the next.
+      const idle = net.connect({ host: "127.0.0.1", port });
+      const idleAnswered = new Promise<void>((resolve) => idle.once("data", () => resolve()));
+      const idleClosed = new Promise<number>((resolve) => idle.once("close", () => resolve(performance.now())));
+      idle.on("error", () => idle.destroy());
+      idle.write("GET /peer HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n");
+      await bounded(idleAnswered, "the kept-alive connection's answer");
+      const slow = send("127.0.0.1", port, "/slowest");
+      await bounded(inApp, "the slow request in the app");
+      const started = performance.now();
+      fire();
+      expect(await bounded(stream.ended, "the event stream's end")).toBe(true);
+      expect(performance.now() - started).toBeLessThan(150);
+      expect((await bounded(idleClosed, "the kept-alive connection's close")) - started).toBeLessThan(150);
+      expect((await slow.answer).body).toBe("done");
+      expect(await bounded(socket.closed, "the WebSocket's close")).toEqual({ code: 1001, reason: "server shutting down", wasClean: true });
+      // The hook waited for the request on the passed connection, and the socket stayed open through both.
+      expect(seen).toEqual(["request answered", "hook"]);
+      expect(socket.messages).toEqual(["final count"]);
+      expect(socket.closedAt()).toBeGreaterThanOrEqual(hookEnded);
+      await bounded(served, "the drain");
+      expect(performance.now() - started).toBeLessThan(1000);
+      // The store's copy keeps the port: a client that connects now waits for the next process.
+      const waiting = send("127.0.0.1", port, "/peer");
+      const local = await bounded(waiting.connected, "a connection between the two processes");
+      const next = new Handle();
+      const again = serveOn(SocketAddr.of("127.0.0.1", port), peerApp(), { handle: next, fd: store });
+      const answer = await waiting.answer;
+      expect(answer.status).toBe(200);
+      expect((JSON.parse(answer.body) as { peer: Peer }).peer).toEqual(local);
+      next.gracefulShutdown(1000);
+      await bounded(again, "the next listener's shutdown");
+    } finally {
+      fire();
+      await bounded(served, "the drain");
+      closeFds(fds);
+    }
+  });
+
+  test("a connection accepted before the drain whose first request comes after it began is still answered", async () => {
+    const { port, fds } = await keptSocket("127.0.0.1");
+    const { promise: trigger, resolve: fire } = Promise.withResolvers<void>();
+    const { handle } = drainOn(trigger);
+    const served = serveOn(SocketAddr.of("127.0.0.1", port), peerApp(), { handle, fd: fds[0] });
+    try {
+      await bounded(handle.listening(), "the listener");
+      let text = "";
+      const late = net.connect({ host: "127.0.0.1", port });
+      late.setEncoding("utf8");
+      late.on("data", (chunk: string) => {
+        text += chunk;
+      });
+      late.on("error", () => late.destroy());
+      const ended = new Promise<string>((resolve) => late.once("close", () => resolve(text)));
+      await bounded(new Promise((resolve) => late.once("connect", resolve)), "the late connection");
+      // The listener accepts in order: once a later connection has its answer, it has taken this one too.
+      expect((await send("127.0.0.1", port, "/peer").answer).status).toBe(200);
+      fire();
+      await Bun.sleep(50);
+      late.write("GET /slow HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
+      const answer = await bounded(ended, "the late answer");
+      expect(answer.split(" ")[1]).toBe("200");
+      expect(answer.endsWith("done")).toBe(true);
+      await bounded(served, "the drain");
+    } finally {
+      fire();
+      await bounded(served, "the drain");
+      closeFds(fds);
+    }
+  });
+
+  test("after a drain the process waits for every listener of the handle: a second listener still answers a connection it took just before", async () => {
+    // As serve.ts does: the main listener and an internal port on one handle. The main one ends first,
+    // then the process calls `handle.shutdown()`, which would cut what the internal port still serves.
+    const main = await keptSocket("127.0.0.1");
+    const internal = await keptSocket("127.0.0.1");
+    const { promise: trigger, resolve: fire } = Promise.withResolvers<void>();
+    const { handle } = drainOn(trigger);
+    const served = serveOn(SocketAddr.of("127.0.0.1", main.port), peerApp(), { handle, fd: main.fds[0] });
+    const other = serveOn(SocketAddr.of("127.0.0.1", internal.port), peerApp(), { handle, fd: internal.fds[0] });
+    try {
+      await bounded(handle.listening(), "the listeners");
+      expect((await send("127.0.0.1", internal.port, "/peer").answer).status).toBe(200);
+      let text = "";
+      const late = net.connect({ host: "127.0.0.1", port: internal.port });
+      late.setEncoding("utf8");
+      late.on("data", (chunk: string) => {
+        text += chunk;
+      });
+      late.on("error", () => late.destroy());
+      const ended = new Promise<string>((resolve) => late.once("close", () => resolve(text)));
+      await bounded(new Promise((resolve) => late.once("connect", resolve)), "the late connection");
+      // The listener accepts in order: once a later connection has its answer, it has taken this one too.
+      expect((await send("127.0.0.1", internal.port, "/peer").answer).status).toBe(200);
+      fire();
+      await bounded(served, "the main listener's drain");
+      const sequence = (async () => {
+        await handle.ended(SHUTDOWN_GRACE_MS);
+        handle.shutdown();
+      })();
+      await Bun.sleep(50);
+      late.write("GET /peer HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
+      const answer = await bounded(ended, "the late answer");
+      expect(answer.split(" ")[1]).toBe("200");
+      await bounded(sequence, "the wait for every listener");
+      await bounded(other, "the internal port's drain");
+    } finally {
+      fire();
+      handle.shutdown();
+      await bounded(served, "the drain");
+      await bounded(other, "the internal port's drain");
+      closeFds([...main.fds, ...internal.fds]);
+    }
+  });
+
+  test("a plain listener that bound its own port leaves the socket to the store's copy, and the next listener answers what waited", async () => {
+    const { promise: trigger, resolve: fire } = Promise.withResolvers<void>();
+    const { handle } = drainOn(trigger);
+    const served = serveOn(SocketAddr.of("127.0.0.1", 0), peerApp(), { handle });
+    const { port } = await bounded(handle.listening(), "the listener");
+    // The copy the listener hands to systemd's store when it runs under systemd.
+    const store = await copyFd(process.pid, boundFd("127.0.0.1", port));
+    try {
+      expect((await send("127.0.0.1", port, "/peer").answer).status).toBe(200);
+      fire();
+      await bounded(served, "the drain");
+      const waiting = send("127.0.0.1", port, "/peer");
+      const local = await bounded(waiting.connected, "a connection between the two processes");
+      const next = new Handle();
+      const again = serveOn(SocketAddr.of("127.0.0.1", port), peerApp(), { handle: next, fd: store });
+      const answer = await waiting.answer;
+      expect(answer.status).toBe(200);
+      expect((JSON.parse(answer.body) as { peer: Peer }).peer).toEqual(local);
+      next.gracefulShutdown(1000);
+      await bounded(again, "the next listener's shutdown");
+    } finally {
+      closeFds([store]);
+    }
   });
 });
 
 /// Heap one request may keep and still count as keeping nothing.
 const KEPT_PER_REQUEST = 200;
 
-/// The heap each of `count` requests of one kind through a TLS listener keeps, and every status they got.
-async function keptPerRequest(kind: "kept" | "fresh" | "h2", count: number, warm?: number): Promise<{ kept: number; statuses: number[] }> {
-  const { port, handle, served } = await start(peerApp(), pinnedTls(pem("pinned.test")));
-  const session = kind === "h2" ? await h2Connect(port) : undefined;
-  const statuses = new Set<number>();
+/// Objects of one type one request may add and still count as adding none. A request that keeps one adds one.
+const OBJECTS_PER_REQUEST = 0.5;
+
+/// Requests of the memory tests that go at once, so waits on the loopback overlap.
+const TOGETHER = 16;
+
+describe("memory", () => {
+  // One TLS listener serves the three tests. Hooks of its own warm each kind of request.
+  // So the code a kind loads and compiles on its first requests stays out of the tests and their time.
+  let listener: { port: number; handle: Handle; served: Promise<void> } | undefined;
+  let session: http2.ClientHttp2Session | undefined;
   // Test client only: the listener under test serves a self-signed certificate.
   const insecure = { tls: { rejectUnauthorized: false } } as RequestInit;
-  const one = async (): Promise<void> => {
-    if (session !== undefined) {
-      statuses.add((await h2Request(session, "/peer")).status);
-    } else if (kind === "fresh") {
-      statuses.add((await httpsGet(port, "/peer")).status);
-    } else {
-      const response = await fetch(`https://127.0.0.1:${port}/peer`, insecure);
-      await response.text();
-      statuses.add(response.status);
-    }
-  };
-  try {
-    return { kept: await heapPerCall(one, count, warm), statuses: [...statuses] };
-  } finally {
-    session?.close();
-    handle.gracefulShutdown(1000);
-    await served;
+  const heap = new KeptObjects();
+
+  /// One request of `kind` through the listener; answers its status.
+  async function one(kind: "kept" | "fresh" | "h2"): Promise<number> {
+    if (listener === undefined || session === undefined) throw new Error("no listener");
+    if (kind === "h2") return (await h2Request(session, "/peer")).status;
+    // Without keep-alive Bun's fetch opens a connection per request, at about half the CPU of a node:tls client.
+    const response = await fetch(`https://127.0.0.1:${listener.port}/peer`, kind === "fresh" ? { ...insecure, keepalive: false } : insecure);
+    await response.text();
+    return response.status;
   }
-}
-describe("memory", () => {
-  // One test per kind: a TLS handshake per request is slow on a loaded machine.
+
+  /// `TOGETHER` requests of `kind` at once; adds their statuses to `statuses`.
+  async function batch(kind: "kept" | "fresh" | "h2", statuses: Set<number>): Promise<void> {
+    for (const status of await Promise.all(Array.from({ length: TOGETHER }, () => one(kind)))) statuses.add(status);
+  }
+
+  /// Sends `count` requests of `kind`; answers every status they got.
+  async function warmUp(kind: "kept" | "fresh" | "h2", count: number): Promise<number[]> {
+    const statuses = new Set<number>();
+    for (let sent = 0; sent < count; sent += TOGETHER) await batch(kind, statuses);
+    return [...statuses];
+  }
+
+  /// What each of `count` requests of `kind` keeps, and every status they got.
+  async function keptPerRequest(kind: "kept" | "fresh" | "h2", count: number): Promise<{ kept: KeptPerCall; statuses: number[] }> {
+    const statuses = new Set<number>();
+    const kept = await heap.perCall(() => batch(kind, statuses), Math.ceil(count / TOGETHER));
+    return { kept: { ...kept, bytes: kept.bytes / TOGETHER, objects: kept.objects / TOGETHER }, statuses: [...statuses] };
+  }
+
+  beforeAll(async () => {
+    listener = await start(peerApp(), pinnedTls(pem("pinned.test")));
+    session = await h2Connect(listener.port);
+  });
+  // Under load a TLS handshake takes 10 to 20 ms, so the new connections warm in two hooks.
+  beforeAll(async () => {
+    expect(await warmUp("fresh", 96)).toEqual([200]);
+  });
+  beforeAll(async () => {
+    expect(await warmUp("fresh", 96)).toEqual([200]);
+  });
+  beforeAll(async () => {
+    expect(await warmUp("kept", 192)).toEqual([200]);
+  });
+  beforeAll(async () => {
+    expect(await warmUp("h2", 192)).toEqual([200]);
+    // The first test starts from this reading.
+    await heap.read();
+  });
+  afterAll(async () => {
+    session?.close();
+    listener?.handle.gracefulShutdown(1000);
+    await listener?.served;
+  });
+
   test("requests through the TLS listener keep nothing: kept alive", async () => {
-    const { kept, statuses } = await keptPerRequest("kept", 3000);
+    const { kept, statuses } = await keptPerRequest("kept", 192);
     expect(statuses).toEqual([200]);
-    expect(kept).toBeLessThan(KEPT_PER_REQUEST);
+    expect(kept.bytes).toBeLessThan(KEPT_PER_REQUEST);
+    expect(kept.objects).toBeLessThan(OBJECTS_PER_REQUEST);
   });
 
   test("requests through the TLS listener keep nothing: a new connection each", async () => {
-    // The handshake path keeps compiling code for its first ~1,400 connections, so the slope is read after them.
-    const { kept, statuses } = await keptPerRequest("fresh", 600, 1400);
+    const { kept, statuses } = await keptPerRequest("fresh", 96);
     expect(statuses).toEqual([200]);
-    expect(kept).toBeLessThan(KEPT_PER_REQUEST);
+    expect(kept.bytes).toBeLessThan(KEPT_PER_REQUEST);
+    expect(kept.objects).toBeLessThan(OBJECTS_PER_REQUEST);
   });
 
   test("requests through the TLS listener keep nothing: HTTP/2", async () => {
-    const { kept, statuses } = await keptPerRequest("h2", 3000);
+    const { kept, statuses } = await keptPerRequest("h2", 192);
     expect(statuses).toEqual([200]);
-    expect(kept).toBeLessThan(KEPT_PER_REQUEST);
+    expect(kept.bytes).toBeLessThan(KEPT_PER_REQUEST);
+    expect(kept.objects).toBeLessThan(OBJECTS_PER_REQUEST);
   });
 });
-

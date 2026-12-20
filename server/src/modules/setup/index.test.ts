@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { existsSync, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -60,6 +60,25 @@ describe("setup module", () => {
     expect(response.status).toBe(200);
     const state = (await response.json()) as { steps: { id: string }[] };
     expect(state.steps[0]?.id).toBe("images");
+  });
+
+  // The code holds the setup token. The log says where setup waits; the code stays in `pairing.txt`.
+  test("start logs where setup waits but not the pairing code", async () => {
+    const [dir, app, prepared] = await preparedApp();
+    let log = "";
+    const spy = spyOn(process.stderr, "write").mockImplementation((chunk: unknown) => {
+      log += typeof chunk === "string" ? chunk : new TextDecoder().decode(chunk as Uint8Array);
+      return true;
+    });
+    try {
+      await start(app, prepared);
+    } finally {
+      spy.mockRestore();
+    }
+    const code = pairing.load(dir);
+    expect(log).toContain(pairing.PairingCode.origin(code));
+    expect(log).not.toContain(code.t);
+    expect(log).not.toContain(pairing.PairingCode.encode(code));
   });
 
   test("a completed server writes no pairing code", async () => {

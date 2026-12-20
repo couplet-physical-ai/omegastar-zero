@@ -30,16 +30,19 @@ With a root certificate, the engine gets it in `DATABASE_CA` and writes it to `/
 ## What it does
 
 - Projects: a key of 2 to 10 letters and digits (`OPS`), a name and a description. Tasks get refs from the key: `OPS-12`. Another project in the workspace may not use the same key.
-- Board and list: columns are the project's statuses. Filter by assignee, priority or words.
+- Board and list: columns are the project's statuses. Filter by assignee, priority or words. The assignee filter finds a task for anyone on it.
 - Quick add: type a title at the top of a project and press Enter. **N** gets there from anywhere on the page.
 - Keyboard: the arrow keys move between cards, **Alt + ←/→** moves a card to the next column, **Enter** opens it and **X** marks it done.
-- The task panel: title, status, priority, assignee, start and due dates, labels, description, links, comments and history.
+- The task panel: title, status, priority, assignees, start and due dates, labels, description, links, comments and history.
+- Assignees: a task can have several people on it. Cards and rows show up to three faces and a count for the rest. Take someone off with the cross on their name.
 - Comments: everyone who may write comments. Each person edits and deletes only their own comments.
 - Mentions: type `@` in a description or a comment to mention someone. They get a notification that links to the task. `mentions.search` finds tasks too, as `@[Title](task:<id>)`, with the engine searching as the person who asks.
-- Notifications: the assignee hears about being assigned, a moved task and new comments. Nobody hears about their own change, and nobody hears about one change twice.
+- Notifications: each assignee hears about being assigned, a moved task and new comments. Adding people tells only the ones who are new to the task. Nobody hears about their own change, and nobody hears about one change twice.
 - Live updates: open boards, lists and panels change on their own when someone else changes a task through the server. Changes made in the engine directly show at the next reload.
-- My tasks: the tasks assigned to you, by due date.
+- My tasks: the tasks assigned to you, by due date, shared ones included. A task you share shows the faces of everyone on it.
 - Search: find tasks by their words across the projects.
+
+Kaneo 2.53 keeps one assignee per task. The server keeps the rest of the list itself (the table `omz.tasks_assignees`) and gives the engine the first person. So the engine's own records and filters still hold the main assignee. A change made in the engine directly wins: a new engine assignee takes the first place, and no engine assignee means nobody. Tasks from before 0.3.0 keep their one assignee as a list of one.
 
 The engine keeps the real person behind every change, because the server calls it with that person's own engine key. A task's creator is whoever made the first entry in its history. It shows only on a single task, not in lists.
 
@@ -60,6 +63,8 @@ omzero tasks workspaces
 omzero tasks project-create --data '{"workspace_id": "<id>", "name": "Site rollout", "key": "OPS"}'
 omzero tasks create <project id> --data '{"title": "Pour the slab", "priority": "high"}'
 omzero tasks update OPS-1 --data '{"status": "in-progress", "start_date": "2026-12-20"}'
+omzero tasks update OPS-1 --data '{"assignee_ids": ["0193a8c4-…", "0193a8d0-…"]}'
+omzero tasks assignee-remove OPS-1 0193a8c4-…
 omzero tasks comment OPS-1 --data '{"body": "@[Ada Lovelace](person:0193a8c4-…) can you sign off?"}'
 omzero tasks mine
 omzero tasks search --q slab
@@ -78,4 +83,4 @@ OMZ_TEST_DATABASE_URL=postgres://…@10.42.0.1:5432/… OMZ_TEST_TASKS_DAEMON_AD
   bun test src/cli/tests/tasks_live.test.ts
 ```
 
-The database URL names an address the engine's pod reaches, and `OMZ_TEST_TASKS_DAEMON_ADDRESS` is this machine's address as the pods reach it, where the engine sends its webhooks. With `OMZ_TEST_TASKS_UI_PORT` set too, `hold_the_web_app_for_a_browser_run` serves `app/dist` on that port beside a second engine, for a browser run. The browser signs in as the member with the cookie `omz_session=member`, or as the admin with `omz_session=admin`. The server stops when the file `OMZ_TEST_TASKS_UI_STOP` appears. That server has no Keycloak, so the people picker and author names do not resolve there.
+The database URL names an address the engine's pod reaches, and `OMZ_TEST_TASKS_DAEMON_ADDRESS` is this machine's address as the pods reach it, where the engine sends its webhooks. For a browser run, `bun src/cli/tests/hold_web_app.ts` (a script run by hand, not a test) takes the same settings plus `OMZ_TEST_TASKS_UI_PORT` and serves `app/dist` on that port beside a second engine. The browser signs in as the member with the cookie `omz_session=member`, or as the admin with `omz_session=admin`. The server stops when the file `OMZ_TEST_TASKS_UI_STOP` appears. That server has no Keycloak, so the people picker and author names do not resolve there.

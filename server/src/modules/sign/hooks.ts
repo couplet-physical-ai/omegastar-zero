@@ -18,6 +18,7 @@ import { ID } from "./perms.ts";
 import { publish } from "./live.ts";
 import { idText } from "./model.ts";
 import { ensure, ownerOfTeam } from "./people.ts";
+import { forgetWaiting } from "./waiting.ts";
 import { asI64 as valueAsI64, asStr as valueAsStr, get, type Int } from "./value.ts";
 
 export const PATH = "/api/v1/sign/hooks";
@@ -179,10 +180,14 @@ async function receive(
   const event = asStr(get(hook, "event")) ?? "";
   const payload = get(hook, "payload");
   const document = payload === undefined ? null : payload;
+  // Every event may change who still has to sign, so the kept lists go before and after it is handled.
+  forgetWaiting();
   try {
     await handle(app, event, document, signal);
   } catch (error) {
     log.warn("cannot handle a signing webhook", { error: errorText(error), event });
+  } finally {
+    forgetWaiting();
   }
   return [200, { ok: true }];
 }

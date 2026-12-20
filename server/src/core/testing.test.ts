@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import postgres from "postgres";
 
-import { TempDb, TempRole } from "./testing.ts";
+import { dropDeadRuns, holdRun, newRunTag, TempDb, TempRole } from "./testing.ts";
 
 describe("TempDb", () => {
   test("a template copies its database; null takes the server default", async () => {
@@ -105,7 +105,7 @@ describe("TempDb settings", () => {
 describe("TempDb names", () => {
   test("an exact name is created, refused while it exists, and dropped the same way", async () => {
     if (!process.env["OMZ_TEST_DATABASE_URL"]) return;
-    const name = `omz_t_fixed_${Date.now().toString(36)}`;
+    const name = `omz_t_fixed_${process.pid}_${Date.now().toString(36)}`;
     const temp = await TempDb.create({ name });
     try {
       expect(temp?.name).toBe(name);
@@ -127,3 +127,49 @@ describe("TempDb names", () => {
   });
 });
 
+
+/// 16 random hex digits.
+const hex = (): string => newRunTag().slice(1);
+
+describe("test runs", () => {
+  test("a sweep takes only the marked databases of runs no one holds", async () => {
+    const base = process.env["OMZ_TEST_DATABASE_URL"];
+    if (!base) return;
+    const dead = newRunTag();
+    const live = newRunTag();
+    const kept = [
+      `omz_t_mobile_harness_${hex().slice(0, 8)}`,
+      `omz_t_fixed_1_${hex()}`,
+      `omz_t_${hex()}${hex()}`,
+      `omz_t_${dead}_unmarked_${hex()}`,
+      `omz_t_${dead}_other_run_${hex()}`,
+      `omz_t_${live}_held_${hex()}`,
+    ];
+    const gone = `omz_t_${dead}_gone_${hex()}`;
+    const notes: Record<string, string> = {
+      [kept[4] as string]: `omz test run ${newRunTag()}`,
+      [kept[5] as string]: `omz test run ${live}`,
+      [gone]: `omz test run ${dead}`,
+    };
+    const admin = postgres(base, { max: 1, onnotice: () => {}, connect_timeout: 10 });
+    const made: TempDb[] = [];
+    const held = await holdRun(live);
+    try {
+      // The databases are made at once, so the test stays short on a loaded server.
+      const temps = await Promise.all([...kept, gone].map((name) => TempDb.create({ name })));
+      for (const temp of temps) if (temp !== null) made.push(temp);
+      if (made.length < temps.length) return;
+      for (const [name, note] of Object.entries(notes)) {
+        await admin.unsafe(`COMMENT ON DATABASE "${name}" IS '${note}'`);
+      }
+      // A dry run: a real sweep would also take other dead runs on a shared server, inside this test's time.
+      const taken = await dropDeadRuns(true);
+      expect(taken).toContain(gone);
+      expect(kept.filter((name) => taken.includes(name))).toEqual([]);
+    } finally {
+      await held?.end({ timeout: 5 });
+      await Promise.all(made.map((temp) => temp.drop().catch(() => {})));
+      await admin.end({ timeout: 5 });
+    }
+  });
+});

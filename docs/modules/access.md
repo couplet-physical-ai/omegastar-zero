@@ -37,7 +37,7 @@ Change your password in your account settings, or with `omzero account password`
 
 ## Locked out
 
-An admin resets the password of someone who lost it with **Reset password** on their entry under **Access → People & roles**, with `omzero access user-password-reset <id>`, or over MCP. The server makes up a temporary password and shows it once. The person signs in with it and chooses a new one; their passkeys stay. For a lost phone or laptop, the admin removes the person's passkeys instead with **Clear passkeys**, after making sure they still have a password.
+An admin resets a lost password with **Reset password** on the person's entry under **Access → People & roles**. The CLI does it with `omzero access user password reset <id>`, and MCP does too. The server makes up a temporary password and shows it once. The person signs in with it and chooses a new one; their passkeys stay. For a lost phone or laptop, the admin removes the person's passkeys instead with **Clear passkeys**, after making sure they still have a password.
 
 When no admin can sign in, root on the server machine can still reset any password:
 
@@ -52,7 +52,7 @@ Both use the server's [local root access](https://github.com/couplet-physical-ai
 
 Personal API keys look like `omz_k_…` and are sent as `Authorization: Bearer omz_k_…`. Each key has scopes, which must be a subset of the owner's own roles and permissions; by default a new key gets all of them. The server stores only a hash, so the token is shown once when the key is made.
 
-Create keys under **Settings → API keys** in the app, or:
+Create keys under **Settings → My API keys** in the app, or:
 
 ```sh
 omzero keys create --data '{"name": "build agent", "scopes": ["people:read", "connections:read"]}'
@@ -62,13 +62,29 @@ omzero keys delete 0193…
 
 `omzero login` makes a key for the CLI on its own.
 
+**Settings → Connect an agent**, also in the account menu, makes a key for a coding agent in one click. It shows a prompt that connects the agent to the server. See [Connect an agent](../agents/mcp.md#connect-an-agent-from-the-app). Its keys are named `Coding agent (<date and time>)` and are revoked under **Settings → My API keys** like any other.
+
+A key made without scopes of its own follows its owner: Connect an agent, `omzero login` and `POST /api/keys` without `scopes` make such keys. It holds what its owner holds at each use, so it reaches modules added later. A key made with scopes keeps exactly those, and so do keys made on earlier versions. `GET /api/keys`, `omzero --json keys list` and the MCP keys_list tool show three fields for each key (the `omzero keys list` table keeps the columns it had in v0.2.5):
+
+- `follows_owner`: the key follows its owner.
+- `cannot_reach`: the enabled modules, by name, that came after the key was made, that its owner can use and that the key holds no permission of. A key that follows its owner or holds `admin` has none.
+- `current`: the key that makes this request. A session sees `false` for every key.
+
+**Settings → My API keys** shows a key with modules it cannot reach with the line "Made before CRM, Drive and Expenses were added: this key cannot reach them." and a **Reconnect** button. Reconnect makes a new key that follows its owner and shows the prompt for the agent, as Connect an agent does. Then it offers to revoke the old key, with the usual confirmation, since an agent may still be using it.
+
 ![API keys in Settings](../assets/screens/settings-keys.png)
 
 ## Roles and groups
 
-- **Roles.** The built-in `admin`, `member` and `guest`, one permission role per module and level (such as `docs:write`), and custom roles that you make from any set of permissions. The Access page shows them as a matrix of modules against read, write and admin.
-- **People & roles.** Each person's roles and the permissions they add up to.
-- **Groups.** Teams and departments from [People](people.md), plus any other group. A group can grant roles to all its members.
+- Roles: the built-in `admin`, `member` and `guest`, one permission role per module and level (such as `docs:write`), and custom roles that you make from any set of permissions. The Access page shows them as a matrix of modules against read, write and admin. Under the matrix it lists each module's own permissions, such as `drive:share_public` and `erp:approve`, with what each allows.
+- People & roles: each person's roles and the permissions they add up to.
+- Groups: teams and departments from [People](people.md), plus any other group. A group can grant roles to all its members.
+
+### When a change takes effect
+
+A change made through the server takes effect on the person's next request, from the app, the API, `omzero` or MCP. Roles, a role's permissions, groups and their roles, team and department changes, and switching off or deleting a person all count. Their sessions and API keys follow the change on the next request too.
+
+The server keeps each person's roles, groups and account state for up to a minute, so most requests do not wait on Keycloak. A change made in Keycloak's own admin console therefore takes effect within a minute, as in v0.2.5.
 
 ## Permissions
 

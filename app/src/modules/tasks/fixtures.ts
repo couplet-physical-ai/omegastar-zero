@@ -26,9 +26,11 @@ export const PROJECTS: Project[] = [
 
 let next = 1;
 
+/** A task as a 0.3.0 server sends it: `assignee_ids` follows `assignee_id` unless given. */
 export function task(over: Partial<Task> & { title: string }): Task {
   const number = over.number ?? next++;
   const project = PROJECTS.find((one) => one.id === (over.project_id ?? "pr-ops")) ?? PROJECTS[0];
+  const assignees = over.assignee_ids ?? (over.assignee_id ? [over.assignee_id] : []);
   return {
     id: `t-${project?.key ?? "X"}-${number}`,
     ref: `${project?.key ?? "X"}-${number}`,
@@ -37,7 +39,6 @@ export function task(over: Partial<Task> & { title: string }): Task {
     description: "",
     status: "to-do",
     priority: "no-priority",
-    assignee_id: null,
     creator_id: ME,
     start_date: null,
     due_date: null,
@@ -47,6 +48,8 @@ export function task(over: Partial<Task> & { title: string }): Task {
     created_at: "2026-12-01T10:00:00Z",
     updated_at: "2026-12-01T10:00:00Z",
     ...over,
+    assignee_id: assignees[0] ?? null,
+    assignee_ids: assignees,
   };
 }
 

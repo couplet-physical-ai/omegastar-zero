@@ -1,3 +1,5 @@
+import type { Failure } from "./rollout.ts";
+
 /// Why a runtime operation failed. Commands are named by their program and subcommand only,
 /// never their arguments. `kind` is the Rust variant name.
 export type RuntimeErrorVariant =
@@ -7,7 +9,12 @@ export type RuntimeErrorVariant =
   | { kind: "Failed"; command: string; output: string }
   /// `source` is the JSON parse error.
   | { kind: "Answer"; command: string; source: unknown }
-  | { kind: "NoAddress"; service: string; what: string };
+  | { kind: "NoAddress"; service: string; what: string }
+  /// `crictl pull` ran on the node and did not get `image`; `reason` is its last line, the registry's answer.
+  | { kind: "Pull"; image: string; reason: string }
+  /// A rollout that waiting does not finish (`Rollout` `Failing`): `service` names it, `reason` is the `Failure`,
+  /// `message` says what is wrong and what to do.
+  | { kind: "Failing"; service: string; reason: Failure; message: string };
 
 function display(variant: RuntimeErrorVariant): string {
   switch (variant.kind) {
@@ -21,6 +28,13 @@ function display(variant: RuntimeErrorVariant): string {
       return `unexpected answer from \`${variant.command}\``;
     case "NoAddress":
       return `the ${variant.service} Service has no ${variant.what}`;
+    case "Failing":
+      return variant.message;
+    case "Pull":
+      return (
+        `the node cannot download ${variant.image}: ${variant.reason}. ` +
+        "Check the node's internet access and the registry's download limits, then try again"
+      );
   }
 }
 

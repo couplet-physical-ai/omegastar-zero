@@ -17,7 +17,7 @@ Lists use keyset pagination: `?limit=` (1-100, default 50) and `?cursor=`, answe
 |---|---|
 | `sign:read` | `sign.info`, own documents and templates: list, get, files, audit trail, links |
 | `sign:write` | create, edit, send, remind, void and delete documents; templates and their public links; share links |
-| `sign:admin` | the `sign.admin_*` operations |
+| `sign:admin` | the `sign.admin_*` operations; editing, deleting and resetting the NDA and MNDA; the NDA settings |
 
 Admins hold every permission. Each person with any `sign:*` permission gets a Documenso account and API token
 that the server keeps (never shown). Every call reaches Documenso as the caller, so its audit trail names them.
@@ -140,6 +140,7 @@ One of `recipient_id` or `recipient_email` names the recipient.
 | `sign.documents_void` | POST `/documents/{id}/void` | `{reason?}` | `Document` (voided); pending only |
 | `sign.documents_file` | GET `/documents/{id}/file` | `kind=original|signed|certificate`, `encoding=pdf|base64` | `application/pdf`, or JSON `{filename, content_type, size, sha256, content_base64}` |
 | `sign.documents_audit` | GET `/documents/{id}/audit` | | `{items: AuditEntry[]}`, oldest first |
+| `sign.waiting_list` | GET `/waiting` | | `{items: [{document_id, title, sender, recipient_id, role, status, url, sent_at}]}`: pending documents from every sender where you (by email, any case) are a recipient who has not signed or declined; `url` is your signing link |
 | `sign.shares_list` | GET `/documents/{id}/shares` | | `{items: Share[]}` |
 | `sign.shares_create` | POST `/documents/{id}/shares` | `{expires_in_days?: 1-90, default 7}` | 201 `Share`; completed documents only (409 `sign_not_completed`) |
 | `sign.shares_revoke` | DELETE `/shares/{share_id}` | | 204 |
@@ -166,7 +167,66 @@ One of `recipient_id` or `recipient_email` names the recipient.
 | `sign.admin_certificate_set` | PUT `/admin/certificate` | `{p12_base64, passphrase}` | `Certificate`; a CA-issued certificate replaces the self-signed one |
 | `sign.admin_certificate_reset` | DELETE `/admin/certificate` | | `Certificate`; a new self-signed one |
 
+| `sign.nda_list` | GET `/nda` | | `{items: NdaDocument[], fields: [{key, label}]}` |
+| `sign.nda_create` | POST `/nda` | `{kind, title?, html?}`; without `html`, the starter | 201 `NdaDocument`; 409 `sign_nda_exists` (sign:admin) |
+| `sign.nda_get` | GET `/nda/{kind}` | | `NdaDocument`; 404 `sign_nda_missing` after a delete |
+| `sign.nda_update` | PATCH `/nda/{kind}` | `{title?, html?}` | `NdaDocument` (sign:admin) |
+| `sign.nda_delete` | DELETE `/nda/{kind}` | | 204 (sign:admin) |
+| `sign.nda_reset` | POST `/nda/{kind}/reset` | | `NdaDocument` back to the starter, made again if deleted (sign:admin) |
+| `sign.nda_preview` | POST `/nda/{kind}/preview` | `{title?, html?, values?}`; `encoding=pdf|base64` | `application/pdf`, or JSON `NdaPreview` |
+| `sign.nda_send` | POST `/nda/{kind}/send` | `{counterparty_name, counterparty_email, counterparty_company, effective_date?, distribution?, subject?, message?}` | 201 `{document: Document, sent: NdaSent}` (sign:write) |
+| `sign.nda_settings_get` | GET `/nda-settings` | | `NdaSettings` |
+| `sign.nda_settings_set` | PUT `/nda-settings` | `{company?, signer_name?, signer_email?}`; empty clears | `NdaSettings` (sign:admin) |
+| `sign.nda_sent_get` | GET `/documents/{id}/nda` | | `NdaSent`; 404 for a document not sent as an NDA |
+
 Logs, backup and restore are the `services.*` operations with id `sign` (`omzero services backup --id sign`).
+
+### NDA and MNDA
+
+`kind` is `nda` (one-way: only the counterparty signs) or `mnda` (mutual: our signer and the counterparty sign).
+There is at most one document of each kind. Each starts as the starter that ships with OMZ, loaded the first time
+Sign is asked about NDAs; once deleted it stays deleted until created again.
+
+Wording is HTML: `p`, `h1`-`h3`, `ul`, `ol`, `li`, `table` with `tr`, `td`, `th` and `colspan`, `strong`, `em`, `u`,
+`a href` (http, https, mailto) and `br`. It may also hold a fill-in field `<span data-field="key"></span>`,
+the signature block `<div data-signatures=""></div>` (once, at the top level) and a page break
+`<div data-page-break=""></div>`. The server keeps nothing else and answers its canonical form. Field keys:
+`counterparty_name`, `counterparty_company`, `counterparty_email`, `effective_date`, `our_signer`, `our_company`.
+Wording without a signature block gets one at the end.
+
+`nda_send` fills the fields, renders the PDF (US Letter) and makes the engine calls that `documents_create`,
+`recipients_set`, `fields_set` and `documents_send` make. Each signer gets a signature, name, title (optional text),
+email and date field on their column of the signature block.
+
+Our signer is the NDA settings' signer, else the caller. Our company is the settings' company, else the workspace name
+(`platform.workspace.name`). With neither, the answer is 409 `sign_nda_no_company`, whose message ends
+"Set your company name in Sign > NDAs > Our company first." The app's send dialog shows that line before a send,
+with a button to the setting for admins.
+
+`distribution` defaults to `email` when the server has SMTP, else `link`. A send the engine refuses deletes its draft.
+A PDF made from a starter carries the starter's attribution on every page, and says it was changed when the wording
+differs from the starter.
+
+```ts
+interface NdaDocument {
+  kind: "nda" | "mnda"; title: string; html: string;
+  fields: string[];               // the field keys the wording uses
+  starter: NdaStarter | null;     // null for wording of your own
+  modified: boolean;              // differs from its starter
+  version: number; updated_by: string | null; created_at: string; updated_at: string;
+}
+interface NdaStarter { id: string; title: string; work: string; license: string; license_url: string;
+  attribution: string; source_url: string; files: { name: string; role: string; url: string; sha256: string }[] }
+interface NdaSettings { company: string | null; signer_name: string | null; signer_email: string | null;
+  company_default: string | null }   // the workspace name
+interface NdaPreview { pdf_base64: string; pages: number;
+  fields: { party: "us" | "counterparty"; type: string; page: number; x: number; y: number; width: number; height: number }[] }
+interface NdaSent {               // frozen when sent; editing the wording never changes it
+  document_id: string; kind: "nda" | "mnda"; title: string; html: string;
+  values: Record<string, string>; starter: string | null; modified: boolean; version: number;
+  pages: number; pdf_sha256: string; sent_by: string; sent_at: string;
+}
+```
 
 ```ts
 interface Info {
@@ -194,7 +254,8 @@ interface Certificate { source: "self_signed" | "custom"; subject: string; issue
 
 Error codes: 404 `sign_not_installed`, and 409 `sign_not_ready` while installing or off.
 Other 409s: `sign_not_draft`, `sign_not_pending`, `sign_not_completed`, `sign_link_only`, `sign_busy`,
-and `sign_not_ready_to_send` for a signer without a field.
+`sign_not_ready_to_send` for a signer without a field, `sign_nda_exists` and `sign_nda_no_company`.
+404 `sign_nda_missing` names an NDA kind that was deleted.
 422 `sign_invalid` comes with `error.fields`.
 502 `sign_engine` means Documenso refused or failed, and its message carries Documenso's words.
 
@@ -221,5 +282,6 @@ and `sign_not_ready_to_send` for a signer without a field.
 
 ## App routes
 
-`/sign` documents, `/sign/documents/<id>` detail, `/sign/documents/<id>/edit` field editor, `/sign/templates`,
-`/sign/templates/<id>`, `/sign/templates/<id>/edit`, `/sign/admin` (sign:admin).
+`/sign` documents, `/sign/waiting` documents waiting for your signature, `/sign/documents/<id>` detail, `/sign/documents/<id>/edit` field editor, `/sign/templates`,
+`/sign/templates/<id>`, `/sign/templates/<id>/edit`, `/sign/nda` NDA and MNDA, `/sign/nda/<nda|mnda>` wording
+(edited by sign:admin), `/sign/admin` (sign:admin).

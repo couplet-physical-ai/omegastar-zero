@@ -5,8 +5,18 @@ import { inspect } from "node:util";
 
 import postgres from "postgres";
 
-import { TempDb, TempRole } from "../../core/testing.ts";
-import { checkEncoding, checkVersion, connectionsWarning, Dsn, prepare, UrlParseError } from "./database.ts";
+import { OmzError, SETUP_COMPLETE, settings } from "../../core/index.ts";
+import { TempDb, TempRole, testState } from "../../core/testing.ts";
+import {
+  checkEncoding,
+  checkVersion,
+  connectionsWarning,
+  Dsn,
+  prepare,
+  privilegesWarning,
+  refuseLoopback,
+  UrlParseError,
+} from "./database.ts";
 import { SetupError } from "./error.ts";
 
 /// The `SetupError` `run` throws (synchronously or not).
@@ -60,6 +70,18 @@ async function rejection(work: Promise<unknown>, since: () => number): Promise<{
   throw new Error("no error");
 }
 
+/// How `refuseLoopback` answers the connection string `text`: the status, kind, code and fields of its refusal.
+function loopbackAnswer(text: string): unknown[] {
+  try {
+    refuseLoopback(Dsn.parse(text), "10.42.0.0/16");
+  } catch (error) {
+    if (!(error instanceof OmzError)) throw error;
+    const body = error.body().error;
+    return [text, error.status(), error.kind, body.code, Object.keys(body.fields ?? {})];
+  }
+  return [text, "accepted"];
+}
+
 describe("database", () => {
   test("parses and reshapes the connection string", () => {
     const dsn = Dsn.parse(" postgres://omz%40x:p%2Fw%3Ad@db.internal:6543/omz_db?sslmode=require ");
@@ -101,6 +123,9 @@ describe("database", () => {
       expect(refused.variant.message).toContain(other);
       expect(refused.variant.message).toContain("ENCODING 'UTF8'");
     }
+    expect(privilegesWarning("omz", true)).toBeUndefined();
+    expect(typeof privilegesWarning("omz", false)).toBe("string");
+    expect(privilegesWarning('Omz "x"', false)).toContain('ALTER ROLE "Omz ""x""" CREATEROLE CREATEDB');
     expect(connectionsWarning(60)).toBeUndefined();
     expect(connectionsWarning(59)).toBe("warning: max_connections is 59, the services need about 60");
   });
@@ -122,6 +147,30 @@ describe("database", () => {
     ] as const) {
       const error = await failure(() => Dsn.parse(text));
       expect([text, error.variant]).toEqual([text, { kind: "DatabaseUrl", reason }]);
+    }
+  });
+
+  // The services run in K3s pods, where this machine's loopback is the pod's own.
+  test("a database on this machine's loopback is refused on url", () => {
+    for (const text of [
+      "postgres://u:p@localhost/db",
+      "postgres://u:p@LOCALHOST./db",
+      "postgres://u:p@127.0.0.1/db",
+      "postgres://u:p@127.1.2.3:5433/db",
+      "postgres://u:p@[::1]/db",
+      "postgres://u:p@[::ffff:127.0.0.1]/db",
+      "postgres://u:p@0.0.0.0/db",
+    ]) {
+      expect(loopbackAnswer(text)).toEqual([text, 400, "invalid", "database_on_loopback", ["url"]]);
+    }
+    for (const text of [
+      "postgres://u:p@db.example.com/db",
+      "postgres://u:p@10.42.0.1/db",
+      "postgres://u:p@203.0.113.7:5432/db",
+      "postgres://u:p@[2001:db8::1]/db",
+      "postgres://u:p@localhost.example.com/db",
+    ]) {
+      expect(loopbackAnswer(text)).toEqual([text, "accepted"]);
     }
   });
 
@@ -149,6 +198,13 @@ describe("database", () => {
       const guest = Dsn.parse(role.url(db.name));
       const refused = await failure(() => prepare(guest));
       expect(refused.variant).toMatchObject({ kind: "DatabaseCheck", code: "database_no_create" });
+
+      // With CREATE on the database but neither CREATEROLE nor CREATEDB, setup goes on and the detail warns.
+      const grant = postgres(owner.url, { max: 1, onnotice: () => {} });
+      await grant.unsafe(`GRANT CREATE ON DATABASE "${db.name}" TO "${role.name}"`);
+      await grant.end();
+      const warned = await prepare(guest);
+      expect(warned.endsWith(`; ${privilegesWarning(role.name, false)}`)).toBe(true);
     } finally {
       try {
         await db.drop();
@@ -157,6 +213,36 @@ describe("database", () => {
       }
     }
   });
+
+  // A reinstall that gives setup the database of a finished server must not take that server over.
+  test("prepare refuses a database that finished setup", async () => {
+    const db = await TempDb.create();
+    if (db === null) return;
+    const app = testState([]);
+    try {
+      const dsn = Dsn.parse(db.url);
+      await prepare(dsn);
+      await app.attachDb(await db.connect());
+      await settings.set(app.db().sql, SETUP_COMPLETE, false);
+      expect(await prepare(dsn)).toStartWith("PostgreSQL ");
+      await settings.set(app.db().sql, SETUP_COMPLETE, true);
+      const refused = await prepare(dsn).then(
+        () => undefined,
+        (error: unknown) => error,
+      );
+      expect(refused).toBeInstanceOf(OmzError);
+      const body = (refused as OmzError).body().error;
+      expect([(refused as OmzError).status(), (refused as OmzError).kind, body.code, Object.keys(body.fields ?? {})]).toEqual([
+        400,
+        "invalid",
+        "database_in_use",
+        ["url"],
+      ]);
+    } finally {
+      await app.dbIfAttached()?.close(0);
+      await db.drop();
+    }
+  }, 30_000);
 
   test("a database that is not utf8 is refused", async () => {
     const db = await TempDb.create({ template: "template0", encoding: "SQL_ASCII", lcCollate: "C", lcCtype: "C" });

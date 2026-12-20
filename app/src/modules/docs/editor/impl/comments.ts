@@ -6,10 +6,10 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import * as Y from "yjs";
 import { absolutePositionToRelativePosition, relativePositionToAbsolutePosition, ySyncPluginKey, type ProsemirrorBinding } from "@tiptap/y-tiptap";
 import type { EditorView } from "@tiptap/pm/view";
-import { anchorSpans, clipQuote, type Span } from "../anchors";
+import { anchorSpans, changedSince, clipQuote, markOf, mayMove, type Mark, type Reads, type Span } from "../anchors";
 import { anchorReporter, splitPlaced } from "../anchorReport";
 import { blockCaret } from "./caretKeep";
-import type { AnchorsResolved, CommentSelection, InlineAnchor, InlineThread } from "../types";
+import type { AnchorsResolved, CommentSelection, InlineThread } from "../types";
 
 export interface Threads {
   list: InlineThread[];
@@ -43,24 +43,69 @@ function rangeOfSpans(state: EditorState, binding: ProsemirrorBinding, found: Sp
   return r.to > r.from && r.to <= state.doc.content.size ? r : null;
 }
 
-function rangeOf(state: EditorState, anchor: InlineAnchor): Range | null {
-  const binding = ySyncPluginKey.getState(state)?.binding;
-  return binding ? rangeOfSpans(state, binding, anchorSpans(binding.type as Y.XmlFragment, anchor)) : null;
-}
-
 const drawable = (th: InlineThread, t: Threads) => !th.resolved || th.id === t.active;
 
-function build(state: EditorState, t: Threads): DecorationSet {
+function decoration(th: InlineThread, t: Threads, { from, to }: Range): Decoration {
+  const active = th.id === t.active;
+  const cls = `os-comment${active ? " is-active" : ""}${th.resolved ? " is-resolved" : ""}`;
+  return Decoration.inline(from, to, { class: cls, "data-thread": th.id }, { thread: th.id, active });
+}
+
+/** A drawn thread as the last draw left it: what its resolve read, and whether its text was found and drawn. */
+interface Drawn {
+  reads: Reads;
+  found: boolean;
+  drawn: boolean;
+}
+
+/** What the last draw resolved, so a remote edit redraws only the threads it could move. */
+interface Draws {
+  list: InlineThread[];
+  active: string | null;
+  mark: Mark | null;
+  threads: Map<string, Drawn>;
+}
+
+/** Every drawable thread's decoration, in list order. For a remote transaction `tr` on the same threads, a thread
+ * keeps its mapped decoration when its resolve read none of the changed text and the edit left its range alone. Every
+ * other thread is resolved again. The decorations are those a full draw gives. */
+function draw(state: EditorState, t: Threads, draws: Draws, tr?: Transaction, set?: DecorationSet): DecorationSet {
+  const binding = ySyncPluginKey.getState(state)?.binding;
+  const frag = binding?.type as Y.XmlFragment | undefined;
+  const changed = tr && frag && draws.list === t.list && draws.active === t.active ? changedSince(frag, draws.mark) : null;
+  const mapped = changed && set ? new Map(set.map(tr!.mapping, tr!.doc).find().map((d) => [(d.spec as { thread?: string }).thread, d])) : null;
+  const edited = changed ? editedRanges(tr!) : [];
   const decos: Decoration[] = [];
+  const threads = new Map<string, Drawn>();
   for (const th of t.list) {
-    const active = th.id === t.active;
-    const r = drawable(th, t) ? rangeOf(state, th.anchor) : null;
-    if (!r) continue;
-    const { from, to } = r;
-    const cls = `os-comment${active ? " is-active" : ""}${th.resolved ? " is-resolved" : ""}`;
-    decos.push(Decoration.inline(from, to, { class: cls, "data-thread": th.id }, { thread: th.id, active }));
+    if (!drawable(th, t)) continue;
+    const was = changed && draws.threads.get(th.id);
+    const kept = mapped?.get(th.id);
+    if (was && !mayMove(frag!, was.reads, changed) && (was.drawn ? !!kept && !edited.some(([a, b]) => kept.from < b && kept.to > a) : !was.found)) {
+      if (kept) decos.push(kept);
+      threads.set(th.id, was);
+      continue;
+    }
+    const reads: Reads = { blocks: new Set(), quote: null };
+    const found = binding ? anchorSpans(frag!, th.anchor, reads) : [];
+    const r = binding ? rangeOfSpans(state, binding, found) : null;
+    if (r) decos.push(decoration(th, t, r));
+    threads.set(th.id, { reads, found: found.length > 0, drawn: !!r });
   }
+  Object.assign(draws, { list: t.list, active: t.active, threads, mark: frag ? markOf(frag) : null });
   return DecorationSet.create(state.doc, decos);
+}
+
+/** The ranges `tr` replaced, in its new document. */
+function editedRanges(tr: Transaction): [number, number][] {
+  const out: [number, number][] = [];
+  tr.mapping.maps.forEach((map, i) =>
+    map.forEach((_a, _b, from, to) => {
+      const rest = tr.mapping.slice(i + 1);
+      out.push([rest.map(from, -1), rest.map(to, 1)]);
+    }),
+  );
+  return out;
 }
 
 /** Transactions y-sync made from Y changes (remote edits, Y undo, the first render) rebuild the whole doc. */
@@ -87,36 +132,77 @@ export interface CommentOptions {
 
 const UNSET: InlineThread[] = [];
 
+/** A thread as the last check left it: whether its text was found, and what its resolve read. */
+interface Checked {
+  placed: boolean;
+  reads: Reads;
+}
+
+/** The drawn range of every thread with a decoration. */
+const drawnOf = (state: EditorState) => new Map((key.getState(state)?.find() ?? []).map((d) => [(d.spec as { thread?: string }).thread, `${d.from}-${d.to}`]));
+
 /** Every thread's placement (drawn or not: resolved threads count too), and whether a drawn range differs from the
- * resolver's (a local Move, drag or split mapped it elsewhere): the resolver is the truth on every client. */
-function check(state: EditorState, t: Threads): { result: AnchorsResolved; stale: boolean } {
-  const binding = ySyncPluginKey.getState(state)?.binding;
-  const ids = t.list.map((th) => th.id);
-  if (!binding) return { result: splitPlaced(ids, () => false), stale: false };
-  const drawn = new Map((key.getState(state)?.find() ?? []).map((d) => [(d.spec as { thread?: string }).thread, `${d.from}-${d.to}`]));
-  const placed = new Set<string>();
-  let stale = false;
-  for (const th of t.list) {
-    const found = anchorSpans(binding.type as Y.XmlFragment, th.anchor);
-    if (found.length) placed.add(th.id);
-    const r = drawable(th, t) ? rangeOfSpans(state, binding, found) : null;
-    stale ||= drawable(th, t) && (r ? `${r.from}-${r.to}` : undefined) !== drawn.get(th.id);
-  }
-  return { result: splitPlaced(ids, (id) => placed.has(id)), stale };
+ * resolver's (a local Move, drag or split mapped it elsewhere): the resolver is the truth on every client.
+ * Incremental: after text changes alone, only the threads whose resolve read a changed block (or searched for a quote
+ * one now holds) are resolved again. Any other thread gets the same answer, and its drawn range moved with the edit.
+ * A new thread list, or blocks added, removed or moved, resolves every thread. */
+function checker(view: EditorView, storage: Threads) {
+  let checked = new Map<string, Checked>();
+  let mark: Mark | null = null;
+  let full = true;
+  return {
+    /** The next check resolves every thread. */
+    all: () => void (full = true),
+    check(): { result: AnchorsResolved; stale: boolean } {
+      const { state } = view;
+      const binding = ySyncPluginKey.getState(state)?.binding;
+      const ids = storage.list.map((th) => th.id);
+      if (!binding) {
+        full = true;
+        return { result: splitPlaced(ids, () => false), stale: false };
+      }
+      const frag = binding.type as Y.XmlFragment;
+      const changed = full ? null : changedSince(frag, mark);
+      full = false;
+      let drawn: Map<string | undefined, string> | null = null;
+      let stale = false;
+      const next = new Map<string, Checked>();
+      for (const th of storage.list) {
+        const was = changed && checked.get(th.id);
+        if (was && !mayMove(frag, was.reads, changed)) {
+          next.set(th.id, was);
+          continue;
+        }
+        const reads: Reads = { blocks: new Set(), quote: null };
+        const found = anchorSpans(frag, th.anchor, reads);
+        next.set(th.id, { placed: found.length > 0, reads });
+        if (!drawable(th, storage)) continue;
+        const r = rangeOfSpans(state, binding, found);
+        drawn ??= drawnOf(state);
+        stale ||= (r ? `${r.from}-${r.to}` : undefined) !== drawn.get(th.id);
+      }
+      checked = next;
+      // Taken after the resolves: the first one starts the change log of the anchor cache.
+      mark = markOf(frag);
+      return { result: splitPlaced(ids, (id) => next.get(id)!.placed), stale };
+    },
+  };
 }
 
 /** onResolved once the first thread list is in, then after doc or list changes (change-only, once a frame). */
 const reportView = (storage: Threads, options: CommentOptions) => (view: EditorView) => {
   const report = anchorReporter((r) => options.onResolved?.(r));
+  const threads = checker(view, storage);
   let seen = UNSET;
   const resolve = () => {
-    const { result, stale } = check(view.state, storage);
+    const { result, stale } = threads.check();
     if (stale) view.dispatch(view.state.tr.setMeta(META, true).setMeta("addToHistory", false));
     return result;
   };
   return {
     update(_v: EditorView, prev: EditorState) {
       if (storage.list === UNSET || (storage.list === seen && view.state.doc === prev.doc)) return;
+      if (storage.list !== seen) threads.all();
       seen = storage.list;
       report.schedule(resolve);
     },
@@ -131,13 +217,15 @@ export const CommentAnchors = Extension.create<CommentOptions, Threads>({
   addProseMirrorPlugins() {
     const storage = this.storage;
     const options = this.options;
+    const draws: Draws = { list: UNSET, active: null, mark: null, threads: new Map() };
     return [
       new Plugin<DecorationSet>({
         key,
         state: {
           init: () => DecorationSet.empty,
           apply(tr, set, _old, next) {
-            if (tr.getMeta(META) || (isRemote(tr) && storage.list.length)) return build(next, storage);
+            if (tr.getMeta(META)) return draw(next, storage, draws);
+            if (isRemote(tr) && storage.list.length) return draw(next, storage, draws, tr, set);
             return tr.docChanged ? set.map(tr.mapping, tr.doc) : set;
           },
         },

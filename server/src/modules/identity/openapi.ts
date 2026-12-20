@@ -11,6 +11,7 @@ import type * as credentials from "./credentials.ts";
 import * as flows from "./flows.ts";
 import * as http from "./http.ts";
 import type * as kc from "./kc.ts";
+import * as lockApi from "./lock-api.ts";
 import * as security from "./security.ts";
 import type * as store from "./store.ts";
 
@@ -33,6 +34,7 @@ const registry = new OpenApiRegistry();
 const ClaimHandoff = registry.register("ClaimHandoff", flows.ClaimHandoffSchema);
 const CreateHandoff = registry.register("CreateHandoff", flows.CreateHandoffSchema);
 const CreateKey = registry.register("CreateKey", http.CreateKeySchema);
+const GoogleLockSet = registry.register("GoogleLockSet", lockApi.GoogleLockSetSchema);
 const Login = registry.register("Login", http.LoginSchema);
 const NewGroup = registry.register("NewGroup", access.NewGroupSchema);
 const NewPassword = registry.register("NewPassword", security.NewPasswordSchema);
@@ -105,6 +107,16 @@ const KeyViewShape = z
     scopes: z.array(z.string()),
     created_at: z.iso.datetime(),
     last_used_at: z.iso.datetime().nullish(),
+    follows_owner: z
+      .boolean()
+      .describe("Made without scopes of its own: it holds what its owner holds at each use, modules added later included."),
+    cannot_reach: z
+      .array(z.string())
+      .describe(
+        "Names of the enabled modules added after the key was made that its owner can use and the key cannot reach. " +
+          "Make a new key to use them.",
+      ),
+    current: z.boolean().describe("The key that makes this request; false for every key when a session asks."),
   })
   .describe("An API key as listed to its owner, without the token.") satisfies z.ZodType<Documented<store.KeyView>>;
 registry.register("KeyView", KeyViewShape);
@@ -797,6 +809,56 @@ registry.registerPath({
   responses: {
     "200": { description: "", content: json(Security) },
     "404": { description: "No such person" },
+  },
+});
+
+const GoogleLock = registry.register(
+  "GoogleLock",
+  z
+    .object({
+      enabled: z.boolean(),
+      domains: z.array(z.string()),
+      google_configured: z.boolean(),
+      has_domain: z.boolean(),
+      tested_email: z.string().nullable(),
+      tested_at: z.string().nullable(),
+    })
+    .describe("The Google-only sign-in lock.") satisfies z.ZodType<lockApi.GoogleLock>,
+);
+
+registry.registerPath({
+  method: "get",
+  path: "/api/v1/access/google-lock",
+  tags: ["access"],
+  summary: "Whether only Google sign-in with allowed domains is on",
+  operationId: "access.google_lock_get",
+  responses: {
+    "200": { description: "", content: json(GoogleLock) },
+  },
+});
+
+registry.registerPath({
+  method: "put",
+  path: "/api/v1/access/google-lock",
+  tags: ["access"],
+  summary: "Turn the Google-only sign-in lock on or off",
+  operationId: "access.google_lock_set",
+  request: { body: body(GoogleLockSet) },
+  responses: {
+    "200": { description: "", content: json(GoogleLock) },
+    "409": { description: "Google sign-in is not set up, or no test sign-in with an allowed address" },
+  },
+});
+
+registry.registerPath({
+  method: "get",
+  path: "/api/v1/access/google-lock/test",
+  tags: ["access"],
+  summary: "Test Google sign-in before turning the lock on (browser redirect)",
+  operationId: "access.google_lock_test",
+  request: { query: lockApi.GoogleLockTestQuerySchema },
+  responses: {
+    "302": { description: "Redirect to Google through Keycloak" },
   },
 });
 

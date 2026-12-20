@@ -73,6 +73,8 @@ async function run(cli: Cli, stdout: Stream): Promise<number> {
     case "Install":
       await (await import("./install.ts")).run(command.value);
       break;
+    case "Uninstall":
+      return await (await import("./uninstall.ts")).run(command.value);
     case "Pair":
       await (await import("./pair.ts")).run();
       break;
@@ -87,6 +89,9 @@ async function run(cli: Cli, stdout: Stream): Promise<number> {
     }
     case "Login":
       await (await import("./account.ts")).login(command.value);
+      break;
+    case "Logout":
+      await (await import("./account.ts")).logout(command.name);
       break;
     case "Account":
       await (await import("./account.ts")).account(command.command, output);

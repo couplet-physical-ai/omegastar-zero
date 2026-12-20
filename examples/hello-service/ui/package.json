@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsrs --noEmit",
-    "build": "tsrs --noEmit && vite build"
+    "build": "tsrs --noEmit && bun --bun vite build"
   },
   "devDependencies": {
     "@module-federation/vite": "^1.16.0",

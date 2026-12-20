@@ -209,6 +209,7 @@ export async function ensureManaged(state: AppState, signal: AbortSignal | null 
   }
   const endpoint: Endpoint = { url: `http://${String(addr)}`, origin: ORIGIN, managed: true };
   await settings.set(state.db().sql, ENDPOINT_SETTING, endpoint);
+  bridge.forgetSetting(state, ENDPOINT_SETTING);
   return endpoint;
 }
 

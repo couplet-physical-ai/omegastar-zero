@@ -180,6 +180,15 @@ export function summary(answer: unknown): string | undefined {
   return lines.join("\n");
 }
 
+/**
+ * What a removal says on standard error after `removed <id>` (standard output stays as v0.2.5 printed it):
+ * a removal without purge names the command that deletes the data it keeps.
+ */
+export function keptHint(id: string, purge: boolean): string | undefined {
+  if (purge) return undefined;
+  return `its data, secrets and permissions stay; omzero modules remove ${id} --purge deletes them`;
+}
+
 /** Reads all of standard input as UTF-8, like `io::stdin().read_to_string`. */
 async function readStdin(): Promise<string> {
   const bytes = await Bun.stdin.arrayBuffer();
@@ -206,6 +215,8 @@ export async function run(given: ModulesCommand, output: Output): Promise<void> 
     printed = text(answer, "text");
   } else if (command.kind === "Remove") {
     printed = `removed ${command.id}`;
+    const hint = keptHint(command.id, command.purge);
+    if (hint !== undefined) process.stderr.write(`${hint}\n`);
   } else {
     printed = summary(answer) ?? render(answer, output);
   }

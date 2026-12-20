@@ -97,9 +97,11 @@ export interface OrgNode {
 }
 
 /** Where a person is with their account: joined, invited, or their link ran out. */
-export type AccessState = "inactive" | "joined" | "invited" | "invite_expired" | "not_joined";
+export type AccessState = "inactive" | "joined" | "invited" | "invite_expired" | "not_joined" | "missing";
 
-export function accessState(person: Pick<Person, "active" | "joined_at" | "invite">): AccessState {
+export function accessState(person: Pick<Person, "active" | "joined_at" | "invite" | "provisioning_status">): AccessState {
+  // The server lists a person whose sign-in account is gone as `missing`.
+  if (person.provisioning_status === "missing") return "missing";
   if (person.active === false) return "inactive";
   if (person.joined_at || person.joined_at === undefined) return "joined";
   if (person.invite?.state === "open") return "invited";
@@ -111,8 +113,4 @@ export function displayValue(value: string | null | undefined): string {
   return value?.trim() || "Not set";
 }
 
-export function initials(name: string): string {
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return "?";
-  return parts.slice(0, 2).map((part) => part.charAt(0).toUpperCase()).join("");
-}
+export { initials } from "../../ui/feedback";

@@ -93,6 +93,25 @@ describe("Create a custom role", () => {
     expect(calls).toHaveLength(0);
   });
 
+  it("marks a role a removed module left behind, and says it can be deleted", async () => {
+    fakeApi(() => undefined);
+    const custom: AccessRole = { name: "writer", description: "", kind: "custom", permissions: ["docs:write"] };
+    const left: AccessRole = { name: "inventory:admin", description: "", kind: "custom", permissions: [] };
+    const host = await render(<RolesPanel roles={[...ROLES, custom, left]} catalog={CATALOG} canAdmin onRolesChanged={() => Promise.resolve()} onError={() => undefined} />);
+    const badges = [...host.querySelectorAll(".access-role-item")].map((item) => [
+      item.querySelector(".access-role-item__name")?.textContent,
+      item.querySelector(".access-role-item__meta")?.firstElementChild?.textContent,
+    ]);
+    expect(badges).toEqual([
+      ["inventory:admin", "Removed module"],
+      ["Member", "Built-in"],
+      ["writer", "Custom"],
+    ]);
+    await click([...host.querySelectorAll(".access-role-item")].find((item) => item.querySelector(".access-role-item__name")?.textContent === "inventory:admin") ?? null);
+    expect(host.querySelector(".access-title-line + p")?.textContent).toContain("no longer runs");
+    expect(button(host, "Delete role")).not.toBeNull();
+  });
+
   it("marks the permissions Optional when an existing role is edited", async () => {
     fakeApi(() => undefined);
     const custom: AccessRole = { name: "writer", description: "", kind: "custom", permissions: ["docs:write"] };
@@ -101,5 +120,50 @@ describe("Create a custom role", () => {
     await click(button(host, "Edit permissions"));
     expect(unmarkedFields(host)).toEqual([]);
     expect(matrix(host)?.querySelector("legend")?.textContent).toBe("PermissionsOptional");
+  });
+
+  it("names v0.3.0 modules plainly and keeps their own permissions when a role is saved", async () => {
+    const catalog: PermissionCatalogItem[] = [
+      ...CATALOG,
+      ...["read", "write", "admin"].flatMap((level) => [
+        { id: `drive:${level}`, module: "drive", level },
+        { id: `erp:${level}`, module: "erp", level },
+        { id: `expenses:${level}`, module: "expenses", level },
+        { id: `x.vendor_list:${level}`, module: "x.vendor_list", level },
+      ]),
+      { id: "drive:share_public", module: "drive", level: "share_public", description: "Make public links to files and folders" },
+      { id: "erp:approve", module: "erp", level: "approve", description: "Act on approvals and cancel posted documents" },
+    ];
+    const calls = fakeApi(({ method, body }) => (method === "PUT" ? { status: 200, body: { name: "finance", kind: "custom", ...(body as object) } } : undefined));
+    const custom: AccessRole = { name: "finance", description: "", kind: "custom", permissions: ["drive:share_public", "expenses:write", "expenses:read"] };
+    const host = await render(<RolesPanel roles={[...ROLES, custom]} catalog={catalog} canAdmin onRolesChanged={() => Promise.resolve()} onError={() => undefined} />);
+    await click([...host.querySelectorAll(".access-role-item")].find((item) => item.querySelector(".access-role-item__name")?.textContent === "finance") ?? null);
+
+    const shown = [...host.querySelectorAll(".access-permission-list tbody tr")].map((row) => row.textContent);
+    expect(shown).toEqual(["DriveMake public links to files and foldersdrive:share_public", "ExpensesRead", "ExpensesWrite"]);
+
+    await click(button(host, "Edit permissions"));
+    const rows = [...(matrix(host)?.querySelectorAll(".access-matrix tbody th") ?? [])].map((cell) => cell.textContent);
+    expect(rows).toEqual(["Docs", "Drive", "ERP", "Expenses", "People", "Vendor list API"]);
+    const own = (label: string) =>
+      [...host.querySelectorAll(".access-own-permissions label")].find((item) => item.textContent === label)?.querySelector("input") as HTMLInputElement;
+    // Each shows what it allows, then its id.
+    expect(own("Drive: Make public links to files and foldersdrive:share_public").checked).toBe(true);
+    expect(own("ERP: Act on approvals and cancel posted documentserp:approve").checked).toBe(false);
+
+    await click(own("ERP: Act on approvals and cancel posted documentserp:approve"));
+    await click(check(host, "Docs read"));
+    await click(button(host, "Save role"));
+    const sent = calls.filter((call) => call.method === "PUT").map((call) => call.body);
+    expect(sent).toEqual([{ description: "", permissions: ["docs:read", "expenses:write", "drive:share_public", "erp:approve"] }]);
+  });
+});
+
+describe("No role selected", () => {
+  it("offers Create role once, in the list header, and the empty state points to it", async () => {
+    const host = await render(panel());
+    expect(host.textContent).toContain("Select a role");
+    expect(host.textContent).toContain("make a custom one with Create role");
+    expect([...host.querySelectorAll("button")].filter((item) => item.textContent === "Create role")).toHaveLength(1);
   });
 });

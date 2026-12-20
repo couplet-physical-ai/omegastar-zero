@@ -33,6 +33,12 @@ const toRows = (time: readonly number[], values: ReadonlyArray<number | null> | 
 const finite = (values: ReadonlyArray<number | null> | undefined): number[] =>
   (values ?? []).filter((value): value is number => value !== null && Number.isFinite(value));
 
+/** The legend's value: only the newest point counts as now, so a stopped guest's series (no value at its end) shows a dash. */
+export function latestText(values: ReadonlyArray<number | null> | undefined, format: (value: number) => string): string {
+  const last = values?.at(-1);
+  return last !== null && last !== undefined && Number.isFinite(last) ? format(last) : "–";
+}
+
 /** One sentence per series for the chart's description: latest, average and peak. */
 export function summarize(history: History, specs: readonly SeriesSpec[], format: (value: number) => string): string {
   const parts: string[] = [];
@@ -139,10 +145,7 @@ export function TimeChart({ title, history, series, format, timeframe, max, thre
     });
   }, [history, present, timeframe, max, threshold, format, binary]);
 
-  const latest = (key: SeriesName) => {
-    const values = finite(history?.series[key]);
-    return values.length ? format(values[values.length - 1] ?? 0) : "–";
-  };
+  const latest = (key: SeriesName) => latestText(history?.series[key], format);
   const description = history ? summarize(history, present, format) : "";
 
   return (

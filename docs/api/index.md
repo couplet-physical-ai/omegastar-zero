@@ -43,7 +43,7 @@ curl -H "Authorization: Bearer $OMZ_API_KEY" https://work.example.com/api/me
 
 A request without credentials is anonymous; most operations then answer `401 unauthorized`. Credentials that do not check out also get `401`. A caller who is known but lacks a permission gets `403 forbidden`, and the message names the permission.
 
-Make API keys under **Settings → API keys**, with `omzero keys create`, or with `POST /api/keys`. A key acts as its owner, limited to its scopes.
+Make API keys under **Settings → My API keys**, with `omzero keys create`, or with `POST /api/keys`. A key acts as its owner, limited to its scopes.
 
 ## Errors
 

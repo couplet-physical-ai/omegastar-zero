@@ -46,3 +46,9 @@
 .os-diff .os-diff-gap::before, .os-diff .os-diff-gap::after { content: ""; flex: 1; height: var(--hair); background: var(--line); }
 .os-diff .os-diff-gap:hover { color: var(--ink-2); }
 .os-diff .os-diff-gap:focus-visible { box-shadow: var(--doc-focus); border-radius: var(--r-xs); }
+
+/* A phone's 20px gutter: the glyph sits right at the text's edge (lists keep their own indent). */
+@media (max-width: 720px) {
+  .os-diff .os-doc-body [data-diff]::before { left: -18px; width: 14px; }
+  .os-diff .os-doc-body li[data-diff]::before { left: calc(-1.75em - 16px); }
+}

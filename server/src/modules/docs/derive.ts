@@ -19,6 +19,7 @@ import { type Changed, changed as afterChanged, errored, failing } from "./after
 import { type DerivedWire, type DocRead, derivedWire, docFromWire } from "./blocking.ts";
 import { type LinkRow, linkRows } from "./derived.ts";
 import { offRuntime, runTask } from "./convert.ts";
+import { staged } from "./db/pieces.ts";
 import { FAILING_ALERT, Lane, Note, YIELDED, classOf } from "./derive_state.ts";
 import { type Author, type DocState, FLUSH_WAIT, type Replica, internal, isDomainError } from "./room/index.ts";
 import { type DocRoom, notHoldingRefreshLock, outsideRefreshLock } from "./room/store.ts";
@@ -368,24 +369,27 @@ async function store(db: Sql, b: Batch): Promise<[number, string] | null> {
 }
 
 async function writeColumns(tx: Tx, b: Batch): Promise<[number, string] | null> {
+  const params: unknown[] = [
+    b.page,
+    jsonParam(tx, rawJson(b.d.json)),
+    b.d.text,
+    jsonParam(tx, rawJson(b.d.outline)),
+    jsonParam(tx, rawJson(b.d.damage)),
+    b.floor,
+    b.author.person,
+    b.author.api_key,
+    b.author.via_agent,
+  ];
+  // A large page's JSON and text go ahead in pieces (`db/pieces.ts`).
+  const a = await staged(tx, params, { 2: b.d.json, 3: b.d.text });
   const rows = await tx.unsafe<{ content_rev: number; space_id: string }[]>(
-    `UPDATE omz.docs_pages SET content_json = $2, content_text = $3, outline = $4, damage = $5, derived_seq = $6,
+    `UPDATE omz.docs_pages SET content_json = ${a(2, "jsonb")}, content_text = ${a(3, "text")}, outline = $4, damage = $5, derived_seq = $6,
            content_rev = content_rev + 1, edited_at = now(),
            updated_by = coalesce($7, updated_by), updated_api_key_id = $8, updated_via_agent = $9
          WHERE id = $1 AND derived_seq <= $6
-           AND (content_json IS DISTINCT FROM $2 OR content_text IS DISTINCT FROM $3 OR damage IS DISTINCT FROM $5)
+           AND (content_json IS DISTINCT FROM ${a(2, "jsonb")} OR content_text IS DISTINCT FROM ${a(3, "text")} OR damage IS DISTINCT FROM $5)
          RETURNING content_rev, space_id`,
-    [
-      b.page,
-      jsonParam(tx, rawJson(b.d.json)),
-      b.d.text,
-      jsonParam(tx, rawJson(b.d.outline)),
-      jsonParam(tx, rawJson(b.d.damage)),
-      b.floor,
-      b.author.person,
-      b.author.api_key,
-      b.author.via_agent,
-    ],
+    params as never,
   );
   const row = rows[0];
   return row === undefined ? null : [Number(row.content_rev), row.space_id];

@@ -1,0 +1,158 @@
+// @vitest-environment happy-dom
+// The page against a fake server: what it lists, what it sends, and what it shows when the server refuses.
+import { readFileSync } from "node:fs";
+import { afterEach, describe, expect, it } from "vitest";
+
+import { type Me, SessionProvider } from "../../shell/session";
+import { button, type Call, click, fakeApi, fieldError, invalid, type Reply, render, settle, submit, type, unmount } from "../../ui/form/testing";
+import __PASCAL__Page from "./index";
+import { MAX_TITLE } from "./rules";
+
+const BASE = "/api/v1/__ID__";
+
+const person = (permissions: string[]): Me => ({ id: "p-1", email: "someone@example.org", name: "Someone", roles: [], permissions, photo_url: null });
+const WRITER = person(["__ID__:read", "__ID__:write"]);
+const READER = person(["__ID__:read"]);
+
+const item = (id: string, title: string) => ({ id, title, done: false, created_at: "2026-01-02T03:04:05.000000Z" });
+type Item = ReturnType<typeof item>;
+
+/** A fake server that keeps `start` as the module's routes would. `refuse` may answer a call first. */
+function server(start: Item[], refuse: (call: Call) => Reply | undefined = () => undefined): Call[] {
+  let items = start;
+  return fakeApi((call) => {
+    const refused = refuse(call);
+    if (refused) return refused;
+    const { method, path, body } = call;
+    const id = path.startsWith(`${BASE}/`) ? path.slice(BASE.length + 1) : null;
+    if (method === "GET" && path === BASE) return { status: 200, body: { items, next_cursor: null } };
+    if (method === "POST" && path === BASE) {
+      const made = item(`n${items.length}`, (body as { title: string }).title);
+      items = [...items, made];
+      return { status: 201, body: made };
+    }
+    if (method === "PATCH" && id) {
+      items = items.map((one) => (one.id === id ? { ...one, ...(body as Partial<Item>) } : one));
+      return { status: 200, body: items.find((one) => one.id === id) };
+    }
+    if (method === "DELETE" && id) {
+      items = items.filter((one) => one.id !== id);
+      return { status: 204 };
+    }
+    return undefined;
+  });
+}
+
+async function open(me: Me = WRITER) {
+  await render(
+    <SessionProvider me={me} onSignOut={() => Promise.resolve()}>
+      <__PASCAL__Page />
+    </SessionProvider>,
+  );
+  await settle();
+}
+
+const rows = () => [...document.querySelectorAll("tbody tr")].map((row) => row.textContent ?? "");
+const titleField = () => document.querySelector<HTMLInputElement>('input[name="title"]');
+const sent = (calls: Call[], method: string) => calls.filter((call) => call.method === method);
+
+afterEach(async () => {
+  await unmount();
+  document.body.innerHTML = "";
+  sessionStorage.clear();
+});
+
+describe("__NAME__ page", () => {
+  it("lists the items the server sends", async () => {
+    server([item("a", "First"), item("b", "Second")]);
+    await open();
+    const shown = rows();
+    expect(shown).toHaveLength(2);
+    expect(shown[0]).toContain("First");
+    expect(shown[1]).toContain("Second");
+  });
+
+  it("adds an item through the form, with its title trimmed", async () => {
+    const calls = server([item("a", "First")]);
+    await open();
+    await click(button(document.body, "Add item"));
+    await type(titleField(), "  Second  ");
+    await submit(titleField());
+    await settle();
+    expect(sent(calls, "POST").map((call) => call.body)).toEqual([{ title: "Second" }]);
+    expect(titleField()).toBeNull();
+    expect(rows().join(" ")).toContain("Second");
+  });
+
+  it("renames an item through Edit", async () => {
+    const calls = server([item("a", "First")]);
+    await open();
+    await click(document.querySelector('button[aria-label="Edit First"]'));
+    expect(titleField()?.value).toBe("First");
+    await type(titleField(), " Renamed ");
+    await submit(titleField());
+    await settle();
+    expect(sent(calls, "PATCH")).toEqual([{ method: "PATCH", path: `${BASE}/a`, body: { title: "Renamed" } }]);
+    expect(rows()[0]).toContain("Renamed");
+  });
+
+  it("refuses a blank or long title on the page, without a request", async () => {
+    const calls = server([]);
+    await open();
+    await click(button(document.body, "Add item"));
+    await type(titleField(), "   ");
+    await submit(titleField());
+    expect(fieldError(titleField())).toBe("Title is required.");
+    await type(titleField(), "x".repeat(MAX_TITLE + 1));
+    await submit(titleField());
+    expect(fieldError(titleField())).toBe(`Title can be at most ${MAX_TITLE} characters.`);
+    expect(sent(calls, "POST")).toHaveLength(0);
+  });
+
+  it("keeps the title limit of the server's model.ts", () => {
+    const model = readFileSync("../server/src/modules/__ID__/model.ts", "utf8");
+    expect(model).toContain(`export const MAX_TITLE = ${MAX_TITLE};`);
+  });
+
+  it("shows the server's error on the title field and keeps what was typed", async () => {
+    const message = "title must be 1 to 200 characters";
+    server([], ({ method }) => (method === "POST" ? invalid("invalid_title", message, { title: message }) : undefined));
+    await open();
+    await click(button(document.body, "Add item"));
+    await type(titleField(), "Second");
+    await submit(titleField());
+    expect(fieldError(titleField())).toBe("Title must be 1 to 200 characters.");
+    expect(titleField()?.value).toBe("Second");
+  });
+
+  it("deletes an item only once the person confirms", async () => {
+    const calls = server([item("a", "First"), item("b", "Second")]);
+    await open();
+    await click(document.querySelector('button[aria-label="Delete First"]'));
+    expect(document.querySelector('[role="alertdialog"]')?.textContent).toContain("Delete First?");
+    await click(button(document.body, "Cancel"));
+    expect(document.querySelector('[role="alertdialog"]')).toBeNull();
+    await click(document.querySelector('button[aria-label="Delete First"]'));
+    await submit(button(document.body, "Delete item"));
+    await settle();
+    expect(sent(calls, "DELETE").map((call) => call.path)).toEqual([`${BASE}/a`]);
+    expect(rows().join(" ")).not.toContain("First");
+    expect(rows().join(" ")).toContain("Second");
+  });
+
+  it("shows a person with only __ID__:read no Add, Edit or Delete", async () => {
+    server([item("a", "First")]);
+    await open(READER);
+    expect(rows()[0]).toContain("First");
+    expect(button(document.body, "Add item")).toBeNull();
+    expect(document.querySelector('button[aria-label^="Edit"], button[aria-label^="Delete"]')).toBeNull();
+    expect(document.querySelector<HTMLInputElement>('input[type="checkbox"]')?.disabled).toBe(true);
+  });
+
+  it("says what went wrong when the items cannot load", async () => {
+    fakeApi(() => ({ status: 403, body: { error: { code: "forbidden", message: "you need __ID__:read", hint: "" } } }));
+    await open();
+    expect(document.body.textContent).toContain("Could not load the items");
+    expect(document.body.textContent).toContain("you need __ID__:read");
+  });
+});

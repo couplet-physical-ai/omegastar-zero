@@ -28,8 +28,8 @@ export interface QueryBody {
 
 /** One write of `POST /api/v1/x/<slug>/_batch`. A later op may name an earlier create's record as `"$ref:<ref>"`. */
 export type BatchOp =
-  | { op: "create"; data: Record<string, unknown>; ref?: string }
-  | { op: "update"; id: string; patch: Record<string, unknown>; expect?: Record<string, unknown> }
+  | { op: "create"; data: object; ref?: string }
+  | { op: "update"; id: string; patch: object; expect?: Record<string, unknown> }
   | { op: "delete"; id: string; expect?: Record<string, unknown> };
 
 /** A page to open: a page id (`plugin:<id>/<page>` or a layout page id) and its params. */
@@ -104,8 +104,9 @@ export interface ApiClient {
   list<T = Record<string, unknown>>(query?: Record<string, string | number>): Promise<Page<T>>;
   query<T = Record<string, unknown>>(body: QueryBody): Promise<Page<T>>;
   get<T = Record<string, unknown>>(id: string): Promise<T>;
-  create<T = Record<string, unknown>>(body: Record<string, unknown>): Promise<T>;
-  update<T = Record<string, unknown>>(id: string, patch: Record<string, unknown>): Promise<T>;
+  /** `body` is any object, so form values typed by an interface fit without a cast. */
+  create<T = Record<string, unknown>>(body: object): Promise<T>;
+  update<T = Record<string, unknown>>(id: string, patch: object): Promise<T>;
   remove(id: string): Promise<void>;
   batch(ops: BatchOp[], note?: string): Promise<{ results: { op: string; item: unknown }[] }>;
 }

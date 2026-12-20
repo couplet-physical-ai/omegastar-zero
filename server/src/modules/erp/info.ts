@@ -11,6 +11,7 @@ import { Query as Filters } from "./api.ts";
 import { asciiLower, Context, KINDS, kindAppPath, kindDoctype, kindFromSlug, kindSlug, time } from "./docs.ts";
 import type { Kind, Person } from "./docs.ts";
 import { ADMIN, APPROVE, READ, WRITE } from "./index.ts";
+import { mapInOrder } from "../../lib/ordered/index.ts";
 import { withSession } from "./keys.ts";
 import { ErpError, type JsonMap, asI64, asU64, get, isMap, optional, text } from "./model.ts";
 import type { Items, Paging } from "./model.ts";
@@ -263,14 +264,17 @@ function isForbidden(error: unknown): boolean {
   return core instanceof OmzError && core.kind === "forbidden";
 }
 
+/**
+ * Every type is searched at once, and the hits join in the order of `kinds`.
+ * The first type in that order that fails gives the error, as when they were searched one by one.
+ */
 async function search(state: AppState, actor: Actor, query: SearchQuery): Promise<Items<Hit>> {
   api.require(actor, READ);
   if (query.q.trim() === "") throw ErpError.field("q", "is required");
   const kinds = searchTypes(query.types);
   const limit = Math.min(Math.max(query.limit ?? 10, 1), 50);
   return withSession(state, actor, async (session) => {
-    const found: Hit[] = [];
-    for (const kind of kinds) {
+    const perKind = await mapInOrder(kinds, kinds.length, async (kind): Promise<Hit[]> => {
       const filters = new Filters();
       filters.search(query.q, ["name", titleField(kind)]);
       const withStatus = !(kind === "supplier" || kind === "customer" || kind === "item");
@@ -281,12 +285,13 @@ async function search(state: AppState, actor: Actor, query: SearchQuery): Promis
       try {
         [, rows] = await api.rows(session, [kind, fields], filters, "modified desc", paging);
       } catch (error) {
-        if (isForbidden(error)) continue;
+        if (isForbidden(error)) return [];
         throw error;
       }
       const ctx = await api.context(state, session.engine, kind, []);
-      found.push(...rows.slice(0, limit).map((row) => hit(ctx, kind, row)));
-    }
+      return rows.slice(0, limit).map((row) => hit(ctx, kind, row));
+    });
+    const found: Hit[] = perKind.flat();
     return { items: found, next_cursor: null };
   });
 }

@@ -43,7 +43,7 @@ While Zulip is starting, chat requests answer `503` with the error code `chat_st
 {
   "phase": "images",
   "steps": [
-    {"id": "images", "label": "Download service images", "status": "running", "progress": 40, "detail": "docker-zulip 412 of 974 MB"},
+    {"id": "images", "label": "Download service images", "status": "running", "progress": 50, "detail": "pulling keycloak 42s, docker-zulip 42s, rabbitmq 3s"},
     {"id": "database", "label": "Connect the database", "status": "pending", "progress": 0, "detail": ""}
   ],
   "needs": "database",
@@ -54,7 +54,9 @@ While Zulip is starting, chat requests answer `503` with the error code `chat_st
 
 - `steps` always lists these ids, in this order: `images`, `database`, `keycloak`, `vaultwarden`, `zulip`, `identity`, `passwords`, `chat`, `domain`, `sso`, `admin`.
 - `steps[].status` is one of `pending`, `running`, `done` or `failed`. A failed step's `detail` holds the error. A skipped step is `done` with the detail `skipped`.
-- `steps[].progress` runs from 0 to 100 and moves only when work moves: bytes downloaded for `images`, 50 once a container runs and 100 once it is healthy for the services.
+- `steps[].progress` runs from 0 to 100 and moves only when work moves. For `images` it is the share of images downloaded. For the services it is 50 once a container runs and 100 once it is healthy.
+- While images download, three at a time, the `images` detail is `pulling <image> <seconds>s, …`: each running download with the whole seconds since it started, updated every second. `<image>` is the last part of the image name without its tag. Once the step is done the detail says how many images were pulled.
+- `keycloak`, `vaultwarden` and `zulip` each start once the database is connected and the service's own images are on the node. Keycloak may start while the Zulip images still download.
 - `phase` is the phase of the first step that is not done: `images`, `database`, `services`, `bootstrap`, `domain`, `sso`, `admin`, or `done`.
 - `needs` names the input the server waits for: `database`, `domain`, `sso`, `admin`, or `null` when it waits for nothing. The images download while the server waits for the database. `domain`, `sso` and `admin` are asked in that order once every service is up and bootstrapped.
 - `done` turns `true` once the first admin exists.
@@ -66,9 +68,9 @@ A server-sent event stream. The first event carries the current state; each late
 
 ### `POST /api/setup/database`
 
-Body `{"url": "postgres://user:password@host:5432/db"}`. The server connects (10 second limit), checks that the role may create schemas (`has_database_privilege(…, 'CREATE')`) on PostgreSQL 14 or newer, creates the schemas `omz`, `keycloak`, `vault` and `zulip`, and runs the migrations. It answers with the state, whose `database` step detail warns when `max_connections` is under 60. The services then start on that database.
+Body `{"url": "postgres://user:password@host:5432/db"}`. The server first refuses a host that names this machine (`localhost`, `127.0.0.0/8`, `::1` or `0.0.0.0`): the services run in K3s pods, where that host is the pod itself. Then it connects, with a 10 second limit. It checks that the role may create schemas (`has_database_privilege(…, 'CREATE')`) on PostgreSQL 14 or newer. It creates the schemas `omz`, `keycloak`, `vault` and `zulip`, and runs the migrations. It answers with the state, whose `database` step detail warns when `max_connections` is under 60 and when the role lacks `CREATEROLE` or `CREATEDB`. The services then start on that database.
 
-Errors: `400 invalid_database_url`, `400 database_unreachable`, `400 database_no_create`, `400 database_too_old`, `400 database_not_utf8`, each with `error.fields.url`.
+Errors: `400 invalid_database_url`, `400 database_on_loopback`, `400 database_unreachable`, `400 database_no_create`, `400 database_too_old`, `400 database_not_utf8`, `400 database_in_use`, each with `error.fields.url`. `database_in_use` means the database already holds a server that finished setup (`omz.settings` has `setup.complete` set to `true`); the server stays in setup mode.
 
 ### `POST /api/setup/domain`
 
@@ -84,13 +86,15 @@ Body `{"google": {"client_id": "…", "client_secret": "…"}}`, or `{"google": 
 
 ### `POST /api/setup/admin`
 
-Body `{"name": "Ada Example", "email": "ada@example.com", "password": "…"}` with a password of at least 8 characters. Creates the first admin and completes setup. The answer is `{"api_key": "omz_k_…", "session": "omz_s_…"}`. Errors: `400 invalid_name`, `400 invalid_email`, `400 weak_password`, with `error.fields` naming `name`, `email` or `password`.
+Body `{"name": "Ada Example", "email": "ada@example.com", "password": "…"}` with a password of at least 8 characters. Creates the first admin and completes setup. The answer is `{"api_key": "omz_k_…", "session": "omz_s_…"}`. When an earlier try created the person and then failed, a retry with the same email reuses that person with the new password and the admin role. Errors: `400 invalid_name`, `400 invalid_email`, `400 weak_password`, with `error.fields` naming `name`, `email` or `password`.
 
 ### `POST /api/setup/retry`
 
 Body `{"step": "<step id>"}`. Runs a failed step again; an input step waits for its input again. `409 step_not_failed` when the step has not failed.
 
 Every `POST` answers `409 setup_step_not_expected` when the server does not wait for that input now.
+
+A step a `POST` starts runs to its end even when the client goes away, as when a tab closes or Ctrl-C stops `omzero setup`. It ends `done` or `failed` and never stays `running`, so a failed input step is asked for again.
 
 ## Runtime layout
 

@@ -139,7 +139,9 @@
   background: var(--hover);
 }
 
-.sidebar-preview__more span {
+/* More and the groups: the name takes the row, so the chevron sits at its end */
+.sidebar-preview__more span,
+.sidebar-preview__group span {
   flex: 1;
 }
 
@@ -182,10 +184,16 @@
 }
 
 .sidebar-preview__phone span {
+  /* as the real tab bar: two short lines for a long name */
+  display: -webkit-box;
   max-width: 100%;
   overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.1;
+  text-align: center;
+  overflow-wrap: anywhere;
+  hyphens: auto;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
 }
 
 @media (max-width: 1100px) {
@@ -205,6 +213,21 @@
   }
 
   .sidebar-edit__actions .ui-btn:not(.ui-btn--icon) {
-    min-width: 0;
+    /* a 44 px tap target: "Pin" alone is narrower */
+    min-width: 44px;
+  }
+
+  /* touch moves rows with the arrows, so the drag grip gives its room to the name, which wraps instead of cutting */
+  .sidebar-edit__grip {
+    display: none;
+  }
+
+  .sidebar-edit__row .ui-list-item__title {
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+
+  .sidebar-edit__actions {
+    gap: 0;
   }
 }

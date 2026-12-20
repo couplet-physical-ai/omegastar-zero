@@ -5,7 +5,7 @@ import { AppState } from "../../core/index.ts";
 import { TempDb, testState } from "../../core/testing.ts";
 import { spec as chatSpec } from "../chat/index.ts";
 import { follow, followed, token } from "./chat.ts";
-import { spec } from "./index.ts";
+import { spec, stop } from "./index.ts";
 
 /**
  * Builds a fresh database with this module's and chat's tables plus `omz.people`. Chat is disabled.
@@ -25,6 +25,7 @@ async function fixture(): Promise<{ state: AppState; drop: () => Promise<void> }
   return {
     state,
     drop: async () => {
+      await stop(state);
       await state.db().close();
       await temp.drop();
     },

@@ -65,6 +65,8 @@ export interface CommandDef {
   /** An unknown word (or any word after `--`) starts an external command: the rest of the line. */
   readonly allowExternalSubcommands?: boolean;
   readonly hide?: boolean;
+  /** A paragraph printed after the help's lists. */
+  readonly afterHelp?: string;
 }
 
 /** The values of one command level, and the level below it. */
@@ -161,6 +163,7 @@ function build(def: CommandDef, ctx: Ctx, globals: readonly ArgDef[]): Command {
   DEFS.set(cmd, { ...def, args });
   cmd.helpOption("-h, --help", "Print help");
   if (def.about !== undefined) cmd.description(def.about);
+  if (def.afterHelp !== undefined) cmd.addHelpText("after", `\n${def.afterHelp}`);
   if (def.version !== undefined) cmd.version(`${def.name} ${def.version}`, "-V, --version", "Print version");
   for (const a of args) {
     const valueParser = argParser(a);
@@ -409,11 +412,19 @@ function run(def: CommandDef, argv: readonly string[], env: Env, widths: { out?:
     validate(ctx.leaf, ctx);
     return { matches: matchesOf(ctx.leaf, ctx), stdout, stderr };
   } catch (error) {
-    if (error instanceof CommanderError) return { error, stdout, stderr };
+    if (error instanceof CommanderError) return { error, stdout, stderr: stderr + hintFor(error) };
     throw error;
   } finally {
     process.env = saved;
   }
+}
+
+/** A line after commander's error for options people expect but omzero takes from the environment. */
+function hintFor(error: CommanderError): string {
+  if (error.code !== "commander.unknownOption") return "";
+  if (/'--profile'/.test(error.message)) return "hint: choose the profile with OMZ_PROFILE=<name>, e.g. OMZ_PROFILE=work omzero people list\n";
+  if (/'--url'/.test(error.message)) return "hint: choose the server with a profile (OMZ_PROFILE=<name>) or OMZ_URL=<url>\n";
+  return "";
 }
 
 /** Exit 0 for help and the version, 2 for a refused command line (commander uses 1). */

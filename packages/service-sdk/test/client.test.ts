@@ -51,6 +51,20 @@ describe("OmzClient", () => {
     expect(await plain.request("GET", "/x").catch((e: unknown) => e)).toMatchObject({ status: 502, code: "http_error", message: "HTTP 502", hint: "" });
   });
 
+  test("a chat post the chat server refused throws, and a sent one answers as before", async () => {
+    const refused = fake(() => Response.json({ status: 400, body: { result: "error", msg: "Stream 'nope' does not exist" } }));
+    const error = await refused.client.chat
+      .send({ to: { type: "channel", name: "nope" }, topic: "t", content: "c" })
+      .catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(OmzError);
+    expect(error).toMatchObject({ status: 400, code: "chat_refused", message: "Stream 'nope' does not exist" });
+    const sent = fake(() => Response.json({ status: 200, body: { result: "success", id: 42 } }));
+    expect(await sent.client.chat.send({ to: { type: "channel", name: "general" }, topic: "t", content: "c" })).toEqual({
+      status: 200,
+      body: { result: "success", id: 42 },
+    });
+  });
+
   test("answers are JSON, text, or null when empty", async () => {
     expect(await fake(() => new Response("")).client.request("DELETE", "/x")).toBeNull();
     expect(await fake(() => new Response("plain")).client.request("GET", "/x")).toBe("plain");

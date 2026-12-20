@@ -121,7 +121,7 @@ describe("Enroll command", () => {
     fakeApi(({ method, path, body }) => {
       if (method === "POST" && path === "/api/v1/proxmox/enroll-codes") {
         return body === undefined || JSON.stringify(body) === "{}"
-          ? { status: 201, body: { code: "c1", command: "curl https://zero.example.com/api/v1/proxmox/enroll.sh | bash -s -- c1", expires_at: "2099-01-01T00:00:00Z" } }
+          ? { status: 201, body: { code: "c1", command: 's=$(curl https://zero.example.com/api/v1/proxmox/enroll.sh) && bash -c "$s" enroll.sh c1', expires_at: "2099-01-01T00:00:00Z" } }
           : undefined;
       }
       return { status: 200, body: [] };

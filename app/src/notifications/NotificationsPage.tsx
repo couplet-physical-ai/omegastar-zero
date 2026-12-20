@@ -8,7 +8,7 @@ import { Avatar, Button, Chip, Count, EmptyState, GroupHeader, Icon, PageHeader,
 import { openPath } from "./actions";
 import { type InboxItem, photoPath } from "./api";
 import { useNotifyEnabled } from "./Bell";
-import { groupByDay, kindIcon, shownSubtitle, timeAgo } from "./format";
+import { groupByDay, kindIcon, shownBody, shownSubtitle, timeAgo } from "./format";
 import { PushSwitch } from "./PushSwitch";
 import { notifyStore } from "./runtime";
 import { useInbox } from "./store";
@@ -45,7 +45,7 @@ function Row({ item, now, onOpen }: { item: InboxItem; now: Date; onOpen: (item:
             {item.title}
             {shownSubtitle(item) ? <span className="notify-row__subtitle">{shownSubtitle(item)}</span> : null}
           </span>
-          {item.body ? <span className="notify-row__body">{item.body}</span> : null}
+          {shownBody(item) ? <span className="notify-row__body">{shownBody(item)}</span> : null}
         </span>
         <time className="notify-row__time" dateTime={item.created_at}>
           {timeAgo(item.created_at, now)}

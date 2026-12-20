@@ -146,7 +146,7 @@ function invalid(message: string): OmzError {
 /// The claims of a JWT, without checking the signature: only for tokens fetched from Keycloak itself.
 /// jose's `decodeJwt` splits and decodes the token, and refuses a payload that is not a UTF-8 JSON object.
 /// Core's reader then reads the payload bytes as serde_json did (`Claims`, with `sub` a UUID).
-/// It refuses a byte order mark, a second `sub` and a lone surrogate in a key, as v0.2.5 did.
+/// It refuses a byte order mark, a second `sub` and a lone surrogate in a key. So did v0.2.5.
 export function claims(jwt: string): Claims {
   let payload: Uint8Array;
   try {

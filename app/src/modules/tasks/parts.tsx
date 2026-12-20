@@ -1,7 +1,7 @@
 import { type KeyboardEvent, type ReactNode, useRef, useState } from "react";
 
 import { Avatar, cx, type FieldBinding, type PersonRef } from "../../ui";
-import { dueState, dueText, isoDay, listMove, priorityInfo } from "./state";
+import { assigneesOf, dueState, dueText, isoDay, listMove, priorityInfo } from "./state";
 import type { Label, Priority, Status, Task } from "./types";
 
 /**
@@ -87,13 +87,39 @@ export function LabelChips({ labels }: { labels: readonly Label[] }) {
   );
 }
 
-export function Assignee({ id, people, size = 20 }: { id: string | null; people: ReadonlyMap<string, PersonRef>; size?: number }) {
-  if (!id) return null;
-  const person = people.get(id);
+/** Faces shown before the rest are counted as "+N". */
+export const FACES = 3;
+
+/** "Ada", "Ada and Bo", "Ada, Bo and Cy". */
+export function namesText(names: readonly string[]): string {
+  if (names.length < 2) return names[0] ?? "";
+  return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
+}
+
+/** Everyone a task is assigned to, as up to three faces and "+N" for the rest. */
+export function Assignees({ task, people, size = 20 }: { task: Pick<Task, "assignee_id" | "assignee_ids">; people: ReadonlyMap<string, PersonRef>; size?: number }) {
+  const ids = assigneesOf(task);
+  if (!ids.length) return null;
+  const names = ids.map((id) => people.get(id)?.name ?? "Someone");
+  const shown = ids.slice(0, ids.length > FACES ? FACES - 1 : FACES);
+  const more = ids.length - shown.length;
+  const known = ids.every((id) => people.has(id));
   return (
-    <span className="tasks-assignee" title={person ? `Assigned to ${person.name}` : undefined}>
-      <span className="ui-visually-hidden">Assigned to </span>
-      <Avatar name={person?.name ?? "Assignee"} src={person?.photo_url ?? null} size={size} />
+    <span className="tasks-assignees" title={known ? `Assigned to ${namesText(names)}` : undefined}>
+      <span className="ui-visually-hidden">Assigned to {namesText(names)}</span>
+      {shown.map((id) => {
+        const person = people.get(id);
+        return (
+          <span key={id} className="tasks-assignees__face" aria-hidden="true">
+            <Avatar name={person?.name ?? "Assignee"} src={person?.photo_url ?? null} size={size} />
+          </span>
+        );
+      })}
+      {more ? (
+        <span className="tasks-assignees__more" aria-hidden="true">
+          +{more}
+        </span>
+      ) : null}
     </span>
   );
 }
@@ -105,7 +131,7 @@ export interface TaskRowProps {
   today: string;
   projectName?: string;
   done: boolean;
-  /** Off on My tasks, where every task is the person's own. */
+  /** Off on My tasks, where every task is the person's own, unless they share it. */
   showAssignee?: boolean;
   onToggleDone: (task: Task) => void;
 }
@@ -233,7 +259,7 @@ function TaskRow({
           <LabelChips labels={task.labels} />
           {task.priority !== "no-priority" ? <PriorityIcon priority={task.priority} /> : null}
           {task.due_date ? <DueDate due={task.due_date} today={today} done={done} /> : null}
-          {showAssignee ? <Assignee id={task.assignee_id} people={people} /> : null}
+          {showAssignee ? <Assignees task={task} people={people} /> : null}
         </span>
       </button>
     </li>

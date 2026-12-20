@@ -1,10 +1,11 @@
 import { type PointerEvent, useEffect, useMemo, useRef, useState } from "react";
 
 import { api } from "../../api/client";
-import { FieldMark, Form, FormField, formKey, SelectField, TextField, useForm } from "../../ui";
+import { useOptionalSession } from "../../shell/session";
+import { FieldMark, Form, FormField, formKey, SelectField, Sheet, TextField, useForm } from "../../ui";
 import { clampCrop, type CropState, sourceRect } from "./crop";
 import { EmojiPicker } from "./EmojiPicker";
-import { Avatar, EmojiGlyph, Icon, Modal, Popover } from "./parts";
+import { Avatar, EmojiGlyph, Icon, Modal, Popover, usePhone } from "./parts";
 import { type ChatState, presenceOf } from "./reducer";
 import { type ProfileValues, profileRules, profileServerFields } from "./rules";
 import { avatarUrl, type RewriteOptions } from "./sanitize";
@@ -38,12 +39,63 @@ export function ProfilePopover({
   onMessage(userId: number): void;
   onEdit(): void;
 }) {
+  const phone = usePhone();
   const user = state.users[userId];
   if (!user) return null;
   const presence = presenceOf(state.presences[userId], state.serverNow);
   const status = state.statuses[userId];
   const time = localTime(user.timezone);
   const isMe = userId === state.me;
+  const details = (
+    <>
+      <p className="chat-profile-presence">
+        <span className={`chat-presence-word ${presence}`}>
+          <span className={`chat-presence chat-presence-${presence} inline`} /> {presence === "active" ? "Active" : presence === "idle" ? "Away" : "Offline"}
+        </span>
+        {user.is_bot ? <span className="chat-muted"> · Bot</span> : null}
+      </p>
+      {status?.status_text || status?.emoji_name ? (
+        <p className="chat-profile-status">
+          {status.emoji_name ? <EmojiGlyph name={status.emoji_name} code={status.emoji_code ?? emojiCode(status.emoji_name)} /> : null} {status.status_text}
+        </p>
+      ) : null}
+      <dl className="chat-profile-facts">
+        {time ? (
+          <>
+            <dt>Local time</dt>
+            <dd>{time}</dd>
+          </>
+        ) : null}
+        {user.delivery_email ? (
+          <>
+            <dt>Email</dt>
+            <dd>{user.delivery_email}</dd>
+          </>
+        ) : null}
+      </dl>
+      <div className="chat-profile-actions">
+        {isMe ? (
+          <button type="button" className="ui-btn" onClick={onEdit}>
+            Edit profile
+          </button>
+        ) : null}
+        <button type="button" className="ui-btn ui-btn--primary" onClick={() => onMessage(userId)}>
+          Message
+        </button>
+      </div>
+    </>
+  );
+  if (phone) {
+    // A phone shows the profile in a bottom sheet: the name is the sheet's title, the photo sits beside the details.
+    return (
+      <Sheet open title={user.full_name} onClose={onClose}>
+        <div className="chat-profile-sheet">
+          <Avatar name={user.full_name} url={avatarUrl(user.avatar_url, rewrite)} size={64} />
+          <div className="chat-profile-sheet-body">{details}</div>
+        </div>
+      </Sheet>
+    );
+  }
   const top = Math.min(window.innerHeight - 330, Math.max(8, anchor.top));
   const left = anchor.right + 8 + 300 > window.innerWidth ? Math.max(8, anchor.left - 308) : anchor.right + 8;
   return (
@@ -53,41 +105,7 @@ export function ProfilePopover({
       </div>
       <div className="chat-profile-body">
         <h3>{user.full_name}</h3>
-        <p className="chat-profile-presence">
-          <span className={`chat-presence-word ${presence}`}>
-            <span className={`chat-presence chat-presence-${presence} inline`} /> {presence === "active" ? "Active" : presence === "idle" ? "Away" : "Offline"}
-          </span>
-          {user.is_bot ? <span className="chat-muted"> · Bot</span> : null}
-        </p>
-        {status?.status_text || status?.emoji_name ? (
-          <p className="chat-profile-status">
-            {status.emoji_name ? <EmojiGlyph name={status.emoji_name} code={status.emoji_code ?? emojiCode(status.emoji_name)} /> : null} {status.status_text}
-          </p>
-        ) : null}
-        <dl className="chat-profile-facts">
-          {time ? (
-            <>
-              <dt>Local time</dt>
-              <dd>{time}</dd>
-            </>
-          ) : null}
-          {user.delivery_email ? (
-            <>
-              <dt>Email</dt>
-              <dd>{user.delivery_email}</dd>
-            </>
-          ) : null}
-        </dl>
-        <div className="chat-profile-actions">
-          {isMe ? (
-            <button type="button" className="ui-btn" onClick={onEdit}>
-              Edit profile
-            </button>
-          ) : null}
-          <button type="button" className="ui-btn ui-btn--primary" onClick={() => onMessage(userId)}>
-            Message
-          </button>
-        </div>
+        {details}
       </div>
     </Popover>
   );
@@ -147,11 +165,13 @@ export function EditProfile({
     };
   });
   const [loaded, setLoaded] = useState<{ personId: string; initial: ProfileValues; error: string } | null>(null);
+  // Inside the shell the signed-in person's id is known, so the People profile is asked for at once.
+  const sessionId = useOptionalSession()?.me.id ?? null;
 
   useEffect(() => {
     let live = true;
     (async () => {
-      const id = personIdOf(await api.get<unknown>("/api/me"));
+      const id = sessionId ?? personIdOf(await api.get<unknown>("/api/me"));
       const p = await api.get<PersonProfile>(`/api/v1/people/${encodeURIComponent(id)}`);
       if (!live) return;
       setLoaded({
@@ -170,7 +190,7 @@ export function EditProfile({
     return () => {
       live = false;
     };
-  }, [chat]);
+  }, [chat, sessionId]);
 
   if (!loaded) {
     return (

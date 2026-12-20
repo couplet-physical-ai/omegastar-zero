@@ -1,13 +1,17 @@
 import { describe, expect, test } from "bun:test";
-import { existsSync, readdirSync, readFileSync, readlinkSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import { connect, createServer, type Server, type Socket } from "node:net";
+import { networkInterfaces } from "node:os";
 import { join } from "node:path";
 
 import { Hono } from "hono";
+import postgres from "postgres";
 
 import { Actor, Config, deserializeJsonText, NIL_UUID, type OmzEnv, onError } from "../../core/index.ts";
+import { TempDb } from "../../core/testing.ts";
 import type { Setup } from "./machine.ts";
 import type { StepId } from "./state.ts";
-import { CODE, database, fixture } from "./testing.ts";
+import { CODE, database, type Fixture, fixture } from "./testing.ts";
 
 // After testing.ts, which stands in for modules other threads port (see there).
 const { DatabaseInput, DomainInput, RetryInput, router, SsoInput, validDomain } = await import("./api.ts");
@@ -73,26 +77,87 @@ function post(setup: Setup, path: string, body: unknown, signal?: AbortSignal): 
   return call(setup, "POST", path, Actor.setup(), body, signal);
 }
 
-/// The TCP sockets of this process connected or connecting to `address:port` (IPv4), from /proc on Linux.
-function ownSocketsTo(address: string, port: number): number {
-  const own = new Set<string>();
-  for (const fd of readdirSync("/proc/self/fd")) {
-    try {
-      const target = readlinkSync(`/proc/self/fd/${fd}`);
-      const inode = /^socket:\[(\d+)\]$/.exec(target)?.[1];
-      if (inode !== undefined) own.add(inode);
-    } catch {
-      // Closed while we looked.
+/// This machine's first IPv4 address other than the loopback, which the database step takes for a host.
+function ownAddress(): string | undefined {
+  for (const list of Object.values(networkInterfaces())) {
+    for (const one of list ?? []) {
+      if (one.family === "IPv4" && !one.internal) return one.address;
     }
   }
-  const octets = address.split(".").map(Number).toReversed();
-  const remote = `${octets.map((o) => o.toString(16).padStart(2, "0")).join("")}:${port.toString(16).padStart(4, "0")}`;
-  let count = 0;
-  for (const line of readFileSync("/proc/net/tcp", "utf8").split("\n").slice(1)) {
-    const fields = line.trim().split(/\s+/);
-    if (fields[2]?.toUpperCase() === remote.toUpperCase() && own.has(fields[9] ?? "")) count += 1;
+  process.stderr.write("skipped: this machine has no IPv4 address besides the loopback\n");
+  return undefined;
+}
+
+/// A TCP relay on this machine's own address to a database on the loopback.
+/// docs/k3s.md puts one in front of a PostgreSQL that listens on the loopback only.
+/// It takes connections from this machine only.
+class Relay {
+  private constructor(
+    private readonly server: Server,
+    private readonly sockets: Set<Socket>,
+    readonly address: string,
+    readonly port: number,
+  ) {}
+
+  /// A relay to the host and port of the connection string `target`, or `undefined` without an own address.
+  static async start(target: string): Promise<Relay | undefined> {
+    const address = ownAddress();
+    if (address === undefined) return undefined;
+    const to = new URL(target);
+    const host = to.hostname.replace(/^\[(.*)\]$/, "$1");
+    const port = to.port === "" ? 5432 : Number(to.port);
+    const sockets = new Set<Socket>();
+    const server = createServer((client) => {
+      if (client.remoteAddress?.replace(/^::ffff:/, "") !== address) {
+        client.destroy();
+        return;
+      }
+      const upstream = connect(port, host);
+      for (const socket of [client, upstream]) {
+        sockets.add(socket);
+        socket.on("error", () => {});
+        socket.on("close", () => {
+          sockets.delete(socket);
+          client.destroy();
+          upstream.destroy();
+        });
+      }
+      client.pipe(upstream);
+      upstream.pipe(client);
+    });
+    await new Promise<void>((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(0, address, resolve);
+    });
+    return new Relay(server, sockets, address, (server.address() as { port: number }).port);
   }
-  return count;
+
+  /// `url` with the relay's address and port.
+  url(url: string): string {
+    const relayed = new URL(url);
+    relayed.hostname = this.address;
+    relayed.port = String(this.port);
+    return relayed.toString();
+  }
+
+  /// Drops every relayed connection, as a network that fails.
+  cut(): void {
+    for (const socket of this.sockets) socket.destroy();
+  }
+
+  async close(): Promise<void> {
+    this.cut();
+    await new Promise((resolve) => this.server.close(resolve));
+  }
+}
+
+/// Waits up to `ms` for `ready`, failing the test when it never holds.
+async function until(ready: () => boolean, ms: number, what: string): Promise<void> {
+  const deadline = Date.now() + ms;
+  while (!ready()) {
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+    await Bun.sleep(10);
+  }
 }
 
 function code(body: Json): string {
@@ -178,7 +243,9 @@ describe("setup api", () => {
       expect(typeof answer.error.fields.url).toBe("string");
       expect(statusOf(fx.setup, "database")).toBe("pending");
 
-      const unreachable = { url: "postgres://u:p@127.0.0.1:1/omz" };
+      const address = ownAddress();
+      if (address === undefined) return;
+      const unreachable = { url: `postgres://u:p@${address}:1/omz` };
       [status, answer] = await post(fx.setup, "/api/setup/database", unreachable);
       expect([status, code(answer)]).toEqual([400, "database_unreachable"]);
       const state = fx.setup.state();
@@ -205,44 +272,124 @@ describe("setup api", () => {
     }
   });
 
-  test("an input step runs once at a time", async () => {
+  // After a closed tab or Ctrl-C, the step runs to its end and settles.
+  test("an input step runs once at a time and settles after its client goes away", async () => {
+    const address = ownAddress();
+    if (address === undefined) return;
+    // A server that takes the connection and never answers the startup, so the step waits on it.
+    const accepted: Socket[] = [];
+    const silent = createServer((socket) => {
+      accepted.push(socket);
+      socket.resume();
+      socket.on("error", () => {});
+    });
+    await new Promise<void>((resolve) => silent.listen(0, address, resolve));
+    const url = `postgres://u:p@${address}:${(silent.address() as { port: number }).port}/omz`;
+    const stop = () => {
+      silent.close();
+      for (const socket of accepted) socket.destroy();
+    };
     const fx = fixture([]);
-    // TEST-NET-1 drops the connection attempt, so the first request waits for its time limit.
-    const slow = { url: "postgres://u:p@192.0.2.1:5432/omz" };
     const client = new AbortController();
-    const first = post(fx.setup, "/api/setup/database", slow, client.signal);
+    const first = post(fx.setup, "/api/setup/database", { url }, client.signal);
     try {
-      const deadline = Date.now() + 5000;
-      while (statusOf(fx.setup, "database") !== "running") {
-        expect(Date.now() < deadline).toBe(true);
-        await Bun.sleep(10);
-      }
+      await until(() => accepted.length > 0, 5000, "the connection");
+      expect(statusOf(fx.setup, "database")).toBe("running");
       const [status, answer] = await post(fx.setup, "/api/setup/database", { url: "postgres://u:p@h/db" });
       expect([status, code(answer)]).toEqual([409, "setup_step_not_expected"]);
-      // The attempt waits on the TCP handshake with TEST-NET-1 until it is dropped.
-      const connecting = Date.now() + 2000;
-      while (ownSocketsTo("192.0.2.1", 5432) === 0) {
-        expect(Date.now() < connecting).toBe(true);
-        await Bun.sleep(10);
-      }
 
-      // Rust: `first.abort()`, which drops the handler future in the connect attempt.
       const aborted = Date.now();
       client.abort();
-      await first.catch(() => undefined);
+      const [gone] = await first;
+      expect(gone).toBe(499);
       expect(Date.now() - aborted).toBeLessThan(1000);
-      expect(ownSocketsTo("192.0.2.1", 5432)).toBe(0);
-      // Nothing after the connect attempt ran: the step keeps the status it had, and nothing was saved.
-      const state = fx.setup.state();
+      // The step goes on without its client.
       expect(statusOf(fx.setup, "database")).toBe("running");
-      // A running step is not asked for, so nothing is (until a restart, as in Rust).
-      expect(state.needs ?? null).toBeNull();
+
+      // The database goes away too: the step fails and the database is asked for again.
+      stop();
+      await until(() => statusOf(fx.setup, "database") !== "running", 15_000, "the step to settle");
+      expect(statusOf(fx.setup, "database")).toBe("failed");
+      expect(fx.setup.state().needs).toBe("database");
       expect(fx.setup.app().dbIfAttached()).toBeUndefined();
-      const saved = join(fx.dir.path(), "setup.json");
-      expect(existsSync(saved) ? readFileSync(saved, "utf8") : "").not.toContain('"running"');
+      expect(readFileSync(join(fx.dir.path(), "setup.json"), "utf8")).toContain('"failed"');
+      // The next request runs the step again.
+      const [again, refused] = await post(fx.setup, "/api/setup/database", { url });
+      expect([again, code(refused)]).toEqual([400, "database_unreachable"]);
     } finally {
       client.abort();
       await first.catch(() => undefined);
+      stop();
+      await fx.cleanup();
+    }
+  }, 30_000);
+
+  test("a database request whose client goes away still connects the database", async () => {
+    // An empty database, so the step creates the schemas.
+    const db = await TempDb.create();
+    if (db === null) return;
+    const relay = await Relay.start(db.url);
+    const fx = fixture(["images"]);
+    const client = new AbortController();
+    const holder = postgres(db.url, { max: 1, onnotice: () => {} });
+    const held = Promise.withResolvers<void>();
+    let holding: Promise<unknown> | undefined;
+    try {
+      if (relay === undefined) return;
+      // An open transaction that creates the omz schema holds the step at its CREATE SCHEMA.
+      const begun = Promise.withResolvers<void>();
+      holding = holder
+        .begin(async (tx) => {
+          await tx.unsafe("CREATE SCHEMA omz");
+          begun.resolve();
+          await held.promise;
+          throw new Error("rollback");
+        })
+        .catch(() => undefined);
+      await begun.promise;
+      const url = relay.url(db.url);
+      const first = post(fx.setup, "/api/setup/database", { url }, client.signal);
+      await until(() => statusOf(fx.setup, "database") === "running", 5000, "the step to start");
+      client.abort();
+      const [gone] = await first;
+      expect(gone).toBe(499);
+      expect(statusOf(fx.setup, "database")).toBe("running");
+
+      // `settle` wakes the driver once it saved the step.
+      const settled = fx.setup.woken();
+      held.resolve();
+      await settled;
+      expect(statusOf(fx.setup, "database")).toBe("done");
+      expect(fx.setup.app().dbIfAttached()).toBeDefined();
+      expect(Config.load(join(fx.dir.path(), "server.toml")).databaseUrl?.expose()).toBe(url);
+    } finally {
+      client.abort();
+      held.resolve();
+      await holding;
+      await holder.end({ timeout: 5 });
+      await fx.cleanup();
+      await relay?.close();
+      await db.drop();
+    }
+  }, 30_000);
+
+  // The services run in K3s pods, where this machine's loopback is the pod's own.
+  test("a database on this machine's loopback is refused before the step starts", async () => {
+    const fx = fixture(["images"]);
+    try {
+      for (const url of ["postgres://u:p@localhost/db", "postgres://u:p@127.0.0.1:5432/db", "postgres://u:p@[::1]/db"]) {
+        const [status, answer] = await post(fx.setup, "/api/setup/database", { url });
+        expect([url, status, code(answer), Object.keys(answer.error.fields ?? {})]).toEqual([
+          url,
+          400,
+          "database_on_loopback",
+          ["url"],
+        ]);
+        expect(typeof answer.error.fields.url).toBe("string");
+        expect(statusOf(fx.setup, "database")).toBe("pending");
+        expect(fx.setup.state().needs).toBe("database");
+      }
+    } finally {
       await fx.cleanup();
     }
   });
@@ -252,21 +399,63 @@ describe("setup api", () => {
     if (db === undefined) {
       return;
     }
+    const relay = await Relay.start(db.url);
     const fx = fixture(["images"]);
     try {
-      const [status, state] = await post(fx.setup, "/api/setup/database", { url: db.url });
+      if (relay === undefined) return;
+      const url = relay.url(db.url);
+      const [status, state] = await post(fx.setup, "/api/setup/database", { url });
       expect([status, status === 200 ? "" : JSON.stringify(state)]).toEqual([200, ""]);
       expect(state.steps[1].status).toBe("done");
       expect(state.steps[1].detail.startsWith("PostgreSQL ")).toBe(true);
       expect(fx.setup.app().dbIfAttached()).toBeDefined();
-      expect(fx.setup.serviceEnv().dsn.url).toBe(db.url);
+      expect(fx.setup.serviceEnv().dsn.url).toBe(url);
       const saved = Config.load(join(fx.dir.path(), "server.toml"));
-      expect(saved.databaseUrl?.expose()).toBe(db.url);
+      expect(saved.databaseUrl?.expose()).toBe(url);
     } finally {
       await fx.cleanup();
+      await relay?.close();
       await db.drop();
     }
   });
+
+  // A reinstall that gives setup the database of a finished server must not take that server over.
+  test("a database that already finished setup is refused", async () => {
+    const db = await database();
+    if (db === undefined) return;
+    const relay = await Relay.start(db.url);
+    const fixtures: Fixture[] = [];
+    const fresh = (): Setup => {
+      const fx = fixture(["images"]);
+      fixtures.push(fx);
+      return fx.setup;
+    };
+    try {
+      if (relay === undefined) return;
+      const url = relay.url(db.url);
+      const first = fresh();
+      let [status] = await post(first, "/api/setup/database", { url });
+      expect(status).toBe(200);
+      // A setup that never finished leaves the database open to the next attempt.
+      const again = fresh();
+      [status] = await post(again, "/api/setup/database", { url });
+      expect(status).toBe(200);
+      await again.complete();
+
+      const next = fresh();
+      const [refused, answer] = await post(next, "/api/setup/database", { url });
+      expect([refused, code(answer), Object.keys(answer.error.fields ?? {})]).toEqual([400, "database_in_use", ["url"]]);
+      expect(typeof answer.error.fields.url).toBe("string");
+      expect(next.app().mode()).toBe("setup");
+      expect(next.app().dbIfAttached()).toBeUndefined();
+      expect(statusOf(next, "database")).toBe("failed");
+      expect(next.state().needs).toBe("database");
+    } finally {
+      for (const fx of fixtures) await fx.cleanup();
+      await relay?.close();
+      await db.drop();
+    }
+  }, 60_000);
 
   test("the domain is checked skipped or chosen", async () => {
     const fx = fixture(READY_FOR_DOMAIN);

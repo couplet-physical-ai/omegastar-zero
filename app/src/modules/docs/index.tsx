@@ -4,7 +4,7 @@
 
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentType, type KeyboardEvent } from "react";
 import { PanelLeft } from "lucide-react";
-import { useToast } from "../../ui";
+import { PageHeader, useToast } from "../../ui";
 import { useSession } from "../../shell/session";
 import { useRouter } from "../../shell/router";
 import { bindDocsPerson } from "./host/docsHost";
@@ -14,11 +14,16 @@ import { docsTrail, go, onToast, watchTrail } from "./host/shell";
 import { useDocsTitle } from "./host/title";
 import { useDocsEvents } from "./data/hooks";
 import { DocsSidebarBody } from "./shell/sidebar/DocsSidebarBody";
+import { followAddress, loadedAt, openPage } from "./pages/page/open";
+import { PageLoading } from "./pages/page/PageLoading";
 import "./host/tokens.css";
 import "./docs.css";
 
 /** A QA build (`vite build --mode docs-mock`) talks to the in-memory server; other builds leave it out. */
 const mock: Promise<unknown> | null = import.meta.env.MODE === "docs-mock" ? import("./shell/dev/mock").then((m) => m.installMock()) : null;
+
+// A move to a page (a click, the back button) starts opening it in the same tick, before any view renders.
+followAddress();
 
 const VIEWS: Record<string, ComponentType<PageProps>> = {
   "docs.home": lazy(() => import("./pages/home/DocsHomePage")),
@@ -28,6 +33,9 @@ const VIEWS: Record<string, ComponentType<PageProps>> = {
   "docs.trash": lazy(() => import("./pages/trash/DocsTrashPage")),
   "docs.templates": lazy(() => import("./pages/templates/DocsTemplatesPage")),
 };
+
+/** Views that list things carry the shared page header over the whole of Docs; a page and its editor keep their height. */
+const BANDED: ReadonlySet<string> = new Set(["docs.home", "docs.space", "docs.search", "docs.trash", "docs.templates"]);
 
 const actions = {
   call: async (_op: "tab_open", a: { page: PageRef }) => {
@@ -93,6 +101,10 @@ function Docs() {
   useEffect(() => bindDocsPerson(person), [person]);
   useDocsEvents();
   const ref = useHere(path);
+  const pg = ref.kind === "docs.page" ? ref.params?.pg ?? "" : "";
+  const pageId = /^[0-9a-f-]{36}$/i.test(pg) ? pg.toLowerCase() : null;
+  // The page the address names opens here when no move opened it already (the window's first address).
+  useEffect(() => openPage(pageId, loadedAt()), [pageId]);
   // A /docs/d/{id} short link becomes the page's own address.
   useEffect(() => {
     if (path.startsWith('/docs/d/') && ref.kind === "docs.page") go(docsPathOf(ref), true);
@@ -126,35 +138,40 @@ function Docs() {
   const open = useCallback((page: PageRef) => go(docsPathOf(page)), []);
   const View = VIEWS[ref.kind];
   return (
-    <div className="docs-app" data-side={sideOpen ? "open" : "closed"}>
-      <ToastBridge />
-      <nav className="docs-app__side" id="docs-side" aria-label="Docs" ref={side} onKeyDown={onSideKey}>
-        <DocsSidebarBody session={shellSession} actions={actions} />
-      </nav>
-      <div className="docs-app__main">
-        <div className="docs-app__bar">
-          <button type="button" ref={sideToggle} className="docs-app__sidetoggle btn ghost icon" aria-expanded={sideOpen} aria-controls="docs-side" onClick={() => setSideFor(sideOpen ? null : path)}>
-            <PanelLeft size={16} aria-hidden />
-            <span>Spaces and pages</span>
-          </button>
-          <Trail />
+    <>
+      {BANDED.has(ref.kind) ? <PageHeader title="Docs" /> : null}
+      <div className="docs-app" data-side={sideOpen ? "open" : "closed"}>
+        <ToastBridge />
+        <nav className="docs-app__side" id="docs-side" aria-label="Docs" ref={side} onKeyDown={onSideKey}>
+          <DocsSidebarBody session={shellSession} actions={actions} />
+        </nav>
+        {/* The view behind the phone's open column: a tap on it closes the column (Escape does too). */}
+        {sideOpen && <div className="docs-app__scrim" aria-hidden="true" onClick={() => setSideFor(null)} />}
+        <div className="docs-app__main">
+          <div className="docs-app__bar">
+            <button type="button" ref={sideToggle} className="docs-app__sidetoggle btn ghost icon" aria-expanded={sideOpen} aria-controls="docs-side" onClick={() => setSideFor(sideOpen ? null : path)}>
+              <PanelLeft size={16} aria-hidden />
+              <span>Spaces and pages</span>
+            </button>
+            <Trail />
+          </div>
+          <Suspense fallback={ref.kind === "docs.page" ? <PageLoading /> : <p className="docs-app__loading" role="status">Loading…</p>}>
+            {View ? (
+              <View key={ref.kind === "docs.page" ? ref.params?.pg : ref.kind} tab={tab} setParams={setParams} setTitle={setTitle} open={open} visible />
+            ) : (
+              <section className="dx-empty dx-problem">
+                <h1 className="dx-empty-title">Page not found</h1>
+                <p className="dx-empty-body">This Docs address does not match a space or page.</p>
+                <div className="dx-empty-action">
+                  <a className="btn" href="/docs" onClick={(e) => (e.preventDefault(), go("/docs"))}>
+                    Back to Docs
+                  </a>
+                </div>
+              </section>
+            )}
+          </Suspense>
         </div>
-        <Suspense fallback={<p className="docs-app__loading" role="status">Loading…</p>}>
-          {View ? (
-            <View key={ref.kind === "docs.page" ? ref.params?.pg : ref.kind} tab={tab} setParams={setParams} setTitle={setTitle} open={open} visible />
-          ) : (
-            <section className="dx-empty dx-problem">
-              <h1 className="dx-empty-title">Page not found</h1>
-              <p className="dx-empty-body">This Docs address does not match a space or page.</p>
-              <div className="dx-empty-action">
-                <a className="btn" href="/docs" onClick={(e) => (e.preventDefault(), go("/docs"))}>
-                  Back to Docs
-                </a>
-              </div>
-            </section>
-          )}
-        </Suspense>
       </div>
-    </div>
+    </>
   );
 }

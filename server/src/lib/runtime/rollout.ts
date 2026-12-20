@@ -8,6 +8,7 @@
 import { z } from "zod";
 import {
   bool,
+  i32,
   serde,
   string,
   u32,
@@ -21,8 +22,14 @@ const TEMPLATE_HASH = "pod-template-hash";
 
 /// Where a rollout stands.
 /// `Done`: the new pods are the only ones left, they are ready, and the Service sends to them alone;
-/// `pod` names one of them. `Waiting`: not yet, and why (Rust's `Waiting(String)`).
-export type Rollout = { kind: "Done"; pod: string } | { kind: "Waiting"; reason: string };
+/// `pod` names one of them.
+/// `Waiting`: not yet, and why (Rust's `Waiting(String)`).
+/// Its `fault` is set while K3s retries a problem that may still pass (see `Watch`).
+/// `Failing`: a pod of the new revision cannot start, and waiting longer does not help.
+export type Rollout =
+  | { kind: "Done"; pod: string }
+  | { kind: "Waiting"; reason: string; fault?: Fault | undefined }
+  | ({ kind: "Failing" } & Fault);
 
 export const Rollout = {
   Done(pod: string): Rollout {
@@ -31,7 +38,44 @@ export const Rollout = {
   Waiting(reason: string): Rollout {
     return { kind: "Waiting", reason };
   },
+  Failing(fault: Fault): Rollout {
+    return { kind: "Failing", ...fault };
+  },
 } as const;
+
+/// Why a pod cannot start, by what K3s reports.
+/// `ImagePull`: the node cannot download an image (`ErrImagePull`, `ImagePullBackOff`).
+/// `CrashLoop`: a container keeps stopping (`CrashLoopBackOff` after `CRASHES` restarts or more).
+/// `ContainerConfig`: K3s cannot set a container up, such as for a Secret key it does not find
+/// (`CreateContainerConfigError`).
+/// `InvalidImageName`: an image name K3s cannot read.
+/// `Unschedulable`: no node takes the pod, such as for a volume claim that is not bound or too little memory.
+export type Failure = "ImagePull" | "CrashLoop" | "ContainerConfig" | "InvalidImageName" | "Unschedulable";
+
+/// A pod of the new revision that cannot start.
+export interface Fault {
+  reason: Failure;
+  pod: string;
+  /// The container, none for `Unschedulable`.
+  container: string | undefined;
+  /// The container's image, none for `Unschedulable`.
+  image: string | undefined;
+  /// What K3s says: the container's waiting message, or the scheduling condition's message.
+  message: string;
+  /// How often the container restarted.
+  restarts: number;
+  /// How the container last stopped, such as `OOMKilled` or `Error`, and its exit code.
+  stopped: string | undefined;
+  exitCode: number | undefined;
+  /// The container's memory limit as K3s writes it, such as `4096Mi`.
+  memory: string | undefined;
+}
+
+/// A container that keeps stopping fails the rollout once it restarted this often.
+/// A service that starts before its database or broker answers may restart once or twice, then run.
+export const CRASHES = 3;
+/// The problems K3s retries on its own, which fail a rollout only once they last (see `Watch`).
+const RETRIED: ReadonlySet<Failure> = new Set<Failure>(["ImagePull", "ContainerConfig", "Unschedulable"]);
 
 /// The `items` of a `kubectl get … -o json` list.
 export interface List<T> {
@@ -72,18 +116,58 @@ export interface ReplicaSet {
 
 export interface Pod {
   metadata: Meta;
+  /// The pod's containers with their memory limits; unset when the answer has none.
+  spec?: PodSpec | undefined;
   status: PodStatus;
+}
+
+export interface PodSpec {
+  containers: PodContainer[];
+  initContainers: PodContainer[];
+}
+
+export interface PodContainer {
+  name: string;
+  resources: { limits: Record<string, string> };
 }
 
 export interface PodStatus {
   phase: string;
   conditions: Condition[];
+  /// How each container is doing; unset until K3s placed the pod on a node.
+  containerStatuses?: ContainerStatus[] | undefined;
+  initContainerStatuses?: ContainerStatus[] | undefined;
 }
 
 export interface Condition {
   /// Rust's `kind` (`#[serde(rename = "type")]`).
   type: string;
   status: string;
+  /// Such as `Unschedulable` on `PodScheduled`.
+  reason?: string | undefined;
+  message?: string | undefined;
+}
+
+/// How a container of a pod is doing.
+export interface ContainerStatus {
+  name: string;
+  image: string;
+  restartCount: number;
+  /// What it is doing now: `waiting` (with a reason such as `ContainerCreating` or `CrashLoopBackOff`) when it
+  /// does not run.
+  state: { waiting?: Waiting | undefined };
+  /// How its last run ended.
+  lastState: { terminated?: Terminated | undefined };
+}
+
+export interface Waiting {
+  reason: string;
+  message: string;
+}
+
+export interface Terminated {
+  reason: string;
+  exitCode: number;
 }
 
 export interface EndpointSlice {
@@ -133,9 +217,17 @@ export function state(
   if (deployment === undefined) {
     return waiting("the Deployment does not exist");
   }
+  // Only once the controller took the current template in: until then the revision is the one being replaced.
+  const seen = (deployment.status.observedGeneration ?? 0n) >= (deployment.metadata.generation ?? 0n);
+  const hash = seen && deployment.spec.replicas !== 0 ? templateHash(deployment, sets) : undefined;
+  const fault = hash === undefined ? undefined : faultOf(pods, hash);
+  if (fault !== undefined) {
+    return RETRIED.has(fault.reason) ? { kind: "Waiting", reason: faultText(fault), fault } : Rollout.Failing(fault);
+  }
   const controller = controllerWaits(deployment);
   if (controller !== undefined) {
-    return waiting(controller);
+    const current = hash === undefined ? [] : pods.filter((pod) => entry(pod.metadata.labels, TEMPLATE_HASH) === hash);
+    return waiting(`${controller}${current.map(waitingText).join("")}`);
   }
   const found = newPods(deployment, sets, pods);
   if (!found.ok) {
@@ -176,6 +268,149 @@ function controllerWaits(deployment: Deployment): string | undefined {
   return total !== want ? `${total} pods for ${want}: an old one is still there` : undefined;
 }
 
+/// The pod template hash of the Deployment's current revision, once its `ReplicaSet` exists.
+function templateHash(deployment: Deployment, sets: readonly ReplicaSet[]): string | undefined {
+  const revision = entry(deployment.metadata.annotations, REVISION);
+  if (revision === undefined) {
+    return undefined;
+  }
+  const set = sets.find((one) => entry(one.metadata.annotations, REVISION) === revision);
+  return set === undefined ? undefined : entry(set.metadata.labels, TEMPLATE_HASH);
+}
+
+/// The first problem of a running pod of the current revision (template hash `hash`) that K3s reports.
+function faultOf(pods: readonly Pod[], hash: string): Fault | undefined {
+  for (const pod of pods) {
+    if (ended(pod) || pod.metadata.deletionTimestamp !== undefined) {
+      continue;
+    }
+    if (entry(pod.metadata.labels, TEMPLATE_HASH) !== hash) {
+      continue;
+    }
+    const found = podFault(pod);
+    if (found !== undefined) {
+      return found;
+    }
+  }
+  return undefined;
+}
+
+function podFault(pod: Pod): Fault | undefined {
+  const name = pod.metadata.name;
+  const placed = pod.status.conditions.find((condition) => condition.type === "PodScheduled");
+  if (placed !== undefined && placed.status === "False" && placed.reason === "Unschedulable") {
+    return {
+      reason: "Unschedulable",
+      pod: name,
+      container: undefined,
+      image: undefined,
+      message: placed.message ?? "",
+      restarts: 0,
+      stopped: undefined,
+      exitCode: undefined,
+      memory: undefined,
+    };
+  }
+  const statuses = [...(pod.status.initContainerStatuses ?? []), ...(pod.status.containerStatuses ?? [])];
+  for (const status of statuses) {
+    const reason = failureOf(status);
+    if (reason === undefined) {
+      continue;
+    }
+    const last = status.lastState.terminated;
+    return {
+      reason,
+      pod: name,
+      container: status.name,
+      image: status.image,
+      message: status.state.waiting?.message ?? "",
+      restarts: status.restartCount,
+      stopped: last?.reason,
+      exitCode: last?.exitCode,
+      memory: memoryLimit(pod, status.name),
+    };
+  }
+  return undefined;
+}
+
+/// What the container's waiting reason means, if it is a problem.
+function failureOf(status: ContainerStatus): Failure | undefined {
+  switch (status.state.waiting?.reason) {
+    case "ErrImagePull":
+    case "ImagePullBackOff":
+      return "ImagePull";
+    case "CrashLoopBackOff":
+      return status.restartCount >= CRASHES ? "CrashLoop" : undefined;
+    case "CreateContainerConfigError":
+      return "ContainerConfig";
+    case "InvalidImageName":
+      return "InvalidImageName";
+    default:
+      return undefined;
+  }
+}
+
+function memoryLimit(pod: Pod, container: string): string | undefined {
+  const spec = pod.spec;
+  if (spec === undefined) {
+    return undefined;
+  }
+  const found = [...spec.initContainers, ...spec.containers].find((one) => one.name === container);
+  return found === undefined ? undefined : entry(found.resources.limits, "memory");
+}
+
+/// A fault in a few words, for a rollout that still waits on it.
+function faultText(fault: Fault): string {
+  const said = fault.message === "" ? "" : `: ${fault.message}`;
+  switch (fault.reason) {
+    case "Unschedulable":
+      return `pod ${fault.pod} waits for a node${said}`;
+    case "ImagePull":
+      return `pod ${fault.pod}: ${fault.container ?? ""} cannot pull ${fault.image ?? "its image"}${said}`;
+    default:
+      return `pod ${fault.pod}: ${fault.container ?? ""} cannot start (${fault.reason})${said}`;
+  }
+}
+
+/// What the containers of `pod` that do not run yet wait for, such as `zulip: ContainerCreating`.
+function waitingText(pod: Pod): string {
+  const statuses = [...(pod.status.initContainerStatuses ?? []), ...(pod.status.containerStatuses ?? [])];
+  const waits = statuses.flatMap((status) => {
+    const why = status.state.waiting?.reason;
+    return why === undefined || why === "" ? [] : [`${status.name}: ${why}`];
+  });
+  return waits.length === 0 ? "" : ` (${waits.join(", ")})`;
+}
+
+/// How long a problem K3s retries on its own must last before the rollout counts as failing.
+/// K3s tries a failed pull again after 10 s, 20 s, then 40 s, each at its next check of the pod.
+/// It checks every 10 s to 15 s, so this is about three retries.
+export const SETTLE_MS = 90_000;
+
+/// Follows a rollout across reads.
+/// A problem K3s retries on its own fails the rollout only once it lasted `SETTLE_MS`.
+/// Such problems are a failed pull (registry down, or a download limit), a container setting K3s cannot read yet,
+/// and a pod no node takes, as while the node starts.
+/// The pod's status shows only what holds now, not how often it failed.
+export class Watch {
+  #first: { key: string; at: number } | undefined;
+
+  /// `read` as it is, or `Failing` once the same fault of the same pod and container lasted `SETTLE_MS`.
+  /// `now` is in milliseconds, such as `performance.now()`.
+  see(read: Rollout, now: number): Rollout {
+    if (read.kind !== "Waiting" || read.fault === undefined) {
+      this.#first = undefined;
+      return read;
+    }
+    const fault = read.fault;
+    const key = `${fault.reason} ${fault.pod} ${fault.container ?? ""}`;
+    if (this.#first?.key !== key) {
+      this.#first = { key, at: now };
+    }
+    return now - this.#first.at >= SETTLE_MS ? Rollout.Failing(fault) : read;
+  }
+}
+
 /// The names of the ready pods of the Deployment's current revision, or why other pods are still around.
 function newPods(
   deployment: Deployment,
@@ -186,8 +421,7 @@ function newPods(
   if (revision === undefined) {
     return { ok: false, why: "the Deployment has no revision yet" };
   }
-  const set = sets.find((one) => entry(one.metadata.annotations, REVISION) === revision);
-  const hash = set === undefined ? undefined : entry(set.metadata.labels, TEMPLATE_HASH);
+  const hash = templateHash(deployment, sets);
   if (hash === undefined) {
     return { ok: false, why: `no ReplicaSet for revision ${revision} yet` };
   }
@@ -201,7 +435,7 @@ function newPods(
       return { ok: false, why: `old pod ${name} is still there` };
     }
     if (!ready(pod)) {
-      return { ok: false, why: `pod ${name} is not ready` };
+      return { ok: false, why: `pod ${name} is not ready${waitingText(pod)}` };
     }
     names.push(name);
   }
@@ -283,23 +517,74 @@ export const deploymentSchema = defaulted(
 /// Reads a `ReplicaSet`.
 export const replicaSetSchema = defaulted(z.object({ metadata: metaSchema }), "ReplicaSet");
 
-const conditionSchema = defaulted(z.object({ type: string(), status: string() }), "Condition");
+const conditionSchema = defaulted(
+  z.object({ type: string(), status: string(), reason: string().optional(), message: string().optional() }),
+  "Condition",
+);
+
+const podContainerSchema = defaulted(
+  z.object({
+    name: string(),
+    resources: defaulted(z.object({ limits: z.record(z.string(), string()) }), "Resources"),
+  }),
+  "PodContainer",
+);
+
+const containerStatusSchema = defaulted(
+  z.object({
+    name: string(),
+    image: string(),
+    restartCount: u32(),
+    state: defaulted(
+      z.object({ waiting: defaulted(z.object({ reason: string(), message: string() }), "Waiting").optional() }),
+      "State",
+    ),
+    lastState: defaulted(
+      z.object({ terminated: defaulted(z.object({ reason: string(), exitCode: i32() }), "Terminated").optional() }),
+      "LastState",
+    ),
+  }),
+  "ContainerStatus",
+);
 
 /// Reads a `Pod`.
 export const podSchema = defaulted(
   z.object({
     metadata: metaSchema,
-    status: defaulted(z.object({ phase: string(), conditions: z.array(conditionSchema) }), "PodStatus"),
+    spec: defaulted(
+      z.object({ containers: z.array(podContainerSchema), initContainers: z.array(podContainerSchema) }),
+      "PodSpec",
+    ).optional(),
+    status: defaulted(
+      z.object({
+        phase: string(),
+        conditions: z.array(conditionSchema),
+        containerStatuses: z.array(containerStatusSchema).optional(),
+        initContainerStatuses: z.array(containerStatusSchema).optional(),
+      }),
+      "PodStatus",
+    ),
   }),
   "Pod",
 );
 
 const targetRefSchema = defaulted(z.object({ kind: string(), name: string() }), "TargetRef");
 
+/// A list field Kubernetes writes without `omitempty`, such as a list's `items` or a slice's `endpoints`.
+/// Empty, it comes as `null`, as in `"items": null` of a `kubectl get` that found nothing.
+/// Missing and `null` both read as empty.
+function emptyAsNull<S extends z.ZodType>(item: S) {
+  return z
+    .array(item)
+    .nullish()
+    .transform((found) => found ?? [])
+    .default([]);
+}
+
 /// Reads an `EndpointSlice`.
 export const endpointSliceSchema = defaulted(
   z.object({
-    endpoints: z.array(
+    endpoints: emptyAsNull(
       defaulted(
         z.object({
           conditions: defaulted(z.object({ ready: bool().optional() }), "EndpointConditions"),
@@ -312,9 +597,9 @@ export const endpointSliceSchema = defaulted(
   "EndpointSlice",
 );
 
-/// Reads a `List<T>` (`#[serde(default = "Vec::new")] items`).
+/// Reads a `List<T>` (`#[serde(default = "Vec::new")] items`; `null` items read as none too).
 export function listSchema<S extends z.ZodType>(item: S) {
-  return serde(z.object({ items: serde(z.array(item), { default: true }) }), { name: "List" });
+  return serde(z.object({ items: emptyAsNull(item) }), { name: "List" });
 }
 
 // Checks that each schema's output is the interface above.

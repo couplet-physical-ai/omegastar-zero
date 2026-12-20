@@ -1,0 +1,51 @@
+[
+  {
+    "method": "GET",
+    "path": "/api/me",
+    "capture": {
+      "person_id": "/id"
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/tasks/projects",
+    "body": {
+      "name": "Parity",
+      "key": "PAR"
+    },
+    "capture": {
+      "project_id": "/id"
+    },
+    "wait_seconds": 300
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/tasks/projects/PAR/tasks",
+    "body": {
+      "title": "Parity task",
+      "assignee_id": "<fixture:person_id>"
+    },
+    "capture": {
+      "task_id": "/id"
+    },
+    "wait_seconds": 300
+  },
+  {
+    "method": "GET",
+    "path": "/api/v1/docs/me",
+    "capture": {}
+  },
+  {
+    "method": "POST",
+    "path": "/api/v1/docs/pages",
+    "body": {
+      "space_key": "~admin",
+      "title": "Parity page",
+      "format": "markdown",
+      "content": "Hello parity."
+    },
+    "capture": {
+      "page_id": "/id"
+    }
+  }
+]

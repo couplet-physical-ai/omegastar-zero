@@ -52,7 +52,7 @@ say "simulator $udid"
 if [[ "$DRY_RUN" == 1 ]] || ! xcrun simctl list devices booted | grep -q "$udid"; then
   run xcrun simctl boot "$udid"
 fi
-run open -a Simulator --args -CurrentDeviceUDID "$udid" || true
+run open -a "$(simulator_app)" --args -CurrentDeviceUDID "$udid" || true
 run xcrun simctl install "$udid" "$app"
 run xcrun simctl launch "$udid" "$IOS_BUNDLE_ID"
 say "running $IOS_BUNDLE_ID; send a test push with: xcrun simctl push $udid $IOS_BUNDLE_ID payload.json"

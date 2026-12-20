@@ -6,7 +6,7 @@ import * as Y from "yjs";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { FakeDocsServer } from "./fake";
 import { wouldWarn } from "./leave";
-import { acquireLiveDoc, dropLiveDoc, liveDocCount, onGaveUp, releaseAllLiveDocs } from "./liveDoc";
+import { RECORD_MS, acquireLiveDoc, dropLiveDoc, liveDocCount, onGaveUp, releaseAllLiveDocs } from "./liveDoc";
 import { BOUND_MS } from "./saved";
 import { listedCopies, readEpoch, readKept, readSaved } from "./keptRecord";
 import { NO_GREETING, REPLACED, REPLACED_WORDS } from "./liveCodes";
@@ -45,6 +45,23 @@ vi.mock("y-indexeddb", async () => {
 });
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
+/** The records' write-behind: a timer started at the last state change fires before one started after it. */
+const recorded = () => new Promise((r) => setTimeout(r, RECORD_MS));
+
+/** localStorage writes from now on, as "set <key prefix>" / "remove <key prefix>" (vi.restoreAllMocks ends it). */
+function storageWrites(): string[] {
+  const out: string[] = [];
+  const { setItem, removeItem } = Storage.prototype;
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, k: string, v: string) {
+    out.push(`set ${k.split(":")[0]}`);
+    setItem.call(this, k, v);
+  });
+  vi.spyOn(Storage.prototype, "removeItem").mockImplementation(function (this: Storage, k: string) {
+    out.push(`remove ${k.split(":")[0]}`);
+    removeItem.call(this, k);
+  });
+  return out;
+}
 
 describe("the page's disk copy", () => {
   let s: FakeDocsServer;
@@ -220,6 +237,7 @@ describe("leaving a page the server hasn't confirmed", () => {
     s.flushStores(pageId);
     await flush();
     expect(l.provider.current.saving).toBe("pending");
+    await recorded();
     expect(readKept("me", pageId)).not.toBeNull();
     expect(wouldWarn()).toBe(true);
     // The tab goes: the room never had the deletion.
@@ -237,6 +255,7 @@ describe("leaving a page the server hasn't confirmed", () => {
     s.flushStores(pageId);
     await flush();
     expect(again.provider.current.saving).toBe("saved");
+    await recorded();
     expect(readKept("me", pageId)).toBeNull();
     expect(wouldWarn()).toBe(false);
   });
@@ -245,6 +264,7 @@ describe("leaving a page the server hasn't confirmed", () => {
     const l = open();
     await flush();
     await flush();
+    await recorded();
     expect(readSaved("me", pageId)).toBe(true);
     expect(listedCopies("me")).toContain(pageId);
     const atDisk: boolean[] = [];
@@ -252,10 +272,12 @@ describe("leaving a page the server hasn't confirmed", () => {
     l.doc.on("update", () => void atDisk.push(readSaved("me", pageId)));
     write(l.doc, "not stored yet");
     expect(atDisk).toEqual([false]);
+    await recorded();
     expect(readKept("me", pageId)).not.toBeNull();
     s.flushStores(pageId);
     await flush();
     expect(l.provider.current.saving).toBe("saved");
+    await recorded();
     expect(readSaved("me", pageId)).toBe(true);
     expect(readKept("me", pageId)).toBeNull();
   });
@@ -333,6 +355,7 @@ describe("a disk copy with edits the server never confirmed (CONTRACT §6)", () 
     write(l.doc, words);
     await flush();
     expect(text(s.docOf(pageId)!)).not.toContain(words);
+    await recorded();
     expect(readKept(owner, pageId)).not.toBeNull();
     await closeTab(l);
   }
@@ -348,6 +371,8 @@ describe("a disk copy with edits the server never confirmed (CONTRACT §6)", () 
     pageId = s.addPage("ENG", "Doc").id;
   });
   afterEach(() => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
     releaseAllLiveDocs();
     vi.unstubAllGlobals();
   });
@@ -368,6 +393,7 @@ describe("a disk copy with edits the server never confirmed (CONTRACT §6)", () 
     expect(text(s.docOf(pageId)!)).toContain("alice's words");
     expect(alice.keptSent()).toBe(true);
     await vi.waitFor(() => expect(alice.provider.current.saving).toBe("saved"));
+    await recorded();
     expect(readKept("alice", pageId)).toBeNull();
   });
 
@@ -375,13 +401,69 @@ describe("a disk copy with edits the server never confirmed (CONTRACT §6)", () 
     const l = open("alice");
     await flush();
     write(l.doc, "stored at once");
-    expect(readKept("alice", pageId)).not.toBeNull();
     await flush();
     await flush();
     expect(text(s.docOf(pageId)!)).toContain("stored at once");
     await vi.waitFor(() => expect(l.provider.current.saving).toBe("saved"));
+    // Confirmed before its state held still: no record was ever written.
+    await recorded();
     expect(readKept("alice", pageId)).toBeNull();
     expect(l.keptSent()).toBe(false);
+  });
+
+  it("typing the room confirms key by key writes no record per key: the saved mark goes once, comes back after the pause", async () => {
+    const l = open("alice");
+    await flush();
+    await recorded();
+    expect(readSaved("alice", pageId)).toBe(true);
+    const writes = storageWrites();
+    // The records' timer runs only when the test moves the clock: a slow box can't fire it between two keys.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    for (let i = 0; i < 20; i++) {
+      write(l.doc, `key ${i}`);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(l.provider.current.saving).toBe("saved");
+    }
+    // Only the saved mark went, before the first key reached the disk (a sign-out never removes this copy meanwhile).
+    expect(writes).toEqual(["remove omega-docs-saved"]);
+    await vi.advanceTimersByTimeAsync(RECORD_MS);
+    expect(writes).toEqual(["remove omega-docs-saved", "set omega-docs-saved"]);
+    expect(readKept("alice", pageId)).toBeNull();
+  });
+
+  it("a key the store doesn't take: its kept record once the state held still for RECORD_MS, or at once when the tab hides", async () => {
+    const l = open("alice");
+    await flush();
+    await recorded();
+    const writes = storageWrites();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    s.dropWrites = 1;
+    write(l.doc, "dropped");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(l.provider.current.saving).toBe("pending");
+    expect(writes).toEqual(["remove omega-docs-saved"]);
+    await vi.advanceTimersByTimeAsync(RECORD_MS - 1);
+    expect(readKept("alice", pageId)).toBeNull();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(writes).toEqual(["remove omega-docs-saved", "set omega-docs-kept"]);
+    expect(readKept("alice", pageId)).not.toBeNull();
+    // Another dropped key on a fresh copy, and the tab hides before RECORD_MS.
+    vi.useRealTimers();
+    await closeTab(l);
+    localStorage.clear();
+    const again = open("alice");
+    await flush();
+    await recorded();
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    writes.length = 0;
+    s.dropWrites = 1;
+    write(again.doc, "dropped too");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(readKept("alice", pageId)).toBeNull();
+    dispatchEvent(new Event("pagehide"));
+    expect(readKept("alice", pageId)).not.toBeNull();
+    expect(writes).toEqual(["remove omega-docs-saved", "set omega-docs-kept"]);
+    dispatchEvent(new PageTransitionEvent("pageshow", { persisted: true }));
   });
 
   it("the next open at view level sends nothing: the kept text is offered to copy, out of the page, and the copy goes", async () => {
@@ -517,6 +599,7 @@ describe("a refused update (1008)", () => {
     p.insert(0, [new Y.XmlText("refused words")]);
     l.doc.getXmlFragment("default").push([p]);
     await flush();
+    await recorded();
     expect(readKept("alice", pageId)).not.toBeNull();
     s.kick(pageId, 1008, "room_update_unsupported");
     await flush();

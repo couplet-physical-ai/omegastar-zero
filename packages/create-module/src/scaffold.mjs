@@ -1,15 +1,15 @@
-// Scaffolds a module of one of three kinds. Plain Node, no dependencies, so `npx` and `bunx` run it as is.
+// Scaffolds a module of one of four kinds. Plain Node, no dependencies, so `npx` and `bunx` run it as is.
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const TEMPLATES = join(dirname(fileURLToPath(import.meta.url)), "..", "templates");
-export const KINDS = ["server", "plugin", "config"];
-/** Old kind names that still work, with the kind they became and the line that says so. */
+export const KINDS = ["server", "plugin", "service", "config"];
+/** Where a plugin takes @omegastar-zero/sdk from when no `--sdk` is given. */
 export const SDK_RELEASE = "https://github.com/couplet-physical-ai/omegastar-zero/releases/latest/download/omegastar-zero-sdk.tgz";
 
-const FIRST_ADDED_BLOCK = 10000;
-const LAST_ADDED_BLOCK = 19000;
+const FIRST_ADDED_BLOCK = 20000;
+const LAST_ADDED_BLOCK = 29000;
 
 export class UsageError extends Error {}
 
@@ -58,6 +58,9 @@ export function nameProblem(kind, name) {
   if (kind === "plugin" && !/^[a-z][a-z0-9-]{0,40}$/.test(name)) {
     return "a plugin name is lowercase letters, digits and dashes, such as board";
   }
+  if (kind === "service" && !/^[a-z][a-z0-9]{1,29}$/.test(name)) {
+    return "a service module id is 2-30 lowercase letters and digits, starting with a letter, such as notes";
+  }
   if (kind === "config" && !/^[a-z][a-z0-9-]{0,29}$/.test(name)) {
     return "a config API slug is up to 30 lowercase letters, digits and dashes, such as assets";
   }
@@ -96,7 +99,7 @@ export function copyTemplate(template, target, values, written = []) {
   return written;
 }
 
-/** The migration blocks of 1000 that the range table in AGENTS.md hands out to modules, from 10000 on. */
+/** The migration blocks of 1000 that the range table in AGENTS.md hands out to added modules, from 20000 on. */
 export function tableBlocks(agents) {
   return [...agents.matchAll(/^\|\s*(\d+) to (\d+)\s*\|/gm)]
     .map((m) => [Number(m[1]), Number(m[2])])
@@ -126,7 +129,7 @@ export function nextBlock(agents, taken = []) {
   for (let block = FIRST_ADDED_BLOCK; block <= LAST_ADDED_BLOCK; block += 1000) {
     if (!used.has(block)) return block;
   }
-  throw new UsageError("every migration block from 10000 to 19999 is taken");
+  throw new UsageError("every migration block from 20000 to 29999 is taken");
 }
 
 /**
@@ -165,13 +168,14 @@ export function serverEdits(id, name, block) {
     {
       file: "app/src/modules/registry.ts",
       line: `  { id: "${id}", name: "${name}", path: "/${id}", page: lazy(() => import("./${id}")) },`,
+      before: /^\s*\/\/ Added modules go above this line/,
       after: /^\s*\{ id: "[^"]+", .*\},$/,
-      where: "in the modules list",
+      where: "in the modules list, above the line \"// Added modules go above this line\"",
     },
     {
       file: "AGENTS.md",
       line: `| ${block} to ${block + 999} | \`${id}\` |`,
-      before: /^\|\s*\d+ to 19999\s*\|/,
+      before: /^\|\s*\d+ to \d+\s*\|\s*Added modules/,
       after: /^\|\s*\d+ to \d+\s*\|/,
       where: "in the migration range table",
     },
@@ -203,7 +207,7 @@ function chooseBlock(repo, flags) {
   if (!flags.block) return nextBlock(agents, migrations);
   const block = Number(flags.block);
   if (!Number.isInteger(block) || block < FIRST_ADDED_BLOCK || block > LAST_ADDED_BLOCK || block % 1000 !== 0) {
-    throw new UsageError("--block is a multiple of 1000 from 10000 to 19000");
+    throw new UsageError("--block is a multiple of 1000 from 20000 to 29000");
   }
   if (tableBlocks(agents).includes(block) || migrations.includes(block)) {
     throw new UsageError(`migration block ${block} is taken already; leave out --block to get the next free one`);
@@ -225,7 +229,7 @@ export function scaffoldServer(name, flags, log) {
   const values = { ID: name, NAME: title, PASCAL: pascalOf(name), BLOCK: String(block), BLOCK_END: String(block + 999) };
   if (flags["dry-run"]) {
     log(`would create server/src/modules/${name} with migrations from ${block} and app/src/modules/${name}`);
-    return { manual: serverEdits(name, title, block), block };
+    return { planned: serverEdits(name, title, block), manual: [], block };
   }
   const written = copyTemplate(join(TEMPLATES, "server", "module"), module, values);
   copyTemplate(join(TEMPLATES, "server", "app"), page, values, written);
@@ -262,6 +266,116 @@ export function scaffoldPlugin(name, flags, log) {
   const written = copyTemplate(join(TEMPLATES, "plugin"), dir, values);
   for (const path of written) log(`created ${relative(process.cwd(), path)}`);
   return { dir, id };
+}
+
+/** The example a service module starts from, and the files of it that are not copied. */
+export const SERVICE_EXAMPLE = join("examples", "hello-service");
+const SERVICE_SKIP = new Set(["node_modules", "dist", "bun.lock"]);
+
+/** Every file of the example to copy, as paths relative to it. */
+function serviceFiles(dir, base = dir) {
+  return readdirSync(dir).flatMap((entry) => {
+    if (SERVICE_SKIP.has(entry) || entry.endsWith(".tar.gz") || entry.endsWith(".tar")) return [];
+    const path = join(dir, entry);
+    return statSync(path).isDirectory() ? serviceFiles(path, base) : [relative(base, path)];
+  });
+}
+
+/**
+ * One file of the example, made the new module's.
+ * `hello` becomes the id in every case.
+ * Paths to `packages/` and `docs/` point from the new place to the checkout.
+ * The frozen installs go, since the lockfiles named the example.
+ * Vite runs on Bun, so the build needs no particular Node.js.
+ */
+export function serviceText(text, id, title, repoFromHere) {
+  return text
+    // Greetings in prose stay greetings; only the id "hello" becomes the module's id.
+    .replaceAll("says hello", "sends a greeting")
+    .replaceAll("Say hello", "Write a greeting")
+    .replace(
+      /"description": "Send a greeting to a colleague; they get a notification\. A service module example\."/,
+      `"description": "TODO: say what ${title} does. It starts as a copy of the greetings example."`,
+    )
+    .replace(
+      /"description": "A service module example: [^"]*"/,
+      `"description": "${title}: a service module, started from the greetings example."`,
+    )
+    .replaceAll("sudo k3s ctr images import", "sudo k3s ctr --namespace k8s.io images import")
+    .replaceAll("HELLO", id.toUpperCase())
+    .replaceAll("Hello", title)
+    .replaceAll("hello", id)
+    .replace(/(?:\.\.\/)+(packages|docs)\//g, `${repoFromHere}/$1/`)
+    .replaceAll("bun install --frozen-lockfile", "bun install")
+    .replace(/(?<!--bun )\bvite build\b/g, "bun --bun vite build");
+}
+
+/** `bun run set-version <x.y.z>` for a service module: one command for the version's seven places. */
+export const SET_VERSION = `// bun run set-version 0.2.0: writes the module's version where it is named, and the image tag with it.
+// The places: package.json (version and the image script), omz-module.json (version and runtime.image),
+// ui/package.json, ui/omegastar-plugin.json, the OpenAPI document in src/openapi.ts, and the image tag in README.md.
+const FILES = ["package.json", "omz-module.json", "ui/package.json", "ui/omegastar-plugin.json", "src/openapi.ts", "README.md"];
+
+const next = process.argv[2] ?? "";
+if (!/^\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?$/.test(next)) {
+  console.error("usage: bun run set-version <x.y.z>");
+  process.exit(2);
+}
+const current = (JSON.parse(await Bun.file("omz-module.json").text()) as { version: string }).version;
+const quoted = current.replaceAll(".", "\\\\.");
+for (const file of FILES) {
+  const text = await Bun.file(file).text();
+  const out = text
+    .replace(new RegExp(\`("version":\\\\s*)"\${quoted}"\`, "g"), \`$1"\${next}"\`)
+    .replace(new RegExp(\`(version:\\\\s*)"\${quoted}"\`, "g"), \`$1"\${next}"\`)
+    .replace(new RegExp(\`(-service:)\${quoted}\\\\b\`, "g"), \`$1\${next}\`);
+  await Bun.write(file, out);
+}
+console.log(\`\${current} -> \${next}; build and import the image, then omzero modules update <id> ./omz-module.json\`);
+`;
+
+/** Writes scripts/set-version.ts into a scaffolded service module and names it in package.json. */
+function addSetVersion(dir) {
+  const script = join(dir, "scripts", "set-version.ts");
+  mkdirSync(dirname(script), { recursive: true });
+  writeFileSync(script, SET_VERSION);
+  const pkgPath = join(dir, "package.json");
+  const pkg = JSON.parse(readFileSync(pkgPath, "utf8"));
+  pkg.scripts = { ...pkg.scripts, "set-version": "bun scripts/set-version.ts" };
+  writeFileSync(pkgPath, `${JSON.stringify(pkg, null, 2)}\n`);
+  return script;
+}
+
+/** A service module: a copy of examples/hello-service under the new id, next to the checkout's packages. */
+export function scaffoldService(name, flags, log) {
+  const repo = resolve(flags.repo ?? ".");
+  requireRepo(repo);
+  const example = join(repo, SERVICE_EXAMPLE);
+  if (!existsSync(join(example, "omz-module.json"))) throw new UsageError(`${example} is missing; it is the template`);
+  if (existsSync(join(repo, "server", "src", "modules", name))) {
+    throw new UsageError(`${name} is a built-in module of the server; pick another id`);
+  }
+  const dir = resolve(flags.dir ?? name);
+  if (existsSync(dir)) throw new UsageError(`${dir} exists already`);
+  const title = checkTitle(flags.title ?? titleOf(name));
+  const written = [];
+  for (const file of serviceFiles(example)) {
+    const out = join(dir, file.replaceAll("hello", name));
+    const repoFromHere = relative(dirname(out), repo) || ".";
+    mkdirSync(dirname(out), { recursive: true });
+    const bytes = readFileSync(join(example, file));
+    if (bytes.includes(0)) {
+      writeFileSync(out, bytes);
+    } else {
+      let text = serviceText(bytes.toString("utf8"), name, title, repoFromHere);
+      if (file === "README.md") text = text.replace(/\n/, `\n\nMade by create-module from examples/hello-service. Replace the greetings with your own records.\n`);
+      writeFileSync(out, text);
+    }
+    written.push(out);
+  }
+  written.push(addSetVersion(dir));
+  for (const path of written) log(`created ${relative(process.cwd(), path)}`);
+  return { dir, image: `localhost/omz-${name}-service:0.1.0` };
 }
 
 /** A config API: a spec to edit and the command that creates it. */

@@ -3,7 +3,9 @@
 import {
   ADMIN,
   type AppState,
+  OmzError,
   Secret,
+  SETUP_COMPLETE,
   settings,
   string,
 } from "../../core/index.ts";
@@ -13,6 +15,7 @@ import {
   createApiKey,
   createSession,
   bootstrap as identityBootstrap,
+  Keycloak,
   PUBLIC_URL_SETTING,
   reconfigure,
   setPublicUrl,
@@ -67,20 +70,45 @@ function trimSlashes(url: string): string {
 }
 
 /// Creates the first admin with every bundled account, then a session and an API key for them.
+/// The caller lowercases `email`. A person who already has it is reused, so the step can be retried with it.
 export async function createAdmin(app: AppState, name: string, email: string, password: string): Promise<AdminKeys> {
-  const person = await createPerson(app, {
-    name,
-    email,
-    password: new Secret(password),
-    password_kind: "permanent",
-    roles: [ADMIN],
-    title: undefined,
-    department: undefined,
-    department_id: undefined,
-    team_ids: [],
-    manager_id: undefined,
-  });
-  const session = await createSession(app, person.id);
-  const key = await createApiKey(app, person.id, "setup", [ADMIN]);
+  let id = await earlierAdmin(app, email, password);
+  if (id === undefined) {
+    const person = await createPerson(app, {
+      name,
+      email,
+      password: new Secret(password),
+      password_kind: "permanent",
+      roles: [ADMIN],
+      title: undefined,
+      department: undefined,
+      department_id: undefined,
+      team_ids: [],
+      manager_id: undefined,
+    });
+    id = person.id;
+  }
+  const session = await createSession(app, id);
+  const key = await createApiKey(app, id, "setup", [ADMIN]);
   return { apiKey: key.token, session };
+}
+
+/// The person an earlier try at the admin step made with `email`, now with `password` and the admin role.
+/// That try failed after creating them, on the session, the key or the completion write.
+/// `undefined` when no one has the email, and always once setup is complete.
+async function earlierAdmin(app: AppState, email: string, password: string): Promise<string | undefined> {
+  const sql = app.db().sql;
+  if ((await settings.get<unknown>(sql, SETUP_COMPLETE)) === true) return undefined;
+  let rows: { id: string }[];
+  try {
+    rows = await sql.unsafe<{ id: string }[]>("SELECT id::text AS id FROM omz.people WHERE lower(email) = $1", [email]);
+  } catch (error) {
+    throw OmzError.from(error);
+  }
+  const id = rows[0]?.id;
+  if (id === undefined) return undefined;
+  const keycloak = await Keycloak.new(app);
+  await keycloak.setPassword(id, new Secret(password));
+  await keycloak.grantRoles(id, [ADMIN]);
+  return id;
 }

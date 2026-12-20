@@ -608,9 +608,23 @@ registry.registerPath({
     params: z.object({
       id: z.string().openapi({ param: { description: "Person id or one of their emails" } }),
     }),
+    query: z.object({
+      receiver: z
+        .string()
+        .optional()
+        .openapi({
+          param: {
+            // 0.3.0: the Drive part of the delete is told here, so the operation's v0.2.5 text stays as it was.
+            description:
+              "Who receives their Drive files: a person id or email; you when left out. With Drive, their files first go into a folder named after them, shared with receiver. Without receiver, when Drive cannot do that the delete still goes ahead and the files wait for an admin to hand them over (drive.handovers_list, drive.handovers_assign). With receiver, 409 drive_off or drive_not_ready means Drive is off or starting, and nothing was deleted.",
+          },
+        }),
+    }),
   },
   responses: {
     "204": { description: "Person deleted" },
+    "400": { description: "drive_receiver_invalid: with receiver, that person cannot receive the files (fields.receiver)" },
+    "502": { description: "drive_handover_failed: with receiver, the files could not be handed over; nothing was deleted" },
     "404": { description: "Person not found" },
     "409": { description: "self: you cannot delete yourself; last_admin: the last active admin" },
   },

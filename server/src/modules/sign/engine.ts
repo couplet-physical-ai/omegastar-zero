@@ -25,7 +25,7 @@ import { Container, Health, images, Policy, Runtime, type ServiceSpec } from "..
 import { engines, ensureSecret, podUrl, putSecret, secret as storedSecret } from "../services/index.ts";
 import { hostnames, type Setup } from "../setup/index.ts";
 import { ensure as ensureCertificate } from "./cert.ts";
-import { pointAt, start as startGate } from "./gate.ts";
+import { pointAt, resumeAt, resumeFrom, start as startGate } from "./gate.ts";
 import { PATH as HOOKS_PATH } from "./hooks.ts";
 import { ID } from "./perms.ts";
 import { followHookUrl, forgetPool, retire, sync } from "./people.ts";
@@ -51,6 +51,12 @@ const ENCRYPTION_SECONDARY_KEY = "ENCRYPTION_SECONDARY_KEY";
 /** The secret the engine sends with every webhook. */
 export const HOOK_SECRET = "HOOK_SECRET";
 const MEMORY_MIB = 2048;
+/**
+ * How long a replaced engine keeps answering after K3s takes it out of the Service, so requests already on their way
+ * to it finish. With the surge rollout in `shape`, a change to the pod (a new certificate, SMTP, a new image) never
+ * takes Sign away. v0.2.5 stopped the old pod first: a certificate upload left Sign down for 20 to 47 s.
+ */
+export const DRAIN_SECONDS = 10;
 const TICK_MS = 60_000;
 const READY_LIMIT_MS = 10 * 60_000;
 /** Where the engine keeps the database's root certificate, which it gets in `DATABASE_CA`. */
@@ -274,6 +280,7 @@ export function shape(): ServiceSpec {
   container.args = ["sh", "-c", START];
   container.readiness = { kind: "Http", port: PORT, path: "/api/health" };
   container.memoryMib = MEMORY_MIB;
+  container.drainSeconds = DRAIN_SECONDS;
   return {
     name: SERVICE,
     hostname: undefined,
@@ -281,6 +288,10 @@ export function shape(): ServiceSpec {
     ports: [{ name: "http", port: PORT }],
     volumes: [],
     hostAliases: [],
+    // Documenso keeps everything in its database, so the new pod may run beside the old one for the minute it takes
+    // to start. Its start runs Prisma's migrations, which take a database lock, so two starts never migrate at once.
+    // Its background jobs live in the database too, and each pod runs the jobs it queued.
+    rollout: "surge",
   };
 }
 
@@ -794,7 +805,30 @@ export function register(): void {
 export function start(app: AppState, setup: Setup): void {
   remember(setup);
   register();
+  resume(app, setup);
   void watch(app);
+}
+
+/**
+ * After a server start the engine still runs where it did.
+ * The gate opens on its port from before, where the service host still points.
+ * It answers from the engine's stored address.
+ * So a recipient's request between the start and the engine's first pass gets the engine's answer, not a 502 or 503.
+ */
+function resume(app: AppState, setup: Setup): void {
+  const before = setup
+    .hostnames()
+    .entries()
+    .find((one) => one.service === HOST)?.upstream;
+  const port = Number(before?.split(":").at(-1) ?? "0");
+  if (before === undefined || !before.startsWith("127.0.0.1:") || !Number.isInteger(port)) return;
+  startGate(app, port).catch((error: unknown) => log.warn("cannot open the Sign host yet", errorField(error)));
+  resumeFrom(async () => {
+    if (app.mode() !== "ready" || !hasDb(app)) return null;
+    const state = await load(app);
+    if (state.phase !== "installed" || !state.enabled) return null;
+    return { addr: state.upstream, publicUrl: state.public_url };
+  });
 }
 
 /** Runs for as long as the server does. */
@@ -839,6 +873,8 @@ async function tick(app: AppState): Promise<void> {
     return;
   }
   if (state.phase !== "installed" || !state.enabled) return;
+  // The gate answers from the engine's last address while this pass checks the engine (several kubectl calls).
+  resumeAt(state.upstream, state.public_url);
   const release = BUSY.tryLock();
   if (release === null) return;
   try {

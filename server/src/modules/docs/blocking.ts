@@ -67,7 +67,7 @@ import { storedDoc } from "./diff.ts";
 import { Added, type Refusal } from "./room/depth.ts";
 import { type DepthsWire, type Prescanned, depthsFromWire, depthsWire, prescan } from "./room/prescan.ts";
 import { lenient, seeded } from "./room/seed.ts";
-import { CHUNK_UNITS, type Replica, chunked, replicaDoc, stateVectorPairs } from "./room/ydoc.ts";
+import { CHUNK_STRUCTS, CHUNK_UNITS, type Replica, chunked, deletionSteps, partsOf, replicaDoc, stateVectorPairs } from "./room/ydoc.ts";
 
 /** Most insert work (blocks a whole-page write inserts or moves × blocks on the page) it diffs. */
 export const MAX_DIFF_WORK = 100_000_000;
@@ -489,10 +489,24 @@ export function mergeUpdatesV1(parts: Uint8Array[]): Uint8Array {
   return parts.length === 1 ? Y.mergeUpdates([parts[0] as Uint8Array, new Uint8Array([0, 0])]) : Y.mergeUpdates(parts);
 }
 
+// `parts` as one array (the part itself when there is one).
+function joined(parts: Uint8Array[]): Uint8Array {
+  if (parts.length === 1) {
+    return parts[0] as Uint8Array;
+  }
+  const out = new Uint8Array(parts.reduce((n, p) => n + p.byteLength, 0));
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.byteLength;
+  }
+  return out;
+}
+
 /** A page's stored Yjs rows (snapshot first) merged into one update ([`mergeUpdatesV1`]). */
 export interface MergeArgs {
-  /** The rows' `bytea` values as the database sent them (see [`byteaFromText`]) */
-  rows: Uint8Array[];
+  /** Each row's `bytea` value as the database sent it (see [`byteaFromText`]), in pieces (`db/pieces.ts`) */
+  rows: Uint8Array[][];
 }
 
 /**
@@ -557,13 +571,19 @@ function panicked(sv: [number, number][], panic: string): Transacted {
 /** An update of at least this many bytes is applied by the room in steps ([`Transacted.chunks`]). */
 export const CHUNKED_UPDATE_BYTES = 256 * 1024;
 
-// `update` (the edit's, on `doc` from state vector `sv`) in steps, when it is large.
+// `update` (the edit's, on `doc` from state vector `sv`) in steps, when it is large or touches many places.
+// A large update is cut by content; a small one that touches many places, by its parts ([`CHUNK_STRUCTS`]).
 function stepsOf(doc: Y.Doc, sv: [number, number][], update: Uint8Array | null): Uint8Array[] | null {
-  if (update === null || update.byteLength < CHUNKED_UPDATE_BYTES) {
+  if (update === null) {
     return null;
   }
-  const deletions = Y.diffUpdate(update, Y.encodeStateVector(doc));
-  return [...chunked(doc, new Map(sv), CHUNK_UNITS), deletions];
+  const large = update.byteLength >= CHUNKED_UPDATE_BYTES;
+  if (!large && partsOf(update) <= CHUNK_STRUCTS) {
+    return null;
+  }
+  const deletions = deletionSteps(Y.diffUpdate(update, Y.encodeStateVector(doc)), CHUNK_STRUCTS);
+  const most = large ? Number.POSITIVE_INFINITY : CHUNK_STRUCTS;
+  return [...chunked(doc, new Map(sv), CHUNK_UNITS, most), ...deletions];
 }
 
 // `Depths::record` of `update` against the room's index, as what it adds to the index (`admit` makes `record`'s
@@ -676,9 +696,18 @@ export const work = {
   },
   /** A derive's read and its derived columns (`read_floor`'s `read_full` and `Derived::of`). */
   derive: deriveRead,
+  /** What a holder of state vector `sv` (lib0 v1) lacks of the room's document: a joining socket's `SyncStep2`. */
+  update(args: { replica: Replica; sv: Uint8Array }): Uint8Array {
+    return Y.encodeStateAsUpdate(replicaDoc(args.replica), args.sv);
+  },
   /** What a holder of state vector `sv` (lib0 v1) lacks of the room's document (`GET state`), as base64. */
   state(args: { replica: Replica; sv: Uint8Array }): string {
     return Buffer.from(Y.encodeStateAsUpdate(replicaDoc(args.replica), args.sv)).toString("base64");
+  },
+  /** [`state`]'s answer as the UTF-8 JSON text `GET state` sends (base64 needs no escaping). */
+  stateBody(args: { replica: Replica; sv: Uint8Array }): Uint8Array {
+    // Its own buffer (never a pooled Buffer's slab): the pool moves it back.
+    return new TextEncoder().encode(`{"update":"${work.state(args)}"}`);
   },
   /** A new page's first Yjs state from its stored `content_json` (JSON text, or its UTF-8 bytes), as `bytea` text. */
   seed(args: { json: string | Uint8Array }): string {
@@ -693,9 +722,13 @@ export const work = {
   unhex(args: { rows: Uint8Array[] }): Uint8Array[] {
     return args.rows.map(byteaFromText);
   },
+  /** `bytea` values read in pieces (`db/pieces.ts`), each decoded and joined. */
+  unhexJoined(args: { rows: Uint8Array[][] }): Uint8Array[] {
+    return args.rows.map((pieces) => joined(pieces.map(byteaFromText)));
+  },
   /** A snapshot's Yjs state: the page's stored rows decoded and merged (`versions/snapshot.rs`'s `take_in`). */
   mergeV1(args: MergeArgs): Merged {
-    const parts = args.rows.map(byteaFromText);
+    const parts = args.rows.map((pieces) => joined(pieces.map(byteaFromText)));
     let merged: Uint8Array;
     try {
       merged = mergeUpdatesV1(parts);
@@ -754,17 +787,19 @@ export const tasks = {
     const out = templatesTasks.templateParse(args);
     return moved(out, [out]);
   },
+  // A page's document goes on to the next task, a conversion or the room's edit.
+  // Shared, it crosses there without a copy on the event loop. A 4 MiB page's document is tens of MB.
   readDoc(args: ReadDoc): DocRead {
     const out = work.readDoc(args);
-    return moved(out, [out.doc]);
+    return { ...out, doc: shared(out.doc) };
   },
   putTarget(args: PutTarget): Converted {
     const out = work.putTarget(args);
-    return moved(out, [out.doc]);
+    return { ...out, doc: shared(out.doc) };
   },
   restoreTarget(args: RestoreTarget): Converted {
     const out = work.restoreTarget(args);
-    return moved(out, [out.doc]);
+    return { ...out, doc: shared(out.doc) };
   },
   transact(args: TransactArgs): Transacted {
     const out = work.transact(args);
@@ -776,7 +811,15 @@ export const tasks = {
     return { ...out, state: shared(out.state) };
   },
   derive: work.derive,
+  update(args: { replica: Replica; sv: Uint8Array }): Uint8Array {
+    const out = work.update(args);
+    return moved(out, [out]);
+  },
   state: work.state,
+  stateBody(args: { replica: Replica; sv: Uint8Array }): Uint8Array {
+    const out = work.stateBody(args);
+    return moved(out, [out]);
+  },
   seed: work.seed,
   prescan(args: { rows: Uint8Array[]; client: number; spans: boolean }): Prescanned {
     const out = work.prescan(args);
@@ -784,6 +827,9 @@ export const tasks = {
   },
   unhex(args: { rows: Uint8Array[] }): Uint8Array[] {
     return work.unhex(args).map(shared);
+  },
+  unhexJoined(args: { rows: Uint8Array[][] }): Uint8Array[] {
+    return work.unhexJoined(args).map(shared);
   },
   mergeV1: work.mergeV1,
   bytea: work.bytea,

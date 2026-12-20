@@ -94,7 +94,7 @@ stub("../modules/setup/index.ts", () => ({
 stub("./router.ts", () => ({ router: () => new Hono() }));
 stub("./index.ts", () => ({ boot: unavailable }));
 
-const { errorChain, prepareDescription, serve, serveCommand, ServeError } = await import("./serve.ts");
+const { describeLater, errorChain, prepareDescription, serve, serveCommand, ServeError } = await import("./serve.ts");
 const { describe: describeApi } = await import("../modules/mcp/index.ts");
 const { cacheOf } = await import("../modules/mcp/mount.ts");
 
@@ -392,6 +392,64 @@ describe("the API description before serving", () => {
     expect(cache.catalog?.byName.get("a_list")?.path).toBe("/api/v1/a/items");
     expect(await describeApi(state)).toBe(built);
     expect(a.calls()).toBe(1);
+  });
+
+  test("callers that need the description while it is built share that build, and requests run between modules", async () => {
+    // What ran, in order: a module making its fragment (its id), or a waiting callback ("r").
+    const order: string[] = [];
+    const made = ["a", "b", "c", "d", "e"].map((id) => counted(id));
+    const specs = made.map(
+      (one): ModuleSpec => ({
+        ...one.spec,
+        openapi: () => {
+          order.push(one.spec.id);
+          return one.spec.openapi();
+        },
+      }),
+    );
+    const state = new AppState(Config.default(), specs, setupAuthenticator);
+    // A callback that waits for the thread, queued again each time it runs, stands in for requests.
+    let waiting = true;
+    const request = (): void => {
+      order.push("r");
+      if (waiting) setImmediate(request);
+    };
+    setImmediate(request);
+    const [first, second] = await Promise.all([describeApi(state), describeApi(state)]);
+    waiting = false;
+    expect(second).toBe(first);
+    expect(made.map((one) => one.calls())).toEqual([1, 1, 1, 1, 1]);
+    // Between two modules a waiting callback ran: the build never holds the thread for more than one module.
+    const modules = order.filter((entry) => entry !== "r");
+    expect(modules).toEqual(["a", "b", "c", "d", "e"]);
+    for (const [index, id] of modules.slice(1).entries()) {
+      const before = order.indexOf(modules[index] ?? "");
+      expect(order.slice(before, order.indexOf(id))).toContain("r");
+    }
+  });
+
+  test("the description waits while the start's requests are answered, and a caller that needs it builds it at once", async () => {
+    const a = counted("a");
+    const state = new AppState(Config.default(), [a.spec], setupAuthenticator);
+    const later = describeLater(state, 60_000);
+    for (let turn = 0; turn < 5; turn += 1) await new Promise((resolve) => setImmediate(resolve));
+    expect(a.calls()).toBe(0);
+    const built = await describeApi(state);
+    expect(a.calls()).toBe(1);
+    later.cancel();
+    await later.built;
+    expect(await describeApi(state)).toBe(built);
+    expect(a.calls()).toBe(1);
+  });
+
+  test("without a caller, the description and the MCP catalog are built after the wait", async () => {
+    const a = counted("a");
+    const state = new AppState(Config.default(), [a.spec], setupAuthenticator);
+    const later = describeLater(state, 1);
+    expect(a.calls()).toBe(0);
+    await later.built;
+    expect(a.calls()).toBe(1);
+    expect(cacheOf(state).catalog?.byName.get("a_list")?.path).toBe("/api/v1/a/items");
   });
 
   test("a description that cannot be built does not stop the start", async () => {

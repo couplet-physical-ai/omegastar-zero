@@ -3,7 +3,7 @@
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { X } from "lucide-react";
-import { Segmented, type SegmentOption } from "../../../host/human";
+import { Tabs, type Tab } from "../../../../../ui";
 import type { PageRef } from "../../../host/omega";
 import type { Page } from "../../../data/types";
 import type { DocEditorApi, DocServices, OutlineItem } from "../../../shell/editorApi";
@@ -61,23 +61,23 @@ function OpenRail({ page, api, outline, rail, setRail, comments, commentCount, o
   useOutsideClose(drawer, box, close);
   // A composer that took focus inside the drawer (Comment, Ctrl+Alt+M) keeps it.
   useEffect(() => {
-    if (drawer && !box.current?.contains(document.activeElement)) box.current?.querySelector<HTMLElement>('[aria-pressed="true"]')?.focus({ preventScroll: true });
+    if (drawer && !box.current?.contains(document.activeElement)) box.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus({ preventScroll: true });
   }, [drawer]);
   const key = (e: KeyboardEvent) => {
     if (e.key !== "Escape" || e.defaultPrevented) return;
     e.preventDefault();
     close();
   };
-  const tabs: SegmentOption<RailTab>[] = [
-    { value: "outline", label: "Outline" },
-    { value: "comments", label: "Comments", ...(commentCount ? { count: commentCount } : {}) },
-    { value: "history", label: "History" },
-    { value: "info", label: "Info" },
+  const tabs: Tab[] = [
+    { id: "outline", label: "Outline" },
+    { id: "comments", label: commentCount ? <>Comments <span className="dx-rail-n">{commentCount.toLocaleString("en-US")}</span></> : "Comments" },
+    { id: "history", label: "History" },
+    { id: "info", label: "Info" },
   ];
   return (
     <aside ref={box} id={railId(page.id)} className={`dx-rail${drawer ? " is-drawer" : ""}`} data-os-popover={drawer ? "" : undefined} aria-label="Page details" onKeyDown={key}>
       <div className="dx-rail-head">
-        <Segmented<RailTab> options={tabs} value={rail} onChange={(t) => setRail(t)} label="Show in the side panel" size="sm" />
+        <Tabs tabs={tabs} value={rail} onChange={(t) => setRail(t as RailTab)} label="Show in the side panel" />
         <button type="button" className="btn ghost icon dx-rail-close" aria-label="Close side panel" title="Close (Esc)" onClick={close}>
           <X size={15} aria-hidden />
         </button>

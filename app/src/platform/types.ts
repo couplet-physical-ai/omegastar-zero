@@ -296,6 +296,8 @@ export interface ContributedSpace {
   /** A page id of the same plugin. */
   home: string;
   index?: number;
+  /** Its own collapsible sidebar group (`true`) or a titled list under More (`false`); see `spacesOf`. */
+  group?: boolean | null;
 }
 
 export interface PluginContributes {

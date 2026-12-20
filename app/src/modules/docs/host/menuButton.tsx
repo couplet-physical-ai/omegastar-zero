@@ -123,7 +123,7 @@ export function MenuButton({ label, button, items, buttonClass = "btn", menuLabe
         {button ?? label}
       </button>
       {open && (
-        <MenuList id={id} anchor={btn} list={list} label={menuLabel ?? label} align={align} onKeyDown={onMenuKey}>
+        <MenuList id={id} anchor={btn} list={list} label={menuLabel ?? label} align={align} onKeyDown={onMenuKey} onScrim={() => shut(true)}>
           {items.map((it) => <Item key={it.key} it={it} radio={items.some((x) => x.checked !== undefined)} onPick={pick} />)}
         </MenuList>
       )}
@@ -157,11 +157,13 @@ interface ListProps {
   label: string;
   align: "start" | "end";
   onKeyDown(e: KeyboardEvent): void;
+  /** A tap on the phone's scrim. */
+  onScrim(): void;
   children: ReactNode;
 }
 
 /** The menu itself, fixed under (or above, when there's no room) its button, kept in view. */
-function MenuList({ id, anchor, list, label, align, onKeyDown, children }: ListProps) {
+function MenuList({ id, anchor, list, label, align, onKeyDown, onScrim, children }: ListProps) {
   const [pos, setPos] = useState<{ left: number; top: number; maxHeight?: number }>({ left: -9999, top: -9999 });
   const place = useCallback(() => {
     const a = anchor.current?.getBoundingClientRect();
@@ -193,9 +195,13 @@ function MenuList({ id, anchor, list, label, align, onKeyDown, children }: ListP
     };
   }, [place, list]);
   return createPortal(
-    <ul ref={list} id={id} role="menu" aria-label={label} className="h-menu-list" style={pos} onKeyDown={onKeyDown}>
-      {children}
-    </ul>,
+    <>
+      {/* Phones dim the page under the menu sheet; a tap there only closes the menu (hidden elsewhere). */}
+      <div className="h-menu-scrim" aria-hidden="true" onClick={onScrim} />
+      <ul ref={list} id={id} role="menu" aria-label={label} className="h-menu-list" style={pos} onKeyDown={onKeyDown}>
+        {children}
+      </ul>
+    </>,
     document.body,
   );
 }
@@ -207,6 +213,8 @@ function useOutsideClose(open: boolean, wrap: React.RefObject<HTMLElement | null
     const down = (e: PointerEvent | MouseEvent) => {
       const t = e.target as Node;
       if (wrap.current?.contains(t) || list.current?.contains(t)) return;
+      // The phone's scrim closes the menu on its click, so the tap never lands on what is under it.
+      if (t instanceof Element && t.classList.contains("h-menu-scrim")) return;
       shut(false);
     };
     document.addEventListener("pointerdown", down, true);

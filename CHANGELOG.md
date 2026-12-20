@@ -4,96 +4,224 @@ All notable changes to Omegastar Zero. Versions follow [semantic versioning](htt
 
 ## v0.3.0
 
-Update from Settings > Server > Updates or with `omzero server update apply`. The database and files upgrade in place on the first start.
+v0.3.0 is the first release after v0.2.5. The server, the `omzero` CLI and the MCP server are rewritten in TypeScript and run on Bun, with the same API, CLI commands, MCP tools and data. v0.2.5 apps, CLIs and MCP clients keep working. It also adds Drive, several assignees per task, NDA and MNDA in Sign, Expenses, a CRM and an audit log for admins. Further additions are an optional Google-only sign-in lock, sidebar groups such as Procurement, Connect an agent, and a web app that fits phones.
+
+Update from Settings > Server > Updates or with `omzero server update apply`. The database and files upgrade in place on the first start; there is no manual step. Drive and CRM arrive not installed: nothing runs until an admin installs them.
+
+### Drive
+
+- Drive: a new module for people's files. Each person has a personal drive, teams have shared drives, and people share files and folders with people, teams and departments. People use it in the app's own Drive section: My drive, Shared with me, Shared drives, Trash, Apps, search and, for admins, Admin.
+- Drive: the files live in a bundled file engine, OpenCloud 9.1.2 (Apache-2.0), run unmodified from its official image on K3s. Apache Tika 4.2.0 runs beside it to read the text inside files for search. People never see the engine's own web pages. The app, the API, MCP and the CLI go through the server, which checks permissions. It calls the engine as the person who asked, so the engine records the real owner and author of every change.
+- Drive: list and grid views, breadcrumbs, and a quota meter. Create folders, upload by button or drop, rename, move, copy and delete. Uploads go in chunks and continue where they stopped after a reload or a lost connection. Folders download as a zip. Images, PDFs and text preview in the app. Video and audio play in the web app; the desktop and iPhone apps offer them as a download.
+- Drive: Word (`.docx`), Excel (`.xlsx` and `.csv`), PowerPoint (`.pptx`) and PDF files open in OMZ's own editors. Word runs on Folio, sheets on xlsx-react-viewer, slides on pptx-react-viewer and PDF on EmbedPDF (view, highlight, ink and notes, saved into the PDF). Each editor uses OMZ's toolbar. In Word files, Comments opens the document's own comments (file comments are in the File menu), Track changes records changes and Show changes shows them. On a phone, slides are picked from a sheet (Slide N of M). New > Document, Spreadsheet or Presentation makes a blank file in the folder you are in.
+- Drive: several people edit the same office file at once, live, on the room engine Docs pages use. The room's changes go back into the file as new versions. A save goes through `drive.files_replace` with `If-Match`. It never overwrites a newer save (`412 drive_changed`). Each save is written as the editor whose change it saves, so the file's versions name the real author. Live editing works in the web app and in the desktop and phone apps.
+- Drive: when the file changes elsewhere (an upload, sync, a restored version) while someone has unsaved edits, those edits are kept as a copy. The copy belongs to the person whose edits it holds and sits next to the file, or in their own drive when they may not add files there. That person gets a `drive.kept` notification, and the room starts over from the file.
+- Drive: sharing with a person, a team or a department as viewer or editor, with an optional end date. The person, or each member of the team or department, gets a notification.
+- Drive: public links to a file or folder, with a role (view, edit, or upload for folders), an optional password, expiry and name. A link opens a page of the server at `/drive/s/<token>` without signing in. A link to one file shows and downloads that file. Deleting a link stops it at once. Making links needs the new `drive:share_public` permission.
+- Drive: versions. Replacing a file keeps the old content as a version. Version history is open to people with a Can view or Can edit share and to a shared drive's viewers: viewers list and download versions, editors also restore them. It follows live saves without a reload.
+- Drive: trash. A delete moves the item to its drive's trash, from where it can be restored, deleted for good, or emptied.
+- Drive: shared drives that a team owns together, with viewers, editors and managers. A shared drive keeps at least one manager.
+- Drive: search by name and by the text inside files, with snippets.
+- Drive: comments on files, with `@` mentions. A person whose drive passes 90 % of its quota gets one notification.
+- Drive: files can be mentioned elsewhere too. The `@` menu lists them below the people, and `mentions.search` finds them as kind `file`.
+- Drive: the Drive host, `https://drive.<domain>`, is the address for the OpenCloud sync apps. The Apps page shows it and makes app tokens for command-line sync over WebDAV through that host. Sync apps need the server to have a domain.
+- Drive: admins install, turn off and on, reconfigure, remove and purge the engine. They set the storage class, volume size, default quota per person, quotas for one person, and a backups folder. `services.backup` and `services.restore` with id `drive` back up and restore the engine's files.
+- Drive: when a person is deleted, their files go to a receiver: the admin doing the delete, or the person named in `receiver`. The server moves everything into a folder named after them, shares it with the receiver as editor, and keeps file ids, so shares and links keep working. When Drive cannot hand the files over (it is off, starting or failing), a delete without `receiver` still goes ahead. The files then wait as a pending hand-over that an admin assigns or discards. A delete that names a `receiver` is refused in that case, and nothing is deleted. Each hand-over writes one audit entry, `drive.handover`.
+- Drive: agents use every Drive operation as an MCP tool and an `omzero drive` command. Large files go in chunks with `uploads create` and `uploads put`.
+- Drive: the server reaches the engine's Graph API through the Apache-2.0 LibreGraph client and its WebDAV through webdav 5.12.0. No AGPL code is compiled into the server.
+- Drive: the built-in `member` role gains `drive:read`, `drive:write` and `drive:share_public` on the first start. Each is granted once, so an admin who takes one away later keeps it that way. It is in the permission list (whoami, `/api/me`) as soon as the server starts, not up to a minute later.
+
+### Tasks
+
+- Tasks: a task can have several assignees. The panel's Assignees field takes several people, cards and rows show their faces (three, or two and "+N"), and the assignee filter and My tasks match any of them.
+- Tasks: each newly assigned person is notified once. Status changes and comments reach every assignee.
+- Tasks: a task from a server before v0.3.0 keeps the single-person picker, so the app still works against an older server.
+- Tasks: the engine keeps the first assignee, so its own history, filters and webhooks work as before. Existing assignees become a list of one; nothing is copied or lost.
+- Tasks: in the CLI's tables, a task with several assignees lists them comma-joined in its assignee column. A task with one assignee or none prints v0.2.5's row.
+
+### Sign
+
+- Sign: send an NDA or a mutual NDA (MNDA) in one click. Enter the other party's name, email and company. Sign fills in the agreement, makes the PDF, places the signature, name, title, email and date fields for each signer and sends it. It is then tracked like any other document.
+- Sign: Waiting for you lists the documents you were sent and have not signed yet, each opening its signing page (`sign.waiting_list`, `GET /api/v1/sign/waiting`, MCP and CLI).
+- Sign: admins edit the NDA and MNDA wording in the app, with fill-in fields for the counterparty, effective date, our signer and our company. They get a live PDF preview, reset to starter, delete and create again. Documents already sent keep the wording they went out with.
+- Sign: the starters are Common Paper's Mutual NDA (Version 1.0) and One-Way NDA, under CC BY 4.0. PDFs made from them carry the attribution, and a note when the wording was changed. The publisher does not endorse OMZ.
+- Sign: Our side in the NDAs tab sets our company (default: the workspace name) and who signs the MNDA for us (default: the person sending).
+- Server: new dependency pdfmake 0.3.16 for PDF rendering. NOTICE adds the starters' license and the Roboto font (SIL OFL 1.1).
+
+### Sidebar
+
+- Sidebar: a module with pages of its own, such as Procurement, gets its own group in the sidebar. A group starts closed, opens in place, and remembers per person on each device whether you left it open. While it is closed, it names the page you are on.
+- Sidebar: Settings > Sidebar and Default sidebar list groups next to modules, so you can pin, reorder or move a group under More. A group no layout names sits after the pinned pages.
+- Sidebar: Expenses, Sign and CRM have icons of their own.
+- Sidebar: the pages follow one order on the desktop and in the phone More list. It is Tasks, Chat, Docs, Drive, Meetings, ERP, Expenses, CRM, Sign, People, Connections, Access, Passwords, Proxmox and, for admins, Builder.
+- Plugins: a space in `omegastar-plugin.json` may set `"group": true` to be its own sidebar group, or `false` to stay a titled list under More. Without it, service modules' plugins get groups and other plugins keep their look.
+
+### Settings
+
+- Settings: Connect an agent, also in the account menu and the command palette. One click makes an API key for a coding agent and shows a prompt to paste into Claude Code, Codex, Cursor or any other MCP client. The prompt connects the agent over MCP or the omzero CLI. The key is shown once and is revoked in My API keys like any other.
+- CLI: `omzero login <server> --api-key <key>` saves a key made in the app in a profile of its own, after checking it, without signing in or making another key. The profile becomes the current one only when no profile is current. `--api-key -` reads the key from standard input, so it stays out of `ps` and the shell history.
+- CLI: `omzero logout` deletes the profile's own API key on the server and forgets the profile, even when the key cannot be deleted.
+- Settings: Modules lists the modules by their sidebar names and order, with one line on what each does. It shows each engine's state (Not installed, Installing, Ready) beside the switch.
+- Settings: a service module's row in Modules shows its id, version and status, and what to do when it failed. Its plugin is read-only under Builder > Plugins.
+
+### Phones
+
+- Phones: the web app fits every phone screen with no sideways scrolling.
+- Phones: tab rows put extra tabs behind More, menus open as bottom sheets, tap targets are 44 px, and the keyboard no longer covers what you type.
+- Phones: the web app can be installed as a home-screen app (manifest, icons, Apple home-screen tags, an offline page). Its service worker caches nothing, so an installed app never runs an old copy after a server update.
+- Phones: a sidebar group opens in place in the More list and never takes a tab. Whether it is open is remembered per person and device, the same as in the desktop sidebar.
+- Chat on phones: touch and hold a message for its actions. Return adds a new line, Send sends.
+- People: the org chart fits a phone screen.
+- iPhone and desktop apps: connect to a server with the Google-only lock on; the connect step treats the locked server as reachable and goes on to Google sign-in.
+- iPhone app: says when the server is newer than the app.
+- iPhone app: the inbox list shows notifications that arrived while the app was in the background, and after actions taken from the lock screen.
+- iPhone app: Passwords closes the keyboard before turning on Face ID unlock.
+- iPhone app: when connecting to the server fails, it says why in plain words (wrong fingerprint, untrusted certificate, no answer).
+- iPhone and desktop apps: plugin pages, such as Procurement's, load. In v0.2.5 they failed with "Unexpected token '<'".
+- iPhone app: the build scripts work with Xcode 27 (DeviceHub) when only the command line tools are selected.
+- Android: not part of this release.
+- iPhone and Mac apps: a meeting asks for the microphone and camera. The iPhone app closed when a meeting asked for the microphone.
+- Meetings on phones: in a call the room fits the screen, so Leave stays in view. The call joins in the app at once, without Jitsi's page that offers its own app.
+
+### Expenses
+
+- Expenses: a new module to track expenses and reimbursements, with no approval flow. It sits under More in the sidebar by default. Drop receipts (PDF, JPEG, PNG, WebP, HEIC) to make one draft per file, or add an expense by hand. Filter by person, category, status and month, with totals per currency.
+- Expenses: optional receipt reading with Claude. It is off until an admin sets an Anthropic API key under Expenses > Settings. With it on, each draft opens with the merchant, date, amount and other fields read from the receipt and marked as read. Without it, the form opens empty and the receipt still attaches. The key is stored sealed and never shown, logged or exported, and receipts leave the server only while reading is on. The model defaults to the newest Haiku the key lists, and an API base URL can point at a proxy.
+- Expenses: optional policies (currency, receipt required above an amount, categories that are reimbursable or not, with an optional limit). They only label expenses (Over limit, Needs receipt, Not reimbursable) and never block saving.
+- Expenses: CSV import with a template and per-row errors, and CSV export of any filter.
+- Expenses: everyone adds, edits and deletes their own expenses. Admins (`expenses:admin`) see and edit all, mark expenses reimbursed with an optional reference, and set policies and reading. Members get `expenses:read` and `expenses:write` by default.
+- Expenses: every operation is an MCP tool and an `omzero expenses` command.
+- Expenses: amounts and dates use the app's shared formats, and a new expense defaults to today's local date.
+- Expenses: adding or editing an expense opens a titled panel at the side on wide screens and a full-width titled sheet on phones.
+- Expenses: receipts and CSV files are picked with the app's own buttons, not the browser's file control. On phones, amounts in expense cards are left-aligned. The form checks a receipt's size before it uploads.
+- Expenses: data stays in the server's PostgreSQL; nothing new is deployed. Receipts up to 20 MiB, CSV imports up to 5,000 rows, exports up to 20,000 rows.
+- Expenses: each tab has an address of its own, so a link or a reload opens the same tab.
+- Expenses: the list shows each person's name from the server, an expense without a category reads No category, and the policy currency is a select. Deleting a category asks first. On phones the filters stay folded until Filters is pressed.
+
+### CRM
+
+- CRM: a new module for companies, the people at them, deals on a stage board from New to Customer, and notes on any of them. The engine is Twenty, an open-source CRM that runs inside the cluster from its unmodified image. Nobody signs in to it directly: people and agents use OMZ's own CRM section, the API, MCP and `omzero crm`. The update adds CRM on but not installed, so nothing starts, no image is pulled and nothing restarts until an admin runs `omzero crm admin install`. Once installed it runs one more pod and needs about 2.5 GB more RAM; `omzero crm admin remove` takes the pod away and keeps the records. See [CRM](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/docs/modules/crm.md).
+- CRM: people and deals can be listed by company and person. A change to the CRM's settings replaces its pod with no break in service: the new pod starts before the old one stops.
+- CRM: each tab has an address of its own, and a deal moved to another stage can be moved back with Undo.
+- CRM: admins see the engine's state in the Admin tab, and remove or purge it there. `omzero crm admin purge --data '{"confirm": "crm"}'` deletes the CRM and its records for good.
+- CRM: one install, remove or purge runs at a time, also across processes. Another remove or purge meanwhile answers `409 crm_busy`. A failed install tries again after 1, 2 and 5 minutes, then every 10 minutes.
+- CRM: records show before the CRM's status comes back, and the deal board fills page by page.
+- CRM: the company and contact pickers search the server instead of loading every record. Deleting a note asks first.
+- CRM: amounts and dates use the shared formats, an empty close date reads Not set, and lists show grey rows while they load.
+
+### Sign-in
+
+- Google-only sign-in (optional, off by default). An admin who has set up Google sign-in can make it the only way in. With it on, a visitor sees Google's sign-in page before anything of the server or its services. Only Google Workspace accounts of the listed email domains get in, with an address Google has verified.
+- Sign-in: with the Google-only lock on, API keys, the CLI, MCP, connected agents and the desktop and phone apps keep working. People who already have an account and sign in with Google for the first time keep the same account. Public share links, NDA signing pages and guest links stop working while it is on. The lock needs a server domain. `sudo omzero server google-lock-off` turns it off on the server. Run again once the lock is off, it says so and records nothing new.
+- Sign-in: with the lock on, who gets in is decided on Google's own ID token for the sign-in: its email, `email_verified` and `hd` claims. The account's email in Keycloak does not count. When the server cannot read that token, the sign-in stops with 503 and a Sign in again link. The account and its Google link stay.
+- Sign-in: update the desktop and iPhone apps to v0.3.0 before you turn the Google-only lock on. An older app that is signed out cannot sign in to a locked server: it shows Cannot reach the server. Apps that are already signed in keep working.
+- Sign-in: with the lock on, a refused account sees the server's own refusal page. That is an account in another domain, with an unverified email or outside the domain's Google Workspace. The refused sign-in leaves no new account and no Google link on an existing one, and Google shows its account picker at every sign-in. Chat is used in the app. Zulip's own mobile and desktop apps cannot sign in while the lock is on.
+- Sign-in: a browser that sends the same sign-in callback twice goes back to the app instead of showing a page of JSON.
+- Sign-in: with the lock on, signing out signs out: the next sign-in goes to Google's account picker, not straight back in.
+
+### Audit log
+
+- Installing, updating, turning on or off and removing a module are now in the audit log, as `modules.install`, `modules.update`, `modules.enable`, `modules.disable`, `modules.remove` and `modules.purge`. Each entry names who acted, the module and its version, and whether the change worked. This covers service modules and built-in modules. v0.2.5 recorded none of these changes.
+- Audit log: admins read the server's audit log in Settings > Audit log, filtered by module, action, person and dates, newest first, with every field of an entry. The same list is `audit.list` (`GET /api/v1/audit`), the MCP tool `audit_list` and `omzero audit list`. It needs the new `audit:read` permission, which admins hold.
+- Audit log: entries read as words. Who names the person, also behind an API key, and Target shortens ids to 8 characters. The entry's sheet and the filters keep the codes.
 
 ### Backend in TypeScript
 
-- Server: the server, the `omzero` CLI and the MCP server are rewritten in TypeScript and run on Bun. The API, the database, the files under `/etc/omegastar-zero` and `/var/lib/omegastar-zero`, the release assets and the update path stay the same.
-- Agents: routes, status codes, error codes, the OpenAPI document and the MCP tools are the same as in v0.2.5, apart from the cases listed under Other differences. v0.2.5 desktop apps, CLIs and MCP clients work with a v0.3.0 server, and the v0.3.0 CLI works with a v0.2.5 server.
+- Server: the server, the `omzero` CLI and the MCP server are rewritten in TypeScript and run on Bun. The API, the database, the files under `/etc/omegastar-zero` and `/var/lib/omegastar-zero` and the update path stay the same. Releases keep v0.2.5's assets and add the service SDK, `omegastar-zero-service-sdk.tgz`.
+- Agents: routes, status codes, error codes, the OpenAPI document and the MCP tools are the same as in v0.2.5, apart from the cases listed under Other differences. v0.2.5 desktop apps, CLIs and MCP clients work with a v0.3.0 server. The v0.3.0 CLI builds its module commands from the server's own API description, as v0.2.5's did.
 - CLI: commands, options, exit codes and JSON output are the same. Help and error texts changed, as listed under Messages.
 
 ### For module authors
 
 - Modules: server modules are written in TypeScript, in `server/src/modules/<id>/`, and `create-module --kind server` scaffolds one. [Server modules](https://github.com/couplet-physical-ai/omegastar-zero/blob/main/docs/build/server.md) replaces the Rust guide. The `rust` kind and the Rust module template are gone, while service modules, plugins and config APIs work as before.
 - Modules: when two modules register the same route pattern, the module registered first serves it. v0.2.5 refused to start.
+- Modules: `create-module --kind service` scaffolds a service module from the hello-service example. The server and plugin kinds come with tests, and a service module's `bun run set-version` raises the version in every file that names it. `scripts/dev-release.sh` builds a release of a checkout to try a module in a server.
+- Modules: a changed or half-applied migration's error names its module and file after the database library's message.
+- Modules: a module can add a page search to `mentions.search` next to Docs', and the `@` menu shows the mention kinds modules register. `docs/build/collab.md` describes notifications, mentions and a service chat account.
+- Plugins: an upload whose federation name another plugin uses is stored as before, and its answer warns and names that plugin. The two replace each other in a window, so give one another `remote.name`.
 
 ### Restarts and updates
 
-- Server: restarts and updates keep the listening sockets open, so clients get no refused connections during an update. New connections wait and the new server answers them. A server run as a root service from a versioned release writes the systemd drop-in `/etc/systemd/system/omegastar-zero.service.d/50-listen-store.conf` for this. A rollback to v0.2.5 binds its port as before. The update from v0.2.5 to v0.3.0 still has the short gap, since v0.2.5 keeps no sockets. Later restarts and updates have none.
-- Server: under heavy load, requests in the first 3 seconds or so after a start are answered more slowly than later.
-- Server: when a very large page (about 4 MiB) is first written, overwritten or restored, the server can pause for about 40-70 ms while its document is built.
+- Server: restarts and updates keep the listening sockets open, so clients get no refused connections during an update. New connections wait and the new server answers them. A server run as a root service from a versioned release writes the systemd drop-in `/etc/systemd/system/omegastar-zero.service.d/50-listen-store.conf` for this. A rollback to v0.2.5 binds its port as before. The update from v0.2.5 keeps them too: while v0.2.5 checks the new build, the new release takes its sockets over, so v0.2.5 accepts no new connection it could cut. While a browser holds an event stream open, v0.2.5 needs up to 10 seconds to stop, and new connections wait that long.
+- Server: a start takes requests before it builds the API description and the MCP tool list. `/healthz` calls that arrive together share one round of service checks.
+- Server: under heavy load, answers after a start are slower for a while. In our test, at about 400 requests a second, they were slower for 10 to 30 seconds while the server worked off the queued requests. None failed.
+- Server: a start keeps the last known public IP when its lookup is slow or fails, and waits at most 1.5 seconds for it. A failed lookup no longer moves the server's address to an interface address.
 - Server: a stop or restart is quick, also with Docs pages open. Event streams end at once, requests in flight on any port get up to 10 seconds to finish, and every open WebSocket gets a close frame. v0.2.5 waited the full 10 seconds while an event stream was open and dropped other WebSockets without a close frame.
+- Server: a stop or update with the Chat page open takes under a second instead of 10 seconds (v0.2.5 waited 10 seconds). The stop answers the chat event long poll at once, and the app asks again.
 - Updates: an update whose unit died before it recorded the outcome no longer stays stuck. The server ends the job at its next start or within two minutes, so `apply` works again. v0.2.5 kept answering 409. For a stuck v0.2.5 update, see Updates in the admin guide.
-
-### Fixes
-
-- Modules: config-API permissions such as `x.tasks:read` can be granted to roles and people, and deleting a config API removes them. v0.2.5 answered 400 `unknown_permission`.
-- Modules: permissions that v0.2.5 dropped at restart come back at the first v0.3.0 start.
-- Modules: a service module gets every people and group event made after its install or update. v0.2.5 could lose the events of the first seconds after an install.
-- Modules: service modules get people and group events in commit order. A change that commits after a newer one is no longer skipped, which v0.2.5 also did. While an older write transaction is open in the server's database, newer events wait for it, and after a minute the server logs a warning naming that transaction.
-- Modules: a service module gets each people and group event once across an update, a rollback to v0.2.5 and the update back to v0.3.0.
-- Modules: module pages join and leave the sidebar when a module is turned on or off, without a reload.
-- Settings: Server lists each service address with its real state (getting a certificate, active, needs attention, or on its own port). It used to say "unknown".
-- Chat: a service module removed with its data and installed again gets its chat account back, and a person invited again gets a new account. v0.2.5 failed with "Email is already in use".
-- Chat: on phones, a channel opened from the list shows all its messages and scrolls. Long channel names end in an ellipsis.
-- Chat: with a topic open on a narrow window or a small laptop screen, the topic panel lies over the conversation instead of squeezing it. The composer tools wrap, and search says "1 result".
-- Chat: a channel's name shows in full in its header; the description gives way first.
-- Mentions: searching for pages works. v0.2.5 answered 500.
-- Passwords: several server starts within a few minutes no longer make the password vault unavailable. The Vaultwarden admin session is kept across starts.
-- Passwords: after you delete an item, the next item no longer opens with the delete question, a revealed password or the move form still showing.
-- Passwords: the vault proxy refuses every spelling of the Vaultwarden admin path, such as `/vault/%61dmin`. v0.2.5 let encoded spellings through.
-- People: after you save your profile, leaving the page within half a second no longer sends you back to your profile.
-- People: "Remove photo" shows only for people who have a photo.
-- People: the org chart fits a phone screen.
-- People: a profile's direct reports no longer show 0 when they load before the person. A long name in a phone's profile header no longer runs under "Back to directory". Deleting a team or department asks in the app's own dialog.
-- Passwords: on a phone, an item without a website or username shows no empty label.
-- Docs: in the share dialog, a person or group picked after choosing a level such as "Can edit" is added at that level. It used to go back to "Can view" on every pick.
-- Docs: leaving Docs gives the browser tab its previous title back.
-- Docs: the Info panel opens for a page that has no labels.
-- Docs: the home page's "Edited by you" list shows the pages you edited. It stayed empty in v0.2.5.
-- Docs: the share dialog's access levels show in full, such as "Can comment".
-- Sign: file names with `"` or non-ASCII characters reach the signing engine whole. v0.2.5 refused names with `"` and kept only the ASCII fallback of a name sent as `filename*`.
-- Tasks: the board's assignee filter is labeled "Filter by assignee".
-- Tasks: the board fits four columns on a 1280-wide screen; more columns wrap onto the next row.
-- Tasks: in an empty project, Add a task adds the typed title.
-- Notifications: task assignment and status notices no longer show the task title twice in the inbox.
-- Uploads: a file name sent as `filename*`, as curl and many clients do, is read. A browser's `%22`, `%0A` and `%0D` in a file name are decoded.
 
 ### Messages
 
-- CLI: help screens have a new layout. `Usage:` comes first, then `[options]` and `[command]` instead of `[OPTIONS]` and `<COMMAND>`. Defaults read `(default: …)` and `(env: …)` instead of `[default: …]` and `[env: …]`. On a terminal, long lines wrap at its width.
+- CLI: help screens have a new layout. `Usage:` comes first, then `[options]` and `[command]` instead of `[OPTIONS]` and `<COMMAND>`.
+- CLI: defaults in help read `(default: …)` and `(env: …)` instead of `[default: …]` and `[env: …]`. On a terminal, long lines wrap at the terminal's width.
 - CLI: an argument error is one `error: …` line, without the usage line and "For more information, try '--help'." A near miss gets `(Did you mean …?)` instead of the `tip:` lines. Exit codes and output streams are unchanged.
-- CLI: help and errors are no longer coloured, so `NO_COLOR`, `CLICOLOR` and `CLICOLOR_FORCE` no longer change the output.
-- Errors: system errors read as the runtime words them. For example, `ENOENT: no such file or directory, open '…'` replaces `No such file or directory (os error 2)`, and `connect ECONNREFUSED 127.0.0.1:1` replaces the old "error sending request" chain. Some error details now read as the parsing library words them: malformed JSON bodies, TOML files, database URLs, base64 values, certificates, archives and multipart uploads. Status codes and error codes are unchanged.
+- CLI: help and errors are no longer colored, so `NO_COLOR`, `CLICOLOR` and `CLICOLOR_FORCE` no longer change the output.
+- Errors: system errors read as the runtime words them. For example, `ENOENT: no such file or directory, open '…'` replaces `No such file or directory (os error 2)`, and `connect ECONNREFUSED 127.0.0.1:1` replaces the old "error sending request" chain. Some error details now read as the parsing library words them: malformed JSON bodies, TOML files, database URLs, base64 values, certificates and archives. Multipart upload errors keep v0.2.5's text. Status codes and error codes are unchanged.
 - Errors: a 422 body error no longer ends in ` at line L column C`.
+- Errors: 422 validation messages for an unknown field, an unknown value or a missing field read as the validation library words them. Status, error codes and `error.fields` keys are unchanged.
 - Server: log lines are formatted a little differently, and their error details use the new texts. Scripts that match log text may need a change.
+- CLI: `omzero setup status --wait` prints the steps again (or the JSON state with `--json`) on a change that matters. That is a step's status, the input setup needs, or a step's progress in tens of percent. A detail that changes on its own, such as the seconds of a running image download, no longer prints them again. v0.2.5 printed on every change of the text.
+- CLI: `--profile` and `--url` are refused with a hint at `OMZ_PROFILE` and `OMZ_URL`. Errors from the system, such as a missing file or a refused connection, read as plain words. A command that needs a request body and has none names `--data`.
+- CLI: `omzero --help` ends with a paragraph on where module commands come from. Every built-in option and argument has a description.
+- CLI: `omzero <module> <command> --help` explains the command from the API description. It shows the method and path, each parameter and option, the body's fields and an example `--data`.
+- CLI: module help reads the cached API description. When the server does not answer or refuses the key, a cached copy of any age is used, with one line on standard error. With nothing cached, help fails as in v0.2.5 and adds a hint line.
+- CLI: an unknown first word lists the server's modules and points at `omzero --help`.
+- CLI: a generated delete says it worked on standard error when that is a terminal. Standard output stays empty, as in v0.2.5.
+- CLI: `omzero login` says on standard error when it makes another profile the current one, and how to switch back. A key the server refuses after signing in says which step failed.
+- CLI: `omzero server update status` adds a note on standard error when the running version is not the one the last update installed, as after a rollback by hand. Its status lines are unchanged.
+- CLI: update hints name the release's installer with `npx -y`, as the install guide does, instead of a package name npm does not have.
+- CLI: a connection call that the upstream refuses with 401 or 403 hints that the stored secret may be stale, naming `omzero connections secret set <slug>`.
+- Connections: the hint of a call refused for want of a grant names the grant to ask for. A write on a read grant says it needs a write grant. Status, code and message stay v0.2.5's.
+- Builder: creating a config API over an archived slug still answers 409 `api_exists`. Its message says the API is archived, and the hint names how to restore or purge it.
+
+### Install and setup
+
+- Install: `omzero uninstall` lists what the server installed, and `omzero uninstall --yes` removes it. That is its systemd units, its K3s namespace, volumes and images, its files, the K3s drop-in and the installer's cache. In the database it is the server's schemas, the modules' schemas, the engine databases and their roles. `--keep-database` leaves the database alone and `--k3s` also removes K3s. The database itself and its owner role stay. v0.2.5 had only a list of commands in the docs.
+- Install: a step of `omzero uninstall --yes` that fails is reported and the others still run. When K3s is installed but does not answer, it removes nothing and exits 1.
+- Setup: the database step refuses a database that already finished setup (`400 database_in_use` on `url`). See "Reinstall or move a server" in the install guide. v0.2.5 took it and switched the new server to that database partway through setup.
+- Setup: the database step refuses `localhost` and loopback addresses (`400 database_on_loopback` on `url`). The bundled services run in K3s pods, where such an address is the pod itself. v0.2.5 took it, and Keycloak failed 15 minutes later.
+- Setup: the database step says when the role lacks `CREATEROLE` or `CREATEDB`, with the `ALTER ROLE` command to run.
+- Setup: a database, sign-in or admin step whose request was interrupted (a closed tab, Ctrl-C) still runs to its end and records the result. v0.2.5 left the step running until the server restarted.
+- Setup: a reinstall replaces a bundled service left from an earlier install with other settings, such as older passwords. v0.2.5 kept the old one.
+- Setup: each bundled service starts as soon as its own images are on the node, and images download three at a time. So Keycloak no longer waits for the Zulip image. The images step's detail names each running download with its seconds so far, such as `pulling keycloak 42s, docker-zulip 42s`, instead of the image it was on.
+- Setup: the admin step can be tried again with the same email after it failed partway; the person it made is reused. v0.2.5 answered `409 email_taken`.
+- Setup: a server whose database is gone starts the services' steps over, also when an earlier `setup.json` says they were done.
+- Setup: `omzero setup retry <step>` runs a failed setup step again, locally as root or through the profile. `omzero install` run again on a server in setup retries every failed step that needs no input.
+- Setup: a service step's detail says what its rollout waits for, such as a pod still being created.
+- Setup: the pairing code is no longer written to the log, since it holds the setup token. The log says where setup waits and that `sudo omzero pair` prints the code.
+- Setup: the domain check looks up the domain and every service name at once, so a slow resolver costs one wait instead of one per name.
+- Services: a request through a service host gets its 300 seconds to an answer from when its body has been sent. A large upload over a slow link is no longer cut with 502 while it still sends. A body that stops moving for 300 seconds is cut. There is no size limit, as in v0.2.5. The module service proxy and the Vaultwarden proxy keep v0.2.5's limit from the start of the request.
+- Services: a bundled service or engine whose pod cannot start fails with the reason and its last log lines. Such a pod has an image that cannot be pulled, a crash loop, a bad configuration or no room on the node. A crash loop fails within seconds and the others in about 90 seconds; v0.2.5 waited 15 minutes. Admins get a notice when the check at start gives up.
+- Services: the images of a service are pulled before it is replaced, so the download no longer adds to the outage. A failed pull leaves the running service as it was. A failed pull on the node is an error; v0.2.5 went on as if it had worked.
+- Services: a K3s Service or redirect of the server's that was deleted by hand comes back within 5 minutes.
+- Services: at start each bundled service is checked on its own, and Keycloak first, so the roles of new modules no longer wait for Chat.
+- Services: after a change to its settings, Tasks and Drive answer only when the new pod runs. Before, the change answered while the old pod still served, and the service was then down for about 20 seconds. Sign and the CRM keep answering on the old pod until the new one is ready.
 
 ### Other differences
 
 - API: a request path with `.` or `..` segments (also written `%2E%2E`) is resolved before routing, as browsers do. So `/modules/hello/../people/x` now reaches People instead of the hello service, and paths where v0.2.5 answered 400 (`invalid_chat_path`, `invalid_path`) usually answer 404.
 - API: request headers reach modules and services sorted by name, and a header sent more than once arrives as one comma-joined value. Where v0.2.5 used the first copy, the joined value counts now. A request with two `Authorization` headers is not signed in (401), and a webhook that sends its `x-kaneo-signature` header twice fails the check.
-- API: a lowercase or unknown request method (such as `get`) is refused before it reaches a module, and the body of a GET request is dropped. The chat and sign-in proxies of v0.2.5 forwarded both.
+- API: a lowercase or unknown request method (such as `get`) is refused before it reaches a module: the connection closes without an answer. The body of a GET request is dropped. The chat and sign-in proxies of v0.2.5 forwarded both.
 - Server: a HEAD request for a path with a NUL byte (`/a%00b`) is answered like the GET, with the web app. v0.2.5 answered 500.
 - MCP: `/mcp` refuses a `Host` header that is not a valid host and port, such as `256.1.1.1` or `h:70000`, with 400.
 - Meetings: a meeting token whose header is not base64url, not JSON or not a JSON object is refused, and so is a signing key of length zero.
 - Sign-in: an identity token whose payload is a JSON array, or holds a string that is not valid UTF-8, is refused.
 - Docs: link previews refuse an answer with both `Transfer-Encoding` and `Content-Length`, a malformed chunk size, or a 101 the server did not ask for.
-- Docs: link previews and embeds refuse an IPv6 address with zone id 0 (such as `%0`). They also refuse a host label the URL standard refuses (such as `xn--a`) and a port above 65535.
+- Docs: link previews and embeds refuse an IPv6 address with zone id 0 (such as `%0`). They also refuse a host label the URL standard refuses (such as `xn--a`) and a port above 65535. An embed link whose path the URL standard rewrites, such as `/document/../spreadsheets/d`, is not embedded.
 - Passwords: an `Authorization` header with two spaces after `Bearer` is not passed on to Vaultwarden.
 - Server: outbound requests (setup, update checks, ACME) carry a `connection` header, and their header order and case follow Node's HTTP client. Keycloak admin paths encode `:` as `%3A`.
 - Builder: a plugin zip whose compressed data points back before its own start is refused with 400, where v0.2.5 read zeros.
 - API: a JSON body nested deeper than 127 levels inside an ignored field answers 400 before other fields are checked. For `{"x":[[...200 deep...]],"name":1}` v0.2.5 answered 422 invalid_body for the type error on `name`.
-- People: photo uploads read multipart bodies differently. An unterminated `name="file`, a part without headers, 31 extra headers, `Content-Type :` and NUL or CR in a header value are accepted. v0.2.5 answered 400 for those. Padding such as `xx--B`, bare-LF headers and a complete form followed by an over-limit chunk answer 400. So does a body of exactly the size limit. v0.2.5 accepted these.
-- Uploads: a part header line without a colon, an obs-folded header, more than 32 part headers and `boundary=b ` with a trailing blank are accepted. v0.2.5 answered 400. An unterminated `name="a` names the field `a`, where v0.2.5 gave no name. A boundary over 70 characters answers 400. v0.2.5 accepted it.
+- Uploads: over HTTP/2, a multipart `boundary=b ` with a trailing blank is accepted. v0.2.5 answered 400 there. Over HTTP/1.1 both accept it.
 - Server: the TOML time `07:32:60` reads as `07:32:59`, and more than 9 fraction digits are refused. v0.2.5 read the time as given and truncated the digits. An 81-part dotted key is accepted. The writer writes a bare datetime document and an i128. v0.2.5 refused the key and the document and wrapped the i128.
 - Server: the plain-HTTP listeners (the internal port and service hosts) speak HTTP/1.1 only. v0.2.5 also answered HTTP/2 with prior knowledge (h2c). HTTPS still offers HTTP/2.
-- CLI and server: outbound HTTPS checks certificates against the system's root certificates (or `SSL_CERT_FILE`) plus `NODE_EXTRA_CA_CERTS`, instead of the operating system's own verifier. A private CA that only that verifier trusted, for example through the macOS keychain, may need `NODE_EXTRA_CA_CERTS`. Pinned connections (profiles with a certificate fingerprint) are unaffected.
-- CLI and server: outbound requests take a proxy only from `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`. macOS and Windows system proxy settings are not read, and SOCKS proxies are refused.
+- CLI and server: outbound HTTPS checks certificates against the system's root certificates, plus the file `SSL_CERT_FILE` names and `NODE_EXTRA_CA_CERTS`, instead of the operating system's own verifier. A private CA that only that verifier trusted, for example through the macOS keychain, may need `NODE_EXTRA_CA_CERTS`. Pinned connections (profiles with a certificate fingerprint) are unaffected.
+- CLI and server: outbound requests take a proxy only from the environment: `HTTPS_PROXY`, `HTTP_PROXY`, `ALL_PROXY` and `NO_PROXY`, in upper or lower case. macOS and Windows system proxy settings are not read, and SOCKS proxies are refused.
 - Text: where names, titles, emails, labels, search terms and CLI input are trimmed, U+FEFF (byte order mark) is now trimmed and U+0085 (next line) is not. For example, a connection named only U+FEFF is refused with `invalid_name`, and an email that holds U+FEFF is refused. Setup also lowercases non-ASCII letters in domains and emails now.
+- Text: the same trim rule applies to Docs `if_match` values, pairing codes, Apple push key files, notification text and initials. An `if_match` padded with U+0085 no longer matches (412). A padded pairing code can get the other error code, `pairing_prefix` or `pairing_json`.
 - Server: the database's TLS files (`sslrootcert`, `sslcert`, `sslkey`) are read when the server starts, so a changed file takes effect at the next restart. With a client certificate and `sslmode=prefer` (or no `sslmode`) over TCP, the connection requires TLS; v0.2.5 went on without TLS against a server that offers none.
 - Server: `.pgpass` is read a little differently. Lines shorter than 11 characters and lines with an empty database field are skipped. Ports match as numbers (`05432` matches 5432), and a backslash before an ordinary character is kept.
-- Uploads: a multipart part whose headers are not valid UTF-8 (such as a Latin-1 file name) is refused with 400. v0.2.5 took the file without its name.
-- CLI: writing into a closed pipe (`omzero … | head`) ends quietly with the command's own exit code. v0.2.5 crashed with exit 101.
+- CLI: help or a usage error written into a closed pipe (`omzero --help | head`) ends quietly with the command's own exit code. A server answer written into a closed pipe ends with `error: broken pipe` and exit 1. v0.2.5 crashed with exit 101.
 - CLI: at a hidden password prompt, Ctrl+D after typing no longer submits (press Enter), and Ctrl+C restores the terminal's echo before it exits with 130.
 - CLI: the profile file is written in a different TOML layout. The values are the same, and v0.2.5 reads it.
 - Setup: when the server rewrites `server.toml`, a value that holds quotes or a backslash (such as a password) is written as an escaped double-quoted string, not a literal string. Arrays get spaces inside their brackets. Values read back the same, and v0.2.5 reads the new form.
@@ -114,13 +242,172 @@ Update from Settings > Server > Updates or with `omzero server update apply`. Th
 - Docs: an agent or API edit can replace text right next to where someone types. The typed characters can then land on the other side of the new text or take its formatting. No characters are lost.
 - Docs: in History, compare may group the words of an edit differently; the change is the same. A block that needs more than 500 word edits shows as one removal and one addition.
 - Docs: pasted HTML no longer ignores inline styles after a CSS comment, so `/* note */ font-weight: bold` now reads as bold.
-- Docs: misnested or invalid pasted HTML is read by the HTML5 rules, as browsers read it. Well-formed HTML reads as before.
-- Docs: link previews decode every HTML entity in a page's title and description, such as `&rsquo;`.
+- Docs: misnested or invalid pasted HTML is read by the HTML5 rules, as browsers read it. Well-formed HTML reads as before. So `<template/>` opens a template, and the content inside it is dropped.
+- Docs: link previews decode every HTML entity in a page's title and description, such as `&rsquo;`. A cached preview read at exactly its expiry time is still served from the cache.
 - Server: over HTTP/2, a header value that starts or ends with a space, such as `Authorization: Bearer ` with an empty token, is answered as in v0.2.5. For this the server reads HTTP/2 itself. That costs about 6% of HTTP/2 throughput on one connection, and a large upload on a single HTTP/2 stream can run at about half speed on a local network.
+
+### Fixes
+
+- Mentions: `mentions.search` with pages in it (no `kinds`, or `kinds=doc`) answers. In v0.2.5 it failed with `500 database_error` on every call, because it read Docs columns that v0.2.5's own Docs upgrade had renamed. It lists only the pages the caller may open, by the same check as opening a page.
+- Sign: uploading a signing certificate, changing the SMTP server or a new engine image no longer takes Sign away. The new engine starts beside the old one, which stops only once the new one answers. v0.2.5 stopped the engine first, so Sign was down for 10 to 47 seconds.
+- Proxmox: the enroll command works on a server with a domain whose certificate nodes do not trust (a private ACME authority or an uploaded certificate). The command and its script now pin the server's key unless the public ACME authority issued the certificate. A script fetched from another address posts back to that address. v0.2.5 never pinned a domain, so `curl` on the node refused it.
+- Proxmox: running the enroll command again can no longer break a host that is already enrolled. The script now checks first that it reaches the server with its pin, and when it does not, it stops with nothing changed on the node. Each run makes a new token, `omz@pve!omz-<random hex>`. Older tokens go only after the server has taken it; a refused run deletes what it made. `--remove` deletes every token the script made. In v0.2.5 a run whose post-back failed had already replaced the token the server held, so the host stopped reporting.
+- Proxmox: the enroll command fetches the whole script before bash runs it. When the node cannot fetch it (no answer, a wrong pin), the line stops with curl's error and a non-zero exit, and nothing runs. In v0.2.5 the command piped curl into `bash -s`, so a failed fetch exited 0.
+- Tasks: a person who was deleted and invited again with the same email opens Tasks again; the task engine's user moves to the new person. Before, Tasks answered "a record with this key already exists".
+- API keys: a key made on v0.3.0 without scopes of its own (Connect agent, `omzero login`) holds what its owner holds at each use. A module installed later (CRM, Drive, Expenses, a config API) therefore reaches it. A key made with chosen scopes keeps them, and an owner who loses a permission takes it from every key. v0.2.5 fixed a key's permissions when it was made. Keys made before the update keep what they had; make a new key to reach modules added later.
+- Modules: config-API permissions such as `x.tasks:read` can be granted to roles and people. Archiving a config API keeps them and every grant, so a restore gives people the access they had; a purge removes them. v0.2.5 answered 400 `unknown_permission`.
+- Plugins: an updated plugin shows its new version on the next page open, with no reload or relaunch of the app. Before, a window or the phone app kept the old version until it was reloaded or relaunched.
+- Services: service modules installed on v0.3.0 can ask for a connection and call it, as the docs say; v0.2.5 answered 403. A module's token keeps the scopes it was made with: a module installed before the update keeps its token and the access it had, through any update.
+- Modules: a restart keeps a service module's default grants (v0.2.5 dropped them at each restart). A module's role defaults are given once, at its first install. A start or a module update (by hand or when the server moves an add-on to its catalog version) gives none. A grant an admin took away stays away, and one v0.2.5 had dropped before the update stays dropped. A permission a later module version adds is granted by an admin in Access.
+- Modules: a service module gets every people and group event made after its install or update. v0.2.5 could lose the events of the first seconds after an install.
+- Modules: service modules get people and group events in commit order. A change that commits after a newer one is no longer skipped, which v0.2.5 also did. While an older write transaction is open in the server's database, newer events wait for it, and after a minute the server logs a warning naming that transaction.
+- Modules: a service module gets each people and group event once across an update, a rollback to v0.2.5 and the update back to v0.3.0.
+- Modules: module pages join and leave the sidebar when a module is turned on or off, without a reload. A plugin page turned on since the window loaded opens without a reload too.
+- Service modules: an update or a secret change made while a module is off takes effect when it is turned on.
+- Service modules: an install or update the server did not finish shows as failed once the server starts again, with what to run. Turning off a failed or installing module stops its process. An update or enable on K3s waits for the new pod before its health check.
+- Service modules: an update whose manifest has no `ui` or no `api.openapi` takes the page or the operations away.
+- Service modules: a purge deletes a binary module's state directory. It drops the module's schema and role also after an update turned its database off.
+- Service modules: a binary named by a path on the server must be a regular file, not a link, that everyone may read and run. Anything else is refused with the field error `invalid_binary`.
+- Builder: removing a plugin and archiving a config API ask first and say what stops. A plugin's drawer uploads a new version, and upload warnings show.
+- Builder: archiving a config API keeps its `x.<slug>:*` roles and their grants. Only a purge removes them.
+- Builder: a plugin bundle whose entries start with `./`, as `tar -C dist -czf x.tgz .` writes, is accepted. So is a zip made in the Finder, whose `__MACOSX/` and `.DS_Store` entries are left out.
+- App: plugin spaces and pages appear one round trip sooner, and pull to refresh on a phone reads them again.
+- Plugins: plugin files carry an ETag and answer 304 when unchanged, hashed chunks may be cached for good, and files go gzip-compressed when the browser accepts it. A file the current version lacks comes from the newest other stored version, so a tab still running the version before keeps loading after an update.
+- Modules: Procurement's pages fit a phone screen. As the server starts, an add-on that is turned on is updated to `ghcr.io/couplet-physical-ai/omz-procure:0.2.5` (digest `sha256:8ade2870cd17f84e92a1b6083389bc196a8fe896641ef93386ae4e4bed69848a`, built from openprocure `86ade856`). This is the update `omzero modules update procure` makes.
+- Settings: Server lists each service address with its real state (getting a certificate, active, needs attention, or on its own port). It used to say "unknown".
+- Roles: `drive:share_public` and `erp:approve` show in the roles page with their descriptions, so a custom role can grant them.
+- Roles: saving a role that held one of them no longer drops it.
+- Chat: a service module removed with its data and installed again gets its chat account back, and a person invited again gets a new account. v0.2.5 failed with "Email is already in use".
+- Chat: on phones, a channel opened from the list shows all its messages and scrolls. Long channel names end in an ellipsis.
+- Chat: with a topic open on a narrow window or a small laptop screen, the topic panel lies over the conversation instead of squeezing it. The composer tools wrap, and search says "1 result".
+- Chat: a channel's name shows in full in its header; the description gives way first.
+- Chat: the Edit action no longer shows on a message that Zulip will not let you edit any more (the server's edit time limit, 10 minutes by default). Clicking Edit just as the limit passes says so instead of opening the editor.
+- Chat: a new installation names Zulip's update channel "announcements" instead of "Zulip". Existing servers keep their channels.
+- Chat: a channel you just created shows you as its member instead of "0 members" until a reload.
+- Chat: the chat session and its Zulip event queue outlive the Chat page, so Chat opens again without a new registration. The queue is deleted 5 minutes after you leave, and at once on sign-out.
+- Chat: the chat session also ends when the app's session expires or the Google-only lock ends it.
+- Meetings: a call keeps running when you leave Meetings. Other pages show an In a call row with Back to call and Leave. The call ends on sign-out or when meetings are turned off.
+- Mentions: searching for pages works. v0.2.5 answered 500.
+- Passwords: several server starts within a few minutes no longer make the password vault unavailable. The Vaultwarden admin session is kept across starts.
+- Passwords: after you delete an item, the next item no longer opens with the delete question, a revealed password or the move form still showing.
+- Passwords: the vault proxy refuses every spelling of the Vaultwarden admin path, such as `/vault/%61dmin`. v0.2.5 let encoded spellings through.
+- Passwords: on a phone, an item without a website or username shows no empty label.
+- People: after you save your profile, leaving the page within half a second no longer sends you back to your profile.
+- People: "Remove photo" shows only for people who have a photo, and removing your own photo says your initials take its place.
+- People: a profile's direct reports no longer show 0 for a moment while they load, or when they load before the person. A long name in a phone's profile header no longer runs under "Back to directory". Deleting a team or department asks in the app's own dialog.
+- Docs: in the share dialog, a person or group picked after choosing a level such as "Can edit" is added at that level. It used to go back to "Can view" on every pick.
+- Docs: the share dialog's access levels show in full, such as "Can comment". On phones, a share row shows the person's full name on its own line, with the access level and the remove button under it.
+- Docs: the search's "Updated any time" select is as wide as its longest option on phones.
+- Docs: leaving Docs gives the browser tab its previous title back.
+- Docs: the page Info panel opens, also for a page that has no labels, and shows the page's labels (GET page now returns `labels`). It crashed in v0.2.5.
+- Docs: the home page's "Edited by you" list shows the pages you edited. It stayed empty in v0.2.5.
+- Sign: file names with `"` or non-ASCII characters reach the signing engine whole. v0.2.5 refused names with `"` and kept only the ASCII fallback of a name sent as `filename*`.
+- Tasks: the board's assignee filter is labeled "Filter by assignee".
+- Tasks: the board fits four columns on a 1280-wide screen; more columns wrap onto the next row.
+- Tasks: in an empty project, Add a task adds the typed title.
+- Notifications: task assignment and status notices no longer show the task title twice in the inbox.
+- Notifications: the web settings page no longer points to a push switch that only the iPhone app has.
+- Connections: the link in a connection-request notification lists that request first and marks it. Request, grant and call-log rows and the withdraw dialog name the connection instead of its slug.
+- Connections: the call examples use this server's address and a real connection's slug. The curl example keeps its lines whole.
+- ERP: Install ERP opens a titled dialog for the company name. The CLI command and MCP tool under lists, approvals and reports fold under one line.
+- Proxmox: a fresh enrollment code reads 30 min, the live stream says Connecting before its first numbers, and a stopped guest's legend shows a dash. Node alert counts wait for the guest list.
+- Meetings: checking the meeting status while meetings are off no longer re-creates an empty `omz-meet` Service in the cluster.
+- Uploads: a file name sent as `filename*`, as curl and many clients do, is read. A browser's `%22`, `%0A` and `%0D` in a file name are decoded.
+- App: a new page opens at its top in the web, desktop and iPhone apps, instead of at the scroll position of the page before.
+- App: deleting a task comment or a saved expense's receipt, deactivating a person and withdrawing an invite ask first in a titled dialog. Your own profile has no Deactivate. Empty lists in Drive, Sign, NDAs and Expenses say what to do, and a filtered Expenses list offers Clear filters.
+- App: every module shows one shared page when it is not installed, installing, turned off or not answering, and one when you have no access. Admins get the action, such as Install Drive or Turn Tasks on. Members see who to ask.
+- App: a member who opens an admin-only page or an admin tab of Settings gets the no-access page. It says who to ask, and so does a plugin page not shared with them.
+- App: signing out removes what the person left in browser storage. Signing out and pairing with a server start the window over, so no one sees the last person's pages.
+- App: form fields say Required or Optional beside their label.
+- App: Docs, Chat, Meetings, Drive, ERP, CRM, Sign, Connections, Access, Proxmox and Settings use the shared page header, so their titles sit and size alike.
+- App: a notice with an action, such as Undo, stays 10 seconds instead of 4.5.
+- App: after a server update, a tab with an open dialog reloads only once the dialog closes, so a half-typed form stays on screen.
+- Speed: Drive editors open while the file's room syncs, and a folder asks for its listing, drives and hand-overs at once. Large Docs pages load in pieces and keep the server responsive.
+- Speed: Sign, Tasks, ERP and Expenses read what a page needs at once instead of one query after another.
+- App: Drive, Sign, Tasks, ERP and Connections use one shared date format. Dates leave out the year within the current year, and times ago use the same words.
+- Web app: all of a person's tabs share one event stream per kind (notifications, the open module's updates). Several tabs on an HTTP/1.1 connection no longer use up the browser's six connections per server and stall other requests.
+- Web app: the server sends the app's versioned files (`/assets/`) compressed when the browser accepts gzip, and lets browsers keep them. A page or an editor opened again loads from the browser's cache. Every other answer is as before.
+- Phones: the More list opens as a titled sheet over a dimmed page, Settings stays above the tab bar, and members no longer see Access or Proxmox there.
+- Phones: with the keyboard up, a sheet or dialog button works on the first tap (Save in Expenses, Turn on Face ID in Passwords).
+- Installer: when the server does not start, the installer stops within seconds and shows the service's state and last log lines. It used to wait 15 minutes and say the service images were downloading.
+- Installer: K3s is pinned to v1.37.4+k3s1. A failed download of K3s's script now stops the install with a clear error, and run again on a set-up server the installer leaves a running K3s alone.
+- Installer: run again on a set-up server, the installer waits for the server to answer as the new release, like an update. If it does not, the installer shows why and how to roll back, and exits 1. Run on the same release, it says the server already runs it.
+- Installer: `omzero install --no-follow` prints the pairing code and the browser link and exits, so cloud-init and provisioning scripts return. Without it the installer follows setup as before.
+- People: one person whose Keycloak user was deleted in Keycloak's own admin no longer makes the people list, org chart, direct reports and team members fail for everyone. That person is listed as No sign-in account, with `provisioning_status` `missing`. v0.2.5 had the same fault.
+- People: adding a person whose roles, teams or profile could not be saved leaves no Keycloak user behind, so the same email can be added again.
+- Roles: removing a permission from the Member or Guest role now stays after a restart; v0.2.5 set it again at every start. Each module's defaults are given once, at its first install. The modules a server had before the update keep what v0.2.5 listed and get nothing at the first v0.3.0 start.
+- API keys: a key made on v0.3.0 and scoped to the Member or Guest role holds the permissions that role grants, while its owner holds them. In v0.2.5 such a key held the role's name only, and every module refused it. Keys made before the update still hold nothing; make a new key.
+- API keys: a key made without scopes (`omzero login`) no longer fails when Keycloak still holds roles of a module the server no longer runs.
+- Access: a role left by a module the server no longer runs, such as `inventory:admin`, shows as Removed module. It can be deleted, or kept for when the module comes back. A service module's permissions show its own name, and the Builder's read Builder. The built-in roles read Admin, Member and Guest.
+- Notifications: a role notice names the module and what it allows, such as "access to Tasks API (read and write)", instead of the permission's code.
+
+### API
+
+The API change is additive. Every existing route, field, status code, error code, operation id, MCP tool and CLI command works as before, apart from the cases listed under Other differences. v0.2.5 apps, CLIs and MCP clients keep working. They see the new tools and commands once they fetch the API description again; the CLI does that within an hour, or at once with `--refresh`.
+
+- Tasks: `tasks.assignee_add` (`PUT /api/v1/tasks/items/{task}/assignees/{person}`) and `tasks.assignee_remove` (`DELETE` on the same path), as `omzero tasks assignee-add|assignee-remove`. Tasks carry `assignee_ids` in order, and `assignee_id` is the first. Writes take `assignee_ids`; a write with only `assignee_id` makes that one person the assignee, as before. Giving both with a different first person answers `400 tasks_assignees_mismatch`.
+- Sign: `sign.nda_list`, `sign.nda_create`, `sign.nda_get`, `sign.nda_update`, `sign.nda_delete`, `sign.nda_reset`, `sign.nda_preview`, `sign.nda_send`, `sign.nda_settings_get`, `sign.nda_settings_set`, `sign.nda_sent_get` and `sign.waiting_list` (`GET /api/v1/sign/waiting`). Existing Sign operations are unchanged.
+- Drive, files and folders: `drive.items_list`, `drive.items_get`, `drive.items_update`, `drive.items_copy`, `drive.items_delete`, `drive.folders_create`, `drive.files_upload`, `drive.files_replace`, `drive.files_content`, `drive.files_download`, `drive.files_link`, `drive.files_text`, `drive.previews_get`, `drive.search`, `drive.quota_get` and `drive.events`.
+- Drive, uploads: `drive.uploads_create`, `drive.uploads_get`, `drive.uploads_list`, `drive.uploads_put` and `drive.uploads_cancel`.
+- Drive, versions and trash: `drive.versions_list`, `drive.versions_content`, `drive.versions_restore`, `drive.trash_list`, `drive.trash_restore`, `drive.trash_delete` and `drive.trash_empty`.
+- Drive, sharing and links: `drive.shared_list`, `drive.shares_list`, `drive.shares_create`, `drive.shares_update`, `drive.shares_delete`, `drive.links_list`, `drive.links_create`, `drive.links_update`, `drive.links_delete`, `drive.public_get`, `drive.public_content` and `drive.public_upload`.
+- Drive, shared drives: `drive.drives_list`, `drive.drives_get`, `drive.drives_create`, `drive.drives_update`, `drive.drives_delete`, `drive.members_list`, `drive.members_add`, `drive.members_update` and `drive.members_remove`.
+- Drive, comments: `drive.comments_list`, `drive.comments_create`, `drive.comments_update` and `drive.comments_delete`.
+- Drive, sync apps: `drive.sync_get`, `drive.app_tokens_list`, `drive.app_tokens_create` and `drive.app_tokens_delete`.
+- Drive, hand-overs: `drive.handovers_list`, `drive.handovers_assign` and `drive.handovers_delete`.
+- Drive, admin: `drive.admin_status`, `drive.admin_install`, `drive.admin_enable`, `drive.admin_disable`, `drive.admin_reconfigure`, `drive.admin_sync`, `drive.admin_secret_rotate`, `drive.admin_settings_get`, `drive.admin_settings_set`, `drive.admin_quota_get`, `drive.admin_quota_set`, `drive.admin_remove` and `drive.admin_purge`.
+- Drive, live editing: `drive.live_base` (`GET /api/v1/drive/items/{id}/live/base`, the file content a room is built on) and `drive.live_save` (`POST /api/v1/drive/items/{id}/live/save`, a new version now). The room socket (`GET /api/v1/drive/items/{id}/live`) is not an operation, as Docs' page sockets are not.
+- Drive in all: 75 operations under `/api/v1/drive`, each an MCP tool `drive_*` and an `omzero drive` command.
+- People: `people.delete` (`DELETE /api/v1/people/{id}`) takes an optional `receiver` (a person id or email) for the person's Drive files, also as `omzero people delete <person> --receiver <person>`. Only a delete with `receiver` can answer the new errors `400 drive_receiver_invalid`, `409 drive_off`, `409 drive_not_ready` and `502 drive_handover_failed`, and then nothing is deleted.
+- Platform: the plugin manifest's `ContributedSpace` gains the optional `group` field, and sidebar layouts accept group ids (a space id such as `procure`). A manifest without it serializes to the same bytes, so plugin digests do not change.
+- Docs: `GET /api/v1/docs/pages/{id}` answers the page's `labels` (`DocsPage.labels`).
+- Expenses: 22 operations under `/api/v1/expenses`, each an MCP tool `expenses_*` and an `omzero expenses` command. Expenses and receipts: `expenses.list`, `expenses.create`, `expenses.get`, `expenses.update`, `expenses.delete`, `expenses.receipts.add`, `expenses.receipts.download`, `expenses.receipts.delete`, `expenses.receipts.read`, `expenses.receipts.read_stored`, `expenses.reimburse` and `expenses.unreimburse`. Policy, export, import and reading: `expenses.policy.get`, `expenses.policy.set`, `expenses.export`, `expenses.export_csv`, `expenses.import`, `expenses.import_template`, `expenses.reading.get`, `expenses.reading.set`, `expenses.reading.test` and `expenses.reading.models`.
+- CRM: 24 operations under `/api/v1/crm`, each an MCP tool `crm_*` and an `omzero crm` command. They are `crm.status`, `crm.admin_install`, `crm.admin_remove` and `crm.admin_purge`, and list, create, get, update and delete for `crm.companies`, `crm.people`, `crm.deals` and `crm.notes`. `crm.admin_purge` (`POST /api/v1/crm/admin/purge`) needs `{"confirm": "crm"}` and otherwise answers `400 crm_confirm`.
+- Audit: `audit.list` (`GET /api/v1/audit`), the MCP tool `audit_list` and `omzero audit list`.
+- Access: `access.google_lock_get`, `access.google_lock_set` (`GET` and `PUT /api/v1/access/google-lock`) and `access.google_lock_test` (`GET /api/v1/access/google-lock/test`), as `omzero access google lock get|set|test`.
+- Access: each listed API key carries `follows_owner`, `cannot_reach` and `current`.
+- CLI: human tables and field views keep v0.2.5's columns. Fields added since v0.2.5, such as `assignee_ids`, `labels` and the key fields, show with `--json` and in MCP.
+
+### Upgrade
+
+- No manual step. Update from Settings > Server > Updates or with `omzero server update apply`. The configuration, the data and the pinned certificate stay. Back up first.
+- The server restarts once. The switch from v0.2.5 refuses no connection: while v0.2.5 checks the new build, the new release takes over its listening sockets, and new connections wait until the new server answers. In our tests they waited up to about 3 seconds. While a browser holds an event stream open, v0.2.5 takes up to 10 more seconds to stop, and new connections wait that long. If v0.3.0 does not answer within 120 seconds, the server goes back to v0.2.5 by itself.
+- Migrations run on the first start: 1001 (Core, `omz.audit_log.xact`), 11001 (Services, `omz.services_modules.events_position`) and 12001 (Tasks, `omz.tasks_assignees`). The others are 17001 (Sign, the NDA and MNDA wording and the copies as sent), 18000 to 18002 (Drive, the `omz.drive_*` tables) and 19000 (Expenses, expenses, receipts and categories).
+- The bundled services keep running through the update: their pods are not restarted or changed. As the server starts, a Procurement add-on that is turned on is updated to its 0.2.5 image, as `omzero modules update procure` would update it.
+- Members get Drive (`drive:read`, `drive:write`, `drive:share_public`), Expenses (`expenses:read`, `expenses:write`) and CRM (`crm:read`, `crm:write`) on the first start. Expenses receipt reading stays off until an admin sets an Anthropic API key.
+- Drive arrives not installed: no engine runs and no image is pulled. Drive operations answer `404 drive_not_installed` until an admin installs it. Give the server a domain first if people will use the sync apps, and pick where the files go: with K3s's default storage they land on the root disk.
+- CRM arrives on but not installed: nothing starts, no image is pulled and nothing restarts until an admin runs `omzero crm admin install`. Once installed it runs one more pod and needs about 2.5 GB more RAM. `omzero crm admin remove` takes the pod away and keeps the records.
+- The Google-only sign-in lock arrives off. Update the desktop and iPhone apps to v0.3.0 before you turn it on.
+- CLI help and error texts and server log lines read differently. Outbound HTTPS checks certificates against the system's root certificates, plus the file `SSL_CERT_FILE` names and `NODE_EXTRA_CA_CERTS`. Status codes, error codes and exit codes stay, apart from the cases listed under Other differences.
+- Modules: a server updated from v0.2.5 keeps a service module named `crm`, `drive`, `expenses` or `audit` exactly as before. The built-in module of that name stays out: no pages, permissions, API, MCP tools or start. Removing the service module brings the built-in module in without a restart. The old module's roles and every grant of them go first, so nothing granted for the old module opens anything of the new one.
 
 ### Known issues
 
-- After a rollback to 0.2.5 and an update back within a few minutes, Passwords and adding people can fail for up to about 5 minutes, then recover by themselves. No data is affected. 0.2.5 had this on every restart.
+- API keys made on v0.2.5 keep exactly the permissions they had, as a module added later never reached a key in v0.2.5. So they cannot reach modules added in v0.3.0 (CRM, Drive, Expenses, the audit log). Settings > My API keys marks such a key, and its Reconnect button makes a new key with your current permissions. `omzero --json keys list` and the MCP keys_list tool show the same as `cannot_reach`. Keys made on v0.3.0 by Connect an agent or `omzero login` follow your permissions.
+- After a rollback to v0.2.5 and an update back within a few minutes, Passwords and adding people can fail for up to about 5 minutes, then recover by themselves. No data is affected. v0.2.5 had this on every restart.
+- If the new release of an update never answers, the update rolls back by itself when its wait runs out. The wait is 2 minutes by default and at least 10 seconds (`OMZ_UPDATE_HEALTH_SECS`). Requests sent during that wait fail, as on v0.2.5. An update whose new release starts normally loses none.
+- Under heavy load, answers after a start are slower for a while. In our test, at about 400 requests a second, they were slower for 10 to 30 seconds while the server worked off the queued requests. None failed.
+- Docs: turning a very large Markdown document (about 1 MB) into a page can briefly use up to about 400 MB of memory.
+- Docs: the first open of a very large document after a restart can pause the server while it reclaims memory. The pause lasts up to about a quarter of a second. It needs about 2 MB of saved edits or more, and nothing is lost.
+- Drive: opening a very large spreadsheet (about 50,000 rows) freezes the page two or three times while it opens. Each freeze lasts up to about 0.7 seconds.
+- Desktop and iPhone apps: your session can end on the server while the app is open or in the background. You signed out on another device, an admin ended your sessions, or it expired. The app then shows the sign-in screen, but every sign-in fails with "Sign-in required". v0.2.5 does the same. To sign in again: on the sign-in screen tap Use another server, connect to the same server address with its fingerprint, and sign in. The web app is not affected.
+- An engine install (Drive, Chat, Sign, CRM) that hits a passing registry error stays failed. Install it again, for Drive with `omzero drive admin install`.
+- Over HTTP/2 the server reads the protocol itself. That costs about 6% of throughput on one connection, and a large upload on a single HTTP/2 stream can run at about half speed on a local network.
+- Behavior that differs from v0.2.5 is listed under Messages and Other differences. For example, the plain-HTTP listeners speak HTTP/1.1 only, proxies come only from the environment, and a request path with `.` or `..` segments is resolved before routing.
+- Android: not part of this release.
+
+### Third-party forks
+
+The web app and the server pin these forks by commit. Each is the upstream release plus the fixes listed, and nothing else.
+
+- pptx-react-viewer 5.18.0: fork `github.com/couplet-physical-ai/ooxml`, branch `omz/pptx-5.18.0`, built package pinned at `e367d772a36925b7e2391be8a2ac63ba8940d8d9` (version 5.18.0-omz.2). Fixes: the follow bar stays hidden with `showToolbar=false`; the active slide is clamped when the deck shrinks; no phantom remote cursor at the origin.
+- ooxml-ui 2.21.1 (used by @christophervr/xlsx-react-viewer 2.4.0 and pptx-react-viewer): fork `github.com/couplet-physical-ai/ooxml`, branch `omz/xlsx-ui-2.21.1` from tag `ooxml-ui@2.21.1`, built package pinned at `0b1c3ecb0d3c3e2bf7827f2271edb63a93271379` through the app's `overrides`. Fixes: `<xlsx-editor>` exposes `runCommand`, `commandState` and `addSheet` for a host toolbar. Collaborator name tags fade once a selection settles, so they no longer cover the cell above. Toasts get `part="toast"` for host styling. Only `dist/xlsx.js` and four declaration files differ from the 2.21.1 release.
+- @stll/folio-core 0.97.0: fork `github.com/couplet-physical-ai/folio` (of stella/folio), branch `omz/folio-0.47.0` from release commit 81974c122, built package pinned at `eac1c617fbec24a0bacc1af9c9d7026dd966225f` (0.97.0-omz.6) in the app's and the server's dependencies and the app's `overrides`. Fixes: a room's copies stay equal through list edits and their undo. Edits go out as plain JSON, so undoing an inserted table no longer stops the room. Tab and Shift+Tab in a table cell move to the next and previous cell. Tab in the last cell adds a row and puts the caret in its first cell. Table lines stay at least one screen pixel wide at any zoom, so every outer edge shows on a phone. A table clips without scrolling, so its top line stays.
+- @stll/folio-react 0.47.0: same fork and branch, built package pinned at `f2dd82958d7ac0a94d71c58226567a8664b986d9` (0.47.0-omz.4). Fixes: a remote peer's name tag sits at its caret; `toggleComments()` and `onCommentsShownChange` let a host toolbar show the comments. The paged editor keeps table rules one device pixel wide under its zoom.
+- libre-graph-api-typescript-axios: fork `github.com/couplet-physical-ai/libre-graph-api-typescript-axios`, pinned at `8d2b4da53ebd175e2c36ccfaa63167c90ef19a19`. It adds only a `package.json` and the built files, so the client installs from git. The generated code is upstream's.
+- EmbedPDF (@embedpdf/* 2.15.1): no fork. The app starts its worker engine with the self-hosted `pdfium.wasm` and fallback fonts, so no request goes to a CDN.
+- OpenCloud 9.1.2 and Apache Tika 4.2.0 run from their official images, unmodified.
+- ooxml-core 2.22.0: no fork. A bun patch, `app/patches/ooxml-core@2.22.0.patch`, changes how it reads a sheet's merged ranges. It keeps exactly the same ranges, and no longer compares each range with every range kept before it.
 
 ## v0.2.5
 

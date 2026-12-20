@@ -51,7 +51,10 @@ export interface Task {
   description: string;
   status: string;
   priority: Priority;
+  /** The first of `assignee_ids`. */
   assignee_id: string | null;
+  /** Everyone the task is assigned to, in order. Servers before 0.3.0 leave it out: read it with `assigneesOf`. */
+  assignee_ids?: string[];
   creator_id: string | null;
   start_date: string | null;
   /** `YYYY-MM-DD`. */
@@ -83,6 +86,8 @@ export interface TaskDraft {
   status?: string;
   priority?: Priority;
   assignee_id?: string | null;
+  /** Everyone to assign, in order; `assignee_id` alone assigns just that person. */
+  assignee_ids?: string[];
   start_date?: string | null;
   due_date?: string | null;
   label_ids?: string[];

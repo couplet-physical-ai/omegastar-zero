@@ -1,6 +1,6 @@
 import { type AppState, logger } from "../../core/index.ts";
 import { registerPushToken } from "../chat/index.ts";
-import { moduleEnabled } from "./send.ts";
+import { background, moduleEnabled } from "./send.ts";
 
 const log = logger("omz_notify::chat");
 
@@ -30,13 +30,14 @@ export function follow(state: AppState, person: string): void {
     return;
   }
   FOLLOWED.add(person);
-  void (async () => {
+  background(state, async (signal) => {
     try {
+      signal.throwIfAborted();
       await registerPushToken(state, person, token(person), APP_ID);
       log.info("chat notifications follow this person", { person });
     } catch (error) {
       log.debug("cannot register the chat push token yet", { error: String(error), person });
       FOLLOWED.delete(person);
     }
-  })();
+  });
 }

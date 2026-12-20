@@ -1,9 +1,10 @@
 // @vitest-environment happy-dom
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { act } from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { click, fakeApi, fieldError, render, settle, storedDrafts, type, unmount } from "../../ui/form/testing";
 import { Composer } from "./Composer";
-import { refused } from "./testing";
+import { refused, stubScreen } from "./testing";
 import type { SendTarget } from "./useChat";
 import { chatFailure, zulip } from "./zulip";
 
@@ -20,8 +21,15 @@ const sendButton = () => document.querySelector('[aria-label="Send"]');
 beforeEach(() => sessionStorage.clear());
 afterEach(async () => {
   await unmount();
+  vi.unstubAllGlobals();
   document.body.innerHTML = "";
 });
+
+/** Presses Enter in the message box, with Ctrl when asked. */
+const pressEnter = (ctrlKey = false) =>
+  act(async () => {
+    text().dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", ctrlKey, bubbles: true, cancelable: true }));
+  });
 
 describe("Message composer", () => {
   const composer = (
@@ -87,5 +95,38 @@ describe("Message composer", () => {
     await settle();
     expect(fieldError(text())).toBe("Message can be at most 10000 characters.");
     expect(calls.some((call) => call.path === "/api/v1/chat/messages")).toBe(false);
+  });
+
+  it("sends on Enter with a keyboard; on a touch screen Return adds a line and only Send or Ctrl+Enter sends", async () => {
+    const messages = () => calls.filter((call) => call.path === "/api/v1/chat/messages");
+    const calls = fakeApi(() => ({ status: 200, body: { result: "success", id: 7 } }));
+    await render(composer);
+    expect(text().getAttribute("enterkeyhint")).toBe("send");
+    await type(text(), "From a laptop");
+    await pressEnter();
+    await settle();
+    expect(messages()).toHaveLength(1);
+    await unmount();
+
+    stubScreen({ phone: true, touch: true });
+    await render(composer);
+    expect(text().getAttribute("enterkeyhint")).toBe("enter");
+    await type(text(), "From a phone");
+    await pressEnter();
+    await settle();
+    expect(messages()).toHaveLength(1);
+    await pressEnter(true);
+    await settle();
+    expect(messages()).toHaveLength(2);
+  });
+
+  it("keeps the formatting buttons behind one button on a phone", async () => {
+    stubScreen({ phone: true, touch: true });
+    await render(composer);
+    const toggle = document.querySelector('button[aria-label="Formatting"]');
+    expect(toggle?.getAttribute("aria-pressed")).toBe("false");
+    await click(toggle);
+    expect(toggle?.getAttribute("aria-pressed")).toBe("true");
+    expect(document.querySelector(".chat-composer")?.classList.contains("formatting")).toBe(true);
   });
 });

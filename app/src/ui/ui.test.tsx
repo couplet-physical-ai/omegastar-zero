@@ -9,13 +9,39 @@ describe("initials", () => {
   it.each([
     ["Ada Lovelace", "AL"],
     ["ada", "A"],
-    ["grace brewster hopper", "GH"],
-    ["ada.lovelace@example.com", "AC"],
+    ["grace brewster hopper", "GB"],
+    ["ada.lovelace@example.com", "A"],
     ["  ", "?"],
   ])("%s → %s", (name, expected) => {
     expect(initials(name)).toBe(expected);
   });
+
+  it("matches the server's initials photo everywhere in the app", async () => {
+    const people = await import("../modules/people/types");
+    const docs = await import("../modules/docs/host/human");
+    const cases: [string, string][] = [
+      ["Ada Example", "AE"],
+      ["victor.bastos", "V"],
+      ["Ada B Example", "AB"],
+      ["", "?"],
+    ];
+    for (const [name, expected] of cases) {
+      expect(initials(name)).toBe(expected);
+      expect(people.initials(name)).toBe(expected);
+      expect(docs.initialsOf(name)).toBe(expected);
+    }
+    expect(docs.initialsOf("Ada (agent)")).toBe("A");
+  });
 });
+
+/** A plain Field labelled Amount, with its control wrapped by the label or pointed at by id. */
+const amountField = (required: boolean | undefined, wrapped: boolean) =>
+  renderToStaticMarkup(
+    <Field label="Amount" required={required}>
+      {wrapped ? <Input /> : (id) => <Input id={id} />}
+    </Field>,
+  );
+const markedAmount = (word: string) => `>Amount<span class="ui-field__mark" aria-hidden="true">${word}</span></`;
 
 describe("kit markup", () => {
   it("shows status as a dot plus the colored word", () => {
@@ -42,6 +68,16 @@ describe("kit markup", () => {
     expect(html).toContain(`id="${id}"`);
     expect(html).toContain("Required");
     expect(html).not.toContain("We never share it");
+  });
+
+  it("marks a form field Required or Optional inside its label, as the shared form does, and a filter neither", () => {
+    for (const wrapped of [false, true]) {
+      const close = wrapped ? "span>" : "label>";
+      expect(amountField(true, wrapped)).toContain(`${markedAmount("Required")}${close}`);
+      expect(amountField(false, wrapped)).toContain(`${markedAmount("Optional")}${close}`);
+      expect(amountField(undefined, wrapped)).toContain(`>Amount</${close}`);
+      expect(amountField(undefined, wrapped)).not.toContain("ui-field__mark");
+    }
   });
 
   it("renders the empty slot instead of an empty table", () => {

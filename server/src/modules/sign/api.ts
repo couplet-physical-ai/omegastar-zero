@@ -163,6 +163,7 @@ export interface Upload {
 }
 
 /// Rust's `read_upload` returns 422 `sign_invalid` on `name` when a multipart field breaks off.
+/// Its message is axum's `MultipartError` written with `{error}`, so it never names multer's reason.
 /// A body limit of at least 20 MiB returns 413 for an oversized upload, as for an oversized PDF.
 async function read<T>(work: Promise<T>, name: "file" | "title", limit: number | null): Promise<T> {
   try {
@@ -170,7 +171,7 @@ async function read<T>(work: Promise<T>, name: "file" | "title", limit: number |
   } catch (error) {
     if (!(error instanceof MultipartError)) throw error;
     if (error.rejectionStatus === 413 && limit !== null && limit >= MAX_PDF) throw tooLarge();
-    throw invalid(name, name === "file" ? `the upload broke off: ${error.message}` : error.message);
+    throw invalid(name, name === "file" ? `the upload broke off: ${error.display()}` : error.display());
   }
 }
 

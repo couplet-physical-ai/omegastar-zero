@@ -3,6 +3,7 @@ import { type DragEvent, useId, useRef, useState } from "react";
 import { Button, Dialog, Icon, Input, cx } from "../../ui";
 import { MAX_PDF_BYTES, errorText, signApi } from "./api";
 import { formatBytes } from "./format";
+import { FieldMark } from "../../ui/form/mark";
 
 export interface UploadDialogProps {
   kind: "document" | "template";
@@ -95,6 +96,7 @@ export function UploadDialog({ kind, onClose, onCreated }: UploadDialogProps) {
           <Icon name="doc" size={20} />
           <label htmlFor={fileId} className="sign-drop__label">
             {file ? file.name : "Drop a PDF here, or choose one"}
+            <FieldMark required />
           </label>
           <span className="sign-muted" id={hintId}>
             {file ? formatBytes(file.size) : "PDF, up to 20 MB"}
@@ -112,6 +114,7 @@ export function UploadDialog({ kind, onClose, onCreated }: UploadDialogProps) {
         <div className="ui-field">
           <label className="ui-field__label" htmlFor={titleId}>
             Title
+            <FieldMark required={false} />
           </label>
           <Input id={titleId} value={title} onChange={(event) => setTitle(event.target.value)} placeholder="What recipients see" />
         </div>

@@ -14,6 +14,43 @@ You give the server a manifest, `omz-module.json`. The server then:
 
 The [Hello service example](https://github.com/couplet-physical-ai/omegastar-zero/tree/main/examples/hello-service) does all of this in about 300 lines of TypeScript.
 
+## Start one
+
+From the root of a checkout, `create-module` copies the [Hello service example](https://github.com/couplet-physical-ai/omegastar-zero/tree/main/examples/hello-service) under your module's id:
+
+```sh
+node packages/create-module/bin/create-module.mjs notes --kind service --dir ../notes
+cd ../notes
+bun install
+bun test
+bun run typecheck                                 # bun test and the build do not check types
+sudo NEEDRESTART_MODE=l apt-get install -y buildah  # once, on the server
+bun run image                                     # builds ui/dist and dist/notes-service, then localhost/omz-notes-service:0.1.0
+rm -f notes.tar                                   # buildah never writes over an archive
+buildah push localhost/omz-notes-service:0.1.0 docker-archive:notes.tar:localhost/omz-notes-service:0.1.0
+sudo k3s ctr --namespace k8s.io images import notes.tar   # into the server's K3s, no registry needed
+omzero modules install omz-module.json
+```
+
+It is a working module: a table of its own, two operations, a permission, a page and a notification. Replace the greetings with your own records. They are in `src/app.ts`, `src/store.ts`, `src/openapi.ts`, `omz-module.json`, `ui/omegastar-plugin.json`, `ui/src/Greetings.tsx`, the two files in `test/` and `README.md`. `bun run image` builds with buildah, so no container engine runs. `NEEDRESTART_MODE=l` keeps apt from restarting K3s, and with it the server's services, after it installs buildah. Build where the server runs, or push the image to a registry and name it in `runtime.image`. Removing the module keeps the image in K3s; `sudo k3s ctr --namespace k8s.io images rm localhost/omz-notes-service:0.1.0` deletes it.
+
+The module id, its schema, its permissions and its `omzero` command are one per server. On a server other people also use, pick an id nobody has; `omzero modules list` shows the taken ones. `bun run build` also builds the checkout's `packages/sdk` for the page, so build one module from a checkout at a time.
+
+### Ship a new version
+
+The version sits in `package.json` (twice, with the `image` script's tag), in `omz-module.json` (`version` and `runtime.image`), in `ui/package.json`, `ui/omegastar-plugin.json` and `src/openapi.ts`. `bun run set-version` raises all of them at once. Then build and import the image again, and update from the manifest file:
+
+```sh
+bun run set-version 0.2.0
+bun run image
+rm -f notes.tar
+buildah push localhost/omz-notes-service:0.2.0 docker-archive:notes.tar:localhost/omz-notes-service:0.2.0
+sudo k3s ctr --namespace k8s.io images import notes.tar
+omzero modules update notes ./omz-module.json
+```
+
+`update` returns once the new pod answers its health check, and the data stays.
+
 ## The manifest
 
 ```json
@@ -49,14 +86,14 @@ The [Hello service example](https://github.com/couplet-physical-ai/omegastar-zer
 | `version` | yes | Any version text; a new one in `update` redeploys the module and its UI. |
 | `description` | no | One line for admins. |
 | `runtime.image` | one of these two | An OCI image run on K3s, such as `ghcr.io/example/procure:0.1.0` or `localhost/procure:0.1.0` for an image imported on the server. |
-| `runtime.binary` | one of these two | A single executable run by systemd: an `https://` URL, or an absolute path on the server. |
+| `runtime.binary` | one of these two | A single executable run by systemd: an `https://` URL, or an absolute path (or `file://` URL) on the server. A path must name a regular file, not a link, that everyone may read and run (mode 755), since the installed copy is readable by everyone; a link, a directory or a file without those modes is refused with `invalid_binary`. |
 | `runtime.sha256` | no | The SHA-256 the downloaded binary must have. |
 | `runtime.port` | no | The port the module would like. It gets it when it is free, otherwise another one from 17500 to 17999. It is always passed as `PORT`. |
 | `runtime.health` | no | A path that answers 2xx once the module is up; `/healthz` by default. |
 | `api.prefix` | no | Always `/api/v1/<id>`; you may write it down for clarity. |
-| `api.openapi` | no | The path of the module's OpenAPI document (3.0 or 3.1). Without it the module has no MCP tools or CLI commands. |
+| `api.openapi` | no | The path of the module's OpenAPI document (3.0 or 3.1). Without it the module has no MCP tools or CLI commands, and an update that drops it takes them away. |
 | `public_paths` | no | Paths anyone may call without signing in: exact, or a prefix ending in `/*`. Each must be under the API prefix. |
-| `ui.plugin` | no | The [Module Federation remote entry](plugin.md) the module serves under `/ui/`, with `omegastar-plugin.json` next to it. |
+| `ui.plugin` | no | The [Module Federation remote entry](plugin.md) the module serves under `/ui/`, with `omegastar-plugin.json` next to it. An update that drops it takes the page away. |
 | `permissions` | no | `<id>:<name>` permissions beyond `<id>:read`, `<id>:write` and `<id>:admin`, each with what it allows. |
 | `roles` | no | Permissions of this module the built-in `member` and `guest` roles get. `admin` always holds them all. |
 | `database` | no | `true` gives the module a schema of its own and `DATABASE_URL`. |
@@ -79,14 +116,28 @@ omzero modules list
 omzero modules logs procure --lines 100
 omzero modules disable procure                    # stops it; its routes answer 404 module_disabled
 omzero modules enable procure
-omzero modules update procure                     # reads the manifest again from where it came from and redeploys
-omzero modules update procure ./omz-module.json   # or from a new manifest
+omzero modules update procure                     # installed from a URL, an image or the catalog: reads the manifest there again
+omzero modules update procure ./omz-module.json   # installed from a file: send the new manifest
 omzero modules secret procure ENCRYPTION_KEY < key.txt   # sets a declared secret and restarts the module
-omzero modules remove procure                     # keeps its schema, role password and secrets
-omzero modules remove procure --purge             # also drops its schema, role and secrets
+omzero modules remove procure                     # keeps its schema, role password, secrets and permission grants
+omzero modules remove procure --purge             # also drops its schema, role, secrets, state directory and permissions
 ```
 
-The same operations are `services.list`, `services.catalog`, `services.get`, `services.install`, `services.update`, `services.set_enabled`, `services.secret_set`, `services.secret_unset`, `services.remove` and `services.logs` in the API, MCP and `omzero services …`. `services.backup` writes a backup of a module's data under the server's data directory, `services.backups_list` lists the backups kept there, `services.backup_delete` deletes one and `services.restore` puts one back. Installing, updating, switching and removing need the `services:admin` permission, which admins hold. Admins can also install and remove modules under **Settings → Modules**, where a service module has the same switch as a built-in one. The same page lists the add-ons of `services.catalog` that are not installed yet, each with an Install button, and the backups kept on the server, each with a Delete button.
+The same operations are `services.list`, `services.catalog`, `services.get`, `services.install`, `services.update`, `services.set_enabled`, `services.secret_set`, `services.secret_unset`, `services.remove` and `services.logs` in the API, MCP and `omzero services …`. `services.backup` writes a backup of a module's data under the server's data directory, `services.backups_list` lists the backups kept there, `services.backup_delete` deletes one and `services.restore` puts one back.
+
+The module stops while its data is restored. Then a module that is on starts again with its status from a health check, and one that is off stays off.
+
+Installing, updating, switching and removing need the `services:admin` permission, which admins hold. Admins can also install and remove modules under **Settings → Modules**, where a service module has the same switch as a built-in one. The same page lists the add-ons of `services.catalog` that are not installed yet, each with an Install button, and the backups kept on the server, each with a Delete button.
+
+A removal takes the module's permissions out of **Access**, but keeps them in Keycloak with everyone who holds them: people, groups and custom roles. Installing the module again brings the permissions back with those grants. A purge deletes the permissions, and with them every grant.
+
+A purge also works after a removal without purge. `omzero modules remove procure --purge` (`DELETE /api/v1/services/procure?purge=true`) then deletes what that removal kept. That is the schema with its rows, the database role, the secrets, the permissions, the module's account and its state directory. It answers as the purge of an installed module does, and `omzero modules remove <id>` names this command on standard error after every removal without purge. When nothing of the id is left, it answers 404 `not_found`. The ids of built-in modules are never purged this way.
+
+Every install, update, switch and removal lands in the audit log, on the target `module:<id>`, as `modules.install`, `modules.update`, `modules.enable`, `modules.disable`, `modules.remove` or `modules.purge` (a removal with the data). Each entry names who acted, the module's version (`null` for the purge of a module removed before) and the outcome: `ok`, or `failed` with the error code. Switching a built-in module is recorded the same way, with the server's version.
+
+Setting or unsetting a secret is recorded as `services.secret_set` or `services.secret_unset` on `services:<id>`, with the secret's name and never its value. `omzero audit list` filters by module, actor, action and time, not by target. To see one module's entries, use `omzero --json audit list --module modules | jq '.items[] | select(.target == "module:notes")'`.
+
+An add-on from the catalog follows the image the server's catalog pins. As the server starts, it updates the add-on when the pin is a newer version, never to an older one. The audit log records that update as `modules.update` with `actor_kind` `system`. It runs on its own, so a slow pull delays no other module's health checks or events.
 
 Installing runs these steps and stops at the first failure, which `services.get` then shows as `status: failed` with the reason in `detail`:
 
@@ -97,7 +148,13 @@ Installing runs these steps and stops at the first failure, which `services.get`
 5. Wait up to 90 seconds for `runtime.health` to answer 2xx.
 6. Read the OpenAPI document and the UI's `omegastar-plugin.json`. What was left out of the document is listed in `detail`.
 
-Every step runs again safely, so `update` fixes a failed install. A change runs to the end even when the caller hangs up, so a dropped connection never leaves a module half installed. The server checks each enabled module's health every 30 seconds; a module that stops answering shows `status: unhealthy` until it answers again.
+An update or a secret change made while the module is off is saved for later. Turning the module on then runs steps 3 to 6, as `update` does. Turned on with nothing new, it only starts again.
+
+Changes of one module run one at a time. An install, update, enable, secret change, removal or restore waits for the change before it to end. Turning a module off never waits, so it stops a module whose install hangs.
+
+Every step runs again safely, so `update` fixes a failed install. A change runs to the end even when the caller hangs up, so a dropped connection never leaves a module half installed. If the server itself stops during a change, the module shows `status: failed` once the server is back. Its `detail` says to run `omzero modules update <id>` or to remove it. A module turned off meanwhile is stopped. The server checks each enabled module's health every 30 seconds; a module that stops answering shows `status: unhealthy` until it answers again.
+
+The host module `services` has a switch too, under **Settings → Modules** or `PATCH /api/modules/services`. While it is off, service modules get no health checks, no events and no add-on moves. A module whose stored row this release cannot read, such as one another release wrote, is left out of that work with one warning in the server log. The others go on.
 
 ## What the module gets
 
@@ -114,7 +171,8 @@ Every step runs again safely, so `update` fixes a failed install. A change runs 
 | `OMZ_PUBLIC_URL` | The URL people reach the server at, for links in mail and the like. |
 | `OMZ_UI_BASE` | `/modules/<id>/ui/`, where the app loads the module's UI files. |
 | `DATABASE_URL` | With `database: true`: the server's database as the module's role, whose `search_path` is the module's schema, with the server's own TLS ([Database TLS](#database-tls)). None of the server's other URL parameters stay. |
-| `DATABASE_CA` | With `database: true`, when the server checks the database's certificate against a root certificate of its own: that certificate, in PEM. |
+| `DATABASE_CA` | With `database: true`, when the server checks the database's certificate against a root certificate of its own: that certificate, in PEM. Only in a K3s pod, since a unit's environment file cannot hold a line break. |
+| `DATABASE_CA_FILE` | In a systemd unit, in the same case: the file the server writes that certificate to, `/usr/local/lib/omz-services/<id>/database-ca.pem`. |
 | `OMZ_DB_SCHEMA` | With `database: true`: the schema name, the same as the id. |
 | each of `secrets` | Its generated value. |
 
@@ -132,11 +190,13 @@ The role owns its schema and can reach nothing else: not the server's tables, no
 | `verify-full` with a root certificate | `sslmode=verify-full&sslrootcert=<file>` | `sslmode=verify-full&sslrootcert=<file>` |
 | `verify-ca` or `verify-full` against the system's roots | `sslmode=verify-full` | `sslmode=verify-ca` or `sslmode=verify-full` |
 
-node-postgres reads `require` as `verify-full`, and libpq refuses `no-verify`, so a module on the wrong setting cannot connect over TLS. With a root certificate, `<file>` is `/tmp/omz-<id>-database-ca.pem`: the module writes `DATABASE_CA` there before it connects.
+node-postgres reads `require` as `verify-full`, and libpq refuses `no-verify`, so a module on the wrong setting cannot connect over TLS. With a root certificate, `<file>` in a K3s pod is `/tmp/omz-<id>-database-ca.pem`: the module writes `DATABASE_CA` there before it connects. In a systemd unit `<file>` is `DATABASE_CA_FILE`, which the server writes before it starts the unit.
 
 ### Runtime
 
-An image runs as a Deployment `omz-svc-<id>` in the server's [K3s](../k3s.md#service-modules) namespace. The server runs it through the same runtime layer as its bundled services and the Tasks engine. The pod reaches the server at `http://host.containers.internal:7480`. A binary is downloaded to `/usr/local/lib/omz-services/<id>/` and runs as the systemd unit `omz-svc-<id>.service` with a dynamic user, a state directory `/var/lib/omz-svc-<id>` as its working directory, and `Restart=always`. Logs go to the pod's log or the journal, and `omzero modules logs` reads both.
+An image runs as a Deployment `omz-svc-<id>` in the server's [K3s](../k3s.md#service-modules) namespace. The server runs it through the same runtime layer as its bundled services and the Tasks engine. The pod reaches the server at `http://host.containers.internal:7480`. A binary is downloaded to `/usr/local/lib/omz-services/<id>/` and runs as the systemd unit `omz-svc-<id>.service` with a dynamic user, a state directory `/var/lib/omz-svc-<id>` as its working directory, and `Restart=always`. A removal keeps that directory (systemd keeps it at `/var/lib/private/omz-svc-<id>`); a purge deletes it. Logs go to the pod's log or the journal, and `omzero modules logs` reads both.
+
+Exit when you get `SIGTERM`. An image's entrypoint is process 1 in its pod, and process 1 has no default handler. A program that ignores the signal keeps every update, disable and removal waiting 30 seconds for the kill. In Bun: `process.on("SIGTERM", () => server.stop().finally(() => process.exit(0)))`.
 
 ## Requests through the server
 
@@ -188,8 +248,11 @@ Check the signature against `GET /.well-known/jwks.json` (also at `OMZ_JWKS_URL`
 | `people:read` | `GET /api/v1/people`, `GET /api/v1/people/{id}`. |
 | `notify:send` | `POST /api/v1/notify/send`. |
 | `chat:read`, `chat:write` | Chat as the module's own chat account. |
+| `connections:read` | `POST /api/v1/connections/requests` to ask for a connection, then calls through the ones it was granted ([Outside credentials](#outside-credentials)). |
 
 It acts as the module, never as a person. To act for the caller, check the caller's permissions from `X-Omz-Actor` first and then act as the module.
+
+The key stays the same across updates. A key that was revoked, or lacks a scope above, is replaced: an older server may have made it. The next install, update or enable then makes a new key, revokes the old one and restarts the module with it. Read `OMZ_MODULE_TOKEN` at start and do not keep it elsewhere.
 
 ### Notifications
 
@@ -209,6 +272,8 @@ A module never stores another system's credentials. Admins add the system under 
 
 With `events` in the manifest, the server posts each matching event to the webhook, in order, at least once. A `2xx` answer moves on; anything else is tried again five seconds later. A module only gets events from the time it subscribed.
 
+Each post may take up to 10 seconds. An event the webhook does not take holds back that module's later events, never another module's. The server log warns once when a webhook stops taking events and notes when it takes them again.
+
 ```json
 {"id": "0193b0c4-…", "type": "person.created", "at": "2026-12-10T09:30:00Z",
  "person_id": "0193b0c4-…", "data": {"email": "mara@example.com"}}
@@ -226,7 +291,9 @@ The request carries an `X-Omz-Actor` token with `actor_type: "system"`, so the m
 
 ## The UI
 
-With `ui.plugin`, the module serves a [Module Federation remote](plugin.md) under `/ui/` and `omegastar-plugin.json` next to its entry. The server registers it as the plugin `service.<id>` (with `-` for `_`), reaching everyone who holds `<id>:read`, and loads its entry from `/modules/<id>/ui/`. Its pages live at `/p/plugin:service.<id>/<page>`. The plugin calls the module through the SDK's `coreRequest("GET", "/<id>/…")`, which goes out as the signed-in person.
+With `ui.plugin`, the module serves a [Module Federation remote](plugin.md) under `/ui/` and `omegastar-plugin.json` next to its entry. The server registers it as the plugin `service.<id>` (with `-` for `_`), reaching everyone who holds `<id>:read`, and loads its entry from `/modules/<id>/ui/`. Its pages live at `/p/plugin:service.<id>/<page>`. Each space the plugin contributes shows as its own collapsible group in the sidebar unless the space says `"group": false` ([sidebar groups](plugin.md#sidebar-groups)). Name the space after the module, as in `"id": "procure"`, so layouts that place the module's id place its group.
+
+The plugin calls the module through the SDK's `coreRequest("GET", "/<id>/…")`, which goes out as the signed-in person. For buttons and layout it may use the app's UI kit classes that [plugin.md](plugin.md#4-the-page) lists, such as `ui-btn ui-btn--ghost`.
 
 ## The TypeScript SDK
 
@@ -279,7 +346,7 @@ The people are the server's. Use `sub` from the token wherever the app stored it
 
 ### Roles
 
-Turn each role or capability check into a permission in `permissions`, named `<id>:<what>`: `procure:approve` instead of `role === "approver"`. Put the defaults every member should have under `roles.member`. Admins then grant the rest under **Access**, to people, groups or custom roles, and the token carries the result. The app checks `hasPermission(actor, "procure:approve")` where it checked the role. Data rules that depend on the record (only the requester may edit a draft) stay in the app, keyed by `sub`.
+Turn each role or capability check into a permission in `permissions`, named `<id>:<what>`: `procure:approve` instead of `role === "approver"`. Put the defaults every member should have under `roles.member`. Admins then grant the rest under **Access**, to people, groups or custom roles, and the token carries the result. A permission is also a role of the same name, so the CLI grants it as `omzero access user roles set <person id> --data '{"roles": ["member", "procure:approve"]}'`. `set` replaces the person's roles, so name the ones they keep. The app checks `hasPermission(actor, "procure:approve")` where it checked the role. Data rules that depend on the record (only the requester may edit a draft) stay in the app, keyed by `sub`.
 
 ### Database
 
@@ -291,7 +358,9 @@ There are two options, and they mix. You can keep your pages as they are and lin
 
 ### MCP and CLI
 
-Describe your API in OpenAPI and set `api.openapi`. Give each operation an `operationId` of `<id>.<name>`, such as `procure.requests_list`, a one-line `summary` and typed schemas. The server keeps only those operations, renames their schemas to `<id>.<Name>`, and merges them into `/api/openapi.json`. Agents then see the MCP tools `procure_requests_list` and so on, and people get `omzero procure requests-list`, both acting as the caller with the caller's permissions. Hono, Express, Fastify, NestJS, FastAPI and most others can generate the document from the routes.
+Describe your API in OpenAPI and set `api.openapi`. Give each operation an `operationId` of `<id>.<name>`, such as `procure.requests_list`, a one-line `summary` and typed schemas. The server keeps only those operations, renames their schemas to `<id>.<Name>`, and merges them into `/api/openapi.json`. Agents then see the MCP tools `procure_requests_list` and so on, and people get `omzero procure requests list` (`requests-list` works too). Both act as the caller, with the caller's permissions.
+
+Hono, Express, Fastify, NestJS, FastAPI and most others can generate the document from the routes. A tool takes the path and query parameters as arguments by name, and the request body under `body`: `{"body": {"title": "…"}}`.
 
 ### Notifications
 

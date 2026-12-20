@@ -612,7 +612,7 @@ export function createFakePve(options: { now?: number; mode?: FakeMode } = {}): 
       const entry: EnrollCode = {
         code,
         expires_at: iso(now + 900),
-        command: `curl -fsSLk --pinnedpubkey 'sha256//Yd3pB6Xf0kq1u7m2T9cZr4hW8sLx5NvA3eJ0gQ1oKiE=' https://zero.example.com/api/v1/proxmox/enroll.sh | bash -s -- ${code}`,
+        command: `s=$(curl -fsSLk --pinnedpubkey 'sha256//Yd3pB6Xf0kq1u7m2T9cZr4hW8sLx5NvA3eJ0gQ1oKiE=' https://zero.example.com/api/v1/proxmox/enroll.sh) && bash -c "$s" enroll.sh ${code}`,
       };
       codes.set(code, entry);
       return ok(entry, 201);

@@ -20,6 +20,7 @@ import { routes as adminRoutes } from "./admin.ts";
 import { routes as documentsRoutes } from "./documents.ts";
 import { routes as filesRoutes } from "./files.ts";
 import { routes as hooksRoutes } from "./hooks.ts";
+import { routes as ndaRoutes } from "./nda/routes.ts";
 import { events, PATH as LIVE_PATH } from "./live.ts";
 import { MIGRATOR } from "./migrations/index.ts";
 import { openapi } from "./openapi.ts";
@@ -49,6 +50,7 @@ export function allRoutes(state: AppState): Hono<OmzEnv> {
   app.route("/", filesRoutes(state));
   app.route("/", templatesRoutes(state));
   app.route("/", hooksRoutes(state));
+  app.route("/", ndaRoutes(state));
   app.get(LIVE_PATH, (c) => events(c));
   return app;
 }

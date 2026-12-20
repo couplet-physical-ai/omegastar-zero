@@ -3,7 +3,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ComponentType, type KeyboardEvent, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import type { Editor } from "@tiptap/core";
-import { Baseline, Ellipsis, Link, Redo2, Undo2 } from "lucide-react";
+import { Baseline, Ellipsis, GripVertical, Link, Redo2, Undo2 } from "lucide-react";
+import { bus } from "../../blocks/bus";
 import { isMobileApp } from "../../../../../host/platform";
 import { formatStorage } from "../extension";
 import { useFormat } from "../state";
@@ -46,6 +47,12 @@ function moreItems(p: GroupProps, hidden: Set<GroupId>, showColors: () => void):
   };
   if (hidden.has("link")) out.push({ key: "link", label: "Link…", icon: <Link size={16} strokeWidth={2} />, hint: hintOf("link"), group: "Insert", run: link });
   if (hidden.has("insert")) out.push(...insertItems(p).map((i) => ({ ...i, group: `Insert: ${String(i.group).toLowerCase()}` })));
+  // A narrow page has no gutter for the block handle: its menu (turn into, duplicate, move, delete) opens from here.
+  const blockMenu = () => {
+    p.setMenu(null);
+    bus(p.editor).openBlockMenu?.();
+  };
+  out.push({ key: "blockMenu", label: "Block actions…", icon: <GripVertical size={16} strokeWidth={2} />, hint: hintOf("blockMenu"), group: "Block", run: blockMenu });
   return out;
 }
 

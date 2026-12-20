@@ -3,6 +3,8 @@ import { useState } from "react";
 import "./apikeys.css";
 
 import { api } from "../api/client";
+import { moduleLabel } from "../modules/access/state";
+import { formatDate } from "../modules/erp/format";
 import { useSession } from "../shell/session";
 import { useLoad } from "../shell/useLoad";
 import {
@@ -10,6 +12,7 @@ import {
   Button,
   Checkbox,
   type Column,
+  CopyButton,
   CopyField,
   Dialog,
   EmptyState,
@@ -24,7 +27,7 @@ import {
   useForm,
   useToast,
 } from "../ui";
-import { formatDate } from "./format";
+import { type AgentKey, AgentPromptText, useAgentKey } from "./ConnectAgent";
 import { keyRules, keyServerCodes, type NewKeyValues } from "./rules";
 
 export interface ApiKey {
@@ -33,6 +36,10 @@ export interface ApiKey {
   scopes: string[];
   created_at?: string | null;
   last_used_at?: string | null;
+  /** Made without scopes of its own: it holds what its owner holds, modules added later included. */
+  follows_owner?: boolean;
+  /** Modules added after the key was made that its owner can use and the key cannot reach (server 0.3.0 and later). */
+  cannot_reach?: string[];
 }
 
 /** `GET /api/keys` answers a page; accept a bare array too. */
@@ -61,11 +68,79 @@ export function groupScopes(scopes: readonly string[]): [string, string[]][] {
   return roles ? [["Roles", roles], ...rest] : rest;
 }
 
+/** A scope as a person reads it: `admin` is Admin, `erp:approve` is ERP approve, `x.vendor_list:read` is Vendor list API read. */
+export function scopeLabel(scope: string): string {
+  const at = scope.indexOf(":");
+  if (at < 0) return scope ? scope.charAt(0).toUpperCase() + scope.slice(1) : scope;
+  return `${moduleLabel(scope.slice(0, at))} ${scope.slice(at + 1).replace(/_/g, " ")}`;
+}
+
 /** The scopes a key list shows inline: roles first, at most `max`, and how many more there are. */
 export function scopePreview(scopes: readonly string[], max = 3): { shown: string[]; more: number } {
   const ordered = [...scopes.filter((scope) => !scope.includes(":")), ...scopes.filter((scope) => scope.includes(":"))];
   const shown = ordered.length > max + 1 ? ordered.slice(0, max) : ordered;
   return { shown, more: ordered.length - shown.length };
+}
+
+const localDay = (at: Date) => `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, "0")}-${String(at.getDate()).padStart(2, "0")}`;
+
+/** A key's date the way every module writes one: `Dec 20`, with the year only when it is not this year. */
+export function keyDate(value: string | null | undefined, fallback = "—", today = new Date()): string {
+  if (!value) return fallback;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return fallback;
+  return formatDate(localDay(date), undefined, localDay(today));
+}
+
+/** The line under a key that cannot reach modules added after it was made, or null when it reaches them all. */
+export function reachHint(names: readonly string[] | undefined): string | null {
+  if (!names?.length) return null;
+  const list = new Intl.ListFormat("en-GB", { type: "conjunction" }).format(names);
+  return names.length === 1
+    ? `Made before ${list} was added: this key cannot reach it.`
+    : `Made before ${list} were added: this key cannot reach them.`;
+}
+
+/** The key's name and, for a key made before some modules, the line that says so with a one-click Reconnect. */
+function KeyName({ apiKey, busy, onReconnect }: { apiKey: ApiKey; busy: boolean; onReconnect: (key: ApiKey) => void }) {
+  const hint = reachHint(apiKey.cannot_reach);
+  if (!hint) return <span className="strong">{apiKey.name}</span>;
+  return (
+    <span className="settings__key-name">
+      <span className="strong">{apiKey.name}</span>
+      <span className="settings__key-hint">
+        <span>{hint}</span>
+        <Button size="sm" busy={busy} aria-label={`Reconnect ${apiKey.name}`} onClick={() => onReconnect(apiKey)}>
+          Reconnect
+        </Button>
+      </span>
+    </span>
+  );
+}
+
+/** After Reconnect: the new key's prompt, then the old key, which stays until the person revokes it. */
+function Reconnected({ made, old, revoked, onRevoke, onClose }: { made: AgentKey; old: ApiKey; revoked: boolean; onRevoke: () => void; onClose: () => void }) {
+  return (
+    <Dialog open wide title="New key and prompt" onClose={onClose} footer={<Button variant="primary" onClick={onClose}>Done</Button>}>
+      <p className="settings__note">Copy this prompt into your agent now. It holds the new key “{made.name}”, which is shown only once.</p>
+      <AgentPromptText prompt={made.prompt} />
+      <div className="row settings__reconnect-copy">
+        <CopyButton text={made.prompt} label="Copy prompt" />
+      </div>
+      <div className="settings__old-key">
+        {revoked ? (
+          <p className="settings__note">Revoked “{old.name}”.</p>
+        ) : (
+          <>
+            <p className="settings__note">An agent may still be using “{old.name}”. Revoke it once the agent works with the new key.</p>
+            <Button size="sm" variant="danger" onClick={onRevoke}>
+              Revoke the old key
+            </Button>
+          </>
+        )}
+      </div>
+    </Dialog>
+  );
 }
 
 function Scopes({ apiKey, onDetails }: { apiKey: ApiKey; onDetails: (key: ApiKey) => void }) {
@@ -74,7 +149,7 @@ function Scopes({ apiKey, onDetails }: { apiKey: ApiKey; onDetails: (key: ApiKey
   return (
     <span className="badges settings__key-scopes">
       {shown.map((scope) => (
-        <Badge key={scope}>{scope}</Badge>
+        <Badge key={scope}>{scopeLabel(scope)}</Badge>
       ))}
       {more ? (
         <button type="button" className="settings__more" onClick={() => onDetails(apiKey)} aria-label={`All ${apiKey.scopes.length} scopes of ${apiKey.name}`}>
@@ -94,10 +169,10 @@ function ScopeDetails({ apiKey, onClose }: { apiKey: ApiKey; onClose: () => void
       <dl className="settings__scope-groups">
         {groupScopes(apiKey.scopes).map(([group, names]) => (
           <div key={group} className="settings__scope-group">
-            <dt>{group}</dt>
+            <dt>{group === "Roles" ? group : moduleLabel(group)}</dt>
             <dd className="badges">
               {names.map((name) => (
-                <Badge key={name}>{name}</Badge>
+                <Badge key={name}>{group === "Roles" ? scopeLabel(name) : name.replace(/_/g, " ")}</Badge>
               ))}
             </dd>
           </div>
@@ -120,28 +195,39 @@ function ScopeField({ choices }: { choices: string[] }) {
         return groups.map(([group, names]) => (
           <div key={group} className="settings__scope-row" role="group" aria-labelledby={`${field.id}-${group}`}>
             <span id={`${field.id}-${group}`} className="settings__scope-name">
-              {group}
+              {group === "Roles" ? group : moduleLabel(group)}
             </span>
-            {names.map((level) => {
-              const scope = scopeOf(group, level);
-              return (
-                <Checkbox
-                  key={scope}
-                  name="scopes"
-                  value={scope}
-                  label={level}
-                  aria-label={scope}
-                  checked={scopes.includes(scope)}
-                  onChange={(on) => field.onChange(on ? [...scopes, scope] : scopes.filter((item) => item !== scope))}
-                  {...(scope === first ? { id: field.id, ...fieldAria(field) } : {})}
-                />
-              );
-            })}
+            <span className="settings__scope-levels">
+              {names.map((level) => {
+                const scope = scopeOf(group, level);
+                return (
+                  <Checkbox
+                    key={scope}
+                    name="scopes"
+                    value={scope}
+                    label={group === "Roles" ? scopeLabel(level) : level.replace(/_/g, " ")}
+                    aria-label={scopeLabel(scope)}
+                    checked={scopes.includes(scope)}
+                    onChange={(on) => field.onChange(on ? [...scopes, scope] : scopes.filter((item) => item !== scope))}
+                    {...(scope === first ? { id: field.id, ...fieldAria(field) } : {})}
+                  />
+                );
+              })}
+            </span>
           </div>
         ));
       }}
     </FieldGroup>
   );
+}
+
+/** The server's address, as `omzero login` takes it: the page's own in a browser, the server's in the desktop app. */
+function serverAddress(): string {
+  try {
+    return new URL(api.url("/")).origin;
+  } catch {
+    return window.location.origin;
+  }
 }
 
 function CreateKey({ onClose, onCreated }: { onClose: () => void; onCreated: () => void }) {
@@ -167,7 +253,8 @@ function CreateKey({ onClose, onCreated }: { onClose: () => void; onCreated: () 
         <p className="settings__note">Copy the key now. It is shown only once.</p>
         <CopyField text={token} label="API key" />
         <p className="settings__note">
-          Use it with <code>OMZ_API_KEY</code> for the CLI, or as <code>Authorization: Bearer …</code>.
+          Use it with <code>omzero login {serverAddress()} --api-key -</code> for the CLI, or send it as{" "}
+          <code>Authorization: Bearer &lt;key&gt;</code>.
         </p>
       </Dialog>
     );
@@ -185,6 +272,13 @@ export function ApiKeys() {
   const [creating, setCreating] = useState(false);
   const [revoking, setRevoking] = useState<ApiKey | null>(null);
   const [details, setDetails] = useState<ApiKey | null>(null);
+  // The key Reconnect replaces; the new one and its prompt come from Connect an agent's own flow.
+  const [replacing, setReplacing] = useState<ApiKey | null>(null);
+  const agent = useAgentKey(keys.reload);
+  const reconnect = (key: ApiKey) => {
+    setReplacing(key);
+    void agent.create();
+  };
   const toast = useToast();
   const revoke = async (key: ApiKey) => {
     try {
@@ -198,20 +292,20 @@ export function ApiKeys() {
     }
   };
   const columns: Column<ApiKey>[] = [
-    { key: "name", header: "Name", render: (key) => <span className="strong">{key.name}</span> },
+    { key: "name", header: "Name", render: (key) => <KeyName apiKey={key} busy={agent.busy && replacing?.id === key.id} onReconnect={reconnect} /> },
     {
       key: "scopes",
       header: "Scopes",
       render: (key) => <Scopes apiKey={key} onDetails={setDetails} />,
     },
-    { key: "created", header: "Created", render: (key) => <span className="muted">{formatDate(key.created_at)}</span> },
-    { key: "used", header: "Last used", render: (key) => <span className="muted">{formatDate(key.last_used_at, "never")}</span> },
+    { key: "created", header: "Created", render: (key) => <span className="muted settings__key-date">{keyDate(key.created_at)}</span> },
+    { key: "used", header: "Last used", render: (key) => <span className="muted settings__key-date">{keyDate(key.last_used_at, "Never")}</span> },
     {
       key: "revoke",
       header: <span className="ui-visually-hidden">Actions</span>,
       align: "right",
       render: (key) => (
-        <Button size="sm" variant="danger" onClick={() => setRevoking(key)}>
+        <Button size="sm" variant="danger" aria-label={`Revoke ${key.name}`} onClick={() => setRevoking(key)}>
           Revoke
         </Button>
       ),
@@ -242,6 +336,18 @@ export function ApiKeys() {
       )}
       {details ? <ScopeDetails apiKey={details} onClose={() => setDetails(null)} /> : null}
       {creating ? <CreateKey onClose={() => setCreating(false)} onCreated={keys.reload} /> : null}
+      {agent.made && replacing ? (
+        <Reconnected
+          made={agent.made}
+          old={replacing}
+          revoked={!items.some((key) => key.id === replacing.id)}
+          onRevoke={() => setRevoking(replacing)}
+          onClose={() => {
+            agent.clear();
+            setReplacing(null);
+          }}
+        />
+      ) : null}
       {revoking ? (
         <Dialog
           open

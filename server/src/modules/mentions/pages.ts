@@ -1,7 +1,7 @@
-// Pages to mention, found by the docs module.
-// Docs owns who may read a page, so it registers the page search with `register` when the server starts.
-// `mentions.search` asks it for the kind `doc`, after people, and only when the caller may read docs.
-// With nothing registered (docs not loaded), the search answers no pages.
+// Pages to mention, found by the modules that own pages.
+// Docs owns who may read a page, so it registers its page search with `register` when the server starts; another
+// module may register its own next to it. `mentions.search` asks them for the kind `doc`, after people, and only
+// when the caller may read docs. With nothing registered (docs not loaded), the search answers no pages.
 
 import type { Actor, AppState } from "../../core/index.ts";
 
@@ -50,21 +50,32 @@ export interface PageHit {
  */
 export type PageSearch = (state: AppState, actor: Actor, query: PageQuery) => Promise<PageHit[]>;
 
-let SEARCH: PageSearch | undefined;
+/** The page searches of one server, in the order they were registered. */
+class Providers {
+  readonly list: PageSearch[] = [];
+}
+
+const PROVIDERS = Symbol("omz_mentions::pages");
+
+function providersOf(state: AppState): Providers {
+  return state.extension(PROVIDERS, () => new Providers());
+}
 
 /**
- * Makes `search` the page search; a later registration replaces an earlier one. `undefined` leaves none.
- * Returns a function that puts back the search registered before, if this one is still the current one.
+ * Adds `search` to the page searches of `state`, after the ones registered before it.
+ * Their pages come in that order: all of the first search's pages, then the next one's.
+ * Returns a function that takes `search` out again.
  */
-export function register(search: PageSearch | undefined): () => void {
-  const before = SEARCH;
-  SEARCH = search;
+export function register(state: AppState, search: PageSearch): () => void {
+  const { list } = providersOf(state);
+  list.push(search);
   return () => {
-    if (SEARCH === search) SEARCH = before;
+    const at = list.indexOf(search);
+    if (at !== -1) list.splice(at, 1);
   };
 }
 
-/** The page search last registered, if any. */
-export function registered(): PageSearch | undefined {
-  return SEARCH;
+/** The page searches registered on `state`, in order. */
+export function registered(state: AppState): readonly PageSearch[] {
+  return providersOf(state).list;
 }

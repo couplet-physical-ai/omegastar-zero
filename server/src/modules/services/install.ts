@@ -16,6 +16,9 @@
 
 import { STATUS_CODES } from "node:http";
 
+import { Mutex } from "async-mutex";
+import { z } from "zod";
+
 import {
   type Actor,
   type AppState,
@@ -38,13 +41,16 @@ import {
   provision as chatProvision,
 } from "../chat/index.ts";
 import {
+  bootstrapModule,
   createApiKey,
   kc,
+  keyScopes,
   type ModuleAccess,
   PUBLIC_URL_SETTING,
   registerModule,
   revokeKeys,
   unregisterModule,
+  withdraw,
 } from "../identity/index.ts";
 import {
   defaultAudience,
@@ -61,6 +67,7 @@ import type { Access } from "./database.ts";
 import * as engines from "./engines.ts";
 import {
   invalid,
+  isServiceId,
   type Manifest,
   parse as manifestParse,
   prefix as manifestPrefix,
@@ -124,9 +131,15 @@ export const JWKS_PATH = "/.well-known/jwks.json";
 const PORTS_START = 17500;
 const PORTS_END = 17999;
 const HEALTH_LIMIT_MS = 90_000;
+/** How long the old pod of a module on K3s may take to give way to the new one (its stop grace is 30 s). */
+const ROLLOUT_LIMIT_MS = 180_000;
 const FETCH_LIMIT_MS = 15_000;
-/** What a module token may do besides administering its own module. */
-const TOKEN_SCOPES = ["people:read", "notify:send", "chat:read", "chat:write"] as const;
+/**
+ * What a module token made on this version may do besides administering its own module.
+ * `connections:read` lets it ask for a connection and call one it was granted.
+ * v0.2.5's tokens lack it and keep lacking it ([`moduleToken`]).
+ */
+const TOKEN_SCOPES = ["people:read", "notify:send", "chat:read", "chat:write", "connections:read"] as const;
 const NOTIFY_SEND = "notify:send";
 
 /** `services.install` and `services.update`: a manifest, or where to read one. */
@@ -212,6 +225,28 @@ export function pickPort(preferred: number | null | undefined, taken: readonly n
   return null;
 }
 
+/** The lock of each module id that a change holds or waits for, with how many do. */
+const LOCKS = new Map<string, { mutex: Mutex; users: number }>();
+
+/**
+ * Runs `change` once no other change of module `id` runs on this server; a second change waits for the first.
+ * A change spans several transactions and waits of up to minutes, so the lock is a mutex in the process.
+ */
+export async function exclusive<T>(id: string, change: () => Promise<T>): Promise<T> {
+  let lock = LOCKS.get(id);
+  if (lock === undefined) {
+    lock = { mutex: new Mutex(), users: 0 };
+    LOCKS.set(id, lock);
+  }
+  lock.users += 1;
+  try {
+    return await lock.mutex.runExclusive(change);
+  } finally {
+    lock.users -= 1;
+    if (lock.users === 0) LOCKS.delete(id);
+  }
+}
+
 /**
  * Installs a new module from its manifest.
  * It gets a port, a schema, secrets, an account and permissions.
@@ -219,6 +254,10 @@ export function pickPort(preferred: number | null | undefined, taken: readonly n
  */
 export async function install(state: AppState, body: InstallBody): Promise<Row> {
   const [manifest, source] = await resolve(state, body);
+  return exclusive(manifest.id, () => installResolved(state, manifest, source));
+}
+
+async function installResolved(state: AppState, manifest: Manifest, source: Source): Promise<Row> {
   const pool = state.db().pool();
   if (state.module(manifest.id) !== undefined || (await store.find(pool, manifest.id)) !== null) {
     throw OmzError.conflict("module_exists", `a module with the id ${manifest.id} is already installed`);
@@ -227,12 +266,17 @@ export async function install(state: AppState, body: InstallBody): Promise<Row> 
   if (port === null) throw bad("no_free_port", "every port the server hands out is taken");
   const access = await provision(state, manifest);
   await store.save(pool, manifest, source, port, access);
-  await bringUp(state, manifest, "IfMissing");
+  // The first install is the only change that gives the built-in roles the module's defaults.
+  await bringUp(state, manifest, "IfMissing", true);
   return store.get(pool, manifest.id);
 }
 
 /** Reads the manifest again (from the body, else from where it came from) and redeploys the module. */
 export async function update(state: AppState, id: string, body: InstallBody): Promise<Row> {
+  return exclusive(id, () => updateNow(state, id, body));
+}
+
+async function updateNow(state: AppState, id: string, body: InstallBody): Promise<Row> {
   const pool = state.db().pool();
   const row = await store.get(pool, id);
   let wanted = body;
@@ -254,6 +298,9 @@ export async function update(state: AppState, id: string, body: InstallBody): Pr
   await store.save(pool, manifest, source, rowPort(row), access);
   if (row.enabled) {
     await bringUp(state, manifest, "Always");
+  } else {
+    // A module that is off runs the new manifest when it is turned on ([`setEnabled`]).
+    await store.markPending(state, id);
   }
   return store.get(pool, id);
 }
@@ -269,28 +316,57 @@ function errorText(error: unknown): string {
   return OmzError.from(error).message;
 }
 
-/** The rest of an install or update, recording a failure on the module before answering it. */
-async function bringUp(state: AppState, manifest: Manifest, fetch: Fetch): Promise<void> {
+/** How many changes of each module this server runs now ([`bringUp`]); [`failInterrupted`] skips those modules. */
+const CHANGING = new Map<string, number>();
+
+/**
+ * The rest of an install or update, recording a failure on the module before answering it.
+ * `defaults`: the built-in roles get the manifest's role defaults, on the first install only.
+ * An update, by hand or by the catalog, gives none: a grant an admin took away stays away.
+ */
+async function bringUp(state: AppState, manifest: Manifest, fetch: Fetch, defaults = false): Promise<void> {
+  const id = manifest.id;
+  CHANGING.set(id, (CHANGING.get(id) ?? 0) + 1);
+  try {
+    await runChange(state, manifest, fetch, defaults);
+  } finally {
+    const left = (CHANGING.get(id) ?? 1) - 1;
+    if (left > 0) CHANGING.set(id, left);
+    else CHANGING.delete(id);
+  }
+}
+
+async function runChange(state: AppState, manifest: Manifest, fetch: Fetch, defaults: boolean): Promise<void> {
   const pool = state.db().pool();
   await store.setStatus(pool, manifest.id, "installing", "");
   let detail: string;
   try {
-    detail = await deploy(state, manifest, fetch);
+    detail = await deploy(state, manifest, fetch, defaults);
   } catch (error) {
     await store.setStatus(pool, manifest.id, "failed", errorText(error));
     throw error;
   }
-  await store.setStatus(pool, manifest.id, "running", detail);
+  const now = await store.get(pool, manifest.id);
+  if (now.enabled) {
+    await store.setStatus(pool, manifest.id, "running", detail);
+  } else {
+    // Turned off while it was deployed: the deploy started it and registered its UI again, so it stops here.
+    await setHostedState(state, pluginId(manifest.id), ModuleState.from(false));
+    await runtime.stop(state, manifest, rowPort(now));
+    await store.setStatus(pool, manifest.id, "stopped", detail);
+  }
+  await store.clearPending(pool, manifest.id);
 }
 
-async function deploy(state: AppState, manifest: Manifest, fetch: Fetch): Promise<string> {
+async function deploy(state: AppState, manifest: Manifest, fetch: Fetch, defaults: boolean): Promise<string> {
   const row = await store.get(state.db().pool(), manifest.id);
-  await registerModule(state, moduleAccess(manifest));
-  await registerModule(state, notifySend());
+  await registerModule(state, moduleAccess(manifest), { defaults });
+  await registerModule(state, notifySend(), { defaults });
   const token = await moduleToken(state, row);
   const vars = await environment(state, row, token);
   await runtime.deploy(state, manifest, rowPort(row), vars, fetch);
   const addr = await runtime.address(state, manifest, rowPort(row));
+  await runtime.waitRolledOut(state, manifest, ROLLOUT_LIMIT_MS);
   await runtime.waitHealthy(state, addr, manifest.runtime.health, HEALTH_LIMIT_MS);
   const notes = await refreshOpenapi(state, row);
   const note = await registerUi(state, row);
@@ -325,20 +401,31 @@ export function tokenScopes(id: string): string[] {
   return [`${id}:admin`, `${id}:write`, `${id}:read`, ...TOKEN_SCOPES];
 }
 
-/** The module's own account and its `OMZ_MODULE_TOKEN`, made once and kept. */
+/**
+ * The module's own account and its `OMZ_MODULE_TOKEN`, made once and kept, as v0.2.5 kept it.
+ * A token's scopes are fixed when it is first made.
+ * One made on this version holds [`tokenScopes`], `connections:read` included.
+ * No update makes it again, by hand or when the catalog moves the module to its pin.
+ * A module installed before the server's update therefore keeps its v0.2.5 token with its bytes and scopes.
+ * Its account gains no role.
+ */
 async function moduleToken(state: AppState, row: Row): Promise<string> {
   const id = row.id;
   const keycloak = await kc.Keycloak.new(state);
   const user = row.service_user ?? (await serviceUser(keycloak, row.manifest));
   await keycloak.setEnabled(user, kc.Enabled.Yes);
-  const scopes = tokenScopes(id);
-  await keycloak.grantRoles(user, scopes);
-  await chatAccount(state, row, user);
   // Both sides of the Rust tuple are evaluated, so the kept token is read even without a key.
   const kept = await store.secret(state, id, MODULE_TOKEN);
   if (row.token_key !== null && kept !== null) {
+    // The account keeps the roles of the scopes its key was made with, and gains no other.
+    const held = await keyScopes(state, row.token_key);
+    if (held !== undefined) await keycloak.grantRoles(user, held);
+    await chatAccount(state, row, user);
     return kept;
   }
+  const scopes = tokenScopes(id);
+  await keycloak.grantRoles(user, scopes);
+  await chatAccount(state, row, user);
   const key = await createApiKey(state, user, `${row.manifest.name} module`, scopes);
   await store.putSecret(state, id, MODULE_TOKEN, key.token);
   await store.setIdentity(state.db().pool(), id, user, key.id);
@@ -361,13 +448,18 @@ function asciiLower(text: string): string {
   return text.replace(/[A-Z]/g, (c) => c.toLowerCase());
 }
 
-async function serviceUser(keycloak: kc.Keycloak, manifest: Manifest): Promise<string> {
-  const email = serviceEmail(manifest.id);
+/** The account of module `id`, found by its email [`serviceEmail`]. */
+async function findServiceUser(keycloak: kc.Keycloak, id: string): Promise<kc.KcUser | undefined> {
+  const email = serviceEmail(id);
   const found = await keycloak.listUsers(email, 0, 5);
-  const user = found.find((u: { email: string }) => asciiLower(u.email) === asciiLower(email));
+  return found.find((u: { email: string }) => asciiLower(u.email) === asciiLower(email));
+}
+
+async function serviceUser(keycloak: kc.Keycloak, manifest: Manifest): Promise<string> {
+  const user = await findServiceUser(keycloak, manifest.id);
   if (user !== undefined) return user.id;
   return keycloak.createUser({
-    email,
+    email: serviceEmail(manifest.id),
     firstName: personName(manifest.name),
     lastName: "Module",
     password: undefined,
@@ -454,11 +546,17 @@ export function statusText(status: number): string {
   return `${status} ${STATUS_CODES[status] ?? "<unknown status code>"}`;
 }
 
-/** Reads the service's `OpenAPI` document and keeps its own operations; notes what was left out. */
+/**
+ * Reads the service's `OpenAPI` document and keeps its own operations; notes what was left out.
+ * A manifest without `api.openapi` has no operations, so a document kept from an earlier version goes.
+ */
 export async function refreshOpenapi(state: AppState, row: Row): Promise<string[]> {
   const manifest = row.manifest;
   const path = manifest.api.openapi;
-  if (path === null || path === undefined) return [];
+  if (path === null || path === undefined) {
+    if (row.openapi !== null) await store.clearOpenapi(state.db().pool(), manifest.id);
+    return [];
+  }
   const addr = await runtime.address(state, manifest, rowPort(row));
   const url = `http://${addr.toString()}${path}`;
   let response: Response;
@@ -493,11 +591,17 @@ export async function refreshOpenapi(state: AppState, row: Row): Promise<string[
   return notes;
 }
 
-/** Registers the module's UI as the plugin `service.<id>`, read from `omegastar-plugin.json` next to its entry. */
+/**
+ * Registers the module's UI as the plugin `service.<id>`, read from `omegastar-plugin.json` next to its entry.
+ * A manifest without `ui` has none, so a plugin registered for an earlier version goes.
+ */
 export async function registerUi(state: AppState, row: Row): Promise<string | null> {
   const manifest = row.manifest;
   const ui = manifest.ui;
-  if (ui === null || ui === undefined) return null;
+  if (ui === null || ui === undefined) {
+    await removeHosted(state, pluginId(manifest.id));
+    return null;
+  }
   const slash = ui.plugin.lastIndexOf("/");
   const folder = slash === -1 ? "" : ui.plugin.slice(0, slash);
   const addr = await runtime.address(state, manifest, rowPort(row));
@@ -540,8 +644,19 @@ function declaresSecret(row: Row, name: string): boolean {
 /**
  * Stores a new value for the declared secret `name` and redeploys a running module so it starts with it.
  * A stopped or failed module gets the value at its next start or update.
+ * The audit log records `services.secret_set` with the secret's name, never its value.
  */
-export async function setSecret(state: AppState, id: string, name: string, value: string): Promise<Row> {
+export async function setSecret(
+  state: AppState,
+  actor: Actor,
+  id: string,
+  name: string,
+  value: string,
+): Promise<Row> {
+  return exclusive(id, () => setSecretNow(state, actor, id, name, value));
+}
+
+async function setSecretNow(state: AppState, actor: Actor, id: string, name: string, value: string): Promise<Row> {
   const pool = state.db().pool();
   const row = await store.get(pool, id);
   if (!declaresSecret(row, name)) {
@@ -551,10 +666,18 @@ export async function setSecret(state: AppState, id: string, name: string, value
     throw bad("invalid_secret", "a secret is one line of text, not empty");
   }
   await store.putSecret(state, id, name, value);
+  await audit.record(pool, actor, "services.secret_set", `services:${id}`, { name });
+  await redeployOrMark(state, row);
+  return store.get(pool, id);
+}
+
+/** Deploys a module that is up again, so it starts with its new secrets; marks any other one for its next start. */
+async function redeployOrMark(state: AppState, row: Row): Promise<void> {
   if (row.enabled && isUp(rowStatus(row))) {
     await bringUp(state, row.manifest, "IfMissing");
+  } else {
+    await store.markPending(state, row.id);
   }
-  return store.get(pool, id);
 }
 
 function isUp(status: Status): boolean {
@@ -563,6 +686,10 @@ function isUp(status: Status): boolean {
 
 /** Forgets the value of declared secret `name`, so the module starts again with a newly generated one. */
 export async function unsetSecret(state: AppState, actor: Actor, id: string, name: string): Promise<Row> {
+  return exclusive(id, () => unsetSecretNow(state, actor, id, name));
+}
+
+async function unsetSecretNow(state: AppState, actor: Actor, id: string, name: string): Promise<Row> {
   const pool = state.db().pool();
   const row = await store.get(pool, id);
   if (!declaresSecret(row, name)) {
@@ -576,26 +703,53 @@ export async function unsetSecret(state: AppState, actor: Actor, id: string, nam
   } catch (error) {
     throw OmzError.from(error);
   }
-  if (row.enabled && isUp(rowStatus(row))) {
-    await bringUp(state, row.manifest, "IfMissing");
-  }
+  await redeployOrMark(state, row);
   return store.get(pool, id);
 }
 
 /**
  * Turns a module on or off: its routes, operations, UI and process.
- * A module whose install failed has no process yet, so only its switch changes until an update deploys it.
+ * A module whose install failed or is still running keeps its status until an update or that install ends.
+ * Turned off, its process stops; turned on, only its switch changes, and an update deploys it.
+ *
+ * A module updated or given a new secret while it was off is deployed again when it is turned on.
+ * That runs the steps of an update: its binary or image, environment, operations and UI.
+ * A module whose key was revoked or lacks a scope is deployed again the same way, with a new key.
+ * Otherwise turning it on only starts its process again.
+ *
+ * Turning a module on waits for any other change of it. Turning it off never waits:
+ * it reaches a module whose install hangs at once, and that install stops the module as it ends.
  */
 export async function setEnabled(state: AppState, id: string, wanted: ModuleState): Promise<Row> {
+  if (!ModuleState.isEnabled(wanted)) return switchTo(state, id, wanted);
+  return exclusive(id, () => switchTo(state, id, wanted));
+}
+
+async function switchTo(state: AppState, id: string, wanted: ModuleState): Promise<Row> {
   const pool = state.db().pool();
   const row = await store.get(pool, id);
   await store.setEnabled(pool, id, wanted);
   await setHostedState(state, pluginId(id), wanted);
   const status = rowStatus(row);
-  if (status !== "failed" && status !== "installing") {
+  if (status === "failed" || status === "installing") {
+    // A failed deploy may leave a unit or pod that restarts again and again; an install may have started one.
+    if (!ModuleState.isEnabled(wanted)) await runtime.stop(state, row.manifest, rowPort(row));
+    return store.get(pool, id);
+  }
+  if (ModuleState.isEnabled(wanted) && (await store.pending(pool, id))) {
+    await bringUp(state, row.manifest, "Always");
+  } else {
     await switchProcess(state, row, wanted);
   }
   return store.get(pool, id);
+}
+
+/**
+ * Starts the process of a module that is on, then records its status after the health wait, as turning it on does.
+ * A module that is off stays off.
+ */
+export async function startIfOn(state: AppState, row: Row): Promise<void> {
+  if (row.enabled) await switchProcess(state, row, ModuleState.from(true));
 }
 
 async function switchProcess(state: AppState, row: Row, wanted: ModuleState): Promise<void> {
@@ -606,6 +760,7 @@ async function switchProcess(state: AppState, row: Row, wanted: ModuleState): Pr
     const health = row.manifest.runtime.health;
     const addr = await runtime.address(state, row.manifest, rowPort(row));
     try {
+      await runtime.waitRolledOut(state, row.manifest, ROLLOUT_LIMIT_MS);
       await runtime.waitHealthy(state, addr, health, HEALTH_LIMIT_MS);
       status = "running";
     } catch {
@@ -634,35 +789,82 @@ export async function startProcess(state: AppState, row: Row): Promise<void> {
 }
 
 /**
- * Removes a module: its process, UI, permissions and account; with `Purge.Data` also its schema,
+ * Removes a module: its process, UI and account, and its permissions from the Access catalog.
+ * With `Purge.Data` also its permissions in Keycloak, and with them every grant of them, its schema,
  * database role and secrets.
+ * `Purge.Data` of a module that an earlier removal without purge took away purges what that removal kept.
  */
 export async function remove(state: AppState, id: string, purge: Purge): Promise<void> {
+  await exclusive(id, () => removeNow(state, id, purge));
+}
+
+async function removeNow(state: AppState, id: string, purge: Purge): Promise<void> {
   const pool = state.db().pool();
-  const row = await store.get(pool, id);
+  const row = await store.find(pool, id);
+  if (row === null) {
+    if (purge === Purge.Data && (await purgeKept(state, id))) return;
+    throw OmzError.notFound("service module");
+  }
   await removeHosted(state, pluginId(id));
-  await tearDown(state, row);
+  await tearDown(state, row, purge);
   if (row.service_user !== null) {
-    await retireUser(state, row, row.service_user, purge);
+    await retireUser(state, row.id, row.manifest.name, row.service_user, purge);
   }
   if (purge === Purge.Data) {
     await purgeData(state, row);
   }
+  // A module installed on v0.2.5 under the id of a built-in module new in v0.3.0 keeps that module dormant.
+  // Once it is gone the built-in module wakes. Grants given for the old module must open nothing of the built-in one.
+  // A manifest may not take a built-in module's id, so no reinstall can use the roles a plain removal keeps.
+  //
+  // So the old module's realm roles `<id>:*` go first, with every grant of them. The id still counts as an added
+  // module's then, so the built-in module's three levels are not kept. It makes its own roles when it wakes.
+  //
+  // When Keycloak cannot delete them, the removal fails here and keeps the row. It can then run again, and nothing
+  // wakes over old grants.
+  const dormant = state.isDormant(id);
+  if (dormant) await unregisterModule(state, id);
   await store.del(pool, id);
+  if (dormant) await wakeBuiltIn(state, id);
 }
 
-/** Stops and deletes the process and the module's roles; what fails is logged, the removal goes on. */
-async function tearDown(state: AppState, row: Row): Promise<void> {
+/**
+ * Wakes the dormant built-in module `id` after the service module that held its id is gone: it joins the server,
+ * starts, and gets its roles as at a start. The merged API description follows the modules on its next read.
+ * What fails is logged; the next start of the server does it again.
+ */
+async function wakeBuiltIn(state: AppState, id: string): Promise<void> {
+  // The events round may have announced the old module again after its roles went.
+  withdraw(id);
+  try {
+    await state.wake(id);
+    await bootstrapModule(state, id);
+  } catch (error) {
+    log.warn("the built-in module woke only in part", { module: id, error: errorText(error) });
+  }
+}
+
+/**
+ * Stops and deletes the process and takes the module out of the Access catalog. With `Purge.Data` it also deletes
+ * the module's realm roles `<id>:*` and its state directory on the host. What fails is logged, the removal goes on.
+ */
+async function tearDown(state: AppState, row: Row, purge: Purge): Promise<void> {
   const errors: unknown[] = [];
   try {
-    await runtime.remove(state, row.manifest, rowPort(row));
+    await runtime.remove(state, row.manifest, rowPort(row), { purge: purge === Purge.Data });
   } catch (error) {
     errors.push(error);
   }
-  try {
-    await unregisterModule(state, row.id);
-  } catch (error) {
-    errors.push(error);
+  if (purge === Purge.Data) {
+    try {
+      await unregisterModule(state, row.id);
+    } catch (error) {
+      errors.push(error);
+    }
+  } else {
+    // The roles stay: deleting one takes it from every person, group and custom role that holds it,
+    // and a reinstall would make it again held by nobody. v0.2.5 deleted them here.
+    withdraw(row.id);
   }
   for (const error of errors) {
     log.warn("part of the module could not be removed", { module: row.id, error: errorText(error) });
@@ -670,59 +872,137 @@ async function tearDown(state: AppState, row: Row): Promise<void> {
 }
 
 async function purgeData(state: AppState, row: Row): Promise<void> {
-  const access = rowAccess(row);
-  if (access !== null) {
-    await database.purge(state, row.id, access);
-  }
+  await database.purgeAny(state, row.id);
   await store.purgeSecrets(state.db().pool(), row.id);
 }
 
 /**
- * Revokes the module's token and switches its account off, or with `Purge.Data` deletes the account
- * and its chat account.
+ * Purges what a removal without purge kept of module `id`, which has no row any more.
+ * It deletes what the purge of an installed module deletes.
+ * That is what its runtime left on the host or in K3s, its realm roles `<id>:*` with their grants, its account,
+ * schema, database role and secrets. Answers whether any of it was there.
+ * Only an id a manifest may take is looked at. Built-in modules and engines keep data under their own ids.
  */
-async function retireUser(state: AppState, row: Row, user: string, purge: Purge): Promise<void> {
+async function purgeKept(state: AppState, id: string): Promise<boolean> {
+  if (!isServiceId(id) || state.module(id) !== undefined || engines.find(id) !== null) return false;
+  const found = [
+    await runtime.purgeLeftovers(state, id),
+    await purgeRoles(state, id),
+    await purgeAccount(state, id),
+    await database.purgeKept(state, id),
+    (await store.purgeSecrets(state.db().pool(), id)) > 0,
+  ];
+  if (!found.includes(true)) return false;
+  log.info("purged what an earlier removal of the module kept", { module: id });
+  return true;
+}
+
+/** Realm role representations as Keycloak lists them; only the names are read. */
+const ROLE_REPS = z.array(z.object({ name: z.string() }));
+
+/**
+ * Deletes the realm roles `<id>:*` that a removal kept, with every grant of them.
+ * Answers whether there were any. What fails is logged.
+ */
+async function purgeRoles(state: AppState, id: string): Promise<boolean> {
+  const own = `${id}:`;
+  let names: string[];
+  try {
+    const keycloak = await kc.Keycloak.new(state);
+    const url = keycloak.url(["roles"]);
+    url.searchParams.append("search", own);
+    url.searchParams.append("briefRepresentation", "true");
+    url.searchParams.append("max", "10000");
+    const reps = await keycloak.getJson(url, "role", (value) => ROLE_REPS.parse(value));
+    names = reps.map((rep) => rep.name).filter((name) => name.startsWith(own));
+  } catch (error) {
+    log.warn("the module's permissions could not be read", { module: id, error: errorText(error) });
+    return false;
+  }
+  if (names.length === 0) return false;
+  try {
+    await unregisterModule(state, id);
+  } catch (error) {
+    log.warn("part of the module could not be removed", { module: id, error: errorText(error) });
+  }
+  return true;
+}
+
+/** Deletes the account of module `id` that a removal switched off, and answers whether there was one. */
+async function purgeAccount(state: AppState, id: string): Promise<boolean> {
+  let user: kc.KcUser | undefined;
+  try {
+    user = await findServiceUser(await kc.Keycloak.new(state), id);
+  } catch (error) {
+    log.warn("the module's account could not be looked up", { module: id, error: errorText(error) });
+    return false;
+  }
+  if (user === undefined) return false;
+  await retireUser(state, id, user.displayName(), user.id, Purge.Data);
+  return true;
+}
+
+/**
+ * Revokes the token of module `id` and switches its account `user` off, or with `Purge.Data` deletes the account
+ * and its chat account. `name` is the module's name, or its account's once the module is gone.
+ */
+async function retireUser(state: AppState, id: string, name: string, user: string, purge: Purge): Promise<void> {
   try {
     await revokeKeys(state, user);
     const keycloak = await kc.Keycloak.new(state);
     if (purge === Purge.Data) {
-      const person: PersonRef = { id: user, email: serviceEmail(row.id), name: row.manifest.name };
+      const person: PersonRef = { id: user, email: serviceEmail(id), name };
       try {
         await chatDeactivate(state, person);
       } catch (error) {
-        log.warn("the module's chat account stays", { module: row.id, error: errorText(error) });
+        log.warn("the module's chat account stays", { module: id, error: errorText(error) });
       }
       await keycloak.deleteUser(user);
     } else {
       await keycloak.setEnabled(user, kc.Enabled.No);
     }
   } catch (error) {
-    log.warn("the module's account could not be retired", { module: row.id, error: errorText(error) });
+    log.warn("the module's account could not be retired", { module: id, error: errorText(error) });
   }
+}
+
+/** The detail of a module whose install or update the server did not finish. */
+export function interruptedDetail(id: string): string {
+  return `the server stopped before the install or update ended; run omzero modules update ${id}, or remove it`;
 }
 
 /**
- * Moves every enabled add-on installed from an older catalog image to the image the catalog pins
- * now, as an update with no body does. A server upgrade brings its add-ons along this way.
+ * Marks every module a change left `installing` as `failed`, as the server starts.
+ * The server stopped before that change ended, so nothing else would end it.
+ * The detail says to run `update`, which fixes it as it fixes any failed install.
+ * A module turned off meanwhile is stopped, since the change may have started it.
+ * It skips the modules this server is changing right now. Answers the ids it marked.
  */
-export async function followCatalog(state: AppState): Promise<void> {
+export async function failInterrupted(state: AppState): Promise<string[]> {
   const pool = state.db().pool();
+  const marked: string[] = [];
   for (const row of await store.all(pool)) {
-    if (row.source.kind !== "image") continue;
-    const image = row.source.value;
-    if (!row.enabled || catalog.newerPin(image) === null) continue;
+    if (rowStatus(row) !== "installing" || CHANGING.has(row.id)) continue;
+    await store.setStatus(pool, row.id, "failed", interruptedDetail(row.id));
+    log.warn("the server stopped during a change of the module", { module: row.id });
+    marked.push(row.id);
+    if (row.enabled) continue;
     try {
-      await update(state, row.id, defaultInstallBody());
+      await runtime.stop(state, row.manifest, rowPort(row));
     } catch (error) {
-      log.warn("moving an add-on to its pinned image failed", { module: row.id, error: errorText(error) });
+      log.warn("the module is off but its process may run", { module: row.id, error: errorText(error) });
     }
   }
+  return marked;
 }
 
-/** Health of every enabled module, written back when it changed; operations read again once healthy. */
+/**
+ * Health of every enabled module, written back when it changed; operations read again once healthy.
+ * The rows come without their API documents, which this only needs to know are missing.
+ */
 export async function checkAll(state: AppState): Promise<void> {
   const pool = state.db().pool();
-  for (const row of await store.all(pool)) {
+  for (const { has_openapi: described, ...row } of await store.checked(pool)) {
     if (!row.enabled || rowStatus(row) === "installing") continue;
     let now: Status;
     let addr: SocketAddr | undefined;
@@ -741,8 +1021,9 @@ export async function checkAll(state: AppState): Promise<void> {
     if (now !== rowStatus(row)) {
       await store.setStatus(pool, row.id, now, row.detail);
     }
-    if (now === "running" && row.openapi === null) {
-      await refreshOpenapi(state, row);
+    if (now === "running" && !described) {
+      // Its document is missing, so this is the whole row.
+      await refreshOpenapi(state, { ...row, openapi: null });
     }
   }
 }

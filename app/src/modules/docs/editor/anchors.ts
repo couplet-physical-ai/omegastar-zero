@@ -42,6 +42,13 @@ interface At {
 /** Any Y type (Y.AbstractType<T> is invariant in its event type). */
 type YType = { _item: Y.Item | null };
 
+/** What one resolve of an anchor read: the textblocks whose text it depends on, and the quote it searched every
+ * textblock for (step 3), if it got there. */
+export interface Reads {
+  blocks: Set<Y.XmlElement>;
+  quote: string | null;
+}
+
 /** A step-3 search: the blocks holding the quote, at `epoch` and log position `seen`. */
 interface Found {
   epoch: number;
@@ -214,11 +221,13 @@ function quoted(m: Memo, found: Span[], quote: string): boolean {
 
 /** Step 1: the stored positions, if they still start in the anchor's block (edits inside the quote are followed;
  * a same-type move rewrites text in place under another blockId); without a blockId, if they cover the quote. */
-function byPositions(m: Memo, a: InlineAnchor): Span[] | null {
+function byPositions(m: Memo, a: InlineAnchor, reads?: Reads): Span[] | null {
   const s = resolve(m, a.start);
   const e = resolve(m, a.end);
   if (!s || !e) return null;
   const found = spans(m, s, e);
+  reads?.blocks.add(s.el).add(e.el);
+  for (const [el] of found) reads?.blocks.add(el);
   if (!found.some(([, from, to]) => to > from)) return null;
   if (typeof a.blockId === "string") return s.el.getAttribute("blockId") === a.blockId ? found : null;
   return !a.quote || quoted(m, found, a.quote) ? found : null;
@@ -261,24 +270,59 @@ function holds(m: Memo, f: Found, q: string): boolean {
 
 /** Step 3: the one occurrence of `q` inside a textblock anywhere; none or several = not drawn. Searched once, then
  * re-checked only against the blocks typed in since (5,000-block pages, every remote update). */
-function unique(m: Memo, q: string): Span | null {
+function unique(m: Memo, q: string, reads?: Reads): Span | null {
   let f = m.found.get(q);
   if (!f || !holds(m, f, q)) m.found.set(q, (f = search(m, q)));
+  if (reads) {
+    reads.quote = q;
+    for (const el of f.blocks) reads.blocks.add(el);
+  }
   return f.hit;
 }
 
 /** Where an anchor's text is now, per textblock in document order; [] = not drawn. Quotes across blocks are
- * found by their positions only. Cheap on repeat calls: texts and the block index are cached per fragment. */
-export function anchorSpans(frag: Y.XmlFragment, a: InlineAnchor): Span[] {
+ * found by their positions only. Cheap on repeat calls: texts and the block index are cached per fragment.
+ * `reads` collects what the answer depends on (see `mayMove`). */
+export function anchorSpans(frag: Y.XmlFragment, a: InlineAnchor, reads?: Reads): Span[] {
   const doc = frag.doc;
   if (!doc) return [];
   const m = memo(frag, doc);
-  const found = byPositions(m, a);
+  const found = byPositions(m, a, reads);
   if (found) return found;
   const q = a.quote?.trim();
   if (!q) return [];
   const block = typeof a.blockId === "string" ? byId(m, a.blockId) : null;
-  const hit = (block && nearest(m, block, q, a.offset ?? 0)) || unique(m, q);
+  if (block) reads?.blocks.add(block);
+  const hit = (block && nearest(m, block, q, a.offset ?? 0)) || unique(m, q, reads);
   return hit ? [hit] : [];
+}
+
+/** A reader's place in `frag`'s change log (one cache, one epoch, a log position). */
+export interface Mark {
+  memo: object;
+  epoch: number;
+  seen: number;
+}
+
+/** Where the change log of `frag` stands now; null while nothing holds its cache. */
+export function markOf(frag: Y.XmlFragment): Mark | null {
+  const m = memos.get(frag);
+  return m ? { memo: m, epoch: m.epoch, seen: m.log.length } : null;
+}
+
+/** The textblocks whose text changed since `mark`, or null when anything else may have changed: blocks added,
+ * removed, moved or given another blockId, more changes than the log keeps, or the cache let go of. */
+export function changedSince(frag: Y.XmlFragment, mark: Mark | null): Y.XmlElement[] | null {
+  const m = memos.get(frag);
+  if (!m || !mark || mark.memo !== m || mark.epoch !== m.epoch) return null;
+  return [...new Set(m.log.slice(mark.seen))];
+}
+
+/** Whether text changes in `changed` alone (no block added, removed or moved) could give an anchor that read `reads`
+ * another answer: it read one of those blocks, or searched every block for a quote one of them now holds. */
+export function mayMove(frag: Y.XmlFragment, reads: Reads, changed: readonly Y.XmlElement[]): boolean {
+  const m = memos.get(frag);
+  if (!m) return true;
+  return changed.some((el) => reads.blocks.has(el) || (reads.quote !== null && textOf(m, el).includes(reads.quote)));
 }
 // nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written

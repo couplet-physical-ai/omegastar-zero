@@ -1,11 +1,13 @@
 import { describe, expect, test } from "bun:test";
 
-import { Actor } from "../../core/index.ts";
-import { expectOpenApiMatchesGolden } from "../../core/openapi-testing.ts";
+import { Actor, type OpenApi } from "../../core/index.ts";
+import { ADDED_SINCE_V025, expectOpenApiMatchesGolden } from "../../core/openapi-testing.ts";
 import { fixedAuthenticator, moduleApp, testState } from "../../core/testing.ts";
 import { PATH as HOOK_PATH } from "./hooks.ts";
 import { ID, spec } from "./index.ts";
 import { PATH as LIVE_PATH } from "./live.ts";
+
+const ASSIGNEES_PATH = "/api/v1/tasks/items/{task}/assignees/{person}";
 
 /** Routes that are not operations: the engine's signed webhook and the app's event stream. */
 const NOT_OPERATIONS = [`POST ${HOOK_PATH}`, `GET ${LIVE_PATH}`];
@@ -47,7 +49,28 @@ describe("tasks module", () => {
     expect(made.migrations).not.toBeNull();
   });
 
-  test("openapi fragment", () => expectOpenApiMatchesGolden(spec()));
+  // v0.3.0 adds several assignees: `assignee_ids` on tasks and task writes, and one route to add or remove one
+  // person (`ADDED_SINCE_V025`). Without exactly those, the fragment is v0.2.5's byte for byte.
+  test("openapi fragment: v0.2.5's and the assignee additions only", () => {
+    expectOpenApiMatchesGolden(spec());
+    const doc = spec().openapi() as OpenApi & {
+      paths: Record<string, unknown>;
+      components: { schemas: Record<string, { properties: Record<string, unknown>; required?: string[] }> };
+    };
+    const added = doc.paths[ASSIGNEES_PATH] as Record<string, { operationId: string }>;
+    expect(Object.entries(added).map(([method, op]) => [method, op.operationId])).toEqual([
+      ["put", "tasks.assignee_add"],
+      ["delete", "tasks.assignee_remove"],
+    ]);
+    expect(ADDED_SINCE_V025.tasks?.paths).toEqual([ASSIGNEES_PATH]);
+    const schemas = doc.components.schemas;
+    for (const name of ["Task", "NewTask", "TaskPatch"]) {
+      expect(schemas[name]?.properties.assignee_ids, name).toBeDefined();
+    }
+    // On a task the list is always there; on a write it may be left out.
+    expect(schemas.Task?.required?.at(-1)).toBe("assignee_ids");
+    expect(schemas.NewTask?.required).toEqual(["title"]);
+  });
 
   test("every operation has a route and every route an operation", () => {
     const app = spec().routes(testState([spec()]));

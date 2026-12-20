@@ -6,8 +6,11 @@ An Omegastar Zero plugin: a Module Federation remote that the app loads at runti
 
 ```sh
 bun install
+bun run test        # the tests in test/
 bun run bundle      # type-checks, builds dist/ and packs __DIR__.tar.gz
 ```
+
+The scripts run Vite on Bun (`bun --bun vite`), so no particular Node.js version is needed. Put logic you want to test in plain modules such as `src/notes.ts`, and test it with `bun test` as `test/notes.test.ts` does.
 
 `dist/` holds `remoteEntry.js`, its chunks and `omegastar-plugin.json`, the manifest that tells the server what the plugin exposes and where it goes in the layout.
 
@@ -23,8 +26,7 @@ Then, as an admin, either use **Builder → Plugins → Register**, with the id 
 
 ```sh
 omzero api PUT /api/v1/platform/plugins/__PLUGIN_ID__ --data '{"name": "__NAME__"}'
-curl -H "Authorization: Bearer $OMZ_API_KEY" -H 'Content-Type: application/gzip' \
-  --data-binary @__DIR__.tar.gz https://<your-server>/api/v1/platform/plugins/__PLUGIN_ID__/versions
+omzero platform plugins version add __PLUGIN_ID__ --file bundle=@__DIR__.tar.gz
 omzero api PATCH /api/v1/platform/plugins/__PLUGIN_ID__ --data '{"enabled": true, "audience": {"everyone": true, "people": [], "roles": [], "groups": []}}'
 ```
 
@@ -36,5 +38,6 @@ Each upload becomes a new version and the current one; bump `version` in `omegas
 |------|------------|
 | `omegastar-plugin.json` | The manifest: version, remote name and entry, exposes, and the spaces, pages and nav it adds. |
 | `src/Page.tsx` | The `./Page` expose. Its default export renders the page. |
+| `src/notes.ts` | The page's plain logic, tested by `test/notes.test.ts`. |
 | `vite.config.ts` | The federation build. React, React DOM and `@omegastar-zero/sdk` come from the app. |
 | `apis/__SLUG__.json` | The config API the page uses. |

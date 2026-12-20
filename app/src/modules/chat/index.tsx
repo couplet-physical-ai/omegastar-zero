@@ -7,23 +7,44 @@ import { type EmojiCatalog, QUICK, loadCatalog } from "./emoji";
 import type { MessageActions } from "./MessageItem";
 import { MessageList } from "./MessageList";
 import { SEARCH_PAGE, type View, buildNarrow, resultCount, viewKey, viewOfMessage } from "./narrow";
+import { useKeyboardInset } from "./keyboard";
 import { Avatar, EmojiGlyph, Icon, formatDay, formatTime, usePhone } from "./parts";
 import { EditProfile, ProfilePopover } from "./Profile";
 import { RenderedHtml } from "./Rendered";
 import { type ChatState, dmKey, presenceOf, unreadCounts } from "./reducer";
 import { useRouter } from "../../shell/router";
+import { useSession } from "../../shell/session";
 import { type Route, pathToRoute, routeToPath } from "./route";
 import { avatarUrl, htmlToText, rewriteUrl, sanitizeHtml } from "./sanitize";
+import { PageHeader } from "../../ui";
+import type { LinkStatus } from "./events";
 import { Sidebar, dmLabel } from "./Sidebar";
 import { ChatContext, type ChatApi, useChatStore } from "./useChat";
 import { type Message, chatErrorMessage, chatFailure, zulip } from "./zulip";
 import "./chat.css";
 
-/** On a phone a conversation fills the screen; this goes back to the list. Hidden on wider screens. */
-function PhoneBack() {
+/** The page header over the whole of Chat; while the link is not live, its state sits on the right. */
+export function ChatHeader({ status }: { status?: LinkStatus }) {
+  const words = status === "connecting" ? "Connecting" : status === "starting" ? "Starting" : "Reconnecting";
+  return (
+    <PageHeader
+      title="Chat"
+      actions={
+        status && status !== "live" ? (
+          <span className={`chat-link-status ${status}`}>
+            <span className="chat-dot" /> {words}
+          </span>
+        ) : null
+      }
+    />
+  );
+}
+
+/** On a phone a conversation fills the screen; this goes back to the list (or `onBack`). Hidden on wider screens. */
+function PhoneBack({ label = "All conversations", onBack }: { label?: string; onBack?: () => void }) {
   const { navigate } = useRouter();
   return (
-    <button type="button" className="chat-icon-btn chat-head-back" aria-label="All conversations" onClick={() => navigate("/chat")}>
+    <button type="button" className="chat-icon-btn chat-head-back" aria-label={label} onClick={onBack ?? (() => navigate("/chat"))}>
       <Icon name="back" />
     </button>
   );
@@ -67,7 +88,7 @@ function defaultView(state: ChatState): View | null {
 }
 
 export default function ChatPage() {
-  const chat = useChatStore();
+  const chat = useChatStore(useSession().me.id);
   const { state } = chat;
   const router = useRouter();
   const route = useMemo(() => pathToRoute(router.path), [router.path]);
@@ -77,6 +98,8 @@ export default function ChatPage() {
   const [catalog, setCatalog] = useState<EmojiCatalog | null>(null);
   const [notice, setNotice] = useState("");
   const phone = usePhone();
+  const root = useRef<HTMLDivElement>(null);
+  useKeyboardInset(root, state.ready);
 
   useEffect(() => {
     void loadCatalog().then(setCatalog);
@@ -135,6 +158,7 @@ export default function ChatPage() {
   if (!state.ready) {
     return (
       <ChatContext.Provider value={chat}>
+        <ChatHeader />
         <div className="chat chat-boot">
           <p className="chat-muted">
             {chat.status === "starting"
@@ -150,12 +174,12 @@ export default function ChatPage() {
 
   return (
     <ChatContext.Provider value={chat}>
-      <div className={`chat${route.thread ? " with-thread" : ""}`}>
+      <ChatHeader status={chat.status} />
+      <div className={`chat${route.thread ? " with-thread" : ""}`} ref={root}>
         <Sidebar
           state={state}
           counts={counts}
           current={listOnly ? NOTHING_OPEN : (view ?? NOTHING_OPEN)}
-          status={chat.status}
           rewrite={chat.rewrite}
           emojiCode={emojiCode}
           onOpen={(v) => openView(v)}
@@ -276,10 +300,14 @@ function useViewMessages(chat: ChatApi, view: View) {
   const key = viewKey(view);
   const list = chat.state.lists[key];
   const [failure, setFailure] = useState<{ epoch: number; message: string } | null>(null);
-  const { loadView, loadOlder, markRead, epoch } = chat;
+  const { loadView, loadOlder, markRead, epoch, fresh } = chat;
+  // The newest page once per opening; a later registration asks again only when the page was not asked for under it.
+  const opened = useRef(false);
   useEffect(() => {
+    if (opened.current && fresh(view, epoch)) return;
+    opened.current = true;
     loadView(view).catch((e: unknown) => setFailure({ epoch, message: chatErrorMessage(e) }));
-  }, [view, epoch, loadView]);
+  }, [view, epoch, loadView, fresh]);
   const messages = useMemo(
     () => (list?.ids ?? []).map((id) => chat.state.messages[id]).filter((m): m is Message => m !== undefined),
     [list, chat.state.messages],
@@ -377,6 +405,7 @@ function Conversation({
         </div>
         <ChannelActions
           sub={sub}
+          description={stream?.rendered_description ? htmlToText(stream.rendered_description) : (sub?.description ?? stream?.description)}
           archivable={archivable !== null}
           onMute={(streamId, muted) => void chat.setMuted(streamId, muted)}
           onLeave={(channel) => chat.leave(channel).then(onLeft)}
@@ -397,6 +426,7 @@ function Conversation({
         me={state.me}
         users={state.users}
         realmEmoji={realmEmoji}
+        editPolicy={state.editPolicy}
         rewrite={chat.rewrite}
         unreadTopics={counts}
         actions={actions}
@@ -459,13 +489,14 @@ function ThreadPanel({
   return (
     <aside className="chat-thread" aria-label="Thread">
       <header className="chat-head">
-        <div className="chat-head-title">
+        <PhoneBack label={`Back to #${channel}`} onBack={onClose} />
+        <div className="chat-head-title chat-head-title--sub">
           <h2>Thread</h2>
           <span className="chat-head-desc chat-muted">
             #{channel} › {topic || "general chat"}
           </span>
         </div>
-        <button type="button" className="chat-icon-btn" onClick={onClose} aria-label="Close thread">
+        <button type="button" className="chat-icon-btn chat-thread-close" onClick={onClose} aria-label="Close thread">
           <Icon name="close" />
         </button>
       </header>
@@ -480,6 +511,7 @@ function ThreadPanel({
         me={state.me}
         users={state.users}
         realmEmoji={realmEmoji}
+        editPolicy={state.editPolicy}
         rewrite={chat.rewrite}
         actions={actions}
         onLoadOlder={onLoadOlder}
@@ -539,7 +571,7 @@ function SearchPane({
     <>
       <header className="chat-head">
         <PhoneBack />
-        <div className="chat-head-title">
+        <div className="chat-head-title chat-head-title--sub">
           <h2>
             <Icon name="search" /> Search
           </h2>

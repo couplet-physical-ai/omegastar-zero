@@ -12,7 +12,7 @@ import { asArray, asObject, deepEqual, isObject, pointer, type Json, type JsonOb
 import { request, type HttpOptions } from "./http.ts";
 import { normalizeVersion } from "./normalize.ts";
 import { newSection, type Finding, type Section } from "./report.ts";
-import { SchemaComparator } from "./schema.ts";
+import { SchemaComparator, type RawDiff } from "./schema.ts";
 
 export const DEFAULT_PROTOCOL = "2025-06-18";
 
@@ -169,9 +169,85 @@ export function goldenCapture(doc: Json, key: string): GoldenMcp | undefined {
   return undefined;
 }
 
+/**
+ * Tools and tool input properties a release adds on purpose: the "mcp_tools" key of golden/added-<release>.json.
+ * Only these are accepted on top of v0.2.5, by name and at the position the server serves them.
+ */
+export interface AddedTools {
+  /** Every added tool in served order, with the tool served just before it (`null`: the first). */
+  tools: { name: string; after: string | null }[];
+  /** Added input properties of v0.2.5 tools: JSON pointers into the tool, by tool name. */
+  properties: Record<string, string[]>;
+}
+
+/** The `properties` member of the "mcp_tools" key: tool name → JSON pointers of its added input properties. */
+export const ADDED_PROPERTIES = z.record(z.string().min(1), z.array(z.string().regex(/^\/inputSchema\/(?:.+\/)?properties\/[^/]+$/)).min(1));
+
+const ADDED_TOOLS = z.strictObject({
+  tools: z.array(z.strictObject({ name: z.string().min(1), after: z.string().min(1).nullable() })),
+  properties: ADDED_PROPERTIES,
+});
+
+/**
+ * The differences between a v0.2.5 tool's `key` schema (inputSchema or outputSchema) and the served one,
+ * with the named added properties split out. Such a property is absent from v0.2.5's schema as a whole, at exactly
+ * the named place (`named` holds pointers into the tool, e.g. /inputSchema/properties/body/properties/x). `accepted`
+ * carries the named pointer each one matched; its goldenAt/actualAt are the physical places in the two schemas.
+ * The --mcp check and the frames check (frame 3, tools/list) both use this, so a named property means the same
+ * in both.
+ */
+export function namedSchemaDiffs(key: string, g: Json | undefined, a: Json | undefined, named: readonly string[]): { accepted: (RawDiff & { named: string })[]; others: RawDiff[] } {
+  const accepted: (RawDiff & { named: string })[] = [];
+  const others: RawDiff[] = [];
+  for (const d of new SchemaComparator(g ?? null, a ?? null).compare(g, "", a, "")) {
+    const rel = `/${key}${d.rel}`;
+    if (d.absent === "golden" && d.kind === "error" && named.includes(rel)) accepted.push({ ...d, named: rel });
+    else others.push(d);
+  }
+  return { accepted, others };
+}
+
+/** The "mcp_tools" key of an added-<release>.json document; `undefined` when it has none. */
+export function addedTools(doc: Json, label: string): AddedTools | undefined {
+  const part = asObject(doc).mcp_tools;
+  if (part === undefined) return undefined;
+  const parsed = ADDED_TOOLS.safeParse(part);
+  if (!parsed.success) throw new Error(`${label} mcp_tools: ${z.prettifyError(parsed.error)}`);
+  return parsed.data;
+}
+
+/**
+ * The tools/list a server with the additions serves: `served` (v0.2.5's order) with each added tool right
+ * after the tool its `after` names. Problems with the list itself come back as `problems`. They are an added name
+ * v0.2.5 has, a name listed twice, an `after` that names no tool served before it, and properties of a tool v0.2.5
+ * has not.
+ */
+export function withAdditions(served: string[], added: AddedTools): { order: string[]; problems: string[] } {
+  const order = [...served];
+  const problems: string[] = [];
+  for (const tool of added.tools) {
+    if (order.includes(tool.name)) {
+      problems.push(`${tool.name}: ${served.includes(tool.name) ? "a v0.2.5 tool" : "listed twice"}`);
+      continue;
+    }
+    const at = tool.after === null ? 0 : order.indexOf(tool.after) + 1;
+    if (at === 0 && tool.after !== null) {
+      problems.push(`${tool.name}: after ${tool.after}, which is no tool listed before it`);
+      continue;
+    }
+    order.splice(at, 0, tool.name);
+  }
+  for (const name of Object.keys(added.properties)) {
+    if (!served.includes(name)) problems.push(`properties of ${name}: not a v0.2.5 tool`);
+  }
+  return { order, problems };
+}
+
 export interface McpOptions {
   /** Versions normalized to <version> (golden/NORMALIZE.md rule 1): 0.2.5 and the server's. */
   versions: string[];
+  /** Named additions; anything else that differs from v0.2.5 is an error. */
+  added?: AddedTools;
 }
 
 export function compareMcp(
@@ -224,21 +300,42 @@ export function compareMcp(
     const dupes = list.filter((n, i) => list.indexOf(n) !== i);
     if (dupes.length > 0) push({ severity: "error", group: ["tools"], field: "names", message: `duplicate tool names in ${label}: ${[...new Set(dupes)].join(", ")}` });
   }
+  const added = options.added ?? { tools: [], properties: {} };
+  const reference = golden.servedOrder ?? gNames;
+  for (const problem of withAdditions(reference, added).problems) push({ severity: "error", group: ["tools"], field: "added", message: `named additions: ${problem}` });
+  const addedNames = added.tools.map((t) => t.name);
   const missing = gNames.filter((n) => !aNames.includes(n));
-  const extra = aNames.filter((n) => !gNames.includes(n));
+  const extra = aNames.filter((n) => !gNames.includes(n) && !addedNames.includes(n));
   for (const n of missing) push({ severity: "error", group: ["tools", n], field: "tool", message: "only in golden" });
   for (const n of extra) push({ severity: "error", group: ["tools", n], field: "tool", message: "only in actual" });
-  const reference = golden.servedOrder ?? gNames;
+  for (const n of addedNames.filter((name) => !gNames.includes(name) && !aNames.includes(name))) {
+    push({ severity: "error", group: ["tools", n], field: "tool", message: "named addition not served" });
+  }
+  // v0.2.5's tools keep their order (an error: tools/list is BEHAVIOUR, order included).
   const gOrder = reference.filter((n) => aNames.includes(n));
   const aOrder = aNames.filter((n) => reference.includes(n));
   if (!deepEqual(gOrder, aOrder)) {
     const at = gOrder.findIndex((n, i) => aOrder[i] !== n);
     push({
-      severity: "warning",
+      severity: "error",
       group: ["tools"],
       field: "order",
       message: `tools/list order differs from position ${at}: golden ${gOrder.slice(at, at + 4).join(", ")} …, actual ${aOrder.slice(at, at + 4).join(", ")} …`,
     });
+  }
+  // Each named addition sits right after the tool its `after` names.
+  for (const tool of added.tools) {
+    const i = aNames.indexOf(tool.name);
+    if (i < 0 || gNames.includes(tool.name)) continue;
+    const before = i === 0 ? null : (aNames[i - 1] ?? null);
+    if (before !== tool.after) {
+      push({
+        severity: "error",
+        group: ["tools", tool.name],
+        field: "position",
+        message: `named addition served after ${before ?? "(the start)"}, named after ${tool.after ?? "(the start)"}`,
+      });
+    }
   }
   golden.tools.forEach((gt) => {
     const name = String(gt.name);
@@ -246,16 +343,18 @@ export function compareMcp(
     if (!at) return;
     const tg = ["tools", name];
     const base = pointer("/tools", name);
+    const named = added.properties[name] ?? [];
+    const seen = new Set<string>();
     for (const key of new Set([...Object.keys(gt), ...Object.keys(at)])) {
       if (key === "name") continue;
       const ptr = pointer(base, key);
       if (key === "inputSchema" || key === "outputSchema") {
-        const g = gt[key];
-        const a = at[key];
-        const diffs = new SchemaComparator(g ?? null, a ?? null).compare(g, "", a, "");
-        for (const d of diffs) {
+        const { accepted, others } = namedSchemaDiffs(key, gt[key], at[key], named);
+        for (const d of accepted) seen.add(d.named);
+        for (const d of others) {
           push({
-            severity: d.kind === "order" ? "warning" : "error",
+            // v0.2.5's tools stay byte for byte, so values in another order are errors too.
+            severity: "error",
             group: tg,
             field: `${key}${d.rel}`,
             pointer: ptr + d.rel,
@@ -277,9 +376,13 @@ export function compareMcp(
       }
       if (!deepEqual(gt[key], at[key])) push(valueFinding("error", tg, key, ptr, gt[key], at[key]));
     }
+    for (const rel of named.filter((p) => !seen.has(p))) {
+      push({ severity: "error", group: tg, field: rel.slice(1), pointer: base + rel, message: "named added property not served" });
+    }
   });
   section.stats = {
     tools: `${gNames.length} golden / ${aNames.length} actual`,
+    ...(options.added !== undefined ? { "named additions": `${addedNames.length} tools, ${Object.values(added.properties).flat().length} input properties` } : {}),
     "tools/list pages": actual.pages,
     protocolVersion: String(ai.protocolVersion ?? "(none)"),
   };

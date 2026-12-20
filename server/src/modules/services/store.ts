@@ -22,6 +22,7 @@ import {
   fromValue,
   jsonParam,
   jsonText,
+  logger,
   ModuleState,
   OmzError,
   optional,
@@ -33,10 +34,17 @@ import { decrypt, encrypt, randomHex } from "./crypto.ts";
 import type { Access } from "./database.ts";
 import { type Manifest, ManifestSchema, manifestOf, serializeManifest } from "./manifest.ts";
 
+const log = logger("omz_services::store");
+
 /** The secret that holds the service's database password. */
 export const DB_PASSWORD = "OMZ_DB_PASSWORD";
 /** The secret that holds the service's `OMZ_MODULE_TOKEN`. */
 export const MODULE_TOKEN = "OMZ_MODULE_TOKEN";
+/**
+ * Marks a module whose stored manifest or secrets have not run yet: an update or a secret change made while it
+ * was off. It is kept with the module's secrets, so a purge drops it, and v0.2.5 never reads it.
+ */
+export const DEPLOY_PENDING = "OMZ_DEPLOY_PENDING";
 
 /** Where a manifest came from, so `update` can read it again (serde: tag `kind`, content `value`). */
 export type Source =
@@ -125,9 +133,13 @@ export interface Row {
   updated_at: string;
 }
 
-const COLUMNS =
-  "id, manifest, source, port, enabled, status, detail, openapi, db_role, service_user, " +
+/** A row without its API document, which can be large, for work that never reads it. */
+export type Lean = Omit<Row, "openapi">;
+
+const LEAN_COLUMNS =
+  "id, manifest, source, port, enabled, status, detail, db_role, service_user, " +
   "token_key, events_cursor, events_position, installed_at, updated_at";
+const COLUMNS = `${LEAN_COLUMNS}, openapi`;
 
 /** Decodes a raw row as sqlx's `FromRow` did; a column that does not decode is a database error. */
 function decodeRow(raw: Record<string, unknown>): Row {
@@ -161,12 +173,12 @@ function decodeRow(raw: Record<string, unknown>): Row {
 }
 
 /** `Row::status`. */
-export function rowStatus(row: Row): Status {
+export function rowStatus(row: Pick<Row, "status">): Status {
   return statusParse(row.status);
 }
 
 /** The TCP port the service listens on (`Row::port`: 0 when the stored value is out of range). */
-export function rowPort(row: Row): number {
+export function rowPort(row: Pick<Row, "port">): number {
   return Number.isInteger(row.port) && row.port >= 0 && row.port <= 65_535 ? row.port : 0;
 }
 
@@ -176,9 +188,60 @@ export function rowAccess(row: Row): Access | null {
   return row.db_role !== null ? { kind: "own", role: row.db_role } : { kind: "shared" };
 }
 
+/** The ids of rows [`all`] left out, each logged once until it reads again. */
+const UNREADABLE = new Set<string>();
+
+/**
+ * Every module row this release can read, by id.
+ * A row that does not decode, such as a manifest written by another release, is left out with one warning.
+ * So the other modules keep their health checks, events and permissions. `find` and `get` still fail on it.
+ */
 export async function all(conn: Executor): Promise<Row[]> {
-  const rows = await query(() => conn.unsafe(`SELECT ${COLUMNS} FROM omz.services_modules ORDER BY id`));
-  return rows.map((raw) => decodeRow(raw as Record<string, unknown>));
+  return readable(await query(() => conn.unsafe(`SELECT ${COLUMNS} FROM omz.services_modules ORDER BY id`)));
+}
+
+/** Every module row as [`all`] reads it, without the API documents: for the background rounds. */
+export async function lean(conn: Executor): Promise<Lean[]> {
+  const rows = await query(() => conn.unsafe(`SELECT ${LEAN_COLUMNS} FROM omz.services_modules ORDER BY id`));
+  return readable(rows).map(({ openapi: _left, ...row }) => row);
+}
+
+/** A row without its API document, with whether it has one. */
+export type Checked = Lean & { has_openapi: boolean };
+
+/**
+ * Every module row as [`lean`] reads it, with whether its API document is stored: for the health checks.
+ * The database answers that from the row, so the document itself never travels.
+ * A JSON `null` would count as a document, as in Rust; nothing stores one (see the top of this file).
+ */
+export async function checked(conn: Executor): Promise<Checked[]> {
+  const rows = await query(() =>
+    conn.unsafe(`SELECT ${LEAN_COLUMNS}, openapi IS NOT NULL AS has_openapi FROM omz.services_modules ORDER BY id`),
+  );
+  const stored = new Map(rows.map((raw) => [String(raw["id"]), raw["has_openapi"] === true]));
+  return readable(rows).map(({ openapi: _left, ...row }) => ({ ...row, has_openapi: stored.get(row.id) === true }));
+}
+
+/** The rows that decode; the others are left out as [`all`] says. */
+function readable(rows: readonly Record<string, unknown>[]): Row[] {
+  const read: Row[] = [];
+  for (const raw of rows) {
+    const id = String(raw["id"]);
+    let row: Row;
+    try {
+      row = decodeRow(raw);
+    } catch (error) {
+      if (!UNREADABLE.has(id)) {
+        UNREADABLE.add(id);
+        const cause = error instanceof Error && error.cause !== undefined ? error.cause : error;
+        log.warn("a service module's stored row cannot be read; it is left out", { module: id, error: cause });
+      }
+      continue;
+    }
+    UNREADABLE.delete(id);
+    read.push(row);
+  }
+  return read;
 }
 
 /** An enabled module's stored API document, as the JSON text the database holds. */
@@ -209,12 +272,53 @@ export async function get(conn: Executor, id: string): Promise<Row> {
   return row;
 }
 
-/** The enabled service whose API prefix owns `path`. */
-export async function owning(conn: Executor, path: string): Promise<Row | null> {
+/** What the proxy needs of a module. */
+export type Route = Pick<Row, "id" | "manifest" | "port" | "enabled">;
+
+/** The manifests [`route`] decoded last, by module id, with the hash of the JSON each was read from. */
+const ROUTES = new Map<string, { hash: string; manifest: Manifest }>();
+
+/**
+ * Module `id` as the proxy needs it, or `null` when none is installed. It never reads the API document.
+ * The database compares the manifest's hash with the one decoded last on every call.
+ * The manifest itself travels and is decoded again only when it changed, wherever the change came from.
+ */
+export async function route(conn: Executor, id: string): Promise<Route | null> {
+  const known = ROUTES.get(id);
+  const rows = await query(() =>
+    conn.unsafe(
+      "SELECT m.id, m.port, m.enabled, h.hash, CASE WHEN h.hash = $2 THEN NULL ELSE m.manifest END AS manifest " +
+        "FROM omz.services_modules m, LATERAL (SELECT encode(sha256(convert_to(m.manifest::text, 'UTF8')), 'hex') " +
+        "AS hash) h WHERE m.id = $1",
+      [id, known?.hash ?? ""],
+    ),
+  );
+  const raw = optional(rows);
+  if (raw === undefined) {
+    ROUTES.delete(id);
+    return null;
+  }
+  const hash = raw["hash"] as string;
+  let manifest: Manifest;
+  if (raw["manifest"] === null && known?.hash === hash) {
+    manifest = known.manifest;
+  } else {
+    try {
+      manifest = manifestOf(fromValue(ManifestSchema, raw["manifest"]));
+    } catch (error) {
+      throw OmzError.db(error);
+    }
+    ROUTES.set(id, { hash, manifest });
+  }
+  return { id: raw["id"] as string, manifest, port: raw["port"] as number, enabled: raw["enabled"] as boolean };
+}
+
+/** The service whose API prefix owns `path`, as the proxy needs it ([`route`]). */
+export async function owning(conn: Executor, path: string): Promise<Route | null> {
   if (!path.startsWith("/api/v1/")) return null;
   const rest = path.slice("/api/v1/".length);
   const id = rest.split("/")[0] ?? rest;
-  return find(conn, id);
+  return route(conn, id);
 }
 
 /** Inserts or replaces the row of `manifest`, keeping its enabled state and event cursor. */
@@ -287,6 +391,11 @@ export async function setOpenapi(conn: Executor, id: string, doc: unknown): Prom
   await query(() =>
     conn.unsafe("UPDATE omz.services_modules SET openapi = $2 WHERE id = $1", [id, jsonParam(conn, doc)]),
   );
+}
+
+/** Forgets the module's API document (SQL `NULL`), for a manifest without one. */
+export async function clearOpenapi(conn: Executor, id: string): Promise<void> {
+  await query(() => conn.unsafe("UPDATE omz.services_modules SET openapi = NULL WHERE id = $1", [id]));
 }
 
 export async function setIdentity(conn: Executor, id: string, user: string, key: string): Promise<void> {
@@ -364,6 +473,28 @@ export async function deleteSecret(conn: Executor, module: string, name: string)
   );
 }
 
-export async function purgeSecrets(conn: Executor, module: string): Promise<void> {
-  await query(() => conn.unsafe("DELETE FROM omz.services_secrets WHERE module = $1", [module]));
+/** Notes that `module` must be deployed again when it is turned on ([`DEPLOY_PENDING`]). */
+export async function markPending(state: AppState, module: string): Promise<void> {
+  await putSecret(state, module, DEPLOY_PENDING, "1");
+}
+
+/** Whether `module` changed while it was off and has not been deployed since. */
+export async function pending(conn: Executor, module: string): Promise<boolean> {
+  const rows = await query(() =>
+    conn.unsafe("SELECT 1 FROM omz.services_secrets WHERE module = $1 AND name = $2", [module, DEPLOY_PENDING]),
+  );
+  return rows.length > 0;
+}
+
+/** Forgets [`markPending`] once the module runs what is stored. */
+export async function clearPending(conn: Executor, module: string): Promise<void> {
+  await deleteSecret(conn, module, DEPLOY_PENDING);
+}
+
+/** Deletes every kept secret of `module`, and answers how many there were. */
+export async function purgeSecrets(conn: Executor, module: string): Promise<number> {
+  const rows = await query(() =>
+    conn.unsafe("DELETE FROM omz.services_secrets WHERE module = $1 RETURNING name", [module]),
+  );
+  return rows.length;
 }

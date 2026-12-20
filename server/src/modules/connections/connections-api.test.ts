@@ -6,6 +6,7 @@ import type { Hono } from "hono";
 
 import { Actor, type AppState, Config, Db, newId, type OmzEnv, type OpenApi, Secret } from "../../core/index.ts";
 import { TempDb, moduleApp, testState } from "../../core/testing.ts";
+import { forgetUser, userGroups } from "../identity/index.ts";
 import { spec as notifySpec } from "../notify/index.ts";
 import { cacheGroupsForTest, groupIds } from "./access.ts";
 import { spec } from "./index.ts";
@@ -705,6 +706,28 @@ describe("connections api", () => {
     expect(await groupIds(h.state, personId)).toEqual([groupId]);
     expect(groupHits.count).toBe(1);
 
+    await server.stop(true);
+    await close(h);
+    await temp.drop();
+  });
+
+  test("group_ids_come_from_the_groups_cache_every_module_shares", async () => {
+    const temp = await TempDb.create();
+    if (temp === null) return;
+    const personId = newId();
+    const groupId = newId();
+    const { url, groupHits, server } = startLocalKeycloak(groupId);
+    const h = await attachedWithConfig(temp.url, keycloakConfig(url));
+
+    expect(await groupIds(h.state, personId)).toEqual([groupId]);
+    expect((await userGroups(h.state, personId)).map((group) => group.path)).toEqual(["/operations"]);
+    expect(groupHits.count).toBe(1);
+    // A change made through the app drops them for connections too.
+    forgetUser(personId);
+    expect(await groupIds(h.state, personId)).toEqual([groupId]);
+    expect(groupHits.count).toBe(2);
+
+    forgetUser(personId);
     await server.stop(true);
     await close(h);
     await temp.drop();

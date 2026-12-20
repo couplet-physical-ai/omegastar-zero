@@ -152,6 +152,7 @@ import {
   actorOf,
   type Answer,
   type AppState,
+  arrived,
   bodyOf,
   dial,
   errorResponse,
@@ -163,10 +164,13 @@ import {
   type OmzEnv,
   type OutBody,
   parseIpAddr,
+  pause,
   rawPairs,
   Receiver,
   receiverCloseCode,
   Rejection,
+  RETRY_WAIT_MS,
+  sendAgain,
   Sender,
   setLength,
   SocketAddr,
@@ -176,7 +180,7 @@ import { me } from "../identity/index.ts";
 import { ID, isAgentCall } from "./index.ts";
 import { allPermissions, isPublic, type Manifest } from "./manifest.ts";
 import { address } from "./runtime.ts";
-import { find, owning, type Row, rowPort } from "./store.ts";
+import { owning, type Route, route, rowPort } from "./store.ts";
 import { claims, signer, type Who } from "./token.ts";
 
 const log = logger("omz_services::proxy");
@@ -189,7 +193,7 @@ const CONNECT_TIMEOUT_MS = 10_000;
 /** How long the service may take to answer with its status and headers (`RESPONSE_TIMEOUT`). */
 const RESPONSE_TIMEOUT_MS = 300_000;
 const SESSION_COOKIE = "omz_session";
-const HOP_BY_HOP: readonly string[] = [
+const HOP_BY_HOP: ReadonlySet<string> = new Set([
   "connection",
   "keep-alive",
   "proxy-authenticate",
@@ -198,7 +202,9 @@ const HOP_BY_HOP: readonly string[] = [
   "trailer",
   "transfer-encoding",
   "upgrade",
-];
+]);
+/** Request headers the proxy sets itself. */
+const ADDED: ReadonlySet<string> = new Set(["authorization", "cookie", "host", REQUEST_ID]);
 /** Statuses whose answers have no body; `Response` refuses one. */
 const NULL_BODY = new Set([204, 205, 304]);
 
@@ -215,7 +221,8 @@ function disabled(id: string): Response {
   ).toResponse();
 }
 
-function hostingEnabled(state: AppState): boolean {
+/** Whether the service host module is on (`PATCH /api/modules/services`). */
+export function hostingEnabled(state: AppState): boolean {
   return state.module(ID)?.isEnabled() === true;
 }
 
@@ -225,7 +232,7 @@ export async function api(c: Context<OmzEnv>, state: AppState): Promise<Response
   const uri = requestUri(c.req.url);
   const db = state.dbIfAttached();
   if (db === undefined) return noRoute();
-  let row: Row | null;
+  let row: Route | null;
   try {
     row = await owning(db.pool(), uri.path);
   } catch (error) {
@@ -250,9 +257,9 @@ export async function ui(c: Context<OmzEnv>, state: AppState): Promise<Response>
   } catch (error) {
     return errorResponse(error, uri.path);
   }
-  let row: Row | null;
+  let row: Route | null;
   try {
-    row = await find(state.db().pool(), id);
+    row = await route(state.db().pool(), id);
   } catch (error) {
     return errorResponse(error, uri.path);
   }
@@ -399,11 +406,10 @@ export function serviceHeaders(
 ): Pairs {
   const upgrade = isUpgrade(incoming);
   const headers: Pairs = [];
-  const added = new Set(["authorization", "cookie", "host", REQUEST_ID]);
   incoming.forEach((value, name) => {
-    const hop = HOP_BY_HOP.includes(name) && !(upgrade && name === "upgrade");
+    const hop = HOP_BY_HOP.has(name) && !(upgrade && name === "upgrade");
     const ours = name.startsWith("x-omz-") || name.startsWith("x-forwarded-");
-    if (!hop && !ours && !added.has(name)) headers.push([name, value]);
+    if (!hop && !ours && !ADDED.has(name)) headers.push([name, value]);
   });
   // Bun joins repeated `Cookie` headers with `; `, so the pairs are those of every header.
   const cookie = incoming.get("cookie");
@@ -499,7 +505,7 @@ function describe(error: Error): string {
 async function forward(
   c: Context<OmzEnv>,
   state: AppState,
-  row: Row,
+  row: Route,
   actor: Actor,
   target: string,
 ): Promise<Response> {
@@ -588,9 +594,15 @@ function queryByte(code: number): boolean {
   return code === 0x21 || (code >= 0x24 && code <= 0x3b) || code === 0x3d || (code >= 0x3f && code <= 0x7e) || code >= 0x80;
 }
 
+/** Whether `text` takes more than `MAX_URI_LEN` bytes as UTF-8. */
+function tooLong(text: string): boolean {
+  // Each UTF-16 unit takes one to three UTF-8 bytes, so only a long text needs encoding.
+  return text.length * 3 > MAX_URI_LEN && new TextEncoder().encode(text).length > MAX_URI_LEN;
+}
+
 /** The target without its fragment, or `null` when `http` refuses it. */
 function scanTarget(target: string): string | null {
-  if (target === "" || new TextEncoder().encode(target).length > MAX_URI_LEN) return null;
+  if (target === "" || tooLong(target)) return null;
   if (target === "*") return target;
   if (!["/", "?", "#"].includes(target.charAt(0))) return null;
   let i = 0;
@@ -650,16 +662,21 @@ export async function send(
   const signal = request.signal;
   let exchange: Exchange;
   let answer: Answer;
-  try {
-    const socket = await dial([addr.ip], addr.port, connectMs, signal);
-    exchange = new Exchange({ socket, method, target: path, headers: pairs, body, responseMs, signal });
-  } catch (error) {
-    throw failure(error, addr, signal);
-  }
-  try {
-    answer = await exchange.answer;
-  } catch (error) {
-    throw failure(error, addr, signal);
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      const socket = await dial([addr.ip], addr.port, connectMs, signal);
+      exchange = new Exchange({ socket, method, target: path, headers: pairs, body, responseMs, signal });
+    } catch (error) {
+      throw failure(error, addr, signal);
+    }
+    try {
+      answer = await exchange.answer;
+      break;
+    } catch (error) {
+      // A pod being replaced can drop a connection it took: the request goes once more where that is safe.
+      if (attempt === 1 && sendAgain(error, method, body) && (await pause(RETRY_WAIT_MS, signal))) continue;
+      throw failure(error, addr, signal);
+    }
   }
   if (answer.kind === "upgrade") {
     if (tunnel !== null) return upgradeClient(c, tunnel, request, answer.response, answer.socket, answer.head);
@@ -696,19 +713,30 @@ function respond(exchange: Exchange, method: string, answer: IncomingMessage, re
     throw ProxyError.http(new Error(`the service answered ${status}, which a Response cannot carry`));
   }
   // The service's headers in their order, the hop-by-hop ones out, the request id last.
-  const pairs = rawPairs(answer.rawHeaders).filter(
-    ([name]) => !HOP_BY_HOP.includes(name) && !(requestId !== null && name === REQUEST_ID),
-  );
-  if (requestId !== null) pairs.push([REQUEST_ID, requestId]);
+  const headers = new Headers();
+  for (const [name, value] of rawPairs(answer.rawHeaders)) {
+    if (!HOP_BY_HOP.has(name) && !(requestId !== null && name === REQUEST_ID)) headers.append(name, value);
+  }
+  if (requestId !== null) headers.append(REQUEST_ID, requestId);
   // `Client::decoder`: `HEAD`, `204` and `304` have no body, nor has a `content-length: 0`.
   const chunked = answer.headers["transfer-encoding"] !== undefined;
   const length = chunked ? null : contentLength(answer);
   const empty = method === "HEAD" || status === 204 || status === 304 || length === 0;
-  let body: ReadableStream<Uint8Array> | null = null;
+  let body: ReadableStream<Uint8Array> | Uint8Array | null = null;
   if (empty) answer.resume();
   else if (NULL_BODY.has(status)) exchange.abort();
-  else body = bodyOf(answer, () => exchange.abort());
-  return new Response(body, { status, headers: headersOf(pairs) });
+  else body = (length !== null && hasType(headers) ? arrived(answer) : undefined) ?? bodyOf(answer, () => exchange.abort());
+  return new Response(body, { status, headers });
+}
+
+/**
+ * Whether Bun keeps the answer's own `Content-Type` for a body in memory.
+ * Without one it adds `application/octet-stream`, which a streamed body does not get.
+ * A body that has fully arrived with its length goes out in one write instead of as a stream, with the same bytes.
+ */
+function hasType(headers: Headers): boolean {
+  const type = headers.get("content-type");
+  return type !== null && type !== "";
 }
 
 /** The answer's `content-length`, when it has one valid one. */

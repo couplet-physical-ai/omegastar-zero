@@ -26,6 +26,7 @@ import { routes } from "./api.ts";
 import { ENGINE_DATABASE, SYSTEM_PASSWORD, connect, forgetSession } from "./bridge.ts";
 import { ENDPOINT_SETTING, type Endpoint } from "./engine.ts";
 import tasksSql from "./migrations/12000_tasks.sql" with { type: "text" };
+import assigneesSql from "./migrations/12001_tasks_assignees.sql" with { type: "text" };
 import { openapi } from "./openapi.ts";
 
 export { sideEngine, start } from "./engine.ts";
@@ -36,7 +37,10 @@ export type { Activity, Comment, Hit, Label, Link, Priority, Project, Status, Ta
 export const ID = "tasks";
 
 /** Migrations of this module, versions 12000 to 12999. */
-export const MIGRATOR: Migrator = Migrator.fromFiles({ "12000_tasks.sql": tasksSql });
+export const MIGRATOR: Migrator = Migrator.fromFiles({
+  "12000_tasks.sql": tasksSql,
+  "12001_tasks_assignees.sql": assigneesSql,
+});
 
 export function spec(): ModuleSpec {
   return {

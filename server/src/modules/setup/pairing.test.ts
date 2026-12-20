@@ -68,6 +68,9 @@ describe("pairing", () => {
   test("install url uses the first host and hides the token in the fragment", () => {
     expect(PairingCode.installUrl(code())).toBe("https://203.0.113.7:7443/install#t=tok");
     expect(PairingCode.installUrl({ ...code(), h: [] })).toBe("https://127.0.0.1:7443/install#t=tok");
+    expect(PairingCode.installUrl({ ...code(), h: ["2001:db8::1"] })).toBe("https://[2001:db8::1]:7443/install#t=tok");
+    expect(PairingCode.origin(code())).toBe("https://203.0.113.7:7443");
+    expect(PairingCode.origin({ ...code(), h: ["2001:db8::1", "203.0.113.7"] })).toBe("https://[2001:db8::1]:7443");
   });
 
   test("saved code is root only and loads back", () => {

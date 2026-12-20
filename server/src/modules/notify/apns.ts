@@ -245,6 +245,8 @@ export interface Push {
   topic: string;
   bearer: string;
   payload: unknown;
+  /** Cancels the exchange, as dropping the Rust task did at the end of the process. */
+  signal?: AbortSignal;
 }
 
 export async function send(http: ApnsClient, push: Push): Promise<Outcome> {
@@ -275,7 +277,7 @@ export async function send(http: ApnsClient, push: Push): Promise<Outcome> {
     return Outcome.Failed(null, new BadScheme(url.href).message);
   }
   const body = Buffer.from(serdeJson(push.payload), "utf8");
-  const answer = await http.post(url, headers, body);
+  const answer = await http.post(url, headers, body, push.signal);
   if (answer.status === null) {
     return Outcome.Failed(null, errorText(answer.error));
   }
@@ -307,15 +309,17 @@ export class ApnsClient {
 
   /**
    * Status and body of one POST, or `status: null` and the transport's error when no answer came (connect,
-   * protocol or timeout). Header values go out as given, one byte per character.
+   * protocol, timeout or `signal`). Header values go out as given, one byte per character.
    */
   async post(
     url: URL,
     headers: readonly (readonly [string, string])[],
     body: Uint8Array,
+    signal?: AbortSignal,
   ): Promise<{ status: number; body: string } | { status: null; error: unknown }> {
     // The whole exchange is cancelled after 15 seconds, as reqwest drops the request future.
-    const deadline = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+    const timeout = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+    const deadline = signal === undefined ? timeout : AbortSignal.any([timeout, signal]);
     let session: ClientHttp2Session;
     try {
       session = await this.session(url.origin, deadline);

@@ -5,9 +5,9 @@
 //! The update unit runs outside the daemon's process group, so it lives through the restart it asks for.
 //! It can then still roll back.
 
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { constants } from "node:os";
-import { dirname, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 
 import { UpdateError } from "./errors.ts";
 
@@ -93,11 +93,47 @@ export function listenDropIn(unit: string): string {
 /// The name the daemon gives its listening sockets in the store (`FDNAME=`), one name for all of them.
 export const LISTEN_FDNAME = "omz-listen";
 
-/// What a release that takes its listening sockets from the store carries in its executable.
-/// The drop-in looks for it in the release about to start.
-/// Every release that writes the drop-in has it, since the drop-in's text is in its code.
-/// No older release does.
+/// The file a release that takes its listening sockets from the store has in its directory.
+/// The drop-in looks for it in the release about to start, which costs one `stat`.
+/// A release writes it into its own directory.
+/// The installer does so when it lays the release out, an update when it tries `omzero version` before the switch,
+/// and the server when it starts as the service. No older release has it.
+export const LISTEN_STORE_FILE = "omz-listen-store";
+/// What the file holds; only its presence counts.
 export const LISTEN_STORE_MARK = "omz-listen-store/1";
+
+/// Writes [`LISTEN_STORE_FILE`] into the release directory `dir` when it is missing; true when it wrote it.
+export function markListenStore(dir: string): boolean {
+  const path = join(dir, LISTEN_STORE_FILE);
+  if (existsSync(path)) return false;
+  try {
+    writeFileSync(path, `${LISTEN_STORE_MARK}\n`, { mode: 0o644 });
+  } catch (source) {
+    throw new UpdateError({ kind: "Io", path, source });
+  }
+  return true;
+}
+
+/// The directory of this process's own `omzero` when it lies inside one of `within`, a layout's versions and staging.
+/// An `omzero` elsewhere, such as a download run by hand, gets `undefined`, as does `bun` running the source.
+export function ownReleaseDir(within: readonly string[], exe: string = process.execPath): string | undefined {
+  let dir: string;
+  try {
+    const real = realpathSync(exe);
+    if (basename(real) !== "omzero") return undefined;
+    dir = dirname(real);
+  } catch {
+    return undefined;
+  }
+  const inside = within.some((root) => {
+    try {
+      return dir.startsWith(`${realpathSync(root)}/`);
+    } catch {
+      return false;
+    }
+  });
+  return inside ? dir : undefined;
+}
 
 /// The drop-in's file.
 /// The daemon hands its listening sockets to systemd's file descriptor store.
@@ -117,7 +153,7 @@ export function listenDropInFile(bin: string): string {
     "FileDescriptorStoreMax=64\n" +
     "FileDescriptorStorePreserve=restart\n" +
     "NotifyAccess=all\n" +
-    `ExecStartPre=+/bin/sh -c 'grep -qaF ${LISTEN_STORE_MARK} ${bin} || systemd-notify FDSTOREREMOVE=1 FDNAME=${LISTEN_FDNAME} || true'\n`
+    `ExecStartPre=+/bin/sh -c 'test -e ${join(dirname(bin), LISTEN_STORE_FILE)} || systemd-notify FDSTOREREMOVE=1 FDNAME=${LISTEN_FDNAME} || true'\n`
   );
 }
 
@@ -190,19 +226,19 @@ export async function runCommand(program: string, args: readonly string[], secon
 }
 
 /// Makes systemd read changed unit files.
-export async function reloadUnits(): Promise<void> {
-  await runCommand("systemctl", ["daemon-reload"], 60);
+export async function reloadUnits(seconds = 60): Promise<void> {
+  await runCommand("systemctl", ["daemon-reload"], seconds);
 }
 
 /// The store size the drop-in sets; systemd shows it once it loaded the drop-in.
 const LISTEN_STORE_MAX = "64";
 
 /// Whether systemd runs `unit` with the drop-in loaded: no reload pending, and the drop-in's store and notify access.
-async function listenStoreLoaded(unit: string): Promise<boolean> {
+async function listenStoreLoaded(unit: string, seconds: number): Promise<boolean> {
   const shown = await runCommand(
     "systemctl",
     ["show", unit, "--property=NeedDaemonReload", "--property=FileDescriptorStoreMax", "--property=NotifyAccess"],
-    30,
+    seconds,
   );
   const value = new Map(
     shown.split("\n").map((line) => {
@@ -223,10 +259,16 @@ async function listenStoreLoaded(unit: string): Promise<boolean> {
 /// So systemd is asked either way, and reloaded when it has not loaded the drop-in.
 /// Answers `loaded` when systemd had it, `reloaded` when a reload loaded it, and `unloaded` when it still lacks it.
 /// Only the first two let the sockets into the store.
-export async function loadListenStore(unit: string, written: boolean): Promise<"loaded" | "reloaded" | "unloaded"> {
-  if (!written && (await listenStoreLoaded(unit))) return "loaded";
-  await reloadUnits();
-  return (await listenStoreLoaded(unit)) ? "reloaded" : "unloaded";
+/// `seconds` bounds each systemctl call.
+export async function loadListenStore(
+  unit: string,
+  written: boolean,
+  seconds?: { show: number; reload: number },
+): Promise<"loaded" | "reloaded" | "unloaded"> {
+  const limit = seconds ?? { show: 30, reload: 60 };
+  if (!written && (await listenStoreLoaded(unit, limit.show))) return "loaded";
+  await reloadUnits(limit.reload);
+  return (await listenStoreLoaded(unit, limit.show)) ? "reloaded" : "unloaded";
 }
 
 /// Starts the update unit of `unit` and returns at once.

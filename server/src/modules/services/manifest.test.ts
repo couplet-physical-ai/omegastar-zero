@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { z } from "zod";
 
 import { deserializeJson, jsonText, OmzError, parseJson, SerdeError, serde } from "../../core/index.ts";
+import { all as builtIns } from "../../server/modules.ts";
 
 import {
   allPermissions,
@@ -212,6 +213,17 @@ describe("manifest", () => {
     }
     const manifest = { ...base(), id: "people" };
     expect(problems(manifest)[0]?.startsWith("id: ")).toBe(true);
+  });
+
+  // Not in the Rust tests. v0.2.5 let a service take the id of a built-in module added later, such as crm or audit,
+  // whose engine keeps its secrets under that id.
+  test("a_service_cannot_take_the_id_of_any_built_in_module", () => {
+    const ids = builtIns().map((spec) => spec.id);
+    expect(ids).toContain("crm");
+    for (const id of ids) {
+      const refused = problems({ ...base(), id }).some((problem) => problem.startsWith("id: "));
+      expect({ id, refused }).toEqual({ id, refused: true });
+    }
   });
 
   test("a_binary_runtime_needs_an_absolute_place", () => {

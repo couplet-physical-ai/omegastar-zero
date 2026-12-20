@@ -14,7 +14,7 @@ import { otherPopoverOpen } from "../../editor/impl/features/format/bubble/rules
 import { docsHref, docsRef } from "../../shell/nav";
 import { SCHEMA_VERSION } from "../../schema/spec";
 import type { DocEditorApi, DocEditorProps, DocStaticProps } from "../../shell/editorApi";
-import type { Level } from "../../data/types";
+import type { Level, Page } from "../../data/types";
 
 // The editor as the page sees it: a stand-in honouring docs-editor's contract (Comment in its selection menu and
 // ⌥⌘M call onCommentSelection, only when the prop is passed). The real editor is exercised in the Copper pass.
@@ -65,6 +65,7 @@ import { Awareness, applyAwarenessUpdate, encodeAwarenessUpdate } from "y-protoc
 import { LiveProvider } from "../../data/live";
 import { COLORS } from "./presence";
 import { paths } from "../../data/client";
+import { trashPage } from "../../data/actions";
 
 const rgb = (hex: string) => `rgb(${[1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)).join(", ")})`;
 
@@ -423,6 +424,28 @@ describe("docs.page", () => {
     expect(screen.queryByRole("button", { name: "Request access" })).toBeNull();
     expect(await screen.findByRole("link", { name: "Go to Engineering" })).toBeTruthy();
     expect(wouldWarn()).toBe(false);
+  });
+
+  it("a page in the trash, for a reader: its title, why, and the way to its space; no Restore", async () => {
+    await atLevel("view");
+    act(() => cache.set<Page>(paths.page(pageId), (p) => p && { ...p, deleted_at: new Date().toISOString() }));
+    expect(await screen.findByRole("link", { name: "Go to Engineering" })).toBeTruthy();
+    expect(screen.getByRole("link", { name: "Go to Engineering" }).getAttribute("href")).toBe(docsHref(docsRef.space("ENG")));
+    expect(screen.getByRole("heading", { name: "Pump spec" })).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Restore" })).toBeNull();
+    expect(document.querySelector(".os-doc-body")).toBeNull();
+  });
+
+  it("a page in the trash, for an editor: Restore brings the page back in place, live again", async () => {
+    await atLevel("edit");
+    await act(() => trashPage("ENG", pageId));
+    expect(document.querySelector(".os-doc-body")).toBeNull();
+    expect(screen.getByRole("link", { name: "Go to Engineering" })).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Restore" }));
+    await waitFor(() => expect(seen.props?.synced).toBe(true));
+    expect(screen.queryByRole("button", { name: "Restore" })).toBeNull();
+    expect(s.pages.get(pageId)!.meta.deleted_at).toBeNull();
+    expect(seen.props!.readOnly).toBe(false);
   });
 
   it("4409 edit → comment: read-only in the same tick as the close, before the level is read again; then the meta says why", async () => {

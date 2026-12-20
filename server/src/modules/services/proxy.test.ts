@@ -1058,6 +1058,24 @@ async function errorOf(response: Response): Promise<{ code: string; message: str
 }
 
 describe("proxy plain requests", () => {
+  test("a request the service dropped before answering goes once more only where that is safe", async () => {
+    // The first connection is dropped once its request head arrived, as a pod being replaced does; later ones answer.
+    const { port, conns } = await rawService((conn) => {
+      void conn.head.then(() => {
+        if (conns.indexOf(conn) === 0) conn.socket.destroy();
+        else conn.socket.end("HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok");
+      });
+    });
+    const proxy = proxyTo(port);
+    servers.push(proxy);
+    const fetched = await fetch(`http://127.0.0.1:${proxy.port}/again`);
+    expect([fetched.status, await fetched.text(), conns.length]).toEqual([200, "ok", 2]);
+    // A POST may have reached the service, so it is not sent twice.
+    conns.length = 0;
+    const post = await fetch(`http://127.0.0.1:${proxy.port}/once`, { method: "POST" });
+    expect([post.status, conns.length]).toEqual([502, 1]);
+  });
+
   test("requests_go_out_with_the_head_and_body_hyper_wrote", async () => {
     const { port, conns } = await rawService(answering(OK));
     const proxy = proxyTo(port);
@@ -1270,6 +1288,17 @@ describe("proxy plain requests", () => {
       const read = await get(proxy.port ?? 0);
       expect(read.status).toBe(200);
       expectPassed(read, [["x-one", "1"]]);
+      expect(read.body).toBe("hello world");
+      expect(read.complete).toBe(true);
+    }
+    // A body that arrived whole goes out from memory, and keeps the service's content type, even an empty one.
+    for (const type of ["text/plain", ""]) {
+      const typed = await rawService(answering(`HTTP/1.1 200 OK\r\ncontent-type: ${type}\r\nx-one: 1\r\ncontent-length: 11\r\n\r\nhello world`));
+      const proxy = proxyTo(typed.port);
+      servers.push(proxy);
+      const read = await get(proxy.port ?? 0);
+      expect(read.status).toBe(200);
+      expectPassed(read, [["content-type", type], ["x-one", "1"]]);
       expect(read.body).toBe("hello world");
       expect(read.complete).toBe(true);
     }

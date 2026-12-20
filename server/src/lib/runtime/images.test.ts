@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 
-import { BUNDLED } from "./images.ts";
+import { BUNDLED, REDIS, TWENTY, TWENTY_DIGEST } from "./images.ts";
 
 describe("images", () => {
   test("every image is pinned to a registry and a versioned tag", () => {
@@ -13,5 +13,13 @@ describe("images", () => {
       expect(/^[0-9]/.test(tag)).toBe(true);
       expect(tag).not.toBe("latest");
     }
+  });
+});
+
+describe("twenty", () => {
+  test("the CRM engine is pinned to a version tag and its index digest", () => {
+    expect(TWENTY).toMatch(/^docker\.io\/twentycrm\/twenty:v[0-9]+\.[0-9]+\.[0-9]+$/u);
+    expect(TWENTY_DIGEST).toMatch(/^sha256:[0-9a-f]{64}$/u);
+    expect(REDIS.startsWith("docker.io/library/redis:")).toBe(true);
   });
 });

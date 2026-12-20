@@ -818,6 +818,56 @@
       "stderr": ""
     },
     {
+      "id": "stdio--added-fields",
+      "transport": "stdio",
+      "about": "keys_list, tasks_list and docs_page_get on the fixtures of ../cli/fixtures.json: the answers v0.3.0 extends with named properties.",
+      "needs": "server",
+      "input": "stdio--added-fields.in",
+      "env": {
+        "OMZ_URL": "<url>",
+        "OMZ_API_KEY": "<api_key>",
+        "OMZ_FINGERPRINT": "<fingerprint>"
+      },
+      "frames": [
+        {
+          "n": 1,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}",
+          "replies": [
+            "{\"id\":1,\"jsonrpc\":\"2.0\",\"result\":{\"capabilities\":{\"tools\":{\"listChanged\":true}},\"instructions\":\"Every tool runs one Omegastar Zero API operation as you, with your own permissions. Path and query parameters are top-level arguments and a JSON request body goes in `body`. Uploads take `files` [{field, filename, content_base64, content_type?}] plus their text fields as arguments. Lists answer {items, next_cursor}; pass next_cursor back as `cursor` for the next page. Call list_modules to see what is enabled, and api_request for any path no tool covers.\",\"protocolVersion\":\"2025-06-18\",\"serverInfo\":{\"name\":\"omegastar-zero\",\"version\":\"<version>\"}}}"
+          ]
+        },
+        {
+          "n": 2,
+          "sent": "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+          "replies": []
+        },
+        {
+          "n": 3,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"keys_list\",\"arguments\":{}}}",
+          "replies": [
+            "{\"id\":2,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"{\\\"items\\\":[{\\\"created_at\\\":\\\"<timestamp>\\\",\\\"id\\\":\\\"<uuid>\\\",\\\"last_used_at\\\":\\\"<timestamp>\\\",\\\"name\\\":\\\"setup\\\",\\\"scopes\\\":[\\\"admin\\\"]}],\\\"next_cursor\\\":null}\",\"type\":\"text\"}],\"isError\":false,\"structuredContent\":{\"items\":[{\"created_at\":\"<timestamp>\",\"id\":\"<uuid>\",\"last_used_at\":\"<timestamp>\",\"name\":\"setup\",\"scopes\":[\"admin\"]}],\"next_cursor\":null}}}"
+          ]
+        },
+        {
+          "n": 4,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"tasks_list\",\"arguments\":{\"project\":\"PAR\"}}}",
+          "replies": [
+            "{\"id\":3,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"{\\\"items\\\":[{\\\"assignee_id\\\":\\\"<fixture:person_id>\\\",\\\"created_at\\\":\\\"<timestamp>\\\",\\\"creator_id\\\":null,\\\"description\\\":\\\"\\\",\\\"due_date\\\":null,\\\"id\\\":\\\"<fixture:task_id>\\\",\\\"labels\\\":[],\\\"links\\\":[],\\\"number\\\":1,\\\"position\\\":1.0,\\\"priority\\\":\\\"no-priority\\\",\\\"project_id\\\":\\\"<fixture:project_id>\\\",\\\"ref\\\":\\\"PAR-1\\\",\\\"start_date\\\":null,\\\"status\\\":\\\"to-do\\\",\\\"title\\\":\\\"Parity task\\\",\\\"updated_at\\\":\\\"<timestamp>\\\"}],\\\"next_cursor\\\":null}\",\"type\":\"text\"}],\"isError\":false,\"structuredContent\":{\"items\":[{\"assignee_id\":\"<fixture:person_id>\",\"created_at\":\"<timestamp>\",\"creator_id\":null,\"description\":\"\",\"due_date\":null,\"id\":\"<fixture:task_id>\",\"labels\":[],\"links\":[],\"number\":1,\"position\":1.0,\"priority\":\"no-priority\",\"project_id\":\"<fixture:project_id>\",\"ref\":\"PAR-1\",\"start_date\":null,\"status\":\"to-do\",\"title\":\"Parity task\",\"updated_at\":\"<timestamp>\"}],\"next_cursor\":null}}}"
+          ]
+        },
+        {
+          "n": 5,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"docs_page_get\",\"arguments\":{\"id\":\"<fixture:page_id>\",\"format\":\"markdown\",\"visit\":false}}}",
+          "replies": [
+            "{\"id\":4,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"{\\\"ancestors\\\":[],\\\"child_count\\\":0,\\\"content\\\":\\\"Hello parity.\\\\n\\\",\\\"content_rev\\\":1,\\\"created_at\\\":\\\"<timestamp>\\\",\\\"created_by\\\":{\\\"avatar_url\\\":null,\\\"email\\\":\\\"admin@example.com\\\",\\\"id\\\":\\\"<fixture:person_id>\\\",\\\"name\\\":\\\"Ada Example\\\"},\\\"edited_at\\\":\\\"<timestamp>\\\",\\\"format\\\":\\\"markdown\\\",\\\"icon\\\":null,\\\"id\\\":\\\"<fixture:page_id>\\\",\\\"my_level\\\":\\\"admin\\\",\\\"outline\\\":[],\\\"owner\\\":{\\\"avatar_url\\\":null,\\\"email\\\":\\\"admin@example.com\\\",\\\"id\\\":\\\"<fixture:person_id>\\\",\\\"name\\\":\\\"Ada Example\\\"},\\\"parent_id\\\":null,\\\"position\\\":\\\"a1\\\",\\\"restricted\\\":false,\\\"schema_version\\\":1,\\\"space\\\":{\\\"icon\\\":null,\\\"id\\\":\\\"<uuid>\\\",\\\"key\\\":\\\"~admin\\\",\\\"name\\\":\\\"Ada Example\\\"},\\\"space_id\\\":\\\"<uuid>\\\",\\\"space_key\\\":\\\"~admin\\\",\\\"starred\\\":false,\\\"status\\\":\\\"current\\\",\\\"title\\\":\\\"Parity page\\\",\\\"updated_at\\\":\\\"<timestamp>\\\",\\\"updated_by\\\":{\\\"avatar_url\\\":null,\\\"email\\\":\\\"admin@example.com\\\",\\\"id\\\":\\\"<fixture:person_id>\\\",\\\"name\\\":\\\"Ada Example\\\"},\\\"verified\\\":null,\\\"watching\\\":false,\\\"width\\\":\\\"narrow\\\"}\",\"type\":\"text\"}],\"isError\":false,\"structuredContent\":{\"ancestors\":[],\"child_count\":0,\"content\":\"Hello parity.\\n\",\"content_rev\":1,\"created_at\":\"<timestamp>\",\"created_by\":{\"avatar_url\":null,\"email\":\"admin@example.com\",\"id\":\"<fixture:person_id>\",\"name\":\"Ada Example\"},\"edited_at\":\"<timestamp>\",\"format\":\"markdown\",\"icon\":null,\"id\":\"<fixture:page_id>\",\"my_level\":\"admin\",\"outline\":[],\"owner\":{\"avatar_url\":null,\"email\":\"admin@example.com\",\"id\":\"<fixture:person_id>\",\"name\":\"Ada Example\"},\"parent_id\":null,\"position\":\"a1\",\"restricted\":false,\"schema_version\":1,\"space\":{\"icon\":null,\"id\":\"<uuid>\",\"key\":\"~admin\",\"name\":\"Ada Example\"},\"space_id\":\"<uuid>\",\"space_key\":\"~admin\",\"starred\":false,\"status\":\"current\",\"title\":\"Parity page\",\"updated_at\":\"<timestamp>\",\"updated_by\":{\"avatar_url\":null,\"email\":\"admin@example.com\",\"id\":\"<fixture:person_id>\",\"name\":\"Ada Example\"},\"verified\":null,\"watching\":false,\"width\":\"narrow\"}}}"
+          ]
+        }
+      ],
+      "exit": 0,
+      "stderr_empty": true,
+      "stderr": ""
+    },
+    {
       "id": "http--script",
       "transport": "http",
       "about": "Each line of stdio--script (blank ones too) as its own POST /mcp; MCP-Protocol-Version from the second on.",
@@ -1957,6 +2007,106 @@
             "content_type": "application/json",
             "body_kind": "json",
             "body": "{\"error\":{\"code\":\"unauthorized\",\"message\":\"sign-in required\",\"hint\":\"Sign in, or send an API key as Authorization: Bearer.\"}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "http--added-fields",
+      "transport": "http",
+      "about": "Each line of stdio--added-fields as its own POST /mcp; MCP-Protocol-Version from the second on.",
+      "needs": "server",
+      "frames": [
+        {
+          "n": 1,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{\"listChanged\":true}},\"serverInfo\":{\"name\":\"omegastar-zero\",\"version\":\"<version>\"},\"instructions\":\"Every tool runs one Omegastar Zero API operation as you, with your own permissions. Path and query parameters are top-level arguments and a JSON request body goes in `body`. Uploads take `files` [{field, filename, content_base64, content_type?}] plus their text fields as arguments. Lists answer {items, next_cursor}; pass next_cursor back as `cursor` for the next page. Call list_modules to see what is enabled, and api_request for any path no tool covers.\"}}"
+          ],
+          "http": {
+            "status": 200,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 2,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+          "replies": [],
+          "http": {
+            "status": 202,
+            "content_type": null,
+            "body_kind": "empty"
+          }
+        },
+        {
+          "n": 3,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/call\",\"params\":{\"name\":\"keys_list\",\"arguments\":{}}}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"items\\\":[{\\\"created_at\\\":\\\"<timestamp>\\\",\\\"id\\\":\\\"<uuid>\\\",\\\"last_used_at\\\":\\\"<timestamp>\\\",\\\"name\\\":\\\"setup\\\",\\\"scopes\\\":[\\\"admin\\\"]}],\\\"next_cursor\\\":null}\"}],\"structuredContent\":{\"items\":[{\"created_at\":\"<timestamp>\",\"id\":\"<uuid>\",\"last_used_at\":\"<timestamp>\",\"name\":\"setup\",\"scopes\":[\"admin\"]}],\"next_cursor\":null},\"isError\":false}}"
+          ],
+          "http": {
+            "status": 200,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 4,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"tasks_list\",\"arguments\":{\"project\":\"PAR\"}}}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"items\\\":[{\\\"assignee_id\\\":\\\"<fixture:person_id>\\\",\\\"created_at\\\":\\\"<timestamp>\\\",\\\"creator_id\\\":null,\\\"description\\\":\\\"\\\",\\\"due_date\\\":null,\\\"id\\\":\\\"<fixture:task_id>\\\",\\\"labels\\\":[],\\\"links\\\":[],\\\"number\\\":1,\\\"position\\\":1.0,\\\"priority\\\":\\\"no-priority\\\",\\\"project_id\\\":\\\"<fixture:project_id>\\\",\\\"ref\\\":\\\"PAR-1\\\",\\\"start_date\\\":null,\\\"status\\\":\\\"to-do\\\",\\\"title\\\":\\\"Parity task\\\",\\\"updated_at\\\":\\\"<timestamp>\\\"}],\\\"next_cursor\\\":null}\"}],\"structuredContent\":{\"items\":[{\"assignee_id\":\"<fixture:person_id>\",\"created_at\":\"<timestamp>\",\"creator_id\":null,\"description\":\"\",\"due_date\":null,\"id\":\"<fixture:task_id>\",\"labels\":[],\"links\":[],\"number\":1,\"position\":1.0,\"priority\":\"no-priority\",\"project_id\":\"<fixture:project_id>\",\"ref\":\"PAR-1\",\"start_date\":null,\"status\":\"to-do\",\"title\":\"Parity task\",\"updated_at\":\"<timestamp>\"}],\"next_cursor\":null},\"isError\":false}}"
+          ],
+          "http": {
+            "status": 200,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 5,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"docs_page_get\",\"arguments\":{\"id\":\"<fixture:page_id>\",\"format\":\"markdown\",\"visit\":false}}}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":4,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"ancestors\\\":[],\\\"child_count\\\":0,\\\"content\\\":\\\"Hello parity.\\\\n\\\",\\\"content_rev\\\":1,\\\"created_at\\\":\\\"<timestamp>\\\",\\\"created_by\\\":{\\\"avatar_url\\\":null,\\\"email\\\":\\\"admin@example.com\\\",\\\"id\\\":\\\"<fixture:person_id>\\\",\\\"name\\\":\\\"Ada Example\\\"},\\\"edited_at\\\":\\\"<timestamp>\\\",\\\"format\\\":\\\"markdown\\\",\\\"icon\\\":null,\\\"id\\\":\\\"<fixture:page_id>\\\",\\\"my_level\\\":\\\"admin\\\",\\\"outline\\\":[],\\\"owner\\\":{\\\"avatar_url\\\":null,\\\"email\\\":\\\"admin@example.com\\\",\\\"id\\\":\\\"<fixture:person_id>\\\",\\\"name\\\":\\\"Ada Example\\\"},\\\"parent_id\\\":null,\\\"position\\\":\\\"a1\\\",\\\"restricted\\\":false,\\\"schema_version\\\":1,\\\"space\\\":{\\\"icon\\\":null,\\\"id\\\":\\\"<uuid>\\\",\\\"key\\\":\\\"~admin\\\",\\\"name\\\":\\\"Ada Example\\\"},\\\"space_id\\\":\\\"<uuid>\\\",\\\"space_key\\\":\\\"~admin\\\",\\\"starred\\\":false,\\\"status\\\":\\\"current\\\",\\\"title\\\":\\\"Parity page\\\",\\\"updated_at\\\":\\\"<timestamp>\\\",\\\"updated_by\\\":{\\\"avatar_url\\\":null,\\\"email\\\":\\\"admin@example.com\\\",\\\"id\\\":\\\"<fixture:person_id>\\\",\\\"name\\\":\\\"Ada Example\\\"},\\\"verified\\\":null,\\\"watching\\\":false,\\\"width\\\":\\\"narrow\\\"}\"}],\"structuredContent\":{\"ancestors\":[],\"child_count\":0,\"content\":\"Hello parity.\\n\",\"content_rev\":1,\"created_at\":\"<timestamp>\",\"created_by\":{\"avatar_url\":null,\"email\":\"admin@example.com\",\"id\":\"<fixture:person_id>\",\"name\":\"Ada Example\"},\"edited_at\":\"<timestamp>\",\"format\":\"markdown\",\"icon\":null,\"id\":\"<fixture:page_id>\",\"my_level\":\"admin\",\"outline\":[],\"owner\":{\"avatar_url\":null,\"email\":\"admin@example.com\",\"id\":\"<fixture:person_id>\",\"name\":\"Ada Example\"},\"parent_id\":null,\"position\":\"a1\",\"restricted\":false,\"schema_version\":1,\"space\":{\"icon\":null,\"id\":\"<uuid>\",\"key\":\"~admin\",\"name\":\"Ada Example\"},\"space_id\":\"<uuid>\",\"space_key\":\"~admin\",\"starred\":false,\"status\":\"current\",\"title\":\"Parity page\",\"updated_at\":\"<timestamp>\",\"updated_by\":{\"avatar_url\":null,\"email\":\"admin@example.com\",\"id\":\"<fixture:person_id>\",\"name\":\"Ada Example\"},\"verified\":null,\"watching\":false,\"width\":\"narrow\"},\"isError\":false}}"
+          ],
+          "http": {
+            "status": 200,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
           }
         }
       ]

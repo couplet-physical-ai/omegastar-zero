@@ -281,6 +281,24 @@ export interface HostDeps {
 /** The app path of a page: `/p/<page id>?params`. */
 export const pagePath = (kind: string, params?: Record<string, string>): string => `/p/${enc(kind)}${queryOf(params)}`;
 
+/**
+ * Whether two app paths open the same page. Links write a platform page's id encoded (`/p/plugin%3Aacme%2Fmain`).
+ * An address, a toast or a notification may give it as typed (`/p/plugin:acme/main`). Both name one page.
+ */
+export function samePage(a: string, b: string): boolean {
+  return a === b || canonical(a) === canonical(b);
+}
+
+function canonical(path: string): string {
+  if (!path.startsWith("/p/")) return path;
+  const [rest = "", query] = path.slice(3).split("?", 2);
+  try {
+    return `/p/${enc(decodeURIComponent(rest))}${query === undefined ? "" : `?${query}`}`;
+  } catch {
+    return path;
+  }
+}
+
 function useLoad<T>(key: string | null, load: () => Promise<T>): DataState<T> {
   const s = useAsync(key, load);
   return { data: s.data, loading: s.loading, error: s.error ? toSdkError(s.error) : null, refresh: s.refresh };

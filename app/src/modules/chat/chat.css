@@ -1,10 +1,23 @@
 /* Chat: neutral surfaces, hairline separators, one accent for actions and the current item. */
 
 .content:has(> .chat) {
+  display: flex;
+  flex-direction: column;
   padding: 0;
   overflow: hidden;
   /* the chat lays out by its own width, which the app's sidebar keeps well under the window's */
   container: chat / inline-size;
+}
+
+/* the shared page header over the list and the conversation; Chat gives up the page's padding for its columns */
+.content:has(> .chat) > .ui-page-header {
+  position: static;
+  flex: none;
+  margin: 0;
+}
+
+.content > .chat {
+  flex: 1 1 0;
 }
 
 .chat {
@@ -28,7 +41,7 @@
   justify-content: center;
 }
 
-.chat button:not(.ui-btn) {
+.chat button:not(.ui-btn, .chat-sheet-action, .chat-sheet-reaction, .chat-emoji-cell) {
   font: inherit;
   color: inherit;
 }
@@ -189,23 +202,6 @@
   background: color-mix(in srgb, var(--surface), var(--bg) 45%);
 }
 
-.chat-side-head {
-  display: flex;
-  flex: none;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--s-2);
-  min-height: 52px;
-  padding: 0 var(--s-4);
-}
-
-.chat-side-head h1 {
-  margin: 0;
-  font-size: var(--fs-md);
-  font-weight: var(--fw-semibold);
-  letter-spacing: var(--track-tight);
-}
-
 .chat-link-status {
   display: inline-flex;
   align-items: center;
@@ -226,7 +222,7 @@
   display: flex;
   align-items: center;
   gap: var(--s-2);
-  margin: 0 var(--s-3) var(--s-1);
+  margin: var(--s-3) var(--s-3) var(--s-1);
   padding: 0 var(--s-2);
   height: 30px;
   border: var(--hair) solid var(--hairline);
@@ -550,8 +546,10 @@
 }
 
 .chat-head-desc {
-  /* the description gives way before the name does */
-  flex: 0 100 auto;
+  /* the description gives way before the name does: it takes only the room the name leaves.
+     A shrink weight would still take a fraction of a pixel from the name,
+     and WebKit then cuts a short name such as "general" to "gene…". */
+  flex: 1 1 0;
   min-width: 0;
   overflow: hidden;
   color: var(--muted);
@@ -560,8 +558,14 @@
   white-space: nowrap;
 }
 
-.chat-head-back {
+.chat-head-back,
+.chat-head-more,
+.chat-format-toggle {
   display: none;
+}
+
+.chat-format {
+  display: contents;
 }
 
 .chat-head-actions {
@@ -615,6 +619,7 @@
   flex: 1;
   flex-direction: column;
   min-height: 0;
+  overflow-x: hidden;
   overflow-y: auto;
   overflow-anchor: none;
   padding-bottom: var(--s-2);
@@ -806,6 +811,7 @@
 
 .chat-msg-head {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   gap: var(--s-2);
 }
@@ -821,6 +827,7 @@
 
 .chat-msg-time {
   color: var(--muted);
+  white-space: nowrap;
   font-family: var(--mono);
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;
@@ -849,6 +856,11 @@
   display: flex;
 }
 
+/* editing a message: its own Save and Cancel are the actions */
+.chat-msg:has(.chat-msg-edit) .chat-msg-tools {
+  display: none;
+}
+
 .chat-row:first-child .chat-msg-tools {
   top: 2px;
 }
@@ -863,6 +875,13 @@
   color: var(--text);
   font: inherit;
   line-height: var(--lh);
+}
+
+/* the edit box grows with the message where the browser can size a field to its text */
+.chat-msg-edit textarea {
+  field-sizing: content;
+  min-height: 2lh;
+  max-height: 40vh;
 }
 
 .chat-msg-edit {
@@ -914,12 +933,13 @@
 .rendered pre {
   margin: 4px 0;
   padding: var(--s-2) var(--s-3);
-  overflow-x: auto;
   border: var(--hair) solid var(--hairline);
   border-radius: var(--r);
   background: var(--surface-2);
   font-family: var(--mono);
   font-size: var(--fs);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .rendered pre code {
@@ -940,7 +960,11 @@
   padding-left: 22px;
 }
 
+/* a wide table wraps its cells to the message width; nothing in the conversation scrolls sideways */
 .rendered table {
+  display: block;
+  max-width: 100%;
+  overflow-wrap: anywhere;
   border-collapse: collapse;
   margin: 4px 0;
 }
@@ -1132,6 +1156,13 @@
   padding: var(--s-2) var(--s-3);
 }
 
+/* a long placeholder ("Message #a long channel name") stays on its one line */
+.chat-composer-box textarea::placeholder {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .chat-composer-bar {
   display: flex;
   flex-wrap: wrap;
@@ -1140,7 +1171,7 @@
   padding: 2px var(--s-1) var(--s-1);
 }
 
-/* a narrow conversation wraps its tools onto a second line instead of painting them past its edge */
+/* the buttons wrap onto a second line rather than run past the send button on a very narrow screen */
 .chat-composer-tools {
   display: flex;
   flex-wrap: wrap;
@@ -1361,10 +1392,15 @@ span.chat-browse-main {
 }
 
 .chat-browse-name {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+  display: block;
   font-weight: var(--fw-medium);
+  overflow-wrap: anywhere;
+}
+
+/* the icon sits in the line, so a long name wraps under it and "Joined" follows the name */
+.chat-browse-name > .chat-icon {
+  margin-right: 4px;
+  vertical-align: -2px;
 }
 
 .chat-people-list button {
@@ -1405,6 +1441,20 @@ span.chat-browse-main {
   background: var(--surface-3);
   font-size: var(--fs-sm);
   cursor: pointer;
+  /* a long name truncates inside its pill instead of wrapping out of it */
+  max-width: 100%;
+  min-width: 0;
+}
+
+.chat-chip-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.chat-chip > svg {
+  flex: none;
 }
 
 /* Profile popover */
@@ -1547,24 +1597,6 @@ span.chat-browse-main {
   left: 0;
 }
 
-@media (max-width: 640px) {
-  .chat-head-back {
-    display: inline-flex;
-    flex: none;
-    margin-left: calc(-1 * var(--s-2));
-  }
-
-  .chat-head {
-    gap: var(--s-2);
-  }
-
-  .chat-head-title .chat-head-desc,
-  .chat-head-label,
-  .chat-members {
-    display: none;
-  }
-}
-
 /* list (252) + a readable conversation (360) + the topic panel (400) need 1012 px of chat; below that the topic lies over the conversation */
 @container chat (max-width: 1011px) {
   .chat.with-thread {
@@ -1608,5 +1640,404 @@ span.chat-browse-main {
 
   .chat-hint {
     display: none;
+  }
+}
+
+/* tablets: the 200 px list has no room for a name beside Edit profile, so the button goes under it */
+@media (min-width: 641px) and (max-width: 900px) {
+  .chat-side-me {
+    flex-wrap: wrap;
+  }
+
+  .chat-side-me-btn {
+    flex-basis: 100%;
+  }
+}
+
+/* Bottom sheets (phones): message actions, channel actions, profile, emoji */
+
+.chat-sheet-actions {
+  display: flex;
+  flex-direction: column;
+  margin: 0 calc(-1 * var(--s-2));
+}
+
+.chat-sheet-action {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: 48px;
+  padding: 0 var(--s-3);
+  border: 0;
+  border-radius: var(--r);
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-weight: var(--fw-medium);
+  text-align: left;
+  cursor: pointer;
+}
+
+.chat-sheet-action:active,
+.chat-sheet-action:hover {
+  background: var(--hover);
+}
+
+.chat-sheet-action .chat-icon {
+  color: var(--muted);
+}
+
+.chat-sheet-action.danger,
+.chat-sheet-action.danger .chat-icon {
+  color: var(--error);
+}
+
+.chat-sheet-note {
+  margin: 0 0 var(--s-2);
+  font-size: var(--fs-sm);
+}
+
+.chat-sheet-desc {
+  margin: 0 0 var(--s-2);
+  color: var(--text-2);
+  overflow-wrap: anywhere;
+}
+
+.chat-sheet-reactions {
+  display: flex;
+  justify-content: space-between;
+  gap: var(--s-1);
+  margin-bottom: var(--s-2);
+  padding-bottom: var(--s-2);
+  border-bottom: var(--hair) solid var(--hairline-soft);
+}
+
+.chat-sheet-reaction {
+  display: inline-flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  max-width: 56px;
+  height: 48px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  font-family: "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", sans-serif;
+  font-size: 24px;
+  cursor: pointer;
+}
+
+.chat-sheet-reaction.mine {
+  background: var(--accent-soft);
+}
+
+.chat-emoji-picker > .ui-input {
+  flex: none;
+}
+
+.chat-emoji-sheet {
+  width: auto;
+  height: min(52dvh, calc(var(--vv-height, 100dvh) - 120px));
+  padding: 0;
+}
+
+/* with the keyboard up (search typed into), the emoji sheet sits on the keyboard instead of under it (mobile/viewport.ts) */
+html[data-keyboard="open"] .ui-sheet:has(.chat-emoji-sheet) {
+  bottom: calc(100% - var(--vv-top, 0px) - var(--vv-height, 100%));
+  max-height: calc(var(--vv-height, 100dvh) - 24px);
+}
+
+html[data-keyboard="open"] .chat-emoji-sheet {
+  height: min(52dvh, calc(var(--vv-height, 100dvh) - 140px));
+}
+
+.chat-emoji-sheet .chat-emoji-cell {
+  height: 44px;
+  font-size: 24px;
+}
+
+.chat-profile-sheet {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s-4);
+  padding-bottom: var(--s-2);
+}
+
+.chat-profile-sheet-body {
+  flex: 1;
+  min-width: 0;
+}
+
+.chat-profile-sheet-body .chat-profile-presence {
+  margin-top: 0;
+}
+
+.chat-profile-sheet-body .chat-profile-actions .ui-btn {
+  flex: 1;
+}
+
+/* the on-screen keyboard: the chat ends where the keyboard starts (--chat-kb, keyboard.ts; 0 without a keyboard) */
+.chat {
+  padding-bottom: var(--chat-kb, 0px);
+}
+
+/* Touch screens: message actions open from a long press, so the hover toolbar stays away; 44 px targets */
+@media (hover: none) {
+  .chat-msg:hover .chat-msg-tools {
+    display: none;
+  }
+
+  .chat-msg:not(:has(.chat-msg-edit)):has(:focus-visible) .chat-msg-tools {
+    display: flex;
+  }
+
+  /* a long press opens the actions instead of selecting words; Copy text is in the actions */
+  .chat-msg .rendered,
+  .chat-msg-head {
+    -webkit-touch-callout: none;
+    -webkit-user-select: none;
+    user-select: none;
+  }
+
+  .chat-reactions .chat-reaction.add {
+    opacity: 1;
+  }
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+  .chat-side-search {
+    height: 44px;
+  }
+
+  .chat-side-search input {
+    align-self: stretch;
+  }
+
+  .chat-side-link,
+  .chat-side-me-btn {
+    min-height: 44px;
+  }
+
+  .chat-topic-row .chat-link {
+    position: relative;
+  }
+
+  .chat-topic-row .chat-link::after {
+    content: "";
+    position: absolute;
+    inset: -12px -4px;
+  }
+
+  .chat-icon-btn.small {
+    position: relative;
+  }
+
+  .chat-icon-btn.small::after {
+    content: "";
+    position: absolute;
+    inset: -11px;
+  }
+
+  .chat-head-actions .ui-btn:not(.ui-btn--icon) {
+    height: var(--control-h);
+  }
+
+  .chat-head .chat-icon-btn,
+  .chat-composer-tools .chat-icon-btn,
+  .chat-status-row .chat-icon-btn,
+  .chat-send {
+    width: 44px;
+    height: 44px;
+  }
+
+  .chat-status-emoji {
+    width: 44px;
+  }
+
+  .chat-composer-bar {
+    padding: 0 2px 2px;
+  }
+
+  /* the formatting buttons wait behind one button, so the rest stay 44 px wide on a phone */
+  .chat-format-toggle {
+    display: inline-flex;
+  }
+
+  .chat-format-toggle[aria-pressed="true"] {
+    background: var(--active);
+    color: var(--text);
+  }
+
+  .chat-format {
+    display: none;
+  }
+
+  .chat-composer.formatting .chat-format {
+    display: contents;
+  }
+
+  .chat-composer.formatting .chat-composer-tools > .chat-icon-btn:not(.chat-format-toggle) {
+    display: none;
+  }
+
+  .chat-composer-tools .chat-sep {
+    display: none;
+  }
+
+  .chat-reactions {
+    gap: 6px;
+  }
+
+  .chat-reaction {
+    position: relative;
+    height: 30px;
+    padding: 0 10px;
+  }
+
+  .chat-reaction::after,
+  .chat-topic-name::after,
+  .chat-msg-gutter .chat-plain::after,
+  .chat-search-row > .chat-plain::after {
+    content: "";
+    position: absolute;
+    inset: -7px -3px;
+  }
+
+  .chat-topic-name,
+  .chat-msg-gutter .chat-plain,
+  .chat-search-row > .chat-plain {
+    position: relative;
+  }
+
+  .chat-msg-gutter .chat-plain::after,
+  .chat-search-row > .chat-plain::after {
+    inset: -6px;
+  }
+
+  .chat-jump {
+    min-height: 44px;
+    padding: 0 var(--s-4);
+  }
+
+  .chat-autocomplete {
+    overflow-y: auto;
+    max-height: min(264px, calc(var(--vv-height, 100dvh) - 240px));
+  }
+
+  .chat-autocomplete button {
+    min-height: 44px;
+  }
+
+  .chat-search-where {
+    min-height: 44px;
+    margin-bottom: 0;
+  }
+
+  .chat-browse-main,
+  .chat-people-list button {
+    min-height: 44px;
+  }
+
+  .chat-menu button {
+    height: 44px;
+  }
+
+  .chat-emoji-cell {
+    height: 44px;
+  }
+
+  .chat-side-me .ui-btn {
+    height: var(--control-h);
+  }
+}
+
+/* Phones: one pane at a time (styles.css picks the list or the conversation by the path) */
+@media (max-width: 640px) {
+  /* a wide table's columns share the width evenly, so no column shrinks to one letter */
+  .rendered table {
+    display: table;
+    width: 100%;
+    table-layout: fixed;
+  }
+
+  /* the header heads the list; a conversation has its own Back bar instead */
+  .content:has(> .chat) > .ui-page-header {
+    padding: calc(var(--s-4) + var(--s-1)) calc(var(--content-px) + env(safe-area-inset-right)) var(--s-3) calc(var(--content-px) + env(safe-area-inset-left));
+  }
+
+  .content[data-path^="/chat/"] > .ui-page-header {
+    display: none;
+  }
+
+  .chat-head {
+    gap: var(--s-1);
+    padding: var(--s-1) var(--s-2);
+  }
+
+  .chat-head-back {
+    display: inline-flex;
+    flex: none;
+  }
+
+  .chat-side-glyph {
+    width: 24px;
+  }
+
+  .chat-group-count {
+    width: 24px;
+    height: 24px;
+  }
+
+  .chat-head-more {
+    display: inline-flex;
+  }
+
+  .chat-head-title .chat-head-desc,
+  .chat-head-label,
+  .chat-members,
+  .chat-thread-close {
+    display: none;
+  }
+
+  /* a thread and a search say what they show, on a second line under the title */
+  .chat-head-title--sub {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0;
+  }
+
+  .chat-head-title.chat-head-title--sub .chat-head-desc {
+    display: block;
+    flex: none;
+    max-width: 100%;
+    font-size: var(--fs-sm);
+  }
+
+  .chat-composer {
+    padding: 0 var(--s-2) var(--s-2);
+  }
+
+  .chat-composer-box textarea {
+    max-height: 160px;
+  }
+
+  .chat-composer-foot {
+    min-height: 0;
+  }
+
+
+  .chat-edit-profile {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--s-4);
+  }
+
+  .chat-photo-current {
+    width: 100%;
+  }
+
+  .chat-browse-list,
+  .chat-people-list {
+    max-height: none;
   }
 }

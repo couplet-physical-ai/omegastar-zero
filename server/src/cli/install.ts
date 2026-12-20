@@ -6,11 +6,16 @@ import * as os from "node:os";
 import * as path from "node:path";
 
 import { Config } from "../core/index.ts";
-import { CURRENT, job, layout, systemd, unpack } from "../lib/update/index.ts";
+import { CURRENT, finish, job, layout, systemd, unpack } from "../lib/update/index.ts";
 import { client as setupClient, pairing, serverfile, tls as setupTls } from "../modules/setup/index.ts";
+import { healthSecs } from "../modules/setup/update/apply.ts";
+import { request } from "./client.ts";
 import { chain, context, withContext, withContextAsync } from "./errors.ts";
+import { loadClientFor } from "./local.ts";
+import { Loopback } from "./update_cmd.ts";
 
 type PairingCode = pairing.PairingCode;
+type HttpFetch = setupClient.HttpFetch;
 const { fetchState, health, pinnedClient } = setupClient;
 const { fingerprint } = setupTls;
 
@@ -22,9 +27,13 @@ const TUI = "/usr/local/bin/omzero-tui";
 const TUI_NAME = "omzero-tui";
 const ETC = "/etc/omegastar-zero";
 const UNIT_FILE = "/etc/systemd/system/omegastar-zero.service";
-const UNIT = "omegastar-zero.service";
-/** How long a fresh install waits for the pairing code, in milliseconds: the first start may install K3s and download images. */
+/** The unit's name as `journalctl -u` takes it. */
+const UNIT_NAME = "omegastar-zero";
+const UNIT = `${UNIT_NAME}.service`;
+/** How long a fresh install waits for the pairing code, in milliseconds: the first start may wait for a slow K3s API. */
 export const FIRST_START = 15 * 60 * 1000;
+/** Restarts of the unit during the wait for the pairing code after which the installer stops waiting. */
+export const RESTARTS = 3;
 /** How often the wait for the pairing code says it is still waiting, in milliseconds. */
 const PROGRESS_EVERY = 30 * 1000;
 /** Where the server finds the web app: a link to `web/` of the current release. */
@@ -44,6 +53,8 @@ export interface Args {
   watch: boolean;
   /** Print progress as plain lines instead of the full-screen view */
   plain: boolean;
+  /** Print the pairing code and the install link, then exit without following setup */
+  noFollow: boolean;
   /** The K3s credentials file [default: /etc/rancher/k3s/k3s.yaml] */
   k3sConfig?: string;
   /** The K3s namespace of the services [default: omz] */
@@ -84,20 +95,22 @@ export async function run(args: Args): Promise<void> {
   requireRoot();
   const configPath = path.join(ETC, "server.toml");
   const upgrade = !args.watch && (await setUpBefore(configPath));
+  let changed = false;
   if (!args.watch) {
     checkPlatform(readToString("/etc/os-release") ?? "", ARCH);
     confirm(args);
-    await install(args, configPath);
+    changed = await install(args, configPath, upgrade);
   }
   const config: Config = await withContextAsync("reading the server config", async () =>
     Config.load(configPath),
   );
   if (upgrade) {
-    println(UPGRADED);
+    step(`Waiting up to ${healthSecs()} s for the server to answer as ${CURRENT}`);
+    println(await upgraded(changed, await loopback(config), new systemd.Systemd()));
     return;
   }
   const view: View = args.plain ? "Plain" : "Screen";
-  await follow(config, view);
+  await follow(config, view, { retry: !args.watch, noFollow: args.noFollow });
 }
 
 /** What an upgrade ends with: the server was set up before, so there is no pairing code to wait for. */
@@ -105,6 +118,39 @@ export const UPGRADED =
   "The server was set up before and now runs the new version. It brings its services up to date " +
   "in the background, which can take a while the first time: follow it with `sudo omzero status` and " +
   "`sudo omzero server runtime show`.";
+
+/** What an upgrade that changed nothing ends with. */
+export function alreadyRuns(version: string): string {
+  return `The server was set up before and already runs ${version}. Follow it with \`sudo omzero status\`.`;
+}
+
+/** Where the docs say how to go back to the release before. */
+const ROLL_BACK = "docs/admin/updates.md#rolling-back-by-hand";
+
+/**
+ * After an upgrade, waits up to `secs` seconds for the server to answer `/healthz` as this release, as an update does.
+ * Answers the line to end with, or fails with the unit's state, its last log lines and how to roll back by hand.
+ */
+export async function upgraded(
+  changed: boolean,
+  probe: finish.Probe,
+  units: systemd.Units,
+  secs: number = healthSecs(),
+  pollMs = 1000,
+): Promise<string> {
+  const why = await finish.waitForVersion(probe, CURRENT, secs, pollMs);
+  if (why === undefined) return changed ? UPGRADED : alreadyRuns(CURRENT);
+  throw new Error(
+    `the server does not run ${CURRENT}: ${why}; the service was ${await units.describeUnit(UNIT)}. ` +
+      `See \`journalctl -u ${UNIT_NAME}\`, and roll back to the release before by hand as ${ROLL_BACK} says`,
+  );
+}
+
+/** The daemon on this machine, asked over the loopback with its own certificate. */
+async function loopback(config: Config): Promise<finish.Probe> {
+  const pinned = await withContextAsync("reading the server's certificate", async () => fingerprint(config));
+  return new Loopback(pinnedClient(pinned), `https://127.0.0.1:${listenPort(config)}`, health);
+}
 
 /** Whether the server at `configPath` was set up before: setup saved its database there. */
 export async function setUpBefore(configPath: string): Promise<boolean> {
@@ -237,9 +283,14 @@ export interface Output {
 const ENV = (): NodeJS.ProcessEnv => ({ ...process.env, DEBIAN_FRONTEND: "noninteractive" });
 
 /** Runs `program` with a time limit, failing on a non-zero exit. */
-function sh(program: string, args: readonly string[], seconds: number): void {
+function sh(
+  program: string,
+  args: readonly string[],
+  seconds: number,
+  env: Readonly<Record<string, string>> = {},
+): void {
   const result = spawnSync("timeout", ["--kill-after=10", String(seconds), program, ...args], {
-    env: ENV(),
+    env: { ...ENV(), ...env },
     stdio: ["ignore", "inherit", "inherit"],
   });
   if (result.error !== undefined) {
@@ -283,51 +334,124 @@ export function quietResult(program: string, out: Output): string {
   throw new Error(`\`${program}\` failed (${displayStatus(out.status)}): ${printed}`);
 }
 
-function hasK3s(): boolean {
-  const result = spawnSync("k3s", ["--version"], { stdio: ["ignore", "pipe", "pipe"] });
-  return result.error === undefined && result.status === 0;
+/** What the K3s step asks of the machine, so tests can stand in for it and record the calls. */
+export interface System {
+  /** Runs `program` with its output shown and `env` added, failing on a non-zero exit. */
+  run(program: string, args: readonly string[], seconds: number, env?: Readonly<Record<string, string>>): void;
+  /** Runs `program` quietly: its standard output, or an error with what it printed. */
+  quiet(program: string, args: readonly string[], seconds: number): string;
+  /** Writes `contents` to `file` with `mode`, creating its directory, when it differs; true when it wrote. */
+  write(file: string, contents: string, mode: number): boolean;
+  /** A new empty directory for a download, and its removal. */
+  tempDir(): string;
+  removeDir(dir: string): void;
+  /** Prints a line on standard output. */
+  say(line: string): void;
+  sleep(ms: number): Promise<void>;
+  /** Milliseconds from a fixed point, for deadlines. */
+  now(): number;
 }
 
-function step(text: string): void {
-  println(`==> ${text}`);
+/** This machine. */
+const MACHINE: System = {
+  run: sh,
+  quiet: shQuiet,
+  write(file, contents, mode) {
+    const dir = path.dirname(file);
+    withContext(`creating ${dir}`, () => fs.mkdirSync(dir, { recursive: true }));
+    return writeIfChanged(file, contents, mode);
+  },
+  tempDir: () => fs.mkdtempSync(path.join(os.tmpdir(), "omz-k3s-")),
+  removeDir: (dir) => fs.rmSync(dir, { recursive: true, force: true }),
+  say: println,
+  sleep: (ms) => sleep(ms),
+  now: () => performance.now(),
+};
+
+/** Whether `program args` runs and exits 0 within `seconds`. */
+function succeeds(system: System, program: string, args: readonly string[], seconds: number): boolean {
+  try {
+    system.quiet(program, args, seconds);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
-async function install(args: Args, configPath: string): Promise<void> {
-  installK3s();
-  await installDaemon(args, configPath);
+function step(text: string, system: System = MACHINE): void {
+  system.say(`==> ${text}`);
+}
+
+/** True when the release or the daemon's files changed, so the daemon restarted. */
+async function install(args: Args, configPath: string, upgrade: boolean): Promise<boolean> {
+  await installK3s(MACHINE, upgrade);
+  return installDaemon(args, configPath);
 }
 
 /**
  * The services run on K3s: installs it with its own script when this machine has none.
  * K3s reads the drop-in that turns off its Traefik and service load balancer first;
  * a K3s that ran before restarts once to drop them.
+ * An upgrade over a running K3s leaves K3s alone: no install, no drop-in and no restart, so its pods keep running.
  */
-function installK3s(): void {
-  const dropIn = K3S_DROP_IN;
-  const dir = path.dirname(dropIn);
-  withContext(`creating ${dir}`, () => fs.mkdirSync(dir, { recursive: true }));
-  const changed = writeIfChanged(dropIn, K3S_DISABLE, 0o644);
-  if (hasK3s()) {
-    step("K3s is installed");
+export async function installK3s(system: System, upgrade: boolean): Promise<void> {
+  const installed = succeeds(system, "k3s", ["--version"], 60);
+  if (installed && upgrade && succeeds(system, "systemctl", ["is-active", "--quiet", "k3s"], 30)) {
+    step("K3s is installed and running; the upgrade leaves it as it is", system);
+    return;
+  }
+  const changed = system.write(K3S_DROP_IN, K3S_DISABLE, 0o644);
+  if (installed) {
+    step("K3s is installed", system);
     if (changed) {
-      step("Restarting K3s without Traefik and its load balancer, which hold ports 80 and 443");
-      withContext("restarting K3s", () => sh("systemctl", ["restart", "k3s"], 300));
+      step("Restarting K3s without Traefik and its load balancer, which hold ports 80 and 443", system);
+      withContext("restarting K3s", () => system.run("systemctl", ["restart", "k3s"], 300));
     }
     const tries = changed ? "60" : "1";
     const released = withContext("removing Traefik's service", () =>
-      shQuiet("sh", ["-c", TRAEFIK_RELEASE, "sh", tries], 300),
+      system.quiet("sh", ["-c", TRAEFIK_RELEASE, "sh", tries], 300),
     );
     if (released.trim() !== "") {
-      step("Released Traefik's leftover service");
+      step("Released Traefik's leftover service", system);
     }
     return;
   }
-  step("Installing K3s");
-  withContext("installing K3s", () => sh("sh", ["-c", K3S_INSTALL], 1800));
-  withContext("K3s must be installed on this machine", () => sh("k3s", ["--version"], 60));
+  step(`Installing K3s ${K3S_VERSION}`, system);
+  const dir = system.tempDir();
+  try {
+    const script = path.join(dir, "install.sh");
+    withContext(K3S_DOWNLOAD_FAILED, () =>
+      system.run("curl", ["-fsSL", "--retry", "3", "--max-time", "120", "-o", script, K3S_SCRIPT], 600),
+    );
+    withContext("installing K3s", () => system.run("sh", [script], 1800, { INSTALL_K3S_VERSION: K3S_VERSION }));
+  } finally {
+    system.removeDir(dir);
+  }
+  withContext("K3s must be installed on this machine", () => system.run("k3s", ["--version"], 60));
+  await k3sReady(system);
 }
 
-async function installDaemon(args: Args, configPath: string): Promise<void> {
+/** Waits up to `K3S_READY_MS` for the K3s API to say it is ready. */
+async function k3sReady(system: System): Promise<void> {
+  const deadline = system.now() + K3S_READY_MS;
+  let last = "no answer";
+  for (;;) {
+    try {
+      system.quiet("k3s", ["kubectl", "get", "--raw=/readyz"], 30);
+      return;
+    } catch (error) {
+      last = chain(error);
+    }
+    if (system.now() >= deadline) {
+      throw new Error(
+        `K3s did not get ready within ${K3S_READY_MS / 1000} s (last: ${last}); see \`journalctl -u k3s\``,
+      );
+    }
+    await system.sleep(2000);
+  }
+}
+
+async function installDaemon(args: Args, configPath: string): Promise<boolean> {
   step("Installing the omzero binary");
   const current = withContext("finding this executable", () => currentExe());
   let changed = await layOut(layout.Layout.standard(), current, standardLinks());
@@ -358,7 +482,7 @@ async function installDaemon(args: Args, configPath: string): Promise<void> {
   sh("systemctl", ["enable", UNIT], 120);
   if (!changed) {
     sh("systemctl", ["start", UNIT], 120);
-    return;
+    return false;
   }
   const stale: string = await pairing.path(dataDir);
   try {
@@ -369,6 +493,7 @@ async function installDaemon(args: Args, configPath: string): Promise<void> {
     }
   }
   sh("systemctl", ["restart", UNIT], 120);
+  return true;
 }
 
 /** Where the command, the progress view and the web app are linked from. */
@@ -466,7 +591,15 @@ export function writeIfChanged(file: string, contents: string, mode: number): bo
 }
 
 /** K3s's own installer, which starts it as the `k3s` service. */
-const K3S_INSTALL = "curl -sfL https://get.k3s.io | sh -";
+const K3S_SCRIPT = "https://get.k3s.io";
+/**
+ * The K3s release the installer puts on a machine without K3s.
+ * It is the newest stable patch of the K3s minor line the release test machines run; `docs/k3s.md` names it too.
+ */
+export const K3S_VERSION = "v1.37.4+k3s1";
+/** How long a new K3s gets to answer `/readyz`, in milliseconds. */
+export const K3S_READY_MS = 120 * 1000;
+export const K3S_DOWNLOAD_FAILED = "could not download K3s's installer from get.k3s.io: check outbound HTTPS";
 
 /**
  * Traefik's service keeps the load balancer's finalizer once the load balancer is off, so its removal never ends
@@ -572,16 +705,56 @@ function aborted(signal: AbortSignal): Promise<void> {
   });
 }
 
+/** How the daemon's unit runs, so tests can stand in for systemd. */
+export interface UnitWatch {
+  /** `systemctl show` of the unit's `ActiveState` and `NRestarts`, as `key=value` lines. */
+  show(): Promise<string>;
+  /** The unit's state and its last log lines, in a line (`Systemd.describeUnit`). */
+  describe(): Promise<string>;
+}
+
+/** The daemon's unit under the real systemd. */
+export const daemonUnit: UnitWatch = {
+  show: () => systemd.runCommand("systemctl", ["show", UNIT, "--property=ActiveState,NRestarts"], 30),
+  describe: () => new systemd.Systemd().describeUnit(UNIT),
+};
+
+/** The unit's `ActiveState` and `NRestarts`; `undefined` when systemd cannot be asked. */
+async function unitState(watch: UnitWatch): Promise<{ active: string; restarts: number } | undefined> {
+  let shown: string;
+  try {
+    shown = await watch.show();
+  } catch {
+    return undefined;
+  }
+  const value = new Map(
+    lines(shown).map((line): [string, string] => {
+      const eq = line.indexOf("=");
+      return eq === -1 ? [line, ""] : [line.slice(0, eq), line.slice(eq + 1)];
+    }),
+  );
+  const restarts = Number.parseInt(value.get("NRestarts") ?? "", 10);
+  return { active: value.get("ActiveState") ?? "", restarts: Number.isNaN(restarts) ? 0 : restarts };
+}
+
 /**
  * The pairing code once the server wrote it; `undefined` when setup is already complete.
  * Reports every `PROGRESS_EVERY` while waiting.
  * `limit` is in milliseconds. At the limit, it cancels the wait and its health request.
+ * The server writes its pairing code seconds after it starts.
+ * So the wait stops early when the unit failed, or restarted `RESTARTS` times since the wait began.
+ * The error then shows the unit's state and last log lines.
  */
-export async function waitForCode(config: Config, limit: number): Promise<PairingCode | undefined> {
+export async function waitForCode(
+  config: Config,
+  limit: number,
+  watch: UnitWatch = daemonUnit,
+): Promise<PairingCode | undefined> {
   const started = performance.now();
   let said = 0;
   const signal = AbortSignal.timeout(limit);
   const search = async (): Promise<PairingCode | undefined> => {
+    const before = (await unitState(watch))?.restarts ?? 0;
     while (!signal.aborted) {
       try {
         const code: PairingCode = await pairing.load(config.dataDir);
@@ -593,6 +766,12 @@ export async function waitForCode(config: Config, limit: number): Promise<Pairin
         return undefined;
       }
       if (signal.aborted) break;
+      const now = await unitState(watch);
+      if (now !== undefined && (now.active === "failed" || now.restarts - before >= RESTARTS)) {
+        throw new Error(
+          `the server does not start: ${await watch.describe()}; see \`journalctl -u ${UNIT_NAME}\``,
+        );
+      }
       const waited = performance.now() - started;
       if (waited >= said + PROGRESS_EVERY) {
         said = waited;
@@ -603,16 +782,26 @@ export async function waitForCode(config: Config, limit: number): Promise<Pairin
     return undefined;
   };
   let found: PairingCode | undefined;
+  let stopped: unknown;
   let done = false;
   await Promise.race([
-    search().then((code) => {
-      if (!signal.aborted) {
-        found = code;
-        done = true;
-      }
-    }),
+    search().then(
+      (code) => {
+        if (!signal.aborted) {
+          found = code;
+          done = true;
+        }
+      },
+      (error: unknown) => {
+        if (!signal.aborted) {
+          stopped = error;
+          done = true;
+        }
+      },
+    ),
     aborted(signal),
   ]);
+  if (stopped !== undefined) throw stopped;
   if (!done) {
     return withContext(
       `the server wrote no pairing code in ${minutes(limit)}; see \`journalctl -u omegastar-zero\``,
@@ -626,7 +815,10 @@ export async function waitForCode(config: Config, limit: number): Promise<Pairin
 
 /** `waited` is in milliseconds. */
 export function stillStarting(waited: number): string {
-  return `Waiting for the server to start (${minutes(waited)} so far). The first start downloads the service images.`;
+  return (
+    `Waiting for the server to start (${minutes(waited)} so far). ` +
+    `It writes the pairing code once it runs; \`journalctl -u ${UNIT_NAME}\` shows what it does.`
+  );
 }
 
 /** `4m 05s`, from milliseconds. */
@@ -635,21 +827,42 @@ export function minutes(time: number): string {
   return `${Math.floor(secs / 60)}m ${String(secs % 60).padStart(2, "0")}s`;
 }
 
-export async function follow(config: Config, view: View): Promise<void> {
-  const code = await waitForCode(config, FIRST_START);
+/** How `follow` follows; every field is optional. */
+export interface FollowOptions {
+  /**
+   * `omzero install` run again: every failed step is put back in line first,
+   * so the advice to run the installer again to retry holds.
+   */
+  retry?: boolean;
+  /** Print the pairing code and the install link, then return without following setup (`--no-follow`). */
+  noFollow?: boolean;
+  /** The daemon's unit; tests stand in for systemd. */
+  unit?: UnitWatch;
+  /** Prints a line on standard output; tests collect them. */
+  print?: (line: string) => void;
+}
+
+/** Follows setup on this machine's server. */
+export async function follow(config: Config, view: View, options: FollowOptions = {}): Promise<void> {
+  const say = options.print ?? println;
+  const code = await waitForCode(config, FIRST_START, options.unit ?? daemonUnit);
   if (code === undefined) {
-    println("Setup is complete. Sign in with the app.");
+    say("Setup is complete. Sign in with the app.");
     return;
   }
   const base = `https://127.0.0.1:${code.p}`;
-  if (view === "Screen" && screen(code, base)) {
+  const client = pinnedClient(code.f);
+  if (options.retry === true) {
+    await retryFailed(config, client, base);
+  }
+  if (options.noFollow !== true && view === "Screen" && screen(code, base)) {
     return;
   }
-  const client = await pinnedClient(code.f);
-  println("");
-  println(`Pairing code: ${pairing.PairingCode.encode(code)}`);
-  println(`In a browser:  ${pairing.PairingCode.installUrl(code)}`);
-  println("");
+  say("");
+  say(`Pairing code: ${pairing.PairingCode.encode(code)}`);
+  say(`In a browser:  ${pairing.PairingCode.installUrl(code)}`);
+  say("");
+  if (options.noFollow === true) return;
   const printer = new Printer();
   for (;;) {
     let state: Progress | undefined;
@@ -676,6 +889,52 @@ export async function follow(config: Config, view: View): Promise<void> {
   }
 }
 
+/** Asks the server, as local root, to run every failed step again (`POST /api/setup/retry`). */
+async function retryFailed(config: Config, client: HttpFetch, base: string): Promise<void> {
+  let state: Progress;
+  try {
+    state = await fetchState(client, base, undefined);
+  } catch {
+    // The server does not answer yet: the progress that follows says so.
+    return;
+  }
+  const failed = toRetry(state);
+  if (failed.length === 0) return;
+  const local = loadClientFor(config);
+  const post = async (id: string): Promise<void> => {
+    await (await local).send(request("POST", "/api/setup/retry", { step: id }), "Best");
+  };
+  for (const line of await retrySteps(failed, post)) {
+    println(line);
+  }
+}
+
+/**
+ * The failed steps a rerun of the installer puts back in line. A failed input step the server asks for again
+ * reruns once the person sends that input, so it is left as it is.
+ */
+export function toRetry(state: Progress): Progress["steps"] {
+  if (state.done) return [];
+  return state.steps.filter((item) => item.status === "failed" && item.id !== state.needs);
+}
+
+/** Retries each step with `post`, one line per step; a step the server refuses is reported and the rest go on. */
+export async function retrySteps(
+  steps: Progress["steps"],
+  post: (id: string) => Promise<void>,
+): Promise<string[]> {
+  const out: string[] = [];
+  for (const item of steps) {
+    try {
+      await post(item.id);
+      out.push(`Retrying ${item.label}`);
+    } catch (error) {
+      out.push(`Cannot retry ${item.label}: ${chain(error)}`);
+    }
+  }
+  return out;
+}
+
 /** A step's status in the setup progress object (wire spelling). */
 export type Status = "pending" | "running" | "done" | "failed";
 /** An input the server waits for (wire spelling). */
@@ -693,6 +952,8 @@ export class Printer {
   private readonly seen = new Map<string, [Status, number]>();
   private needs: Need | undefined = undefined;
   private error: string | undefined = undefined;
+  /** The id of the failed step setup stopped on, once its hint is printed. */
+  private stalled: string | undefined = undefined;
 
   lines(state: Progress): string[] {
     this.error = undefined;
@@ -717,6 +978,11 @@ export class Printer {
       this.needs = needs;
       if (needs !== undefined) out.push(waitingFor(needs));
     }
+    const stalled = stalledOn(state)?.id;
+    if (this.stalled !== stalled) {
+      this.stalled = stalled;
+      if (stalled !== undefined) out.push(retryHint(stalled));
+    }
     return out;
   }
 
@@ -726,6 +992,20 @@ export class Printer {
     this.error = error;
     return `Waiting for the server: ${error}`;
   }
+}
+
+/** The failed step setup stopped on: nothing runs and the server asks for nothing that would rerun it. */
+export function stalledOn(state: Progress): Progress["steps"][number] | undefined {
+  if (state.done || state.steps.some((item) => item.status === "running")) return undefined;
+  const failed = state.steps.find((item) => item.status === "failed");
+  return failed === undefined || failed.id === state.needs ? undefined : failed;
+}
+
+function retryHint(id: string): string {
+  return (
+    `Fix the cause, then run \`sudo omzero setup retry ${id}\` or press Retry in the app. ` +
+    `Logs: \`journalctl -u ${UNIT_NAME}\`.`
+  );
 }
 
 function waitingFor(need: Need): string {

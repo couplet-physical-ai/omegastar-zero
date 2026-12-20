@@ -44,11 +44,11 @@ const people = useCoreQuery<{ items: Person[] }>("/people", { q: "ada", limit: 5
 await coreRequest("POST", "/docs/spaces/eng/pages", { title: "Notes", format: "markdown", content: "# Notes" });
 ```
 
-Paths start with one `/` and may not contain `.` or `..` segments or a `#`.
+Paths start with one `/` and may not contain `.` or `..` segments or a `#`. To call an outside service through [Connections](../modules/connections.md#from-a-plugin-or-a-service-module), post to `/connections/<slug>/proxy-call`; it runs on the viewer's grant.
 
 ### Errors
 
-Every failed call rejects with an `SdkError`, the server's [error shape](../api/index.md#errors) plus the HTTP status:
+Every failed call rejects with an `Error` that also carries the fields of `SdkError`: the server's [error shape](../api/index.md#errors) plus the HTTP status. Tell it from other errors with `e instanceof Error && "status" in e`:
 
 ```ts
 interface SdkError {
@@ -106,7 +106,7 @@ export function NewOrder({ suppliers, supplierCreator }: { suppliers: { value: s
 | Export | Use |
 |--------|-----|
 | `useForm(options)` | `formKey`, `initial`, `rules`, `onSubmit` (throw to fail; the values stay), `onSuccess`, `serverFields`, `serverCodes`, `secret`, `afterSuccess` (`keep` or `reset`). Returns the form: `values`, `errors`, `message`, `submitting`, `restored`, `set`, `field(name)`, `input(name)`, `submit`, `discard`, `reset`. |
-| `Form` | The `<form>`, with the restored-draft note and its Discard button, the failure that names no field and the error summary on top. |
+| `Form` | The `<form>`, with the restored-draft note and its Discard button, the failure that names no field and the error summary on top. It takes `form`, `children`, `className`, `summary`, `restoredNote` and `aria-label`, and lays its children out in a column. For a row, such as a field with its Add button, put a `<div className="ui-toolbar">` inside it. |
 | `TextField`, `TextAreaField`, `SelectField`, `CheckboxField`, `DateField`, `SecretField`, `PickerField`, `FileField` | Labelled fields with their hint and error. `SelectField` and `PickerField` take `create`. |
 | `FormField` | A labelled field around any control; `children(field)` gets `id`, `value`, `onChange`, `error` and `describedBy`. |
 | `FormActions`, `SubmitButton`, `FormDialog` | Cancel (which forgets the draft) and submit; a form in a dialog whose close button keeps the draft. |
@@ -125,7 +125,7 @@ Rules take `required`, `requiredMessage`, `minLength`, `maxLength`, `min`, `max`
 | `useNavigate()` | `open({ kind, params })` for any layout page, `openRecord(kind, id)`, and `openPluginPage(pageId, params?)` for a page of this plugin. |
 | `useTheme()` | `{ theme: "light" \| "dark" }`. |
 | `toast(text, { tone })` | Shows a toast; `tone` is `neutral`, `good` or `bad`. |
-| `usePluginStorage()` | `get(key)`, `set(key, value)` and `remove(key)` in browser storage, separate for each plugin. |
+| `usePluginStorage()` | `get(key)`, `set(key, value)` and `remove(key)` in browser storage, separate for each plugin. Signing out clears it. |
 | `usePluginSettings()` | The plugin's settings object. |
 
 ## People and mentions

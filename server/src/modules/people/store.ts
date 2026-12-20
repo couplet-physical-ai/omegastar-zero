@@ -107,6 +107,18 @@ export async function findPerson(pool: Executor, id: string): Promise<Person> {
   return personFromRow(row);
 }
 
+/// The rows of the people in `ids` that exist, by id, read in one query.
+export async function findMany(pool: Executor, ids: readonly string[]): Promise<Map<string, ProfileRow>> {
+  const sql = `SELECT ${PROFILE_COLUMNS} FROM omz.people WHERE id = ANY($1::uuid[])`;
+  const { rows } = await run<Record<string, unknown>>(pool, sql, [[...ids]]);
+  const found = new Map<string, ProfileRow>();
+  for (const raw of rows) {
+    const row = profileRow(raw);
+    found.set(row.id, row);
+  }
+  return found;
+}
+
 /// The people list's keyset key, `Uuid`.
 const CURSOR_KEY = uuid();
 
@@ -307,16 +319,19 @@ export async function ensureGroup(
   await run(conn, sql, [id, name]);
 }
 
-/// The stored `(description, lead_id)` of a group, `undefined` when it has no row.
-export async function groupMetadata(
+/// The stored `(description, lead_id)` of each group in `ids` that has a row, by id, read in one query.
+export async function groupsMetadata(
   conn: Executor,
   table: GroupTable,
-  id: string,
-): Promise<[string | undefined, string | undefined] | undefined> {
-  const sql = `SELECT description, lead_id FROM ${groupTableName(table)} WHERE id = $1`;
-  const { rows } = await run<{ description: string | null; lead_id: string | null }>(conn, sql, [id]);
-  const row = rows[0];
-  return row === undefined ? undefined : [row.description ?? undefined, row.lead_id ?? undefined];
+  ids: readonly string[],
+): Promise<Map<string, [string | undefined, string | undefined]>> {
+  const sql = `SELECT id, description, lead_id FROM ${groupTableName(table)} WHERE id = ANY($1::uuid[])`;
+  const { rows } = await run<{ id: string; description: string | null; lead_id: string | null }>(conn, sql, [
+    [...ids],
+  ]);
+  const found = new Map<string, [string | undefined, string | undefined]>();
+  for (const row of rows) found.set(row.id, [row.description ?? undefined, row.lead_id ?? undefined]);
+  return found;
 }
 
 export async function deleteGroupMirror(conn: Executor, table: GroupTable, id: string): Promise<void> {

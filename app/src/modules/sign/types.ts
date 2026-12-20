@@ -173,6 +173,18 @@ export interface SigningLink {
   url: string;
 }
 
+/** `sign.waiting_list`: a sent document waiting for your signature, with your own signing link. */
+export interface WaitingDocument {
+  document_id: string;
+  title: string;
+  sender: Person;
+  recipient_id: string;
+  role: Role;
+  status: RecipientStatus;
+  url: string;
+  sent_at: string;
+}
+
 export interface UseTemplateInput {
   title?: string;
   recipients: Array<{ id: string; name: string; email: string }>;

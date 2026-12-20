@@ -40,14 +40,48 @@ jobs:
       version: ${{ steps.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
-      - name: Tag matches the server version
+      # Every version the release ships must be the tag's.
+      # That is omzero's (server/package.json) and the web bundle's (app/package.json).
+      # It is also the desktop and iPhone apps' (tauri.conf.json) and their User-Agent's.
+      # The User-Agent comes from both Cargo.toml files, and Cargo.lock repeats them.
+      # The installer job stamps the npx package from the tag, so it needs no check.
+      # A manual run whose version is server/package.json's rehearses that release, and these checks run.
+      # With any other version it only builds.
+      - name: Tag matches every version the release ships
         id: version
         run: |
           version=$(jq -r .version server/package.json)
           echo "version=$version" >> "$GITHUB_OUTPUT"
-          if [ "$GITHUB_EVENT_NAME" = push ] && [ "v$version" != "$GITHUB_REF_NAME" ]; then
-            echo "tag $GITHUB_REF_NAME does not match server/package.json $version"
-            exit 1
+          want="${REF_VERSION#v}"
+          if [ "$GITHUB_EVENT_NAME" != push ] && [ "$want" != "$version" ]; then
+            echo "manual run for $want, server/package.json says $version: the version files are not checked"
+            echo "checked=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          bad=0
+          mismatch() { echo "::error file=$1::$1 says ${2:-no version}${3:+ for $3}, the release is $want"; bad=1; }
+          for file in server/package.json app/package.json app/src-tauri/tauri.conf.json; do
+            got=$(jq -r .version "$file")
+            [ "$got" = "$want" ] || mismatch "$file" "$got"
+          done
+          for file in app/src-tauri/Cargo.toml crates/omz-profile/Cargo.toml; do
+            got=$(sed -n '/^\[package\]/,/^\[/s/^version = "\(.*\)"$/\1/p' "$file")
+            [ "$got" = "$want" ] || mismatch "$file" "$got"
+            crate=$(sed -n '/^\[package\]/,/^\[/s/^name = "\(.*\)"$/\1/p' "$file")
+            got=$(awk -v entry="name = \"$crate\"" '$0 == entry { getline; if (sub(/^version = "/, "") && sub(/"$/, "")) print; exit }' Cargo.lock)
+            [ "$got" = "$want" ] || mismatch Cargo.lock "$got" "$crate"
+          done
+          [ "$bad" = 0 ]
+          echo "checked=true" >> "$GITHUB_OUTPUT"
+      # The release job publishes this file as the release's update.json, and fails a stale one.
+      # This step fails it before the builds.
+      - name: deploy/update.json is for this release
+        if: steps.version.outputs.checked == 'true'
+        run: |
+          version="${REF_VERSION#v}"
+          if [ -f deploy/update.json ]; then
+            jq -e --arg version "$version" '.version == $version and (.manual | type) == "boolean"' deploy/update.json \
+              || { echo "::error file=deploy/update.json::deploy/update.json is not for $version"; exit 1; }
           fi
       - uses: oven-sh/setup-bun@v2
         with:
@@ -79,8 +113,8 @@ jobs:
           path: dist/bin-aarch64-apple-darwin/omzero
           if-no-files-found: error
 
-  # The cross-compiled binaries start on their own platform and print the release's version. A server that
-  # updates itself runs `omzero version` on the new binary and keeps the old one unless it prints this.
+  # The cross-compiled binaries start on their own platform and print the release's version. A server
+  # that updates itself runs `omzero version` on the new binary and keeps the old one unless it prints this.
   run-linux:
     name: omzero runs on aarch64-unknown-linux-gnu
     needs: linux
@@ -244,11 +278,13 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.3
-      - name: Plugin SDK and module scaffolder
+      - name: Plugin SDK, service SDK and module scaffolder
         working-directory: packages
         run: |
           (cd sdk && bun install --frozen-lockfile && bun run build)
           mv "$(cd sdk && npm pack | tail -n1 | sed 's#^#sdk/#')" ../out/omegastar-zero-sdk.tgz
+          (cd service-sdk && bun install --frozen-lockfile && bun run build)
+          mv "$(cd service-sdk && npm pack | tail -n1 | sed 's#^#service-sdk/#')" ../out/omegastar-zero-service-sdk.tgz
           mv "$(cd create-module && npm pack | tail -n1 | sed 's#^#create-module/#')" ../out/omegastar-zero-create-module.tgz
           ls -l ../out
       - uses: actions/upload-artifact@v4
@@ -257,11 +293,14 @@ jobs:
           path: out/
           if-no-files-found: error
 
+  # The macOS jobs always run on a tag push, so there they must succeed: a release never goes out without the dmg,
+  # the desktop app's updater files and latest.json. Only a manual run without macos skips them.
   release:
     needs: [linux, run-linux, run-macos, macos, web, tui, installer]
     if: >-
       always() && needs.linux.result == 'success' && needs.run-linux.result == 'success' &&
       (needs.run-macos.result == 'success' || needs.run-macos.result == 'skipped') &&
+      (needs.macos.result == 'success' || needs.macos.result == 'skipped') &&
       needs.web.result == 'success' && needs.tui.result == 'success' && needs.installer.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 15
@@ -282,6 +321,19 @@ jobs:
           tui=()
           if [ -f packages/install-tui/build.sh ]; then tui=(--tui artifacts/tui); fi
           bun server/build/package.ts --bin-dir artifacts --web artifacts/web/omegastar-zero-web.tar.gz "${tui[@]}" --out release
+          # Servers refuse an archive with anything but regular files and directories, v0.2.5 included.
+          # They also need omzero at the top. One symlink in app/public would stop every in-app update.
+          for tarball in release/omzero-*.tar.gz; do
+            listing=$(tar -tvzf "$tarball")
+            odd=$(grep -v '^[-d]' <<<"$listing" || true)
+            if [ -n "$odd" ]; then
+              echo "$tarball holds entries that are neither regular files nor directories; servers refuse it:"
+              echo "$odd"
+              exit 1
+            fi
+            names=$(tar -tzf "$tarball")
+            grep -qxE '(\./)?omzero' <<<"$names" || { echo "$tarball has no omzero at the top"; exit 1; }
+          done
           if [ -d artifacts/dmg ]; then cp artifacts/dmg/*.dmg release/; else echo "no macOS build in this run: no dmg"; fi
           if [ -f artifacts/dmg/Omegastar-Zero_aarch64.app.tar.gz.sig ]; then
             version="${REF_VERSION#v}"
@@ -342,4 +394,56 @@ jobs:
         if: github.event_name == 'push'
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" release/* --verify-tag --title "Omegastar Zero $GITHUB_REF_NAME" --generate-notes
+        # A version with a pre-release part (v1.2.3-rc.1) goes out as a prerelease, never as the latest release.
+        # Servers, desktop apps and releases/latest/download links then stay on the last full release.
+        #
+        # A release can exist already: published from locally built assets, or left a draft by a failed run.
+        # It keeps every asset it has, since servers may have checked them against its SHA256SUMS.
+        # This run adds only the assets it lacks, such as the desktop app's.
+        # Then it replaces SHA256SUMS, last and only when it changes.
+        # The new file has the published lines plus this run's lines for the added assets.
+        # Last, it publishes the release, so a rerun finishes a partial publish. Its title and notes stay.
+        run: |
+          tag="$GITHUB_REF_NAME"
+          case "$tag" in
+            *-*) latest=(--prerelease --latest=false) ;;
+            *) latest=(--latest) ;;
+          esac
+          compgen -G 'release/*.dmg' >/dev/null || { echo "release/ has no dmg: the desktop app was not built"; exit 1; }
+          if ! gh release view "$tag" >/dev/null 2>&1; then
+            gh release create "$tag" release/* --verify-tag --title "Omegastar Zero $tag" --generate-notes "${latest[@]}"
+            exit 0
+          fi
+          published=$(gh release view "$tag" --json assets --jq '.assets[].name')
+          added=()
+          for file in release/*; do
+            name=${file#release/}
+            if [ "$name" != SHA256SUMS ] && ! grep -qxF -- "$name" <<<"$published"; then added+=("$name"); fi
+          done
+          old="$RUNNER_TEMP/published" new="$RUNNER_TEMP/sums"
+          rm -rf "$old" "$new"
+          mkdir -p "$old/assets" "$new"
+          if grep -qxF SHA256SUMS <<<"$published"; then
+            gh release download "$tag" --pattern SHA256SUMS --dir "$old"
+          elif [ -n "$published" ]; then
+            # No SHA256SUMS yet: the sums of the assets the release holds.
+            gh release download "$tag" --dir "$old/assets"
+            (cd "$old/assets" && sha256sum -- *) > "$old/SHA256SUMS"
+          else
+            : > "$old/SHA256SUMS"
+          fi
+          {
+            awk -v added=" ${added[*]} " '{ name = $2; sub(/^\*/, "", name) } index(added, " " name " ") == 0' "$old/SHA256SUMS"
+            if [ "${#added[@]}" -gt 0 ]; then (cd release && sha256sum -- "${added[@]}"); fi
+          } > "$new/SHA256SUMS"
+          if [ "${#added[@]}" -gt 0 ]; then
+            echo "adding ${added[*]}"
+            gh release upload "$tag" "${added[@]/#/release/}"
+          else
+            echo "the release has every asset of this run already"
+          fi
+          if ! grep -qxF SHA256SUMS <<<"$published" || ! cmp -s "$old/SHA256SUMS" "$new/SHA256SUMS"; then
+            gh release upload "$tag" "$new/SHA256SUMS" --clobber
+          fi
+          cat "$new/SHA256SUMS"
+          gh release edit "$tag" --draft=false "${latest[@]}"

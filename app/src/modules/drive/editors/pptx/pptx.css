@@ -1,0 +1,140 @@
+/* The slides editor inside the Drive editor frame: neutral surroundings in OMZ's tokens and font. */
+.pptx-editor {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  min-width: 0;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+}
+.pptx-editor__stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+}
+.pptx-editor__stage > * {
+  font-family: var(--font);
+}
+
+/* Phone: "Slide 3 of 12" under the slide opens a sheet that lists the slides; nothing here scrolls sideways. */
+.pptx-editor__picker {
+  display: flex;
+  flex: none;
+  justify-content: center;
+  min-width: 0;
+  padding: var(--s-1) var(--s-3);
+  border-top: var(--hair) solid var(--hairline);
+  background: var(--surface);
+}
+.pptx-editor__picker-button {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  height: var(--control-h-sm);
+  padding: 0 var(--s-3);
+  border: none;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-sm);
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.pptx-editor__picker-button:hover {
+  background: var(--hover);
+}
+.pptx-editor__slides {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  max-height: 60dvh;
+  margin: 0;
+  padding: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  list-style: none;
+}
+.pptx-editor__slide {
+  height: 44px;
+  min-width: 0;
+}
+.pptx-editor__slide[aria-current="true"] {
+  background: var(--active);
+  font-weight: 600;
+}
+.pptx-editor__slide-number {
+  flex: none;
+  min-width: 2ch;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.pptx-editor__slide-title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pptx-editor__state {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: var(--s-6);
+  background: var(--bg);
+  color: var(--muted);
+  font-size: var(--fs);
+  text-align: center;
+}
+
+/* The slide strip in neutral tones: the viewer marks the current slide with its primary colour, which is neutral
+   here, and with a rail, which is left out. The viewer injects its own chrome rules after ours, hence the doubled class. */
+.pptx-editor [data-pptx-chrome="slide-list"] {
+  --pptx-primary: var(--text-2);
+}
+.pptx-editor.pptx-editor [data-pptx-chrome="slide-row"]::before {
+  display: none;
+}
+.pptx-editor.pptx-editor [data-pptx-chrome="slide-row"] {
+  border-radius: var(--r-sm);
+}
+.pptx-editor.pptx-editor [data-pptx-chrome="slide-row"][aria-current="true"] {
+  background: var(--active);
+}
+.pptx-editor.pptx-editor [data-pptx-chrome="slide-frame"] {
+  border-color: var(--hairline-strong);
+  border-radius: var(--r-xs);
+}
+.pptx-editor.pptx-editor [data-pptx-chrome="slide-row"][aria-current="true"] [data-pptx-chrome="slide-frame"] {
+  border-color: var(--text-2);
+}
+
+/* Phone: while a text box is being typed in, its resize and rotate handles go.
+   They are sized for a finger, so on a small box they cover the text and the caret.
+   They come back once the typing ends. */
+.pptx-editor--compact:has([data-inline-editor]) [data-pptx-selection-handle-host] {
+  display: none;
+}
+
+/* The slide area takes focus for keyboard editing; it needs no ring around the whole stage. */
+.pptx-editor.pptx-editor main > div {
+  outline: none;
+}
+.pptx-editor .cursor-col-resize > div,
+.pptx-editor .cursor-col-resize:hover > div,
+.pptx-editor .cursor-col-resize:active > div {
+  background: transparent;
+}
+.pptx-editor .cursor-col-resize:hover > div {
+  background: var(--hairline-strong);
+}

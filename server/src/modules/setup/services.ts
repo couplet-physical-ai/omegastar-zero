@@ -12,8 +12,10 @@ import {
   Runtime,
   RuntimeError,
   type ServiceSpec,
+  type Fault,
   type Target,
   images,
+  Watch,
   ZULIP,
 } from "../../lib/runtime/index.ts";
 import type { Dsn } from "./database.ts";
@@ -34,6 +36,8 @@ const ZULIP_VOLUME = "omz-zulip-data";
 
 /// 15 minutes.
 const HEALTH_LIMIT_MS = 15 * 60 * 1000;
+/// The pause between two health checks of one wait.
+const POLL_MS = 1000;
 
 /// How the outside world reaches the server: by address and port, or by domain on 443.
 export class Public {
@@ -448,24 +452,37 @@ export async function start(
   return applied;
 }
 
+/// What `waitHealthy` takes besides the request's signal.
+export interface WaitOptions extends Cancel {
+  /// Hears what the wait waits for each time that changes, such as
+  /// `0 of 1 pods ready (zulip: ContainerCreating)`: for a step's progress detail.
+  progress?: ((detail: string) => void) | undefined;
+}
+
 /// Waits until the service's rollout is done, then polls its health URL.
 /// It waits for a 2xx answer while the same new pod is the only one its Service sends to,
 /// so the answer cannot come from the pod being replaced.
-/// Gives up after 15 minutes with what it waited for and the container's last log lines.
-/// With a `signal`, it stops between polls once the signal is aborted (throwing its reason), as the dropped
-/// future stopped at its next `.await`.
+///
+/// A pod that cannot start fails the wait at once:
+/// a container that keeps stopping, an image the node cannot download, a pod no node takes.
+/// The error says what is wrong and what to do, with the container's last log lines.
+/// Otherwise it gives up after 15 minutes with what it waited for and the container's last log lines.
+/// With a `signal`, it stops between polls once the signal is aborted (throwing its reason).
+/// That matches the dropped future, which stopped at its next `.await`.
 export async function waitHealthy(
   http: HttpClient,
   config: Config,
   service: Bundled,
-  options: Cancel = {},
+  options: WaitOptions = {},
 ): Promise<void> {
   const { signal } = options;
   const runtime = Runtime.fromConfig(config);
+  const watch = new Watch();
   const started = performance.now();
+  let told: string | undefined;
   for (;;) {
     signal?.throwIfAborted();
-    const answer = await probe(http, config, runtime, service, signal);
+    const answer = await probe(http, config, runtime, service, watch, signal);
     signal?.throwIfAborted();
     if (answer.ok) {
       log.info("healthy", {
@@ -475,7 +492,14 @@ export async function waitHealthy(
       });
       return;
     }
+    if (answer.failing !== undefined) {
+      throw await failing(runtime, service, answer.failing, signal);
+    }
     const waiting = answer.waiting;
+    if (waiting !== told) {
+      told = waiting;
+      options.progress?.(waiting);
+    }
     if (performance.now() - started > HEALTH_LIMIT_MS) {
       const logs = await runtime.logs(service.target(), 40, { signal });
       throw new SetupError({
@@ -485,7 +509,7 @@ export async function waitHealthy(
         logs: ` (${waiting}); last log lines:\n${logs}`,
       });
     }
-    await pause(2000, signal);
+    await pause(POLL_MS, signal);
   }
 }
 
@@ -507,7 +531,63 @@ async function pause(ms: number, signal: AbortSignal | undefined): Promise<void>
   });
 }
 
-type Probed = { ok: true; pod: string } | { ok: false; waiting: string };
+/// The error a failing rollout ends the wait with: what is wrong and what to do.
+/// The last log lines follow, of the container at fault or else of the service's main one.
+async function failing(runtime: Runtime, service: Bundled, fault: Fault, signal: AbortSignal | undefined): Promise<SetupError> {
+  const main = service.target();
+  const target: Target = { service: main.service, container: fault.container ?? main.container };
+  const logs = await runtime.logs(target, 40, { signal });
+  const message = `${failingText(service, fault)} Last log lines:\n${logs}`;
+  log.warn("cannot start", { service: dbg(service.name()), reason: fault.reason, pod: dbg(fault.pod) });
+  const source = new RuntimeError({ kind: "Failing", service: service.name(), reason: fault.reason, message });
+  return new SetupError({ kind: "Runtime", source });
+}
+
+/// What is wrong with a pod that cannot start, and what an admin does about it.
+export function failingText(service: Bundled, fault: Fault): string {
+  const name = service.name();
+  const restart = `omzero server runtime restart ${service.id()}`;
+  const container = fault.container ?? "";
+  const image = fault.image ?? "its image";
+  const said = fault.message === "" ? "" : ` (${fault.message})`;
+  switch (fault.reason) {
+    case "ImagePull":
+      return (
+        `${name} cannot start: the node cannot download ${image} for its ${container} container${said}. ` +
+        `Check the node's internet access and the registry's download limits, then run ${restart}.`
+      );
+    case "CrashLoop":
+      if (fault.stopped === "OOMKilled") {
+        const limit = fault.memory === undefined ? "its memory limit" : `its ${quantity(fault.memory)} memory limit`;
+        return (
+          `${name} keeps stopping: its ${container} container ran out of ${limit} ` +
+          `and restarted ${fault.restarts} times. Free memory on the node, then run ${restart}.`
+        );
+      }
+      return (
+        `${name} keeps stopping: its ${container} container ${fault.exitCode === undefined ? "stopped" : `exited with code ${fault.exitCode}`} ` +
+        `and restarted ${fault.restarts} times. The log lines below say why. Fix that, then run ${restart}.`
+      );
+    case "ContainerConfig":
+      return `${name} cannot start its ${container} container: K3s cannot set it up${said}. Run ${restart} to write its settings again.`;
+    case "InvalidImageName":
+      return `${name} cannot start: K3s cannot read the image name ${image} of its ${container} container${said}. Install a release that fixes it.`;
+    case "Unschedulable":
+      return (
+        `${name} cannot start: no node takes its pod${said}. ` +
+        "When that names a PersistentVolumeClaim, the claim is not bound: check the storage class ([runtime] storage_class). " +
+        `When it names memory or CPU, free some on the node. Then run ${restart}.`
+      );
+  }
+}
+
+/// A K3s memory quantity as people write it: `4096Mi` is 4096 MiB.
+function quantity(value: string): string {
+  const unit = /^(\d+)([KMGT]i)$/.exec(value);
+  return unit === null ? value : `${unit[1]} ${unit[2]}B`;
+}
+
+type Probed = { ok: true; pod: string } | { ok: false; waiting: string; failing?: Fault | undefined };
 
 function chainOf(error: unknown): string {
   if (error instanceof RuntimeError) return error.chain();
@@ -515,38 +595,27 @@ function chainOf(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
-/// One health check: the pod of a finished rollout that answered it, or what is still awaited.
+/// One health check: the pod of a finished rollout that answered it, what is still awaited, or why its pod cannot
+/// start. `watch` follows the rollout across the checks of one wait.
 async function probe(
   http: HttpClient,
   config: Config,
   runtime: Runtime,
   service: Bundled,
+  watch: Watch,
   signal: AbortSignal | undefined,
 ): Promise<Probed> {
   const name = service.target().service;
   let pod: string;
   try {
-    const rollout = await runtime.rollout(name, { signal });
+    const rollout = watch.see(await runtime.rollout(name, { signal }), performance.now());
     if (rollout.kind === "Waiting") return { ok: false, waiting: rollout.reason };
+    if (rollout.kind === "Failing") return { ok: false, waiting: `pod ${rollout.pod} cannot start`, failing: rollout };
     pod = rollout.pod;
   } catch (error) {
     return { ok: false, waiting: chainOf(error) };
   }
-  const headers: Record<string, string> = {};
-  const host = service.healthHost();
-  if (host !== undefined) headers["host"] = host;
-  let answered = false;
-  try {
-    const response = await http.fetch(service.healthUrl(config), {
-      timeoutMs: 5000,
-      headers,
-      ...(signal === undefined ? {} : { signal }),
-    });
-    answered = response.status >= 200 && response.status < 300;
-    await response.body?.cancel().catch(() => undefined);
-  } catch {
-    answered = false;
-  }
+  const answered = await answers(http, config, service, signal);
   let same = false;
   try {
     const still = await runtime.rollout(name, { signal });
@@ -556,4 +625,28 @@ async function probe(
   }
   if (answered && same) return { ok: true, pod };
   return { ok: false, waiting: `pod ${pod} is ready but its health check did not answer` };
+}
+
+/// Whether the service's health URL answers 2xx now: one request, no look at its rollout.
+/// For a service the runtime kept as it was, which no rollout replaces.
+export async function answers(
+  http: HttpClient,
+  config: Config,
+  service: Bundled,
+  signal?: AbortSignal | undefined,
+): Promise<boolean> {
+  const headers: Record<string, string> = {};
+  const host = service.healthHost();
+  if (host !== undefined) headers["host"] = host;
+  try {
+    const response = await http.fetch(service.healthUrl(config), {
+      timeoutMs: 5000,
+      headers,
+      ...(signal === undefined ? {} : { signal }),
+    });
+    await response.body?.cancel().catch(() => undefined);
+    return response.status >= 200 && response.status < 300;
+  } catch {
+    return false;
+  }
 }

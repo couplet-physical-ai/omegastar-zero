@@ -1,6 +1,7 @@
 # Editor features
 
 Each feature is a folder here that exports `feature: Feature` (`types.ts`).
+A new block type needs more than a feature: `docs/build/docs-block-type.md` lists every file it touches.
 A feature gives Tiptap `extensions(ctx)` and an optional React `Overlay`.
 The overlay is mounted beside the editor while the page is visible.
 `index.ts` registers them.

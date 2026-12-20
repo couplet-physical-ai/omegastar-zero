@@ -76,7 +76,16 @@ export async function stateGet(c: Context<OmzEnv>, state: AppState): Promise<Res
   const id = pathUuid(c, "id");
   const query = queryParams(c, StateQuerySchema);
   caller.read();
-  return json(c, await pageState(state, caller, id, query.sv, c.req.raw.signal));
+  const out = await pageState(state, caller, id, query.sv, c.req.raw.signal);
+  if (!(out instanceof Uint8Array)) {
+    return json(c, out);
+  }
+  // The answer's JSON text, made in the blocking pool: a large page's update is never a string on the event loop.
+  const response = new Response(out, { headers: { "content-type": "application/json" } });
+  c.res.headers.forEach((v, k) => {
+    if (!response.headers.has(k)) response.headers.set(k, v);
+  });
+  return response;
 }
 
 /**
@@ -89,7 +98,7 @@ export async function pageState(
   id: string,
   sv: string | null,
   signal?: AbortSignal,
-): Promise<StateOut> {
+): Promise<StateOut | Uint8Array> {
   await acl.page(state, caller, id, signal);
   const have: StateVector = sv === null ? new Map() : stateVector(sv);
   const room = live.room(state, id);
@@ -103,7 +112,7 @@ export async function pageState(
   if (taken instanceof Uint8Array) {
     return { update: Buffer.from(taken).toString("base64") };
   }
-  return { update: await runTask("state", true, { replica: taken, sv: haveBytes }) };
+  return runTask("stateBody", true, { replica: taken, sv: haveBytes });
 }
 
 /** A base64 (standard) lib0 v1 state vector, read as yrs reads it. */

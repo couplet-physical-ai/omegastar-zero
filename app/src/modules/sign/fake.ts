@@ -1,6 +1,7 @@
 // An in-memory Sign API that follows contract/sign.md.
 // The module's tests use it; the app itself never imports it.
 import type { RawResponse } from "../../api/transport";
+import { type NdaFake, createNdaFake } from "./nda/fake";
 import type {
   AdminStatus,
   AuditEntry,
@@ -42,6 +43,8 @@ export interface FakeSign {
   info: Info;
   /** Turns the install on or off; while off, `sign.info` answers 404 `sign_not_installed`. */
   installed: boolean;
+  /** The NDA and MNDA, the NDA settings and the copies of sent NDAs. */
+  nda: NdaFake;
 }
 
 export interface FakeOptions {
@@ -308,6 +311,17 @@ export function createFakeSign(options: FakeOptions = {}): FakeSign {
     admin,
     info,
     installed: options.installed !== false,
+    nda: createNdaFake((title, people) => {
+      const doc = createDoc(
+        title,
+        "upload",
+        null,
+        people.map((person) => recipient(nextId("rcp"), person.name, person.email, "draft")),
+        [],
+      );
+      sendDoc(doc, "link");
+      return doc;
+    }),
   };
 
   const counts = () => {
@@ -670,6 +684,8 @@ export function createFakeSign(options: FakeOptions = {}): FakeSign {
     if (!fake.installed) return fail(404, "sign_not_installed", "Sign is not installed.");
     if (head === "info") return ok({ ...info, counts: counts() });
     if (!info.enabled || info.status !== "running") return fail(409, "sign_not_ready", "Sign is not ready.");
+    const nda = fake.nda.handle(method, parts, body);
+    if (nda) return nda;
     if (head === "documents") return documentRoutes(method, rest, query, body);
     if (head === "templates") return templateRoutes(method, rest, query, body);
     if (head === "shares" && method === "DELETE") {

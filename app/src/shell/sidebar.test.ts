@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 
 import { BUILT_IN_LAYOUT, splitNav } from "./nav";
-import { draftFor, moreOpen, moveBy, phoneTabs, placeBefore, rememberMoreOpen, sameDraft, togglePinned } from "./sidebar";
+import { draftFor, groupOpen, moreOpen, moveBy, phoneTabs, placeBefore, rememberGroupOpen, rememberMoreOpen, sameDraft, togglePinned } from "./sidebar";
 
 const ids = (entries: { id: string }[]) => entries.map((entry) => entry.id);
 const nav = ["tasks", "chat", "docs", "meet", "erp", "people", "proxmox"].map((id) => ({ id }));
@@ -57,10 +57,18 @@ describe("editing a draft", () => {
   });
 });
 
+/** In these drafts, ids that start with `g` are groups. */
+const tab = (id: string) => !id.startsWith("g");
+
 describe("the phone", () => {
   it("puts the first four pinned pages in the tab bar and the rest under More", () => {
     expect(phoneTabs(["a", "b", "c", "d", "e"], ["f"])).toEqual({ bar: ["a", "b", "c", "d"], more: ["e", "f"] });
     expect(phoneTabs(["a"], ["f"])).toEqual({ bar: ["a"], more: ["f"] });
+  });
+
+  it("gives groups no tab: they stay in More's list in their place", () => {
+    expect(phoneTabs(["a", "g1", "b", "c", "d", "e"], ["g2", "f"], tab)).toEqual({ bar: ["a", "b", "c", "d"], more: ["g1", "e", "g2", "f"] });
+    expect(phoneTabs(["g1"], ["f"], tab)).toEqual({ bar: [], more: ["g1", "f"] });
   });
 });
 
@@ -74,5 +82,31 @@ describe("the More section's state", () => {
     expect(moreOpen("p-2")).toBe(false);
     rememberMoreOpen("p-1", false);
     expect(moreOpen("p-1")).toBe(false);
+  });
+
+  it("is kept for each group apart from More, per person on this device, and starts closed", () => {
+    expect(groupOpen("p-1", "procure")).toBe(false);
+    rememberGroupOpen("p-1", "procure", true);
+    expect(groupOpen("p-1", "procure")).toBe(true);
+    expect(localStorage.getItem("omz.sidebar.group.p-1.procure")).toBe("open");
+    expect(groupOpen("p-2", "procure")).toBe(false);
+    expect(groupOpen("p-1", "hello")).toBe(false);
+    expect(moreOpen("p-1")).toBe(false);
+    rememberMoreOpen("p-1", true);
+    rememberGroupOpen("p-1", "procure", false);
+    expect(groupOpen("p-1", "procure")).toBe(false);
+    expect(localStorage.getItem("omz.sidebar.group.p-1.procure")).toBeNull();
+    expect(moreOpen("p-1")).toBe(true);
+  });
+});
+
+describe("a draft with groups", () => {
+  it("starts with a group no layout names at the end of Pinned, and saves it where it is moved", () => {
+    const withGroup = [...nav, { id: "procure", group: true }];
+    const start = draftFor(withGroup, { pinned: ["docs"], more: ["people"] });
+    expect(start.pinned).toEqual(["docs", "procure"]);
+    const moved = togglePinned(start, "procure");
+    expect(moved).toEqual({ pinned: ["docs"], more: ["procure", "people", "tasks", "chat", "meet", "erp", "proxmox"] });
+    expect(draftFor(withGroup, moved)).toEqual(moved);
   });
 });

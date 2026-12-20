@@ -8,6 +8,7 @@ import type { Context } from "hono";
 import { actorOf, jsonText, logger, OmzError, type OmzEnv } from "../../core/index.ts";
 import { READ } from "./perms.ts";
 import type { Caller } from "./api.ts";
+import { forgetWaiting } from "./waiting.ts";
 
 export const PATH = "/api/v1/sign/events";
 const BUFFER = 256;
@@ -72,6 +73,8 @@ const RECEIVERS = new Set<Receiver>();
 
 /** Tells every open stream of the document's owner. */
 export function publish(change: Change): void {
+  // A changed document may join or leave someone's list of documents to sign.
+  forgetWaiting();
   if (RECEIVERS.size === 0) {
     log.debug("no Sign screen is open");
     return;

@@ -208,17 +208,41 @@
   border-top: var(--hair) solid var(--hairline-soft);
 }
 
-.connections-howto h2 {
+.connections-howto summary {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  width: fit-content;
+  list-style: none;
+  cursor: pointer;
   margin: 0;
   font-size: var(--fs-md);
   font-weight: var(--fw-semibold);
   letter-spacing: var(--track-tight);
 }
 
+.connections-howto summary::-webkit-details-marker {
+  display: none;
+}
+
+.connections-howto summary .ui-icon {
+  color: var(--muted);
+  transition: rotate var(--dur) var(--ease);
+}
+
+.connections-howto[open] summary .ui-icon {
+  rotate: 90deg;
+}
+
 .connections-examples {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr));
   gap: var(--s-3);
+}
+
+.connections-examples__pick {
+  grid-column: 1 / -1;
+  max-width: 320px;
 }
 
 .connections-examples h3 {
@@ -230,7 +254,6 @@
 
 .connections-examples pre {
   min-height: 62px;
-  overflow-x: auto;
   margin: 0;
   padding: var(--s-3);
   border: var(--hair) solid var(--hairline);
@@ -285,7 +308,35 @@
   gap: var(--s-2) var(--s-4);
 }
 
+/* long group paths such as /departments/Operations wrap inside their column instead of pushing the dialog sideways */
+.connections-group-options .ui-check {
+  min-width: 0;
+}
+
+.connections-group-options .ui-check > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .connections-group-options {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .connections-muted {
   margin: 0;
   color: var(--muted);
+}
+
+/* the request a notification links to: first in the list, on a soft neutral fill */
+.connections-panel .ui-table tbody tr:has([data-linked-request]),
+.connections-panel .ui-table tbody tr:has([data-linked-request]):hover {
+  background: var(--nav-active);
+}
+@media (max-width: 640px) {
+  .connections-panel .ui-table--cards tbody tr:has([data-linked-request]) {
+    padding-inline: var(--s-2);
+    border-radius: var(--r);
+  }
 }

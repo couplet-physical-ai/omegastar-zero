@@ -11,7 +11,7 @@ Every commit needs a Developer Certificate of Origin sign-off. Commit with `git 
 1. Read [AGENTS.md](AGENTS.md) for the layout and the module contract, and [RUST-RULES.md](RUST-RULES.md) if you change the Rust in `app/src-tauri` or `crates/omz-profile`.
 2. If you changed the server, run `bun run typecheck`, `bun run lint`, `bun run test` and `bun run build` in `server/`.
 3. If you changed the app, run the same four in `app/`.
-4. Commit your work, then run `scripts/check.sh origin/main`. It runs the Rust formatter, the lints, the tests and mutation testing on your diff.
+4. Commit your work, then run `scripts/check.sh origin/main` (or the branch you started from). It runs the case check, the ast-grep rules and nollm on your diff, and, when you changed Rust, the Rust formatter, lints, tests and mutation testing.
 5. Run `scripts/scrub-check.sh`.
 
 CI runs the same checks on every pull request.
@@ -22,7 +22,11 @@ Set `OMZ_TEST_DATABASE_URL` to a PostgreSQL server you run natively, with a user
 
 ## Releases
 
-Pushing a tag `vX.Y.Z` that matches the version in `server/package.json` runs `.github/workflows/release.yml`, which builds every asset and publishes the GitHub release. A manual run (`workflow_dispatch`) builds the same assets as a workflow artifact and publishes nothing.
+Pushing a tag `vX.Y.Z` runs `.github/workflows/release.yml`, which builds every asset and publishes the GitHub release. The tag must match the versions in `server/package.json`, `app/package.json`, `tauri.conf.json`, both `Cargo.toml` files and `Cargo.lock`, which `scripts/release.sh` sets. A tag such as `v1.2.3-rc.1` is a prerelease. A manual run (`workflow_dispatch`) builds the same assets as a workflow artifact and publishes nothing.
+
+After a release is published, `scripts/check-published.sh vX.Y.Z` reads it as servers and desktop apps find it, and fails on anything that would stop an update.
+
+`scripts/build-release-dir.sh <out-dir> [version]` builds a release's server assets from the working tree with the workflow's steps, without git. Point a box at the directory with `OMZ_RELEASE_BASE` ([docs/admin/updates.md](docs/admin/updates.md)) to update it to an unreleased change, such as an added server module.
 
 The desktop app updates itself from the latest release's `latest.json`, a signed manifest the workflow writes next to `Omegastar-Zero_aarch64.app.tar.gz`. Signing uses a Tauri updater key whose public half is `plugins.updater.pubkey` in `app/src-tauri/tauri.conf.json`. Maintainers keep the private half as two repository secrets:
 

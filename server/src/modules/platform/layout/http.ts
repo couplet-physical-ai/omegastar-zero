@@ -123,28 +123,28 @@ async function overlaysFor(state: AppState, conn: Executor, actor: Actor): Promi
   return out;
 }
 
+/**
+ * The caller's base, overlays and plugins. Each read runs on the pool (0.3.0): the audience lookups between them
+ * may wait on identity, and a connection reserved across them stayed pinned meanwhile.
+ */
 async function inputs(state: AppState, actor: Actor): Promise<[Layout, LayoutInputs]> {
-  const conn = await state.db().pool().reserve();
-  try {
-    const base = await storedBase(conn);
-    const overlays = await overlaysFor(state, conn, actor);
-    const plugins = await inputsFor(state, conn, actor);
-    const hash = createHash("sha256");
-    hash.update(Buffer.from(base.base, "utf8"));
-    for (const o of overlays) hash.update(Buffer.from(`|${o.slug}:${o.revision}`, "utf8"));
-    for (const p of plugins) hash.update(Buffer.from(`|${p.id}:${p.digest}`, "utf8"));
-    const revision = hash.digest("hex").slice(0, 16);
-    const overlayInputs: OverlayInput[] = overlays.map((o) => ({
-      slug: o.slug,
-      scope: o.scope,
-      revision: o.revision,
-      locked: o.locked,
-      ops: o.ops,
-    }));
-    return [base, { revision, base_version: base.base, overlays: overlayInputs, plugins }];
-  } finally {
-    conn.release();
-  }
+  const conn = state.db().pool();
+  const base = await storedBase(conn);
+  const overlays = await overlaysFor(state, conn, actor);
+  const plugins = await inputsFor(state, conn, actor);
+  const hash = createHash("sha256");
+  hash.update(Buffer.from(base.base, "utf8"));
+  for (const o of overlays) hash.update(Buffer.from(`|${o.slug}:${o.revision}`, "utf8"));
+  for (const p of plugins) hash.update(Buffer.from(`|${p.id}:${p.digest}`, "utf8"));
+  const revision = hash.digest("hex").slice(0, 16);
+  const overlayInputs: OverlayInput[] = overlays.map((o) => ({
+    slug: o.slug,
+    scope: o.scope,
+    revision: o.revision,
+    locked: o.locked,
+    ops: o.ops,
+  }));
+  return [base, { revision, base_version: base.base, overlays: overlayInputs, plugins }];
 }
 
 /** `GET /api/v1/platform/layout` (`platform.layout.inputs`): the caller's layout inputs. */
@@ -186,13 +186,85 @@ async function liveSpecs(conn: Executor): Promise<Map<string, ApiSpec>> {
   return out;
 }
 
-/** Every node id is valid and every no-code view names a live API and fields it has. */
-function checkNode(node: LayoutNode, path: string, apis: Map<string, ApiSpec>): void {
+/**
+ * The bindings of a stored base, counted: where each no-code view sits (list names and node ids from the root),
+ * with its view, API and fields.
+ */
+type Bindings = Map<string, number>;
+
+/** A no-code view's binding as text, keyed by where it sits; `null` for a node that reads no config API. */
+function bindingOf(node: LayoutNode, where: readonly string[]): string | null {
+  const component = node.component;
+  if (component == null || !(API_VIEWS as readonly string[]).includes(component)) return null;
+  const api = Object.hasOwn(node.props, "api") ? node.props.api : null;
+  const fields = Object.hasOwn(node.props, "fields") ? node.props.fields : null;
+  return jsonText([where, component, api ?? null, fields ?? null]);
+}
+
+/** The lists of a node's children, by name. */
+function kidsOf(node: LayoutNode): [string, LayoutNode[]][] {
+  return [
+    ["nav", node.nav],
+    ["sections", node.sections],
+    ["children", node.children],
+  ];
+}
+
+/** Every no-code view of `layout`, counted by binding. */
+function bindings(layout: Layout): Bindings {
+  const found: Bindings = new Map();
+  const walk = (node: LayoutNode, where: string[]): void => {
+    const key = bindingOf(node, where);
+    if (key !== null) found.set(key, (found.get(key) ?? 0) + 1);
+    for (const [name, list] of kidsOf(node)) for (const kid of list) walk(kid, [...where, name, kid.id]);
+  };
+  for (const node of layout.global) walk(node, ["global", node.id]);
+  for (const node of layout.spaces) walk(node, ["spaces", node.id]);
+  for (const [id, page] of Object.entries(layout.pages)) walk(page, ["pages", id]);
+  return found;
+}
+
+/**
+ * The bindings of the stored base, locked for the save; none when no base is stored or it does not read.
+ * A view bound as it is there was checked when it was saved, so a save does not check it again (0.3.0).
+ * So a page whose API was archived later stays in the base, and the rest of the base can still be edited.
+ */
+async function storedBindings(tx: Executor): Promise<Bindings> {
+  const [row] = await queryRows(tx, "SELECT layout FROM omz.platform_layout_base FOR UPDATE");
+  if (row === undefined) return new Map();
+  try {
+    return bindings(fromJson(LayoutSchema, row["layout"]));
+  } catch {
+    return new Map();
+  }
+}
+
+/** Whether `node` is bound as a view at the same place in the stored base, which then counts as used. */
+function unchanged(node: LayoutNode, where: readonly string[], stored: Bindings | undefined): boolean {
+  if (stored === undefined) return false;
+  const key = bindingOf(node, where);
+  const left = key === null ? 0 : (stored.get(key) ?? 0);
+  if (key === null || left === 0) return false;
+  stored.set(key, left - 1);
+  return true;
+}
+
+/**
+ * Every node id is valid and every no-code view names a live API and fields it has.
+ * With `stored` (a base save), a view bound as at the same place in the stored base is not checked again.
+ */
+function checkNode(
+  node: LayoutNode,
+  path: string,
+  apis: Map<string, ApiSpec>,
+  stored?: Bindings,
+  where: readonly string[] = [],
+): void {
   if (!isNodeId(node.id)) {
     throw invalidSpec(`${path}.id`, "must match ^[a-z0-9][a-z0-9._:/~-]{0,127}$");
   }
   const component = node.component;
-  if (component != null && (API_VIEWS as readonly string[]).includes(component)) {
+  if (component != null && (API_VIEWS as readonly string[]).includes(component) && !unchanged(node, where, stored)) {
     const api = Object.hasOwn(node.props, "api") ? node.props.api : undefined;
     const slug = typeof api === "string" ? api : "";
     const spec = apis.get(slug);
@@ -203,20 +275,48 @@ function checkNode(node: LayoutNode, path: string, apis: Map<string, ApiSpec>): 
       throw invalidSpec(`${path}.props.fields`, "must list fields of the API");
     }
   }
-  const kids: [string, LayoutNode[]][] = [
-    ["nav", node.nav],
-    ["sections", node.sections],
-    ["children", node.children],
-  ];
-  for (const [key, list] of kids) {
-    list.forEach((kid, i) => checkNode(kid, `${path}.${key}[${i}]`, apis));
+  for (const [key, list] of kidsOf(node)) {
+    list.forEach((kid, i) => checkNode(kid, `${path}.${key}[${i}]`, apis, stored, [...where, key, kid.id]));
   }
 }
 
-function checkOps(ops: readonly LayoutOp[], apis: Map<string, ApiSpec>): void {
+const SHARED_OPS = "SELECT ops FROM omz.platform_layout_overlays WHERE slug = $1 AND scope <> 'person' FOR UPDATE";
+const PERSON_OPS = "SELECT ops FROM omz.platform_layout_overlays WHERE person_id = $1 FOR UPDATE";
+
+/** The ops an overlay stores, locked for the save; none when it has no row or its ops do not read. */
+async function storedOps(tx: Executor, text: string, key: string): Promise<LayoutOp[]> {
+  const [row] = await queryRows(tx, text, [key]);
+  if (row === undefined) return [];
+  try {
+    return fromJson(z.array(LayoutOpSchema), row["ops"]);
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * Checks the `add` ops a save adds or changes against the live config APIs, named by their index in `ops`.
+ * An op the stored overlay already holds is not checked again (0.3.0).
+ * So a page whose API was archived later stays in the layer, and the rest of the layer can still be edited.
+ */
+async function checkOps(tx: Executor, ops: readonly LayoutOp[], stored: readonly LayoutOp[]): Promise<void> {
+  const kept = new Map<string, number>();
+  for (const op of stored) {
+    if (op.op !== "add") continue;
+    const key = jsonText(serializeLayoutOp(op));
+    kept.set(key, (kept.get(key) ?? 0) + 1);
+  }
+  const fresh: [LayoutNode, string][] = [];
   ops.forEach((op, i) => {
-    if (op.op === "add") checkNode(op.node, `ops[${i}].node`, apis);
+    if (op.op !== "add") return;
+    const key = jsonText(serializeLayoutOp(op));
+    const left = kept.get(key) ?? 0;
+    if (left > 0) kept.set(key, left - 1);
+    else fresh.push([op.node, `ops[${i}].node`]);
   });
+  if (fresh.length === 0) return;
+  const apis = await liveSpecs(tx);
+  for (const [node, path] of fresh) checkNode(node, path, apis);
 }
 
 /** `PUT /api/v1/platform/layout/base` (`platform.layout.base_set`): replace the base layout (admin). */
@@ -226,15 +326,16 @@ export async function putBase(c: Context<OmzEnv>, state: AppState): Promise<Resp
   actor.require("platform:admin");
   const saved = await state.db().transaction(async (tx) => {
     const apis = await liveSpecs(tx);
+    const before = await storedBindings(tx);
     const lists: [string, LayoutNode[]][] = [
       ["global", layout.global],
       ["spaces", layout.spaces],
     ];
     for (const [key, list] of lists) {
-      list.forEach((node, i) => checkNode(node, `${key}[${i}]`, apis));
+      list.forEach((node, i) => checkNode(node, `${key}[${i}]`, apis, before, [key, node.id]));
     }
     for (const id of Object.keys(layout.pages).toSorted(byteOrder)) {
-      checkNode(layout.pages[id] as LayoutNode, `pages.${id}`, apis);
+      checkNode(layout.pages[id] as LayoutNode, `pages.${id}`, apis, before, ["pages", id]);
     }
     const stored: Layout = { ...layout, schema: LAYOUT_SCHEMA, warnings: [] };
     const [row] = await queryRows(
@@ -307,7 +408,7 @@ export async function putOverlay(c: Context<OmzEnv>, state: AppState): Promise<R
     throw invalidSpec("scope", "must be org or audience; people edit their own at /api/v1/platform/layout/me");
   }
   const saved = await state.db().transaction(async (tx) => {
-    checkOps(put.ops, await liveSpecs(tx));
+    await checkOps(tx, put.ops, await storedOps(tx, SHARED_OPS, slug));
     await tx.unsafe(
       "INSERT INTO omz.platform_layout_overlays AS o (slug, scope, name, audience, priority, enabled, locked, ops, updated_by) " +
         "VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) " +
@@ -373,7 +474,7 @@ export async function putMine(c: Context<OmzEnv>, state: AppState): Promise<Resp
   const sent = await body(c, MyOverlaySchema);
   const person = signedIn(actor);
   const saved = await state.db().transaction(async (tx) => {
-    checkOps(sent.ops, await liveSpecs(tx));
+    await checkOps(tx, sent.ops, await storedOps(tx, PERSON_OPS, person));
     await tx.unsafe(
       "INSERT INTO omz.platform_layout_overlays AS o (slug, scope, person_id, name, ops, updated_by) " +
         "VALUES ($1, 'person', $2, '', $3, $2) " +

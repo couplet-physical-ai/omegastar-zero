@@ -19,8 +19,17 @@ IOS_TEAM_ID="${OMZ_IOS_TEAM_ID:-}"
 IOS_BUILD_NUMBER="${OMZ_IOS_BUILD_NUMBER:-$(date -u +%Y%m%d%H%M)}"
 DRY_RUN=0
 
-if [[ -z "${DEVELOPER_DIR:-}" && -d /Applications/Xcode.app/Contents/Developer ]]; then
-  export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+# The Xcode to build with: DEVELOPER_DIR, else the selected Xcode, else /Applications/Xcode.app
+# (when xcode-select points at the command line tools).
+# The Tauri CLI starts xcodebuild without DEVELOPER_DIR, so that Xcode's tools go first on PATH too.
+if [[ -z "${DEVELOPER_DIR:-}" ]]; then
+  DEVELOPER_DIR="$(xcode-select -p 2>/dev/null || true)"
+  [[ "$DEVELOPER_DIR" == *.app/Contents/Developer ]] || DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+fi
+if [[ -d "$DEVELOPER_DIR" ]]; then
+  export DEVELOPER_DIR PATH="$DEVELOPER_DIR/usr/bin:$PATH"
+else
+  unset DEVELOPER_DIR
 fi
 export CI=true
 
@@ -39,6 +48,15 @@ need() {
   for tool in "$@"; do
     command -v "$tool" >/dev/null 2>&1 || die "$tool is not installed (see docs/mobile/ios.md)"
   done
+}
+
+# The app that shows simulator windows: Simulator up to Xcode 26, DeviceHub from Xcode 27.
+simulator_app() {
+  local dev="${DEVELOPER_DIR:-}" app
+  for app in "$dev/Applications/Simulator.app" "${dev%/Developer}/Applications/DeviceHub.app"; do
+    [[ -n "$dev" && -d "$app" ]] && { echo "$app"; return; }
+  done
+  echo Simulator
 }
 
 need_macos() {

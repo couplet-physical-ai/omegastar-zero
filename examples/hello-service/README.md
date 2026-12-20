@@ -19,7 +19,9 @@ bun run build      # ui/dist, then dist/hello-service: one executable with the U
 bun test
 ```
 
-`HELLO_TARGET=bun-linux-x64 bun run build` builds for another machine. `bun run image` also builds the image `localhost/omz-hello-service:0.1.0` with buildah, with the manifest at `/omz-module.json`. To run it on a K3s node without a registry, import it into the node's containerd: `buildah push localhost/omz-hello-service:0.1.0 docker-archive:hello.tar:localhost/omz-hello-service:0.1.0 && sudo k3s ctr images import hello.tar`.
+You need Bun only: the UI build runs Vite under Bun (`bun --bun vite build`), so an older Node on the machine does not matter. `bun run build` also builds the SDK in `packages/sdk`. In a copy outside this repository, take the SDK from the release instead: run `bun add -d https://github.com/couplet-physical-ai/omegastar-zero/releases/latest/download/omegastar-zero-sdk.tgz` in `ui/` and drop the `packages/sdk` part of `build:ui`.
+
+`HELLO_TARGET=bun-linux-x64 bun run build` builds for another machine. `bun run image` also builds the image `localhost/omz-hello-service:0.1.0` with buildah, with the manifest at `/omz-module.json`. Install buildah first. On Ubuntu, keep apt from restarting K3s while it installs, since a K3s restart stops every pod of the server: `sudo NEEDRESTART_MODE=l apt-get install -y buildah`. To run it on a K3s node without a registry, import it into the node's containerd. The first step removes a tar left by an earlier run: `rm -f hello.tar && buildah push localhost/omz-hello-service:0.1.0 docker-archive:hello.tar:localhost/omz-hello-service:0.1.0 && sudo k3s ctr --namespace k8s.io images import hello.tar`. K3s runs pods from the `k8s.io` namespace, so an image imported elsewhere is not found.
 
 ## Install
 
@@ -31,6 +33,8 @@ omzero modules list
 ```
 
 To run the single executable under systemd instead, copy it to the server and use `"runtime": {"binary": "/opt/hello-service", "port": 3000}` in the manifest.
+
+A pod gets the database's root certificate, if the server has one, in `DATABASE_CA`; for a systemd unit the server writes it to the file `sslrootcert` in `DATABASE_URL` names. Bun's SQL does not read `sslrootcert`, so `connection()` in `src/store.ts` takes it out of the URL and passes the certificate as `tls.ca`.
 
 Members can read greetings; sending one needs `hello:greet`, which an admin grants under **Access**. The page is under **Hello → Greetings** in the sidebar.
 

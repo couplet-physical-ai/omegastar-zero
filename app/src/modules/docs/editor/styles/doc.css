@@ -71,6 +71,19 @@
 .os-doc-body > :where(* + :is(h4, h5, h6)) { margin-top: var(--s-6); }
 .os-doc-body > :where(:is(h1, h2, h3, h4, h5, h6) + *) { margin-top: var(--doc-gap-tight); }
 
+/* A long page lays out and paints only the text blocks near the view.
+   The others keep a stand-in height, then their last real one (auto).
+   It applies only where the browser keeps the reader's place while those heights settle (scroll anchoring).
+   That way a jump to a block lands on it.
+   Text blocks only: a caret's name, a selected node's ring, a focus ring and node-view chrome draw past a block,
+   and the block would clip them. */
+@supports (overflow-anchor: auto) {
+  .os-doc-body > :is(p, h1, h2, h3, h4, h5, h6, ol, ul:not([data-type]))[data-block-id]:not(:has(.os-caret, .os-commenting-at, .ProseMirror-selectednode, .os-node, :focus-visible)) {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 2em;
+  }
+}
+
 .os-doc-body [data-indent="1"] { margin-left: 1.5em; }
 .os-doc-body [data-indent="2"] { margin-left: 3em; }
 .os-doc-body [data-indent="3"] { margin-left: 4.5em; }
@@ -166,4 +179,16 @@
 /* A node this version cannot show (schema newer than the client): a quiet neutral placeholder, never its content. */
 .os-doc-body .os-unknown { padding: 0.05em 0.4em; border-radius: var(--r-xs); background: var(--panel-2); color: var(--ink-3); font-size: 0.9em; }
 .os-doc-body div.os-unknown { padding: 0.55em 0.8em; border-radius: var(--r-sm); }
+
+/* Phones: the text is at least 16px. iOS zooms the page into any focused field set smaller, the editor included,
+   and leaves it zoomed and shifted (16/15 = 107% for the 15px desktop size). */
+@media (max-width: 640px) {
+  .os-doc { --doc-fs: max(16px, var(--fs-lg)); }
+}
+/* Phones: a larger task box, and its label takes taps around it (about 44px), not just the 16px square. */
+@media (max-width: 640px) {
+  .os-doc-body li[data-type="taskItem"] > label { position: relative; }
+  .os-doc-body li[data-type="taskItem"] > label::before { content: ""; position: absolute; inset: -12px -8px -12px -14px; }
+  .os-doc-body li[data-type="taskItem"] > label input { width: 20px; height: 20px; background-size: 15px 15px; }
+}
 /* nollm-ignore-file: Folio ui port (ae2f4e8), its comments kept as written */

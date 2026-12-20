@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { type ReactNode, useEffect, useState } from "react";
 
-import { Button, EmptyState, Kbd, Skeleton, Tabs } from "../../ui";
+import { Button, EmptyState, Kbd, PageHeader, Skeleton, Tabs } from "../../ui";
 import { Link, useRouter } from "../../shell/router";
 import { useLoad } from "../../shell/useLoad";
 import { useSaveTask, useToggleDone } from "./actions";
@@ -12,7 +12,7 @@ import { TaskRows, useToday } from "./parts";
 import { DeleteProjectDialog, useMayDeleteProjects } from "./Projects";
 import { focusQuickAdd, QuickAdd, submitQuickAdd } from "./QuickAdd";
 import { LoadError } from "./Screens";
-import { applyFilter, boardColumns, EMPTY_FILTER, type Filter, isFiltering, removeTask, savedView, saveView, upsertTask, type View } from "./state";
+import { applyFilter, assigneesOf, boardColumns, EMPTY_FILTER, type Filter, isFiltering, removeTask, savedView, saveView, upsertTask, type View } from "./state";
 import type { Project, Status, Task } from "./types";
 
 interface Loaded {
@@ -23,7 +23,7 @@ interface Loaded {
 }
 
 /** One project as a board or a list, with filters and quick add. */
-export function ProjectView({ projectId }: { projectId: string }) {
+export function ProjectView({ projectId, nav }: { projectId: string; nav?: ReactNode }) {
   const tasksData = useTasks();
   const { me, labels, openTask, statuses: statusesOf, project: known } = tasksData;
   const { navigate } = useRouter();
@@ -61,7 +61,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
   });
   const list = tasks ?? [];
   const statuses = loaded.data?.statuses ?? [];
-  const people = usePeople(list.flatMap((task) => (task.assignee_id ? [task.assignee_id] : [])));
+  const people = usePeople(list.flatMap(assigneesOf));
   const shown = applyFilter(list, filter, me);
   const columns = boardColumns(shown, statuses);
   const save = useSaveTask();
@@ -79,6 +79,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
   if (loaded.error && !loaded.data) {
     return (
       <div className="tasks-screen">
+        {nav}
         <LoadError error={loaded.error} retry={loaded.reload} what="this project" />
         <Button variant="ghost" icon="arrowLeft" onClick={() => navigate("/tasks/projects")}>
           All projects
@@ -104,7 +105,11 @@ export function ProjectView({ projectId }: { projectId: string }) {
       <EmptyState
         icon="task"
         title="No tasks yet"
-        body="Type a title in the field above and press Enter. Press N from anywhere on this page to get there."
+        body={
+          <>
+            Type a title in the field above and press Enter.<span className="tasks-keyhint"> Press N from anywhere on this page to get there.</span>
+          </>
+        }
         action={<Button icon="plus" onClick={() => submitQuickAdd()}>Add a task</Button>}
       />
     );
@@ -143,32 +148,39 @@ export function ProjectView({ projectId }: { projectId: string }) {
 
   return (
     <div className="tasks-screen">
-      <div className="tasks-screen__head">
-        <nav aria-label="Breadcrumb" className="tasks-crumbs">
-          <Link to="/tasks/projects">Projects</Link>
-          <span aria-hidden="true">/</span>
-        </nav>
-        <h1 className="tasks-title">
-          {project?.name ?? "Project"}
-          {project ? <span className="tasks-title__key">{project.key}</span> : null}
-        </h1>
-        <div className="tasks-screen__actions">
-          <Tabs
-            label="View"
-            value={view}
-            onChange={changeView}
-            tabs={[
-              { id: "board", label: "Board" },
-              { id: "list", label: "List" },
-            ]}
-          />
-          {project && mayDelete ? (
-            <Button variant="ghost" icon="trash" onClick={() => setDeleting(true)}>
-              Delete project
-            </Button>
-          ) : null}
-        </div>
-      </div>
+      <PageHeader
+        title={
+          <>
+            <Link className="tasks-crumb" to="/tasks/projects">
+              Projects
+            </Link>
+            <span className="tasks-crumb__sep" aria-hidden="true">
+              /
+            </span>
+            {project?.name ?? "Project"}
+          </>
+        }
+        description={project?.key}
+        actions={
+          <div className="tasks-screen__actions">
+            <Tabs
+              label="View"
+              value={view}
+              onChange={changeView}
+              tabs={[
+                { id: "board", label: "Board" },
+                { id: "list", label: "List" },
+              ]}
+            />
+            {project && mayDelete ? (
+              <Button variant="ghost" icon="trash" onClick={() => setDeleting(true)}>
+                Delete project
+              </Button>
+            ) : null}
+          </div>
+        }
+      />
+      {nav}
       {project?.description ? <p className="tasks-description">{project.description}</p> : null}
       {statuses.length ? <QuickAdd project={projectId} status={addTo} onClearStatus={() => setAddTo(null)} /> : null}
       {list.length ? <Filters filter={filter} onChange={setFilter} people={people} labels={labels} shown={shown.length} total={list.length} /> : null}

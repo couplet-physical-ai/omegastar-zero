@@ -46,6 +46,14 @@ async function post(body: RequestInit["body"], headers: Record<string, string> =
   return [res.status, await res.json()] as const;
 }
 
+/// 422 `sign_invalid` with exactly this message.
+function signInvalidText(message: string) {
+  return { error: { code: "sign_invalid", message, hint: "Fix the value and try again." } };
+}
+
+/// v0.2.5 wrote axum's `MultipartError` with `{error}`: one text, whatever multer's reason was.
+const PARSING = "Error parsing `multipart/form-data` request";
+
 /// The error body of `sign_invalid` on `field`, whatever the reader's wording.
 function signInvalid(field: string) {
   return { error: expect.objectContaining({ code: "sign_invalid", message: expect.stringMatching(new RegExp(`^${field}: `)) }) };
@@ -185,21 +193,19 @@ describe("api", () => {
   });
 
   test("an upload that breaks off or is malformed is 422", async () => {
+    const file = signInvalidText(`file: the upload broke off: ${PARSING}`);
     const whole = raw([[fileHeader(), pdf(4096)]]);
     // The body ends before the closing boundary, or in the middle of the file.
-    expect(await post(raw([[fileHeader(), pdf(4096)]], false), MULTIPART)).toEqual([422, signInvalid("file")]);
-    expect(await post(whole.subarray(0, 2000), MULTIPART)).toEqual([422, signInvalid("file")]);
+    expect(await post(raw([[fileHeader(), pdf(4096)]], false), MULTIPART)).toEqual([422, file]);
+    expect(await post(whole.subarray(0, 2000), MULTIPART)).toEqual([422, file]);
     // The client goes away mid-body.
-    expect(await post(breaksOff(whole.subarray(0, 2000)), MULTIPART)).toEqual([422, signInvalid("file")]);
+    expect(await post(breaksOff(whole.subarray(0, 2000)), MULTIPART)).toEqual([422, file]);
     // ... or while the title is read.
     const title = raw([[textHeader("title"), "x".repeat(4096)]]);
-    expect(await post(breaksOff(title.subarray(0, 1000)), MULTIPART)).toEqual([422, signInvalid("file")]);
+    expect(await post(breaksOff(title.subarray(0, 1000)), MULTIPART)).toEqual([422, signInvalidText(`title: ${PARSING}`)]);
     // Malformed: no boundary in the body, broken part headers.
-    expect(await post("just some text", MULTIPART)).toEqual([422, signInvalid("file")]);
-    expect(await post(`--${BOUNDARY}\r\nbroken header\r\n\r\n%PDF-\r\n--${BOUNDARY}--\r\n`, MULTIPART)).toEqual([
-      422,
-      signInvalid("file"),
-    ]);
+    expect(await post("just some text", MULTIPART)).toEqual([422, file]);
+    expect(await post(`--${BOUNDARY}\r\nbroken header\r\n\r\n%PDF-\r\n--${BOUNDARY}--\r\n`, MULTIPART)).toEqual([422, file]);
   });
 
   test("the upload routes take a 20 MiB pdf", async () => {
@@ -211,7 +217,7 @@ describe("api", () => {
     expect(status).toBe(200);
     expect((largest as { size: number }).size).toBe(MAX_PDF);
     // A route without the raise keeps axum's 2 MiB default: the upload breaks off.
-    expect(await post(form(pdf(3 << 20)), {}, null)).toEqual([422, signInvalid("file")]);
+    expect(await post(form(pdf(3 << 20)), {}, null)).toEqual([422, signInvalidText(`file: the upload broke off: ${PARSING}`)]);
   });
 
   test("a body over 20 MiB is refused as too large", async () => {

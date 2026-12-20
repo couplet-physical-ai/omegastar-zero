@@ -33,6 +33,7 @@ import type { Certificate as CertificateT } from "./cert.ts";
 import {
   FieldsBodySchema,
   type Link as LinkT,
+  type Waiting as WaitingT,
   ListQuerySchema,
   RecipientsBodySchema,
   type Reminded as RemindedT,
@@ -42,6 +43,7 @@ import {
   VoidBodySchema,
 } from "./documents.ts";
 import { PhaseSchema, type Smtp as SmtpT } from "./engine.ts";
+import { registerNda } from "./nda/openapi.ts";
 import {
   type EncodedFile as EncodedFileT,
   EncodingSchema,
@@ -434,6 +436,27 @@ const Link = z
   })
   .describe("One recipient's signing link.") satisfies z.ZodType<LinkT>;
 registry.register("Link", Link);
+
+const Waiting = z
+  .object({
+    document_id: z.string(),
+    title: z.string(),
+    sender: S_Person,
+    recipient_id: z.string(),
+    role: S_Role,
+    status: S_RecipientStatus,
+    url: z.string().describe("The same signing link the recipient's email holds."),
+    sent_at: z.string(),
+  })
+  .describe("A sent document waiting for the signed-in person's signature, with their own signing link.") satisfies z.ZodType<
+  Doc<WaitingT>
+>;
+registry.register("Waiting", Waiting);
+
+const S_List_Waiting = registry.register(
+  "List_Waiting",
+  z.object({ items: z.array(Waiting) }).describe("`{items}` without paging.") satisfies z.ZodType<Doc<List<WaitingT>>>,
+);
 
 const S_List_AuditEntry = registry.register(
   "List_AuditEntry",
@@ -897,6 +920,18 @@ registry.registerPath({
 
 registry.registerPath({
   method: "get",
+  path: "/api/v1/sign/waiting",
+  tags: ["sign"],
+  summary: "Documents waiting for your signature",
+  description: "Lists the documents out for signature where you are a recipient (matched by your email) and have not signed or declined yet, from every sender, each with your own signing link: the same link your email holds.",
+  operationId: "sign.waiting_list",
+  responses: {
+    "200": { description: "Documents waiting for you", content: { "application/json": { schema: S_List_Waiting } } },
+  },
+});
+
+registry.registerPath({
+  method: "get",
   path: "/api/v1/sign/info",
   tags: ["sign"],
   summary: "Whether Sign runs, where signing links open and what you may do",
@@ -1143,6 +1178,8 @@ registry.registerPath({
     "201": { description: "The new document", content: { "application/json": { schema: S_Document } } },
   },
 });
+
+registerNda(registry, S_Document);
 
 export function openapi(): OpenApi {
   const doc = moduleOpenApi(registry, {

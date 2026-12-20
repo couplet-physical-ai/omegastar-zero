@@ -255,6 +255,18 @@ export async function fetch(state: AppState, c: Caller, id: string): Promise<Spa
   return space(c, row);
 }
 
+/** [`fetch`] of each of `ids` in one query, by id; a space the caller cannot see is left out. */
+export async function fetchMany(state: AppState, c: Caller, ids: readonly string[]): Promise<Map<string, Space>> {
+  if (ids.length === 0) {
+    return new Map();
+  }
+  const sql = `SELECT ${COLUMNS} WHERE s.id = ANY($4::uuid[]) AND s.deleted_at IS NULL AND (s.shared OR s.owner_id = $3)`;
+  const rows = (await state
+    .db()
+    .sql.unsafe(sql, [[...c.keys()], c.superAdmin(), c.personId(), [...ids]])) as unknown as SpaceRow[];
+  return new Map(rows.map((row) => [row.id, space(c, row)]));
+}
+
 /** The `ETag` and `Cache-Control` headers of `tag`. */
 function cacheHeaders(tag: string): Headers {
   return new Headers(acl.cacheHeaders(tag));

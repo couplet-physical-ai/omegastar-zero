@@ -194,7 +194,7 @@ export function NewDm({
           <div className="chat-picked">
             {picked.map((id) => (
               <button type="button" key={id} className="chat-chip" onClick={() => form.set("people", picked.filter((p) => p !== id))} aria-label={`Remove ${state.users[id]?.full_name}`}>
-                {state.users[id]?.full_name} <Icon name="close" size={10} />
+                <span className="chat-chip-name">{state.users[id]?.full_name}</span> <Icon name="close" size={10} />
               </button>
             ))}
             <input

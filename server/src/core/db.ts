@@ -428,8 +428,18 @@ export class Db {
     return transaction(this.sql, fn);
   }
 
-  /// Closes every connection, waiting up to `timeoutSeconds` for running queries.
+  /// Work that still uses the pool after its request answered (a module's background pushes), ended before close.
+  private readonly closing: Array<() => Promise<void>> = [];
+
+  /// Runs `hook` when the pool closes, before any connection ends. The hook bounds its own wait.
+  beforeClose(hook: () => Promise<void>): void {
+    this.closing.push(hook);
+  }
+
+  /// Ends the work registered with [`beforeClose`], then closes every connection,
+  /// waiting up to `timeoutSeconds` for running queries.
   async close(timeoutSeconds = 5): Promise<void> {
+    await Promise.allSettled(this.closing.splice(0).map((hook) => Promise.resolve().then(hook)));
     await this.sql.end({ timeout: timeoutSeconds });
   }
 }

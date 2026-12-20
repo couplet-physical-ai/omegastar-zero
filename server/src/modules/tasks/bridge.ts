@@ -81,9 +81,101 @@ const MINTING = new AsyncMutex();
  */
 const SIGNING_IN = new AsyncMutex();
 
-/** Drops the cached system session, after a restore or when the engine moved. */
+/** Drops the cached system session, after a restore or when the engine moved, and every kept setting and key. */
 export function forgetSession(): void {
   SESSION = null;
+  KEPT = new WeakMap();
+}
+
+/**
+ * What one server state read before and keeps in memory, so each request does not read it again.
+ * The endpoint and workspace settings change only when the module writes them, and it forgets them then.
+ * A kept key the engine refuses is read again from the secrets, as before, so a stale one heals itself.
+ */
+interface Kept {
+  /** Settings by key, as `settings.get` last answered them. */
+  settings: Map<string, unknown>;
+  /** Each person's engine API key, as last read or minted. */
+  keys: Map<string, string>;
+  /** Counts the forgets, so a read that overlapped one is not kept. */
+  generation: number;
+  /** The workspace's project list as each person last read it, by workspace and person, with when the read began. */
+  projects: Map<string, { at: number; list: unknown[] }>;
+  /** Counts the project changes, so a list read across one is not kept. */
+  projectChanges: number;
+}
+
+/** How long a project list is kept, counted from when its read began. */
+export const PROJECTS_TTL_MS = 10_000;
+
+let KEPT = new WeakMap<AppState, Kept>();
+
+function kept(state: AppState): Kept {
+  let found = KEPT.get(state);
+  if (found === undefined) {
+    found = { settings: new Map(), keys: new Map(), generation: 0, projects: new Map(), projectChanges: 0 };
+    KEPT.set(state, found);
+  }
+  return found;
+}
+
+/**
+ * The project list of workspace `space` as `person` read it less than 10 s ago, if it is kept.
+ * It is kept per person, because the engine answers each person with their own rights.
+ */
+export function keptProjects(state: AppState, space: string, person: string, now: number): unknown[] | null {
+  const found = kept(state).projects.get(`${space}\u0000${person}`);
+  return found === undefined || now - found.at >= PROJECTS_TTL_MS ? null : found.list;
+}
+
+/** The project change count now; pass it to `keepProjects` when the read is done. */
+export function projectChanges(state: AppState): number {
+  return kept(state).projectChanges;
+}
+
+/** Keeps `list` for `person` in workspace `space`, unless a project changed since the read began at count `since`. */
+export function keepProjects(
+  state: AppState,
+  space: string,
+  person: string,
+  list: unknown[],
+  since: number,
+  at: number,
+): void {
+  const memory = kept(state);
+  if (since !== memory.projectChanges) return;
+  for (const [key, held] of memory.projects) {
+    if (at - held.at >= PROJECTS_TTL_MS) memory.projects.delete(key);
+  }
+  memory.projects.set(`${space}\u0000${person}`, { at, list });
+}
+
+/** Forgets every kept project list, after a project write or an engine event. */
+export function forgetProjects(state: AppState): void {
+  const memory = kept(state);
+  memory.projectChanges += 1;
+  memory.projects.clear();
+}
+
+/** `settings.get` of `key`, read once and then kept until the module writes it. Nothing is kept while it is unset. */
+export async function keptSetting<S extends z.ZodType>(
+  state: AppState,
+  key: string,
+  schema: S,
+): Promise<z.output<S> | undefined> {
+  const memory = kept(state);
+  if (memory.settings.has(key)) return memory.settings.get(key) as z.output<S>;
+  const since = memory.generation;
+  const value = await settings.get(state.db().sql, key, schema);
+  if (value !== null && value !== undefined && since === memory.generation) memory.settings.set(key, value);
+  return value;
+}
+
+/** Forgets the kept value of setting `key`, which was just written. */
+export function forgetSetting(state: AppState, key: string): void {
+  const memory = kept(state);
+  memory.generation += 1;
+  memory.settings.delete(key);
 }
 
 export function cachedSession(engine: string): string | null {
@@ -200,24 +292,39 @@ export class Bridge {
     return this.kaneo.run(call, fresh);
   }
 
-  /** The person's key; a new one when the kept one is `refused`. */
+  /**
+   * The person's key; a new one when the kept one is `refused`.
+   * The key read last stays in memory, so a request reads and decrypts it once at most.
+   * A refused key is read again from the secrets, as another call may have minted a new one.
+   */
   private async key(state: AppState, person: string, refused: string | null): Promise<string> {
     const name = keySecret(person);
+    const memory = kept(state);
     const usable = (key: string | null): string | null => (key !== null && key !== refused ? key : null);
-    const kept = usable(await secret(state, ID, name));
-    if (kept !== null) {
-      return kept;
+    const remember = (key: string, since: number): string => {
+      if (since === memory.generation) memory.keys.set(person, key);
+      return key;
+    };
+    const inMemory = usable(memory.keys.get(person) ?? null);
+    if (inMemory !== null) {
+      return inMemory;
+    }
+    const since = memory.generation;
+    const stored = usable(await secret(state, ID, name));
+    if (stored !== null) {
+      return remember(stored, since);
     }
     return MINTING.with(async () => {
+      const again = memory.generation;
       const minted = usable(await secret(state, ID, name));
       if (minted !== null) {
-        return minted;
+        return remember(minted, again);
       }
       const user = await people.ensure(state, this, person);
       const key = await this.mint(state, user);
       await putSecret(state, ID, name, key);
       await people.keyReady(state, person);
-      return key;
+      return remember(key, again);
     });
   }
 
@@ -297,7 +404,7 @@ export class Bridge {
   async ensureWorkspace(state: AppState): Promise<string> {
     const pool = state.db().sql;
     const engine = this.kaneo.root();
-    const stored = await settings.get(pool, WORKSPACE_SETTING, WorkspaceSchema);
+    const stored = await keptSetting(state, WORKSPACE_SETTING, WorkspaceSchema);
     if (stored !== null && stored !== undefined && stored.engine === engine) {
       return stored.id;
     }
@@ -312,6 +419,7 @@ export class Bridge {
     );
     const made: Workspace = { engine, id };
     await settings.set(pool, WORKSPACE_SETTING, made);
+    forgetSetting(state, WORKSPACE_SETTING);
     return id;
   }
 
@@ -338,7 +446,7 @@ export class Bridge {
 
 /** The engine the module runs or adopted, ready for calls. */
 export async function connect(state: AppState): Promise<Bridge> {
-  const endpoint = await settings.get(state.db().sql, ENDPOINT_SETTING, EndpointSchema);
+  const endpoint = await keptSetting(state, ENDPOINT_SETTING, EndpointSchema);
   if (endpoint === null || endpoint === undefined) {
     throw notSetUp("the task engine has not started yet");
   }
