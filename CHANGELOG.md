@@ -19,7 +19,7 @@ Update from Settings > Server > Updates or with `omzero server update apply`. Th
 
 ### Restarts and updates
 
-- Server: restarts and updates keep the listening sockets open, so clients get no refused connections during an update. New connections wait and the new server answers them. A server run as a root service from a versioned release writes the systemd drop-in `/etc/systemd/system/omegastar-zero.service.d/50-listen-store.conf` for this. A rollback to v0.2.5 binds its port as before.
+- Server: restarts and updates keep the listening sockets open, so clients get no refused connections during an update. New connections wait and the new server answers them. A server run as a root service from a versioned release writes the systemd drop-in `/etc/systemd/system/omegastar-zero.service.d/50-listen-store.conf` for this. A rollback to v0.2.5 binds its port as before. The update from v0.2.5 to v0.3.0 still has the short gap, since v0.2.5 keeps no sockets. Later restarts and updates have none.
 - Server: under heavy load, requests in the first 3 seconds or so after a start are answered more slowly than later.
 - Server: a stop or restart is quick, also with Docs pages open. Event streams end at once, requests in flight on any port get up to 10 seconds to finish, and every open WebSocket gets a close frame. v0.2.5 waited the full 10 seconds while an event stream was open and dropped other WebSockets without a close frame.
 - Updates: an update whose unit died before it recorded the outcome no longer stays stuck. The server ends the job at its next start or within two minutes, so `apply` works again. v0.2.5 kept answering 409. For a stuck v0.2.5 update, see Updates in the admin guide.
@@ -29,7 +29,8 @@ Update from Settings > Server > Updates or with `omzero server update apply`. Th
 - Modules: config-API permissions such as `x.tasks:read` can be granted to roles and people, and deleting a config API removes them. v0.2.5 answered 400 `unknown_permission`.
 - Modules: permissions that v0.2.5 dropped at restart come back at the first v0.3.0 start.
 - Modules: a service module gets every people and group event made after its install or update. v0.2.5 could lose the events of the first seconds after an install.
-- Modules: service modules get people and group events in commit order. A change that commits after a newer one is no longer skipped.
+- Modules: service modules get people and group events in commit order. A change that commits after a newer one is no longer skipped, which v0.2.5 also did. While an older write transaction is open in the server's database, newer events wait for it, and after a minute the server logs a warning naming that transaction.
+- Modules: a service module gets each people and group event once across an update, a rollback to v0.2.5 and the update back to v0.3.0.
 - Modules: module pages join and leave the sidebar when a module is turned on or off, without a reload.
 - Chat: a service module removed with its data and installed again gets its chat account back, and a person invited again gets a new account. v0.2.5 failed with "Email is already in use".
 - Chat: on phones, a channel opened from the list shows all its messages and scrolls. Long channel names end in an ellipsis.
@@ -76,10 +77,15 @@ Update from Settings > Server > Updates or with `omzero server update apply`. Th
 - Sign: after the mail server is removed, Sign goes back to sharing signing links. v0.2.5 kept failing afterward.
 - Sign: the signing page host also refuses links that reach an account, settings or admin page once `..` is resolved (such as `/sign/../admin`), with the usual "Nothing here" page.
 - Sign: a signing certificate (PKCS#12) whose passphrase holds emoji now opens, and so does a file with extra bytes after it. Files protected with scrypt are refused; no common tool writes them. With an empty passphrase, a file whose integrity check used a zero-length password is refused (v0.2.5 retried that way); files OpenSSL writes with an empty passphrase still open. New certificate files use a 64-byte MAC salt instead of 8 bytes.
-- Proxmox: enrollment reads certificate files a little differently. A byte order mark or an indented BEGIN line before the certificate is accepted now. A certificate with extra bytes after it inside its PEM block is refused. The pin of every well-formed certificate is unchanged.
+- Proxmox: enrollment refuses a certificate with extra bytes after it inside its PEM block, and a certificate block without its END line before another certificate (v0.2.5 accepted both). The pin of every well-formed certificate is unchanged.
 - Services: only WebSocket upgrades pass through the service proxy and service hosts. Other upgrade requests (h2c, custom protocols) reach the service as plain requests, and a service that answers 101 to them gives 502 `service_unreachable`.
 - Services: a WebSocket client that sends faster than its service reads is closed with 1013 once 64 MiB wait. v0.2.5 slowed it down.
 - Services: the proxy no longer negotiates WebSocket compression (permessage-deflate) with the service. An answer whose body is still arriving when the proxy first reads it goes to the client chunked instead of with its Content-Length.
+- Services: a WebSocket frame from a service that breaks the protocol closes the client with 1002 and drops the service connection. Examples are a masked frame, a reserved bit, or an oversized or fragmented control frame. v0.2.5 passed the bytes through.
+- Services: a status from 600 to 999 from a service reaches the client as 502, and the body of a 205 answer is dropped.
+- Chat and connections: a response header the upstream sends more than once (other than Set-Cookie) reaches the client as one comma-joined value. An upstream's final 1xx status is not passed through. Toward the upstream, an empty streamed POST goes with `Content-Length: 0` and an empty streamed DELETE goes without body framing; v0.2.5 sent both as an empty chunked body.
+- Meetings: room tokens are the same byte for byte. Checking a token now refuses headers with `alg: none`, `HS512` or `crit` and an `exp` past 2^53, and accepts a signature with `=` padding.
+- Notifications: an APNs `.p8` key without its embedded public key now loads.
 - Builder: plugin bundles are read more strictly. A zip with bytes before or after it (a self-extracting stub, an appended signature) is refused with 400 `invalid_spec`. So are a tar.gz with garbage after the archive or a damaged gzip trailer, and a folder entry that carries data. A zip with inconsistent end-record counts, which v0.2.5 refused, now opens.
 - Docs: turning a very large Markdown document (about 1 MB) into a page can briefly use up to about 400 MB of memory, about twice what v0.2.5 used.
 - Docs: an agent or API edit can replace text right next to where someone types. The typed characters can then land on the other side of the new text or take its formatting. No characters are lost.
