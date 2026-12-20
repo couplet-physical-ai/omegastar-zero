@@ -68,7 +68,7 @@ describe("json", () => {
   test("parseJson reads text as serde_json::Value", () => {
     const text = '{"z":1,"a":{"y":1.0,"b":1e3,"c":-0},"big":12345678901234567890,"neg":-9223372036854775808,"huge":123456789012345678901234,"s":"x"}';
     expect(jsonText(parseJson(text))).toBe(
-      '{"a":{"b":1000.0,"c":-0.0,"y":1.0},"big":12345678901234567890,"huge":1.2345678901234569e+23,"neg":-9223372036854775808,"s":"x","z":1}',
+      '{"a":{"b":1000.0,"c":-0.0,"y":1.0},"big":12345678901234567890,"huge":1.2345678901234567e+23,"neg":-9223372036854775808,"s":"x","z":1}',
     );
     const lossless = parseJsonLossless('{"b":1.0,"a":9007199254740993,"c":1.5,"d":0.000001}') as Record<string, unknown>;
     expect(Object.keys(lossless)).toEqual(["a", "b", "c", "d"]);
@@ -162,9 +162,9 @@ describe("serde_json reader and writer", () => {
     expect(failure(() => parseJsonBytes(Uint8Array.from([0xef, 0xbb, 0xbf, 0x31]))).category).toBe("syntax");
   });
 
-  test("floats are the correctly rounded double (serde's last-bit rounding is not kept)", () => {
-    expect(jsonText(parseJson("[2.2250738585072011e-308,0.1,7.0,1e16]"))).toBe("[2.225073858507201e-308,0.1,7.0,1e+16]");
-    expect(jsonText(parseJson("[100000000000000000000000.5,0.9566666666666667]"))).toBe("[1.0000000000000001e+23,0.9566666666666667]");
+  test("floats are serde_json's f64, not always the correctly rounded double", () => {
+    expect(jsonText(parseJson("[2.2250738585072011e-308,0.1,7.0,1e16]"))).toBe("[2.2250738585072014e-308,0.1,7.0,1e+16]");
+    expect(jsonText(parseJson("[100000000000000000000000.5,0.9566666666666667]"))).toBe("[1e+23,0.9566666666666668]");
   });
 
   test("integers are exact within u64 and i64, f64 beyond", () => {

@@ -15,6 +15,7 @@
 //! This file imports nothing from the rest of the server, so pure libraries (lib/docmodel) share it.
 
 import { parse as losslessParse } from "lossless-json";
+import { serdeF64 } from "./json-float.ts";
 
 /// Byte order of UTF-8 strings, as Rust's `String` `Ord`, which is also `BTreeMap` key order.
 export function compareUtf8(a: string, b: string): number {
@@ -522,12 +523,12 @@ function revive(_key: string, value: unknown, context?: { source?: string }): un
 }
 
 /// A number token as serde_json reads it: an integer that fits u64/i64 exactly (raw JSON text beyond 2^53),
-/// anything else an `f64` (the correctly rounded double `JSON.parse` gave).
+/// anything else an `f64` as serde_json read it ([`serdeF64`]).
 function exactNumber(source: string, f: number): unknown {
-  if (FLOAT_TOKEN.test(source) || source === "-0") return valueOfFloat(f);
+  if (FLOAT_TOKEN.test(source) || source === "-0") return valueOfFloat(serdeF64(source));
   if (Number.isSafeInteger(f)) return f;
   const n = BigInt(source);
-  return n > U64_MAX || n < I64_MIN ? valueOfFloat(f) : JSON.rawJSON(source);
+  return n > U64_MAX || n < I64_MIN ? valueOfFloat(serdeF64(source)) : JSON.rawJSON(source);
 }
 
 /// The object members [`settle`] met (fewer than the text's when a key repeats).
@@ -642,7 +643,7 @@ interface Scan {
 /// Throws the refusals serde made that `JSON.parse` lacks: a 128th nested level, a number out of range, a lone
 /// surrogate escape.
 /// Marks each number token that needs its source text.
-/// Those have an exponent, 16+ integer digits, `-0`, a fraction of zeros, a fraction that can round to an integer,
+/// Those have an exponent, 16+ digits, `-0`, a fraction of zeros, a fraction that can round to an integer,
 /// or the form 0.00000d.., which `JSON.stringify` writes differently.
 /// Malformed text may get any answer, since `JSON.parse` refuses it anyway.
 function prescan(text: string): Scan {
@@ -676,14 +677,15 @@ function prescan(text: string): Scan {
         while (text.charCodeAt(i) === first) i += 1;
         const run = first === 0x30 || first === 0x39 ? i - fracStart : 0;
         while (isDigit(text.charCodeAt(i))) i += 1;
-        flag = int >= 16 || (first === 0x30 && run === i - fracStart) || int + run >= 14 || (int === 1 && zero && first === 0x30 && run === 5);
+        // Up to 15 digits and no exponent, serde_json's f64 is the correctly rounded one.
+        flag = int + i - fracStart >= 16 || (first === 0x30 && run === i - fracStart) || int + run >= 14 || (int === 1 && zero && first === 0x30 && run === 5);
       }
       const e = (text.charCodeAt(i) | 0x20) === 0x65;
       if (e) {
         flag = true;
         for (let x = text.charCodeAt(++i); isDigit(x) || x === 0x2b || x === 0x2d; x = text.charCodeAt(++i));
       }
-      if ((e || int > 300) && Math.abs(Number(text.slice(start, i))) === Infinity) throw errorAt(text, JsonCode.numberOutOfRange, i);
+      if ((e || int > 300) && Math.abs(serdeF64(text.slice(start, i))) === Infinity) throw errorAt(text, JsonCode.numberOutOfRange, i);
       if (flag) marks.push(numbers, start, i);
       numbers += 1;
       i -= 1;

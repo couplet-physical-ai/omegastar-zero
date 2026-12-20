@@ -122,12 +122,7 @@ const SSL_MODES: readonly SslMode[] = ["disable", "allow", "prefer", "require", 
 /// When no URL password is present, reads one from `PGPASSFILE` or `~/.pgpass`.
 /// Throws [`PgUrlError`] for inputs sqlx rejects.
 export function parsePgUrl(url: string, env: Env = processEnv, system: PgSystem = SYSTEM): PgConnectOptions {
-  let parsed: URL;
-  try {
-    parsed = new URL(url);
-  } catch (error) {
-    throw new PgUrlError((error as Error).message, error);
-  }
+  const parsed = parseUrl(url);
   const options = newWithoutPgpass(env, system);
 
   // An opaque host holds no `/`, so a socket directory is a host written as `%2F…`.
@@ -208,6 +203,39 @@ export function parsePgUrl(url: string, env: Env = processEnv, system: PgSystem 
   return options;
 }
 
+/// The schemes the URL standard and the url crate treat as special.
+const SPECIAL_SCHEMES = new Set(["ftp", "file", "http", "https", "ws", "wss"]);
+
+/// `Url::parse` of the url crate. The URL standard fails on an empty user info before an empty host.
+/// The url crate takes `@` at the end of the input, or `:@` before the end, `/`, `?` or `#`.
+/// It does so when the scheme is not special, and such a URL reads as one without the user info.
+function parseUrl(url: string): URL {
+  try {
+    return new URL(url);
+  } catch (error) {
+    const input = urlInput(url);
+    const match = /^([A-Za-z][A-Za-z0-9+.-]*):\/\/(?:@$|:@(?=[/?#]|$))/.exec(input);
+    const scheme = match?.[1];
+    if (match === null || scheme === undefined || SPECIAL_SCHEMES.has(scheme.toLowerCase())) {
+      throw new PgUrlError((error as Error).message, error);
+    }
+    try {
+      return new URL(`${scheme}://${input.slice(match[0].length)}`);
+    } catch (retry) {
+      throw new PgUrlError((retry as Error).message, retry);
+    }
+  }
+}
+
+/// The input as both parsers read it: C0 controls and spaces trimmed at both ends, tabs and newlines removed.
+function urlInput(text: string): string {
+  let start = 0;
+  let end = text.length;
+  while (start < end && text.charCodeAt(start) <= 0x20) start++;
+  while (end > start && text.charCodeAt(end - 1) <= 0x20) end--;
+  return text.slice(start, end).replace(/[\t\n\r]/g, "");
+}
+
 /// `PgConnectOptions::new_without_pgpass()`: the defaults and the `PG*` environment variables. A variable sqlx
 /// could not read is ignored.
 export function newWithoutPgpass(env: Env = processEnv, system: PgSystem = SYSTEM): PgConnectOptions {
@@ -277,15 +305,21 @@ function unsigned(text: string, max: bigint, what: string): number {
 }
 
 /// `IpAddr::from_str`: an IPv4 or IPv6 address without a zone, or `undefined`.
+/// IPv6 is written as Rust's `Display` writes it: the URL standard's form, but an IPv4-mapped address dotted.
 function ipAddr(text: string): string | undefined {
   const family = isIP(text);
   if (family === 4) return text;
   if (family !== 6 || text.includes("%")) return undefined;
+  let canonical: string;
   try {
-    return new URL(`http://[${text}]`).hostname.slice(1, -1);
+    canonical = new URL(`http://[${text}]`).hostname.slice(1, -1);
   } catch {
     return undefined;
   }
+  const mapped = /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(canonical);
+  if (mapped === null) return canonical;
+  const [high, low] = [mapped[1], mapped[2]].map((group) => Number.parseInt(group ?? "0", 16)) as [number, number];
+  return `::ffff:${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`;
 }
 
 /// `percent_decode_str(text).decode_utf8()`: a `%` without two hex digits stays as written; bytes that are not

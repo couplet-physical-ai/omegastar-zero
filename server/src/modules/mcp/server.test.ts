@@ -212,10 +212,16 @@ describe("streamable HTTP, stateless JSON", () => {
     expect((await post(rpcBody("ping"), { accept: "Application/JSON;q=0.5, text/event-stream" })).status).toBe(200);
     expect((await post(rpcBody("ping"), { accept: "*/*" })).status).toBe(406);
     expect((await post(rpcBody("ping"), { accept: 'application/json;x="a,b";q=0.001, text/event-stream;Q=1' })).status).toBe(200);
-    // EDGE (negotiator): a weight that is not an RFC 9110 qvalue now excludes its type; rmcp let it count.
-    for (const weight of ["bad", "-1", "0x", "0.0000", '"0"']) {
-      expect((await post(rpcBody("ping"), { accept: `Application/JSON;q=0.5, text/event-stream;q=${weight}` })).status).toBe(406);
+    // A weight that is not an RFC 9110 qvalue is ignored, so its type still counts, as in rmcp.
+    for (const weight of ["bad", "-1", "0x", "0.0000", '"0"', "", ".5", "0.1.2"]) {
+      expect((await post(rpcBody("ping"), { accept: `Application/JSON;q=0.5, text/event-stream;q=${weight}` })).status).toBe(200);
     }
+    for (const weight of ["0", "0.", "0.000", " 0 "]) {
+      expect((await post(rpcBody("ping"), { accept: `application/json, text/event-stream; Q = ${weight}` })).status).toBe(406);
+    }
+    expect((await post(rpcBody("ping"), { accept: 'application/json;x, text/event-stream;p="a;q=0;b"' })).status).toBe(200);
+    expect((await post(rpcBody("ping"), { accept: 'application/json, text/event-stream;p="a\\";q=0;x="' })).status).toBe(200);
+    expect((await post(rpcBody("ping"), { accept: 'application/json, text/event-stream;p="a";q=0;x="' })).status).toBe(406);
     expect(await post("", { "content-type": "text/plain" })).toMatchObject({
       status: 415,
       text: "Unsupported Media Type: Content-Type must be application/json",

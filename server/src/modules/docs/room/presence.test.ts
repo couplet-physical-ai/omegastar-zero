@@ -55,9 +55,8 @@ describe("presence", () => {
     expect(writeValue(parseValue("18446744073709551615"))).toBe("18446744073709551615");
     expect(writeValue(parseValue("-9223372036854775808"))).toBe("-9223372036854775808");
     expect(writeValue(parseValue("18446744073709551616"))).toBe("1.8446744073709552e+19");
-    // release notes: core reads floats with JSON.parse, correctly rounded; serde_json's default reader gave
-    // 5.948966364376248e+20 here.
-    expect(writeValue(parseValue("594896636437624700000"))).toBe("5.948966364376247e+20");
+    // serde_json's default reader, not correctly rounded.
+    expect(writeValue(parseValue("594896636437624700000"))).toBe("5.948966364376248e+20");
     expect(writeValue(parseValue('"\\ud83d\\ude00"'))).toBe('"😀"');
     expect(writeValue(parseValue('{"__proto__":{"x":1},"a":[]}'))).toBe('{"__proto__":{"x":1},"a":[]}');
     for (const bad of [

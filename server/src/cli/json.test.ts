@@ -78,8 +78,8 @@ const CASES: [string, Expected][] = [
   ["0e99999999999", { compact: "0.0", pretty: "0.0" }],
   ["-0.0", { compact: "-0.0", pretty: "-0.0" }],
   ["123e-2", { compact: "1.23", pretty: "1.23" }],
-  // Accepted EDGE: JSON.parse rounds this subnormal to the nearest double; serde_json (no float_roundtrip) read one bit higher.
-  ["2.2250738585072011e-308", { compact: "2.225073858507201e-308", pretty: "2.225073858507201e-308" }],
+  // serde_json without float_roundtrip reads this subnormal one bit higher than the nearest double.
+  ["2.2250738585072011e-308", { compact: "2.2250738585072014e-308", pretty: "2.2250738585072014e-308" }],
   ["1e309", "rejected"],
   ["1e99999999999", "rejected"],
   ["-1e99999999999", "rejected"],
@@ -294,8 +294,8 @@ describe("one float implementation with core", () => {
     expect(parseJson).toBe(core.parseJson);
     expect(parseJsonBytes).toBe(core.parseJsonBytes);
     expect(JsonError).toBe(core.JsonError);
-    // Accepted EDGE: JSON.parse gives the correctly rounded subnormal (serde_json read 2.2250738585072014e-308).
-    expect(toJsonCompact(parseJson("2.2250738585072011e-308"))).toBe("2.225073858507201e-308");
+    // serde_json's reading of the subnormal, one bit above the nearest double.
+    expect(toJsonCompact(parseJson("2.2250738585072011e-308"))).toBe("2.2250738585072014e-308");
     expect(() => parseJson("[1,]")).toThrow(JsonError);
     expect(() => parseJson("[1,]")).toThrow(SyntaxError);
   });

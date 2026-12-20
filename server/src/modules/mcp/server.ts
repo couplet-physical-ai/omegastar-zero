@@ -10,7 +10,6 @@
 
 import { isTokenValid, parse as parseContentType } from "content-type";
 import type { Hono } from "hono";
-import Negotiator from "negotiator";
 
 import {
   type AppState,
@@ -899,13 +898,59 @@ function hostError(headers: Headers): Response | null {
   return null;
 }
 
-/// Whether `Accept` includes both media types at a weight above zero.
-/// Wildcards do not count; names compare without case, matching rmcp.
+/// Whether `Accept` names both media types, as rmcp's `handle_post` checks it.
+/// Wildcards do not count and names compare without ASCII case.
 function acceptsJsonAndSse(headers: Headers): boolean {
   const accept = headerStr(headers, "accept");
   if (accept === undefined) return false;
-  const types = new Negotiator({ headers: { accept } }).mediaTypes().map((type) => type.toLowerCase());
+  const types = acceptedMediaTypes(accept).map((type) => type.toLowerCase());
   return types.includes(JSON_MIME) && types.includes(SSE_MIME);
+}
+
+/// rmcp's `accepted_media_types`: the essence of each entry whose `q` parameters all pass `qualityIsAcceptable`.
+function acceptedMediaTypes(accept: string): string[] {
+  return splitUnquoted(accept, ",").flatMap((entry) => {
+    const [essence = "", ...parameters] = splitUnquoted(entry, ";");
+    const kept = parameters.every((parameter) => {
+      const at = parameter.indexOf("=");
+      if (at === -1) return true;
+      return parameter.slice(0, at).trim().toLowerCase() !== "q" || qualityIsAcceptable(parameter.slice(at + 1).trim());
+    });
+    return kept ? [essence.trim()] : [];
+  });
+}
+
+/// rmcp's `split_unquoted`: delimiters inside a quoted string do not split, and a backslash escapes a quote there.
+function splitUnquoted(value: string, delimiter: string): string[] {
+  const parts: string[] = [];
+  let quoted = false;
+  let escaped = false;
+  let start = 0;
+  for (let at = 0; at < value.length; at++) {
+    const character = value[at];
+    if (escaped) {
+      escaped = false;
+    } else if (quoted && character === "\\") {
+      escaped = true;
+    } else if (character === '"') {
+      quoted = !quoted;
+    } else if (!quoted && character === delimiter) {
+      parts.push(value.slice(start, at));
+      start = at + 1;
+    }
+  }
+  parts.push(value.slice(start));
+  return parts;
+}
+
+/// rmcp's `quality_is_acceptable`: only an explicit zero weight excludes a type.
+/// A weight outside the RFC 9110 qvalue grammar is ignored, so the type still counts.
+function qualityIsAcceptable(quality: string): boolean {
+  const dot = quality.indexOf(".");
+  const whole = dot === -1 ? quality : quality.slice(0, dot);
+  const fraction = dot === -1 ? "" : quality.slice(dot + 1);
+  if (fraction.length > 3 || !/^[0-9]*$/.test(fraction)) return true;
+  return whole !== "0" || /[1-9]/.test(fraction);
 }
 
 function hasJsonContentType(headers: Headers): boolean {

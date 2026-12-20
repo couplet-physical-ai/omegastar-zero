@@ -251,10 +251,9 @@ function profilesValue(file: NonNullable<WriterCase[0]["profiles"]>): TomlStruct
   ]);
 }
 
-/// Release-note differences include a bare datetime document in case 5, an i128 in an array of tables in case 7,
-/// and `-0.0` written as `0.0` in case 20.
-/// The crate refused or wrapped the first two cases.
-const KNOWN_WRITER = new Set([5, 7, 20]);
+/// Release-note differences: a bare datetime document in case 5 and an i128 in an array of tables in case 7.
+/// The crate refused or wrapped those two cases.
+const KNOWN_WRITER = new Set([5, 7]);
 
 /// What a written text reads back as; Rust wrote integers past i64 inside its values, so the struct range applies.
 const readBack = (text: string): unknown => typed(decodeToml(text, z.unknown()));
@@ -306,6 +305,12 @@ describe("writing", () => {
     expect(toTomlString({ p: { "2": 1n, "10": 2n, a: 3n } })).toBe("[p]\n10 = 2\n2 = 1\na = 3\n");
     expect(toTomlString(new Map<string, unknown>([["b", 1n], ["a", new Map([["é", true], ["z", false]])]]))).toBe('b = 1\n\n[a]\nz = false\n"é" = true\n');
     expect(toTomlString({ a: 7480n, b: 7480, c: 2.5 })).toBe("a = 7480\nb = 7480.0\nc = 2.5\n");
+    expect(toTomlString({ h: -0 })).toBe("h = -0.0\n");
+    expect(toTomlString({ a: [-0, 0, -0], t: { i: { z: -0 } }, u: [{ z: -0 }] })).toBe(
+      "a = [ -0.0, 0.0, -0.0 ]\n\n[t.i]\nz = -0.0\n\n[[u]]\nz = -0.0\n",
+    );
+    expect(toTomlString({ a: [[-0], { z: -0 }] })).toBe("a = [ [ -0.0 ], { z = -0.0 } ]\n");
+    expect(parseToml(toTomlString({ h: -0 })).h).toBe(-0);
     expect(() => toTomlString(7n)).toThrow();
     expect(() => toTomlString({ t: [1n, undefined] })).toThrow();
   });

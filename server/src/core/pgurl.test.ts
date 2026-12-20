@@ -440,7 +440,7 @@ describe("what sqlx accepted and rejected", () => {
     }
   });
 
-  test("hostaddr takes what IpAddr took, IPv6 in canonical form", () => {
+  test("hostaddr takes what IpAddr took, IPv6 as Rust writes it", () => {
     expect(hostaddrOf("::1.2.3.4")).toBe("::102:304");
     expect(hostaddrOf("1:0:0:2:0:0:0:3")).toBe("1:0:0:2::3");
     expect(hostaddrOf("1:0:0:2:2:0:0:3")).toBe("1::2:2:0:0:3");
@@ -448,15 +448,31 @@ describe("what sqlx accepted and rejected", () => {
     expect(hostaddrOf("::")).toBe("::");
     expect(hostaddrOf("1:2:3:4:5:6:7::")).toBe("1:2:3:4:5:6:7:0");
     expect(hostaddrOf("0.0.0.0")).toBe("0.0.0.0");
-    // EDGE: Rust wrote an IPv4-mapped address dotted (`::ffff:1.2.3.4`); the same address, in hex groups.
-    expect(hostaddrOf("::ffff:1.2.3.4")).toBe("::ffff:102:304");
+    // Rust writes an IPv4-mapped address with its IPv4 part dotted.
+    expect(hostaddrOf("::ffff:1.2.3.4")).toBe("::ffff:1.2.3.4");
+    expect(hostaddrOf("0:0:0:0:0:FFFF:FF02:304")).toBe("::ffff:255.2.3.4");
+    expect(hostaddrOf("::ffff:0:0")).toBe("::ffff:0.0.0.0");
+    expect(hostaddrOf("::fffe:102:304")).toBe("::fffe:102:304");
+    expect(hostaddrOf("1::ffff:102:304")).toBe("1::ffff:102:304");
+    expect(toUrlLossy(parse("postgres://h/x?hostaddr=::ffff:1.2.3.4"))).toBe(
+      "postgres://tester@h:5432/x?hostaddr=%3A%3Affff%3A1.2.3.4&sslmode=prefer&statement-cache-capacity=100",
+    );
     for (const bad of ["1:2:3:4:5:6:7:8:9", "1::2::3", "::ffff:01.2.3.4", "1.2.3", "1.2.3.4 ", "[::1]"]) {
       expect([bad, refused(`postgres://h/x?hostaddr=${encodeURIComponent(bad)}`)]).toEqual([bad, true]);
     }
   });
 
-  test("an empty user info before an empty host is refused (EDGE: sqlx read it as none)", () => {
-    for (const url of ["postgres://@", "postgres://:@/db", "postgres://:@?x"]) expect([url, refused(url)]).toEqual([url, true]);
+  test("an empty user info before an empty host reads as none where the url crate took it", () => {
+    const none = "postgres://tester@localhost:5432?sslmode=prefer&statement-cache-capacity=100";
+    for (const url of ["postgres://@", "POSTGRES://@", " postgres://@\t", "postgres://:@", "postgres://:@?x", "postgres://:@#x"]) {
+      expect([url, toUrlLossy(parse(url))]).toEqual([url, none]);
+    }
+    expect(parse("postgres://:@/db")).toMatchObject({ host: "localhost", username: "tester", database: "db" });
+    expect(parse("postgres://:@", { PGUSER: "env", PGHOST: "pg" })).toMatchObject({ host: "pg", username: "env" });
+    for (const url of ["postgres://@/db", "postgres://@?x", "postgres://::@/db", "postgres://u:@/db", "postgres://:p@/db"]) {
+      expect([url, refused(url)]).toEqual([url, true]);
+    }
+    for (const url of ["postgres://:@:5432/db", "http://@", "http://:@/", "file://@", "ws://:@"]) expect([url, refused(url)]).toEqual([url, true]);
   });
 
   test("a host the URL cannot hold makes to_url_lossy fail as sqlx panicked", () => {
@@ -561,21 +577,12 @@ describe("the sqlx 0.9.1 corpus", () => {
     return out;
   }
 
-  test("712 of 713 cases read as sqlx read them; the miss is the IPv4-mapped hostaddr (EDGE)", () => {
-    expect(mismatches("cases.jsonl", "oracle.jsonl")).toEqual([
-      ["postgres://h/x?hostaddr=::ffff:1.2.3.4", ["hostaddr", "lossy"]],
-    ]);
+  test("all 713 cases read as sqlx read them", () => {
+    expect(mismatches("cases.jsonl", "oracle.jsonl")).toEqual([]);
   });
 
-  test("URL syntax: taken and refused as sqlx took and refused it, but an empty user info before an empty host", () => {
-    expect(mismatches("url-cases.jsonl", "url-oracle.jsonl")).toEqual([
-      ["postgres://@", ["refused"]],
-      ["postgres://:@/db", ["refused"]],
-      ["postgres://:@", ["refused"]],
-      ["postgres://:@?x", ["refused"]],
-      ["postgres://:@#x", ["refused"]],
-      ["POSTGRES://@", ["refused"]],
-    ]);
+  test("URL syntax: taken and refused as sqlx took and refused it", () => {
+    expect(mismatches("url-cases.jsonl", "url-oracle.jsonl")).toEqual([]);
   });
 });
 

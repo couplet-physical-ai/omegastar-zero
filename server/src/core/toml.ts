@@ -122,6 +122,7 @@ const byBytes = ([a]: [string, unknown], [b]: [string, unknown]) => Buffer.compa
 
 /// Tables and maps in key byte order, `TomlStruct` fields in theirs, `null` and `undefined` left out.
 function ordered(value: unknown): unknown {
+  if (Object.is(value, -0)) return NEGATIVE_ZERO;
   if (Array.isArray(value)) return value.map(ordered);
   let entries: [string, unknown][];
   if (value instanceof TomlStruct) entries = value.entries;
@@ -137,8 +138,13 @@ function ordered(value: unknown): unknown {
   return new Proxy(out, { ownKeys: () => keys });
 }
 
+/// smol-toml writes a float `-0` as `0.0`, so `-0` goes through it as this private-use string and is put back.
+const NEGATIVE_ZERO = "\uE000omz:-0.0\uE000";
+
 /// `toml::to_string`: `bigint` writes as an integer and `number` as a float; an empty document is "".
+/// A float `-0` is written `-0.0`, as the crate wrote it.
 export const toTomlString = (value: unknown): string =>
   stringify(ordered(value), { numbersAsFloat: true })
+    .replaceAll(`"${NEGATIVE_ZERO}"`, "-0.0")
     .replace(/^(\[.*\]\n)(?=\[)/gm, "$1\n")
     .replace(/^\n$/, "");
