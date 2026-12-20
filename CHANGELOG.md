@@ -21,6 +21,7 @@ Update from Settings > Server > Updates or with `omzero server update apply`. Th
 
 - Server: restarts and updates keep the listening sockets open, so clients get no refused connections during an update. New connections wait and the new server answers them. A server run as a root service from a versioned release writes the systemd drop-in `/etc/systemd/system/omegastar-zero.service.d/50-listen-store.conf` for this. A rollback to v0.2.5 binds its port as before. The update from v0.2.5 to v0.3.0 still has the short gap, since v0.2.5 keeps no sockets. Later restarts and updates have none.
 - Server: under heavy load, requests in the first 3 seconds or so after a start are answered more slowly than later.
+- Server: the first write or restore of a very large page (about 4 MiB) can pause the server for about 40-60 ms while its document is built. This is fixed in 0.3.1.
 - Server: a stop or restart is quick, also with Docs pages open. Event streams end at once, requests in flight on any port get up to 10 seconds to finish, and every open WebSocket gets a close frame. v0.2.5 waited the full 10 seconds while an event stream was open and dropped other WebSockets without a close frame.
 - Updates: an update whose unit died before it recorded the outcome no longer stays stuck. The server ends the job at its next start or within two minutes, so `apply` works again. v0.2.5 kept answering 409. For a stuck v0.2.5 update, see Updates in the admin guide.
 
@@ -32,8 +33,10 @@ Update from Settings > Server > Updates or with `omzero server update apply`. Th
 - Modules: service modules get people and group events in commit order. A change that commits after a newer one is no longer skipped, which v0.2.5 also did. While an older write transaction is open in the server's database, newer events wait for it, and after a minute the server logs a warning naming that transaction.
 - Modules: a service module gets each people and group event once across an update, a rollback to v0.2.5 and the update back to v0.3.0.
 - Modules: module pages join and leave the sidebar when a module is turned on or off, without a reload.
+- Settings: Server lists each service address with its real state (getting a certificate, active, needs attention, or on its own port). It used to say "unknown".
 - Chat: a service module removed with its data and installed again gets its chat account back, and a person invited again gets a new account. v0.2.5 failed with "Email is already in use".
 - Chat: on phones, a channel opened from the list shows all its messages and scrolls. Long channel names end in an ellipsis.
+- Chat: with a topic open on a narrow window or a small laptop screen, the topic panel lies over the conversation instead of squeezing it. The composer tools wrap, and search says "1 result".
 - Mentions: searching for pages works. v0.2.5 answered 500.
 - Passwords: several server starts within a few minutes no longer make the password vault unavailable. The Vaultwarden admin session is kept across starts.
 - Passwords: after you delete an item, the next item no longer opens with the delete question, a revealed password or the move form still showing.
@@ -46,6 +49,9 @@ Update from Settings > Server > Updates or with `omzero server update apply`. Th
 - Docs: the Info panel opens for a page that has no labels.
 - Sign: file names with `"` or non-ASCII characters reach the signing engine whole. v0.2.5 refused names with `"` and kept only the ASCII fallback of a name sent as `filename*`.
 - Tasks: the board's assignee filter is labeled "Filter by assignee".
+- Tasks: the board fits four columns on a 1280-wide screen; more columns wrap onto the next row.
+- Tasks: in an empty project, Add a task adds the typed title.
+- Notifications: task assignment and status notices no longer show the task title twice in the inbox.
 - Uploads: a file name sent as `filename*`, as curl and many clients do, is read. A browser's `%22`, `%0A` and `%0D` in a file name are decoded.
 
 ### Messages
