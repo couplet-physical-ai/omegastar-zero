@@ -2,6 +2,15 @@
 
 All notable changes to Omegastar Zero. Versions follow [semantic versioning](https://semver.org).
 
+## Unreleased
+
+### Known issues
+
+These were found after the v0.3.0 cut and also apply to v0.3.0.
+
+- Apps: plugin pages are new in the iPhone and desktop apps. In the iPhone app, the first time a plugin page opens after the app starts, two of the plugin's shared files download twice, about 67 KB extra. The plugin works, and later opens in the same session download nothing again.
+- Drive: on a computer, the first spreadsheet open after an update can pause the page once for about a quarter of a second. Later opens, and opens on a phone, do not.
+
 ## v0.3.0
 
 v0.3.0 is the first release after v0.2.5. The server, the `omzero` CLI and the MCP server are rewritten in TypeScript and run on Bun, with the same API, CLI commands, MCP tools and data. v0.2.5 apps, CLIs and MCP clients keep working. It also adds Drive, several assignees per task, NDA and MNDA in Sign, Expenses, a CRM and an audit log for admins. Further additions are an optional Google-only sign-in lock, sidebar groups such as Procurement, Connect an agent, and a web app that fits phones.
