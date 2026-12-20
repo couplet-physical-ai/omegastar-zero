@@ -9,7 +9,7 @@ Update from Settings > Server > Updates or with `omzero server update apply`. Th
 ### Backend in TypeScript
 
 - Server: the server, the `omzero` CLI and the MCP server are rewritten in TypeScript and run on Bun. The API, the database, the files under `/etc/omegastar-zero` and `/var/lib/omegastar-zero`, the release assets and the update path stay the same.
-- Agents: routes, status codes, error codes, the OpenAPI document and the MCP tools are the same as in v0.2.5. v0.2.5 desktop apps, CLIs and MCP clients work with a v0.3.0 server, and the v0.3.0 CLI works with a v0.2.5 server.
+- Agents: routes, status codes, error codes, the OpenAPI document and the MCP tools are the same as in v0.2.5, apart from the stricter checks listed under Other differences. v0.2.5 desktop apps, CLIs and MCP clients work with a v0.3.0 server, and the v0.3.0 CLI works with a v0.2.5 server.
 - CLI: commands, options, exit codes and JSON output are the same. Help and error texts changed, as listed under Messages.
 
 ### For module authors
@@ -73,6 +73,14 @@ Update from Settings > Server > Updates or with `omzero server update apply`. Th
 - API: a request path with `.` or `..` segments (also written `%2E%2E`) is resolved before routing, as browsers do. So `/modules/hello/../people/x` now reaches People instead of the hello service, and paths where v0.2.5 answered 400 (`invalid_chat_path`, `invalid_path`) usually answer 404.
 - API: request headers reach modules and services sorted by name, and a header sent more than once arrives as one comma-joined value. Where v0.2.5 used the first copy, the joined value counts now. A request with two `Authorization` headers is not signed in (401), and a webhook that sends its `x-kaneo-signature` header twice fails the check.
 - API: a lowercase or unknown request method (such as `get`) is refused before it reaches a module, and the body of a GET request is dropped. The chat and sign-in proxies of v0.2.5 forwarded both.
+- Server: a HEAD request for a path with a NUL byte (`/a%00b`) is answered like the GET, with the web app. v0.2.5 answered 500.
+- MCP: `/mcp` refuses a `Host` header that is not a valid host and port, such as `256.1.1.1` or `h:70000`, with 400.
+- Meetings: a meeting token whose header is not base64url, not JSON or not a JSON object is refused, and so is a signing key of length zero.
+- Sign-in: an identity token whose payload is a JSON array, or holds a string that is not valid UTF-8, is refused.
+- Docs: link previews refuse an answer with both `Transfer-Encoding` and `Content-Length`, a malformed chunk size, or a 101 the server did not ask for.
+- Docs: link previews and embeds refuse an IPv6 address with zone id 0 (such as `%0`). They also refuse a host label the URL standard refuses (such as `xn--a`) and a port above 65535.
+- Passwords: an `Authorization` header with two spaces after `Bearer` is not passed on to Vaultwarden.
+- Server: outbound requests (setup, update checks, ACME) carry a `connection` header, and their header order and case follow Node's HTTP client. Keycloak admin paths encode `:` as `%3A`.
 - Server: the plain-HTTP listeners (the internal port and service hosts) speak HTTP/1.1 only. v0.2.5 also answered HTTP/2 with prior knowledge (h2c). HTTPS still offers HTTP/2.
 - CLI and server: outbound HTTPS checks certificates against the system's root certificates (or `SSL_CERT_FILE`) plus `NODE_EXTRA_CA_CERTS`, instead of the operating system's own verifier. A private CA that only that verifier trusted, for example through the macOS keychain, may need `NODE_EXTRA_CA_CERTS`. Pinned connections (profiles with a certificate fingerprint) are unaffected.
 - CLI and server: outbound requests take a proxy only from `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`. macOS and Windows system proxy settings are not read, and SOCKS proxies are refused.
