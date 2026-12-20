@@ -101,6 +101,25 @@ const show = (params: Record<string, string>) => render(<DocsPage {...viewProps(
 const composers = () => screen.queryAllByRole("textbox", { name: "Comment on the selected text" });
 const commentKey = () => fireEvent.keyDown(window, { key: "µ", code: "KeyM", ctrlKey: true, altKey: true });
 /** A server without GET /events (404: the stream never opens, so it never goes live). */
+/** Holds the GETs of `path` until `open()`; counts the ones asked and the ones answered. */
+function holdReads(path: string): { asked: number; answered: number; open(): void } {
+  const held: { release?: () => void } = {};
+  const gate = new Promise<void>((r) => {
+    held.release = r;
+  });
+  const reads = { asked: 0, answered: 0, open: () => held.release?.() };
+  const answer = s.request.bind(s) as (...a: Parameters<FakeDocsServer["request"]>) => Promise<unknown>;
+  s.request = (async (...a: Parameters<FakeDocsServer["request"]>) => {
+    if (a[0] !== "GET" || !a[1].startsWith(path)) return answer(...a);
+    reads.asked += 1;
+    await gate;
+    const r = await answer(...a);
+    reads.answered += 1;
+    return r;
+  }) as FakeDocsServer["request"];
+  return reads;
+}
+
 const withoutEvents = () => (s.stream = (h) => (queueMicrotask(() => h.closed(1006, "404")), () => {}));
 const atLevel = async (level: Level) => {
   s.pages.get(pageId)!.meta.my_level = level;
@@ -629,33 +648,30 @@ describe("docs.page", () => {
     peer.destroy();
   });
 
-  it("nine comment changes said in the room within a second: at most two reads of the thread list here, and the last one shows", async () => {
+  it("nine comment changes said in the room while a read of the thread list runs: two reads, and the last one shows", async () => {
     withoutEvents();
     await atLevel("edit");
     const peer = new LiveProvider(pageId, new Y.Doc(), { connect: s.socket });
     peer.awareness.setLocalStateField("user", { id: s.me.id, name: "Ada (laptop)", email: s.me.email, color: COLORS[3] });
     peer.connect();
     await waitFor(() => expect(peer.current.synced).toBe(true));
-    const reads = () => s.calls.filter((c) => c.startsWith(`GET /pages/${pageId}/comments`)).length;
-    await waitFor(() => expect(reads()).toBeGreaterThan(0));
-    const before = reads();
+    await waitFor(() => expect(s.calls.some((c) => c.startsWith(`GET /pages/${pageId}/comments`))).toBe(true));
+    // The first read the room's word starts is held until the page has heard all nine changes. So each later change
+    // comes while a read runs, whatever the machine's load.
+    const reads = holdReads(`/pages/${pageId}/comments`);
+    const heard = (n: number) => (seen.props?.awareness.getStates().get(peer.awareness.clientID) as { comments?: { n?: number } } | undefined)?.comments?.n === n;
     const threads: string[] = [];
-    const first = performance.now();
-    let last = first;
     for (let n = 1; n <= 9; n++) {
       threads.push(seedComment(s, pageId, { text: `Change ${n}`, kind: "inline", anchor: { ...ANCHOR, blockId: "b1", offset: 4 } }).thread_id);
-      last = performance.now();
       act(() => peer.awareness.setLocalStateField("comments", { n }));
-      await new Promise((r) => setTimeout(r, 90));
+      await waitFor(() => expect(heard(n)).toBe(true));
     }
-    // Reads fold over a second each. A busy machine can stretch the nine changes past one second, and then each
-    // further second may take one more read.
-    const most = 1 + Math.max(1, Math.ceil((last - first) / 1000));
-    // The ninth change, said ~0.8 s after the first, is on screen once the folded read lands.
-    await waitFor(() => expect(new Set(seen.props?.comments?.map((t) => t.id))).toEqual(new Set(threads)), { timeout: 3000 });
-    await new Promise((r) => setTimeout(r, 1200));
-    expect(reads() - before).toBeGreaterThanOrEqual(1);
-    expect(reads() - before).toBeLessThanOrEqual(most);
+    expect(reads.asked).toBe(1);
+    reads.open();
+    // The eight changes heard during the first read fold into one more read, which answers with the ninth.
+    await waitFor(() => expect(reads.answered).toBe(2), { timeout: 3000 });
+    await waitFor(() => expect(new Set(seen.props?.comments?.map((t) => t.id))).toEqual(new Set(threads)));
+    expect(reads.asked).toBe(2);
     peer.destroy();
   });
 
