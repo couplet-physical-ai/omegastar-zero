@@ -67,8 +67,8 @@ describe("absorbed runtime cases", () => {
     const S = serde(z.object({ a: string() }), { name: "S" });
     const bytes = (b: number[]) => deserializeJson(Uint8Array.from(b), S, { paths: false });
     expect(kindOf(() => bytes([0x7b, 0x22, 0x61, 0x22, 0x3a, 0x22, 0x61, 0xff, 0x22, 0x7d]))).toBe("syntax");
-    // Also inside an ignored value (release notes: serde_json checked only the strings it read).
-    expect(kindOf(() => bytes([...Buffer.from('{"x":"'), 0xff, ...Buffer.from('","a":"b"}')]))).toBe("syntax");
+    // serde_json checked only the strings it read, so an ignored value may hold any bytes.
+    expect(bytes([...Buffer.from('{"x":"'), 0xff, ...Buffer.from('","a":"b"}')])).toEqual({ a: "b" });
   });
 
   test("DateTime<Utc> parses as chrono's relaxed RFC 3339 and writes back in UTC", () => {

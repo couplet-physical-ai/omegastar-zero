@@ -110,6 +110,7 @@ import { z } from "zod";
 
 import { JsonError, jsonPosition as position, parseJsonBytesOrdered, parseJsonOrdered } from "../json.ts";
 import { ChronoError, parseDateTime as chronoDateTime, parseDateTimeDb as chronoDateTimeDb } from "./chrono.ts";
+import { skipIgnored } from "./lenient.ts";
 import { decodeAs, metaOf, type Mode, PAIRS, readsInOrder, type SerdeMeta } from "./schema.ts";
 import { parsePairs } from "./urlencoded.ts";
 
@@ -225,6 +226,9 @@ export function deserializeJson<S extends z.ZodType>(bytes: Uint8Array, schema: 
     value = parseJsonBytesOrdered(bytes);
   } catch (e) {
     if (e instanceof JsonError) {
+      // serde_json skipped these refusals inside an ignored value.
+      const skipped = skipIgnored(bytes, e, schema, (parsed) => decode(schema, "text", parsed, options.paths ?? true));
+      if (skipped !== undefined) return skipped.value as z.output<S>;
       // serde_json reads in text order, so a type error before the syntax error wins (422).
       const early = e.category === "data" ? undefined : dataErrorBefore(bytes, e, schema, options.paths ?? true);
       throw early ?? new SerdeError(e.message, e.category, "", e.line, e.column);
