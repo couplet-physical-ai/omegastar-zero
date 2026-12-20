@@ -1,9 +1,9 @@
-// Replays golden/http-edges.json: request edge cases recorded from a live v0.2.5.
-// The JSON cases come from the serde oracle and the docs ops fixture.
-// The multipart cases come from the multipart corpus, sent to two upload routes.
+// Replays golden/http-edges.json, request edge cases recorded from a live v0.2.5.
+// JSON cases: the serde oracle and the docs ops fixture.
+// Multipart cases come from the multipart corpus, sent to two upload routes, the docs attachments and a person's photo.
 // The rest cover the /mcp Accept header and the web app's paths, byte ranges and content types.
-// The status, the error code and the recorded headers are BEHAVIOUR.
-// The web cases need the server's web directory (OMZ_WEB_DIR) to hold golden.web_files; --web-dir writes them there.
+// Status, error code and the recorded headers are BEHAVIOUR.
+// Web cases need the server's web directory (OMZ_WEB_DIR) to hold golden.web_files, and --web-dir writes them there.
 
 import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
