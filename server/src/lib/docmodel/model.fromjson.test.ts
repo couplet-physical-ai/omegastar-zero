@@ -68,8 +68,9 @@ function arrayForm(kind: string, input: Json): boolean {
 /** What the TS reader answers for a fixture case: Rust's value when Rust read it, else a refusal. */
 function expected(c: Case): string {
   if (!c.expect.startsWith("OK ")) return "ERR";
-  // Serde reads struct-as-array input by position; this reader refuses that form.
-  if (arrayForm(c.kind, c.input)) return "ERR";
+  // Serde reads struct-as-array input by position.
+  // `BlockOp.fromJson` does too; the other readers refuse that form.
+  if (c.kind !== "blockop" && arrayForm(c.kind, c.input)) return "ERR";
   return c.expect;
 }
 
@@ -78,8 +79,11 @@ describe("from_value parity", () => {
     const kinds = new Set(cases.map((c) => c.kind));
     expect([...kinds].toSorted()).toEqual(["applied", "blockop", "heading", "mark", "node", "refs"]);
     expect(cases.length).toBe(176);
-    // 15 fixture inputs use struct-as-array form, which serde reads by position but this reader refuses.
-    expect(cases.filter((c) => c.expect.startsWith("OK ") && arrayForm(c.kind, c.input)).length).toBe(15);
+    // 15 fixture inputs use struct-as-array form, which serde reads by position.
+    // 4 are block ops, which `BlockOp.fromJson` reads by position too.
+    const arrays = cases.filter((c) => c.expect.startsWith("OK ") && arrayForm(c.kind, c.input));
+    expect(arrays.length).toBe(15);
+    expect(arrays.filter((c) => c.kind === "blockop").length).toBe(4);
   });
 
   for (const [i, c] of cases.entries()) {
