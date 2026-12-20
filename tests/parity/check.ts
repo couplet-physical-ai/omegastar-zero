@@ -10,6 +10,7 @@ import { commandArgv, loadCases, profileAccess, runCases, serverConfigFacts, typ
 import { getJson, HttpError, type HttpOptions } from "./lib/http.ts";
 import { parseJson, type Json } from "./lib/json.ts";
 import { checkDocsBodies, parseDocsBodies } from "./lib/docsbodies.ts";
+import { checkHttpEdges, type EdgeGolden } from "./lib/httpedges.ts";
 import { checkMigrationRows, checkMigrations, goldenMigrations } from "./lib/migrations.ts";
 import { captureHttp, captureStdio, compareMcp, DEFAULT_PROTOCOL, goldenCapture, mcpEndpoint, mcpSection, type McpCapture } from "./lib/mcp.ts";
 import { checkHttp, checkStdio, loadGolden, type FramesOptions, type LoadedGolden } from "./lib/mcpframes.ts";
@@ -119,6 +120,12 @@ Checks (combine freely; each prints its own section):
                               are compared. It first makes a space, a page and a comment, and some valid
                               bodies change them, so it runs after every other check.
     --no-docs-bodies          Do not add the docs body replay to --live.
+  --http-edges <base url>     Replays golden/http-edges.json against a live server: JSON, multipart, /mcp Accept
+                              and web app cases recorded from v0.2.5. Status, error code and the recorded headers
+                              are compared. --live runs it last.
+    --web-dir <dir>           The server's web directory (OMZ_WEB_DIR). The web cases write their files there
+                              first; without it they are skipped.
+    --no-http-edges           Do not add the edge replay to --live.
 
 Authentication and TLS (live calls):
   --token <token>             API key (omz_k_…) or session (omz_s_…), sent as "Authorization: Bearer <token>";
@@ -243,6 +250,9 @@ export interface Args {
   noMcpFrames: boolean;
   docsBodies?: string;
   noDocsBodies: boolean;
+  httpEdges?: string;
+  noHttpEdges: boolean;
+  webDir?: string;
   mcpGolden?: string;
   protocolVersion?: string;
   cli?: string;
@@ -279,6 +289,9 @@ const OPTIONS = {
   "no-mcp-frames": { type: "boolean", default: false },
   "docs-bodies": { type: "string" },
   "no-docs-bodies": { type: "boolean", default: false },
+  "http-edges": { type: "string" },
+  "no-http-edges": { type: "boolean", default: false },
+  "web-dir": { type: "string" },
   "mcp-golden": { type: "string" },
   "protocol-version": { type: "string" },
   cli: { type: "string" },
@@ -344,6 +357,9 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     noMcpFrames: v["no-mcp-frames"],
     docsBodies: v["docs-bodies"],
     noDocsBodies: v["no-docs-bodies"],
+    httpEdges: v["http-edges"],
+    noHttpEdges: v["no-http-edges"],
+    webDir: v["web-dir"],
     keepScratch: v["keep-scratch"],
     insecure: v.insecure,
     timeout,
@@ -617,6 +633,12 @@ export async function run(args: Args): Promise<Section[]> {
   if (docsBase !== undefined) {
     const path = goldenFile(args, "docs-bodies.json");
     sections.push(await checkDocsBodies(parseDocsBodies(readFileSync(path, "utf8")), docsBase, httpOptions(args), path));
+  }
+  const edgesBase = args.httpEdges ?? (args.noHttpEdges ? undefined : args.live);
+  if (edgesBase !== undefined && existsSync(join(args.golden, "http-edges.json"))) {
+    const path = join(args.golden, "http-edges.json");
+    const golden = JSON.parse(readFileSync(path, "utf8")) as EdgeGolden;
+    sections.push(await checkHttpEdges(golden, edgesBase, httpOptions(args), args.webDir, path));
   }
   return sections;
 }
