@@ -512,9 +512,12 @@ function unitEnum(names: string[], other: string | undefined, mode: Mode): z.Zod
     .transform((v, ctx) => {
       if (typeof v === "string") return v;
       const entries = isMap(v) ? entriesOf(v, mode) : [];
-      if (entries.length !== 1) return peek(ctx, mode);
-      const [[k, val]] = entries as [[string, unknown]];
-      return val === null ? k : issue(ctx, NOT_UNIT, [k]);
+      // serde_json reads the first key as the variant and its value before it looks for the map's end.
+      if (entries.length === 0 || (entries.length > 1 && mode !== "text")) return peek(ctx, mode);
+      const [[k, val]] = entries as [[string, unknown], ...unknown[]];
+      if (other === undefined && !known.has(k)) return issue(ctx, unknownVariant(k, names));
+      if (val !== null) return issue(ctx, NOT_UNIT, [k]);
+      return entries.length > 1 ? peek(ctx, mode) : k;
     })
     .pipe(check);
 }
@@ -861,20 +864,36 @@ function map(def: Def, mode: Mode): z.ZodType {
   // String keys are text; other key types are read from it (serde_json's map keys, Rust's `FromStr`).
   const textKey = keyDef === undefined || (keyDef.type === "string" && implicitType(keyDef) === "string" && unwrap(def.keyType as z.ZodType).meta.type === undefined);
   const key = textKey ? undefined : conv(def.keyType as z.ZodType, "url");
+  const keyType = keyDef === undefined ? undefined : (unwrap(def.keyType as z.ZodType).meta.type ?? implicitType(keyDef));
+  // serde_json reads a number key with its number grammar, from JSON text and from a `Value`.
+  const numeric = (mode === "text" || mode === "value") && keyType !== undefined && (keyType in RANGE || keyType === "f32" || keyType === "f64");
   const value = conv(def.valueType ?? z.unknown(), mode);
   return z.unknown().transform((input, ctx) => {
     const v = mode === "url" ? input : unbox(input);
     if (!isMap(v)) return forward(ctx, RECORD, v);
     const out = new Map<string, unknown>();
     for (const [k, x] of entriesOf(v, mode)) {
-      const name = key === undefined ? k : forward(ctx, key, k, [k]);
+      const { number, error } = numeric ? numberKey(k) : { number: k, error: undefined };
+      const name = key === undefined ? k : number === "" ? undefined : forward(ctx, key, number, [number]);
       if (name === z.NEVER) return name;
+      if (error !== undefined) return issue(ctx, error, number === "" ? [] : [number], { status: 400 });
       const item = forward(ctx, value, x, [k]);
       if (item === z.NEVER) return item;
       out.set(String(name), item);
     }
     return sortedObject(out);
   });
+}
+
+/// The JSON number at the start of a map key read as a number.
+/// The error is serde_json's syntax error (400) when the key is not exactly one number.
+function numberKey(key: string): { number: string; error: string | undefined } {
+  const number = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?/.exec(key)?.[0] ?? "";
+  const rest = key.slice(number.length);
+  if (rest === "" && number !== "") return { number, error: undefined };
+  if (!/^[-\d]/.test(key)) return { number: "", error: "expected key to be a number in quotes" };
+  if (number === "" || /^[\d.eE+-]/.test(rest)) return { number: "", error: "invalid number" };
+  return { number, error: 'expected `"`' };
 }
 
 /// A tuple, element by element: fewer elements are `invalid length`, more are trailing.
@@ -963,7 +982,8 @@ const memos: Record<Mode, WeakMap<z.ZodType, z.ZodType>> = { text: new WeakMap()
 /// Whether serde_json reads every container on `path` member by member, so an error there comes before anything
 /// later in the text. Structs without a tag, `untagged`, flatten or hooks, sequences, tuples and maps qualify;
 /// enums and flattened structs buffer the whole value first. The node at the end of `path` may be any type.
-export function readsInOrder(schema: z.ZodType, path: readonly (string | number)[]): boolean {
+/// It must not buffer when it is still `open`.
+export function readsInOrder(schema: z.ZodType, path: readonly (string | number)[], open = true): boolean {
   let node: z.ZodType | undefined = schema;
   for (const segment of path) {
     if (node === undefined) return true;
@@ -992,7 +1012,7 @@ export function readsInOrder(schema: z.ZodType, path: readonly (string | number)
         return false;
     }
   }
-  return node === undefined || !buffers(node);
+  return node === undefined || !open || !buffers(node);
 }
 
 /// Whether serde reads `schema`'s whole value before it checks it: an enum, or a struct with a flattened field.

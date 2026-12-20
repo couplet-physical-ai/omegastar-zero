@@ -36,14 +36,16 @@ interface Outcome {
 }
 
 /**
- * EDGE (core's zod reader): input both malformed and mistyped reads as a syntax error (400) where serde saw the type
- * error first (422). The path differs with it. Both refuse. Listed in core's zod-triage report, section 3.
+ * EDGE (core's zod reader): a JSON syntax error has no path, where serde_path_to_error named one.
+ * The status is the same. Core's oracle lists such rows as `syntax-path`.
  */
-const SYNTAX_FIRST: ReadonlySet<number> = new Set([
-  112, 113, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 146, 147, 172, 173, 295, 317, 318, 320, 321, 322, 323,
-  324, 325, 326, 330, 331, 332, 333, 334, 335, 336, 337, 338, 339, 340, 341, 342, 343, 348, 351, 352, 353, 354, 355,
-  356,
+const SYNTAX_PATH: ReadonlySet<number> = new Set([
+  112, 113, 134, 135, 136, 137, 138, 139, 140, 141, 142, 143, 146, 147, 172, 173, 295, 322, 323, 324, 325, 326, 330,
+  332, 334, 335, 337, 338, 339, 340, 341, 342, 348, 351, 352, 353, 354, 355, 356,
 ]);
+
+/** The status without the path, for the `SYNTAX_PATH` rows. */
+const status = (o: Outcome): Outcome => (o.ok === undefined ? { status: o.status } : o);
 
 /** The path at the start of serde_path_to_error's text (`ops[0].op: …`), or "" at the root. */
 function rustPath(err: string): string {
@@ -58,9 +60,6 @@ function rust(a: Answer): Outcome {
   if (a.ok !== undefined) return { ok: a.ok };
   return { status: a.class === "Data" ? 422 : 400, path: rustPath(a.err ?? "") };
 }
-
-/** Only accept or refuse, for the `SYNTAX_FIRST` rows. */
-const refusal = (o: Outcome): Outcome => (o.ok === undefined ? { status: 0 } : o);
 
 function bytesOf(input: Row["in"]): Uint8Array {
   if (typeof input === "string") return new TextEncoder().encode(input);
@@ -115,7 +114,7 @@ describe("BlockOp from request text (Rust oracle)", () => {
       const bytes = bytesOf(row.in);
       // `BlockOp.fromJson` refuses struct-as-array ops; the text reader reads them by position, as serde does.
       for (const op of arrayFormOps(bytes)) expect(() => BlockOp.fromJson(op)).toThrow(DeError);
-      const pick = SYNTAX_FIRST.has(i) ? refusal : (o: Outcome): Outcome => o;
+      const pick = SYNTAX_PATH.has(i) ? status : (o: Outcome): Outcome => o;
       expect(pick(vecAnswer(bytes))).toEqual(pick(rust(row.vec)));
       expect(pick(opsInAnswer(bytes))).toEqual(pick(rust(row.ops_in)));
     });

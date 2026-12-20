@@ -237,7 +237,8 @@ export function deserializeJson<S extends z.ZodType>(bytes: Uint8Array, schema: 
 /// The type error serde_json would meet before the syntax error `error`, if any.
 /// serde_json reads structs and sequences member by member, so a complete member of the wrong type or an unknown
 /// field (`deny_unknown_fields`) before the error is a 422. Enums and flattened structs buffer the whole value
-/// first, so the syntax error wins inside them. A missing field or a short sequence does not count either.
+/// and check it when it completes, so the syntax error wins inside one still open at the break.
+/// A missing field or a short sequence counts only in a container that closed before the break.
 function dataErrorBefore(bytes: Uint8Array, error: JsonError, schema: z.ZodType, paths: boolean): SerdeError | undefined {
   const text = validPrefix(bytes);
   let end = text.length;
@@ -250,13 +251,25 @@ function dataErrorBefore(bytes: Uint8Array, error: JsonError, schema: z.ZodType,
     return undefined;
   }
   const prefix = text.slice(0, Math.max(0, end));
-  const closed = closePrefix(prefix) ?? { complete: prefix.trim(), withKey: undefined };
+  const closed = closePrefix(prefix) ?? { complete: prefix.trim(), withKey: undefined, open: undefined };
   const complete = typeError(closed.complete, schema, paths);
-  if (complete !== undefined && readsInOrder(schema, pathSegments(complete.path))) return complete;
+  if (complete !== undefined && metFirst(schema, complete, closed.open)) return complete;
   if (closed.withKey === undefined) return undefined;
   const key = typeError(closed.withKey, schema, paths);
   if (key === undefined || !key.message.includes("is not a known field")) return undefined;
-  return readsInOrder(schema, pathSegments(key.path)) ? key : undefined;
+  return metFirst(schema, key, closed.open) ? key : undefined;
+}
+
+/// Whether serde_json meets `error` before the break, given the path of the containers still `open` there
+/// (`undefined` when none is).
+function metFirst(schema: z.ZodType, error: SerdeError, open: readonly (string | number)[] | undefined): boolean {
+  if (open === undefined) return true;
+  const path = pathSegments(error.path);
+  let shared = 0;
+  while (shared < open.length && shared < path.length && open[shared] === path[shared]) shared += 1;
+  // The error's own container closed at the break only when the prefix was closed for it.
+  if (shared === path.length && /is required$|elements, got \d+$/.test(error.message)) return false;
+  return shared === path.length ? readsInOrder(schema, path) : readsInOrder(schema, path.slice(0, shared + 1), false);
 }
 
 /// The text of `bytes` up to their first byte that is not UTF-8 (all of it when every byte is).
@@ -298,7 +311,7 @@ function pathSegments(path: string): (string | number)[] {
   return [...path.matchAll(/([^.[\]]+)|\[(\d+)\]/g)].map((m) => (m[2] === undefined ? (m[1] as string) : Number(m[2])));
 }
 
-/// The 422 `text` gets as `schema`, or `undefined` when it fits, cannot be read, or lacks a field or an element.
+/// The 422 `text` gets as `schema`, or `undefined` when it fits or cannot be read.
 function typeError(text: string, schema: z.ZodType, paths: boolean): SerdeError | undefined {
   let value: unknown;
   try {
@@ -309,35 +322,56 @@ function typeError(text: string, schema: z.ZodType, paths: boolean): SerdeError 
   try {
     decode(schema, "text", value, paths);
   } catch (e) {
-    if (!(e instanceof SerdeError) || e.kind !== "data") return undefined;
-    if (/is required$|elements, got \d+$/.test(e.message)) return undefined;
-    return e;
+    return e instanceof SerdeError && e.kind === "data" ? e : undefined;
   }
   return undefined;
 }
 
 /// `prefix` cut after the last complete member of its innermost open container, then closed (`complete`).
+/// A string or container value that ends right before the break is complete.
 /// `withKey` is the same plus the key that follows the cut in an object, read as `null`.
-function closePrefix(prefix: string): { complete: string; withKey: string | undefined } | undefined {
-  const open: { char: string; cut: number }[] = [];
-  let inString = false;
+/// `open` is the path of the open containers below the root.
+function closePrefix(prefix: string): { complete: string; withKey: string | undefined; open: (string | number)[] } | undefined {
+  interface Open {
+    char: string;
+    cut: number;
+    /// The end of a string or container member after the last comma, its members so far, the last key.
+    end: number | undefined;
+    count: number;
+    key: string | undefined;
+    colon: boolean;
+    at: string | number;
+  }
+  const open: Open[] = [];
+  let start = -1;
   for (let i = 0; i < prefix.length; i += 1) {
     const c = prefix[i];
-    if (inString) {
+    const top = open.at(-1);
+    if (start >= 0) {
       if (c === "\\") i += 1;
-      else if (c === '"') inString = false;
+      else if (c === '"') {
+        if (top?.char === "{" && !top.colon) top.key = keyText(prefix.slice(start, i + 1));
+        else if (top !== undefined) top.end = i + 1;
+        start = -1;
+      }
       continue;
     }
-    if (c === '"') inString = true;
-    else if (c === "{" || c === "[") open.push({ char: c, cut: i + 1 });
-    else if (c === "}" || c === "]") open.pop();
-    else if (c === ",") {
-      const top = open.at(-1);
-      if (top !== undefined) top.cut = i;
+    if (c === '"') start = i;
+    else if (c === "{" || c === "[") {
+      const at = top === undefined ? "" : top.char === "[" ? top.count : (top.key ?? "");
+      open.push({ char: c, cut: i + 1, end: undefined, count: 0, key: undefined, colon: false, at });
+    } else if (c === "}" || c === "]") {
+      open.pop();
+      const parent = open.at(-1);
+      if (parent !== undefined) parent.end = i + 1;
+    } else if (c === ":" && top !== undefined) top.colon = true;
+    else if (c === "," && top !== undefined) {
+      Object.assign(top, { cut: i, end: undefined, count: top.count + 1, colon: false });
     }
   }
   const top = open.at(-1);
   if (top === undefined) return undefined;
+  if (top.end !== undefined && prefix.slice(top.end).trim() === "") top.cut = top.end;
   const text = prefix.slice(0, top.cut);
   const close = open
     .toReversed()
@@ -347,7 +381,16 @@ function closePrefix(prefix: string): { complete: string; withKey: string | unde
   // serde_json checks a key as soon as its string ends, before the colon.
   const key = top.char === "{" ? /^\s*("(?:[^"\\]|\\.)*")/.exec(prefix.slice(comma ? top.cut + 1 : top.cut)) : null;
   const withKey = key === null ? undefined : `${text}${comma ? "," : ""}${key[1] as string}:null${close}`;
-  return { complete: text + close, withKey };
+  return { complete: text + close, withKey, open: open.slice(1).map((o) => o.at) };
+}
+
+/// A key's text from its JSON string, or the raw string when it does not read.
+function keyText(quoted: string): string {
+  try {
+    return String(JSON.parse(quoted));
+  } catch {
+    return quoted;
+  }
 }
 
 const encoder = new TextEncoder();
