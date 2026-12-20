@@ -4,7 +4,7 @@ import { join } from "node:path";
 
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { findTarget, inputFiles, inputsHash, parseArgs, stamp, upToDate } from "./compile.ts";
+import { buildCommand, findTarget, inputFiles, inputsHash, parseArgs, stamp, upToDate } from "./compile.ts";
 
 const dirs: string[] = [];
 
@@ -22,6 +22,15 @@ function tree(files: Record<string, string>): string {
   }
   return dir;
 }
+
+describe("compile command", () => {
+  test("the release binary embeds no source map", () => {
+    const target = findTarget("x86_64-unknown-linux-gnu");
+    const args = buildCommand("src/main.ts", target, "/tmp/omzero");
+    expect(args.filter((arg) => arg.startsWith("--sourcemap"))).toEqual([]);
+    expect(args).toContain("--bytecode");
+  });
+});
 
 describe("compile inputs", () => {
   test("--force is read, and builds are kept by default", () => {

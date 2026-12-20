@@ -174,8 +174,8 @@ export function buildCommand(entry: string, target: Target, outfile: string): st
     "--splitting",
     "--bytecode",
     "--format=esm",
-    // Embedded in the executable: stack traces point at source files and lines.
-    "--sourcemap=linked",
+    // No source map: embedded, it added 25.7 MB to the x86_64 binary (217.5 -> 191.8 MB) that no user needs.
+    // Stack traces keep function names (identifiers are not renamed) and point at the bundled chunk.
     // An optional native canvas that emf-converter (under ooxml-core, Drive's office snapshots) tries at run time.
     "--external=@napi-rs/canvas",
     // The daemon must not pick up a `.env` or `bunfig.toml` from whatever directory it starts in.
