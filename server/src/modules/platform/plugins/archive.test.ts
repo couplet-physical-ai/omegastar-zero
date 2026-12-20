@@ -258,13 +258,40 @@ describe("plugin bundles", () => {
     expect(await refusal(gzipSync(tarOf([member({ name: "./a.js" }, "a")])), 100)).toStartWith(
       "bundle/./a.js: paths are relative",
     );
-    // The tar crate refused a dangling extension header. "Plugin tar.gz" reads it leniently, and no file comes out.
-    expect(await paths(gzipSync(tarOf([member({ name: "x", type: "L" }, "long.js\0")])))).toEqual([]);
-    // Release note "Plugin tar.gz": two long names for one member are read leniently (the last one wins).
-    const twoLong = gzipSync(
-      tarOf([member({ name: "L", type: "L" }, "a.js\0"), member({ name: "L", type: "L" }, "b.js\0"), member({ name: "c" }, "a")]),
+    // Extension headers are counted as the tar crate counted them.
+    // A long name, long link or pax header that no member follows is refused.
+    for (const type of ["L", "K", "x"]) {
+      const body = type === "x" ? "16 path=long.js\n" : "long.js\0";
+      expect(await refusal(gzipSync(tarOf([member({ name: "x", type }, body)])), 100), type).toStartWith(UNREADABLE);
+    }
+    // Two long names, two long links or two pax headers for one member are refused.
+    for (const [type, one, two] of [
+      ["L", "a.js\0", "b.js\0"],
+      ["K", "a.js\0", "b.js\0"],
+      ["x", "13 path=a.js\n", "13 path=b.js\n"],
+    ] as const) {
+      const twice = tarOf([member({ name: "e", type }, one), member({ name: "e", type }, two), member({ name: "c" })]);
+      expect(await refusal(gzipSync(twice), 100), type).toStartWith(UNREADABLE);
+    }
+    // A long name and a pax header for one member are fine, and so is a long name before each of two members.
+    const each = gzipSync(
+      tarOf([
+        member({ name: "L", type: "L" }, "a.js\0"),
+        member({ name: "PaxHeader", type: "x" }, "17 comment=hello\n"),
+        member({ name: "c" }, "a"),
+        member({ name: "L", type: "L" }, "b.js\0"),
+        member({ name: "d" }, "b"),
+      ]),
     );
-    expect(await paths(twoLong)).toEqual(["b.js"]);
+    expect(await paths(each)).toEqual(["a.js", "b.js"]);
+    // For the tar crate a pax global header was the member that takes a pending long name, so nothing dangles.
+    const global = gzipSync(
+      tarOf([
+        member({ name: "L", type: "L" }, "g.js\0"),
+        member({ name: "pax_global_header", type: "g" }, "14 comment=hi\n"),
+      ]),
+    );
+    expect(await paths(global)).toEqual([]);
   });
 
   test("tar archives that are cut short or damaged are refused", async () => {

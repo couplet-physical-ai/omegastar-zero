@@ -256,6 +256,52 @@ const EXTRACT_OPTIONS: NonNullable<Parameters<typeof tar.extract>[0]> & { allowU
   allowUnknownFormat: true,
 };
 
+/** The parts of tar-stream 3.3.0's extractor that read extension headers (pinned exactly in package.json). */
+interface ExtensionReader {
+  _header: { type: string } | null;
+  _decodeLongHeader(buf: Buffer): void;
+  _applyLongHeaders(): void;
+}
+
+/**
+ * KEEP (v0.2.5 refusals): extension headers as the tar crate counted them.
+ * tar-stream keeps the last of two GNU long names, or of two pax headers, for one member, and reads extension
+ * headers that no member follows. The tar crate refused all of that.
+ * So the extractor's two steps are wrapped: reading an extension header, and a member taking the pending ones.
+ * A pax global header was a member too.
+ * The returned function tells whether extension headers still wait at the end.
+ */
+function countExtensions(extract: tar.Extract): () => boolean {
+  const reader = extract as unknown as ExtensionReader;
+  const pending = { path: false, link: false, pax: false };
+  const clear = (): void => {
+    pending.path = false;
+    pending.link = false;
+    pending.pax = false;
+  };
+  const read = reader["_decodeLongHeader"].bind(reader);
+  reader["_decodeLongHeader"] = (buf) => {
+    const type = reader["_header"]?.type;
+    if (type === "gnu-long-path" || type === "gnu-long-link-path") {
+      const key = type === "gnu-long-path" ? "path" : "link";
+      if (pending[key]) throw new Error("two long name entries describing the same member");
+      pending[key] = true;
+    } else if (type === "pax-header") {
+      if (pending.pax) throw new Error("two pax extensions entries describing the same member");
+      pending.pax = true;
+    } else {
+      clear();
+    }
+    read(buf);
+  };
+  const apply = reader["_applyLongHeaders"].bind(reader);
+  reader["_applyLongHeaders"] = () => {
+    clear();
+    apply();
+  };
+  return () => pending.path || pending.link || pending.pax;
+}
+
 async function tarFiles(body: Uint8Array, budget: Budget): Promise<File[]> {
   const cap = Number(budget.maxBytes) + TAR_OVERHEAD;
   let decoded = 0;
@@ -268,6 +314,7 @@ async function tarFiles(body: Uint8Array, budget: Budget): Promise<File[]> {
     },
   });
   const extract = tar.extract(EXTRACT_OPTIONS);
+  const waiting = countExtensions(extract);
   const fail = (error: Error) => extract.destroy(error);
   gunzip.on("error", fail).pipe(counter).on("error", fail).pipe(extract);
   gunzip.end(body);
@@ -279,7 +326,10 @@ async function tarFiles(body: Uint8Array, budget: Budget): Promise<File[]> {
       const next = await entries.next().catch((error: unknown) => {
         throw unreadable(error);
       });
-      if (next.done === true) break;
+      if (next.done === true) {
+        if (waiting()) throw corrupt("members found describing a future member but no future member found");
+        break;
+      }
       const entry = next.value;
       const { name, size, type } = entry.header;
       // pax global headers are read by tar-stream itself and never come out as entries.
