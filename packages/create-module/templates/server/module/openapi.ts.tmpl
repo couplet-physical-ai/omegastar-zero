@@ -1,0 +1,121 @@
+/**
+ * The OpenAPI document of the __NAME__ module, generated from zod: the request bodies are the `model.ts`
+ * schemas that validate them, so the document cannot drift from the code. Every operation here is a route in
+ * `routes.ts` with the same method and path; the test checks that the two stay in step.
+ */
+
+import { z } from "zod";
+
+import { moduleOpenApi, OpenApiRegistry, type OpenApi, u16 } from "../../core/index.ts";
+import { type Item, type ItemPage, ItemPatch, NewItem } from "./model.ts";
+
+const registry = new OpenApiRegistry();
+
+// Answers: `Item` and `ItemPage` are TypeScript interfaces; these describe them, and `satisfies` keeps them equal.
+const ItemSchema = registry.register(
+  "Item",
+  z.object({
+    id: z.uuid(),
+    title: z.string(),
+    done: z.boolean(),
+    created_by: z.uuid().nullable().describe("The person who created it; `null` when the caller was no person."),
+    created_at: z.iso.datetime(),
+    updated_at: z.iso.datetime(),
+  }) satisfies z.ZodType<Item>,
+);
+const ItemPageSchema = registry.register(
+  "ItemPage",
+  z.object({
+    items: z.array(ItemSchema),
+    next_cursor: z.string().nullable().describe("Pass it as `cursor` for the next page; `null` on the last one."),
+  }) satisfies z.ZodType<ItemPage>,
+);
+
+// Bodies: the model.ts schemas, as they validate.
+const NewItemSchema = registry.register("NewItem", NewItem);
+const ItemPatchSchema = registry.register("ItemPatch", ItemPatch);
+
+const json = <S extends z.ZodType>(schema: S) => ({ content: { "application/json": { schema } } });
+const itemId = z.object({ id: z.uuid() });
+const tags = ["__ID__"];
+
+registry.registerPath({
+  method: "get",
+  path: "/api/v1/__ID__",
+  tags,
+  summary: "List __NAME__ items, newest first",
+  operationId: "__ID__.list",
+  request: {
+    // `ListQuery` (limit, cursor) and `ListFilter` as the API reads them.
+    query: z.object({
+      limit: u16().nullish().describe("Page size, 1 to 200; 50 by default."),
+      cursor: z.string().nullish().describe("The `next_cursor` of the previous page."),
+      done: z.boolean().nullish().describe("Only items that are done, or only those that are not."),
+    }),
+  },
+  responses: { "200": { description: "A page of items", ...json(ItemPageSchema) } },
+});
+
+registry.registerPath({
+  method: "post",
+  path: "/api/v1/__ID__",
+  tags,
+  summary: "Create an item in __NAME__",
+  operationId: "__ID__.create",
+  request: { body: { ...json(NewItemSchema), required: true } },
+  responses: {
+    "201": { description: "The new item", ...json(ItemSchema) },
+    "400": { description: "invalid_title: the title is empty or longer than 200 characters" },
+    "409": { description: "already_exists: an item has this id" },
+  },
+});
+
+registry.registerPath({
+  method: "get",
+  path: "/api/v1/__ID__/{id}",
+  tags,
+  summary: "Get one __NAME__ item",
+  operationId: "__ID__.get",
+  request: { params: itemId },
+  responses: {
+    "200": { description: "The item", ...json(ItemSchema) },
+    "404": { description: "not_found: no item has this id" },
+  },
+});
+
+registry.registerPath({
+  method: "patch",
+  path: "/api/v1/__ID__/{id}",
+  tags,
+  summary: "Change the title or the done flag of an item in __NAME__",
+  operationId: "__ID__.update",
+  request: { params: itemId, body: { ...json(ItemPatchSchema), required: true } },
+  responses: {
+    "200": { description: "The item after the change", ...json(ItemSchema) },
+    "400": { description: "invalid_title: the title is empty or longer than 200 characters" },
+    "404": { description: "not_found: no item has this id" },
+  },
+});
+
+registry.registerPath({
+  method: "delete",
+  path: "/api/v1/__ID__/{id}",
+  tags,
+  summary: "Delete an item from __NAME__",
+  operationId: "__ID__.delete",
+  request: { params: itemId },
+  responses: {
+    "204": { description: "Deleted" },
+    "404": { description: "not_found: no item has this id" },
+  },
+});
+
+/** The module's fragment of `/api/openapi.json`. */
+export function openapi(): OpenApi {
+  return moduleOpenApi(registry, {
+    title: "__ID__",
+    description: "__NAME__ module",
+    version: "0.1.0",
+    tags: [{ name: "__ID__", description: "__NAME__ items" }],
+  });
+}

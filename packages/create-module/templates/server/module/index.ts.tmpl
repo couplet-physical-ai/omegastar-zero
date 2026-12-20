@@ -1,0 +1,29 @@
+/**
+ * __NAME__: items with a title and a done flag. Replace them with the module's own records.
+ * Other modules import what they need from this file only.
+ */
+
+import type { ModuleSpec } from "../../core/index.ts";
+import { MIGRATOR } from "./migrations/index.ts";
+import { openapi } from "./openapi.ts";
+import { routes } from "./routes.ts";
+
+export type { Item, ItemPage } from "./model.ts";
+export { READ, WRITE } from "./routes.ts";
+
+/** Module id: the URL segment `/api/v1/__ID__`, the permission prefix `__ID__:` and the table prefix `omz.__ID___`. */
+export const ID = "__ID__";
+
+/** Migrations of this module, versions __BLOCK__ to __BLOCK_END__. */
+export { MIGRATOR };
+
+export function spec(): ModuleSpec {
+  return {
+    id: ID,
+    name: "__NAME__",
+    defaultEnabled: true,
+    migrations: MIGRATOR,
+    routes,
+    openapi,
+  };
+}

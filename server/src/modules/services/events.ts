@@ -1,0 +1,188 @@
+// Events for services that subscribe in their manifest: people and group changes, read from the audit log
+// and posted to the service's webhook in order, each at least once.
+//
+// Failures throw `OmzError`, as the Rust `?` did. `dispatch` stops at the first failure, and the background
+// loop logs it.
+// The audit entry's `data` is read as text and parsed as `serde_json::Value` was.
+// Keys are sorted and integers stay exact. Numbers with a fraction or exponent are `f64`.
+// The webhook gets the JSON the Rust server sent.
+
+import { type AppState, audit, jsonText, logger, NIL_UUID, parseUuid } from "../../core/index.ts";
+import { wants } from "./manifest.ts";
+import { ACTOR_HEADER } from "./proxy.ts";
+import { address } from "./runtime.ts";
+import { all, type Row, rowPort, rowStatus, setPosition, startPosition } from "./store.ts";
+import { claims, signer, type Who } from "./token.ts";
+
+const log = logger("omz_services::events");
+
+/** Audit actions and the events they become. */
+const ACTIONS: readonly (readonly [string, string])[] = [
+  ["people.create", "person.created"],
+  ["people.update", "person.updated"],
+  ["people.email_primary", "person.updated"],
+  ["people.deactivate", "person.deactivated"],
+  ["people.delete", "person.deleted"],
+  ["access.group.member_add", "group.member_added"],
+  ["access.group.member_remove", "group.member_removed"],
+];
+const BATCH = 100;
+
+/** One row of `omz.audit_log`. */
+export interface Entry {
+  id: string;
+  /** chrono text */
+  at: string;
+  action: string;
+  target: string;
+  data: unknown;
+}
+
+/** What a service's webhook receives; [`serializeEvent`] gives the JSON (keys as serde wrote them). */
+export interface Event {
+  id: string;
+  /** The event type (`kind` in Rust, `type` on the wire). */
+  type: string;
+  /** chrono text */
+  at: string;
+  person_id: string | null;
+  group_id: string | null;
+  data: unknown;
+}
+
+/** The event as serde serialized it: declaration order, `group_id` left out when `None`. */
+export function serializeEvent(made: Event): Record<string, unknown> {
+  const out: Record<string, unknown> = { id: made.id, type: made.type, at: made.at, person_id: made.person_id };
+  if (made.group_id !== null) out["group_id"] = made.group_id;
+  out["data"] = made.data;
+  return out;
+}
+
+/** `Uuid::parse_str(text).ok()`. */
+function uuidOk(text: string): string | null {
+  const parsed = parseUuid(text);
+  return typeof parsed === "string" ? parsed : null;
+}
+
+/** The event an audit entry becomes, if it is one. */
+export function event(entry: Entry): Event | null {
+  const found = ACTIONS.find(([action]) => action === entry.action);
+  if (found === undefined) return null;
+  const kind = found[1];
+  const colon = entry.target.indexOf(":");
+  if (colon === -1) return null;
+  const targetKind = entry.target.slice(0, colon);
+  const targetId = uuidOk(entry.target.slice(colon + 1));
+  let personId: string | null;
+  let groupId: string | null;
+  switch (targetKind) {
+    case "person":
+      personId = targetId;
+      groupId = null;
+      break;
+    case "group": {
+      const data = entry.data;
+      const user =
+        data !== null && typeof data === "object" && !Array.isArray(data)
+          ? (data as Record<string, unknown>)["user"]
+          : undefined;
+      personId = typeof user === "string" ? uuidOk(user) : null;
+      groupId = targetId;
+      break;
+    }
+    default:
+      return null;
+  }
+  return { id: entry.id, type: kind, at: entry.at, person_id: personId, group_id: groupId, data: entry.data };
+}
+
+/**
+ * Sends every running subscriber the events after its position, in the order their changes committed.
+ * A subscriber's position starts when it first runs (`setStatus`); one that has none yet starts from now.
+ * A module from v0.2.5 goes on from the audit id it kept.
+ */
+export async function dispatch(state: AppState): Promise<void> {
+  const pool = state.db().pool();
+  let subscribers = 0;
+  for (const row of await all(pool)) {
+    if (row.enabled && rowStatus(row) === "running" && row.manifest.events !== null) {
+      subscribers += 1;
+      await deliver(state, row);
+    }
+  }
+  if (subscribers > 0) await reportWaiting(state);
+}
+
+/// How long events may wait for an open transaction before the server says so, and how often it repeats it.
+const WAIT_REPORT_MS = 60_000;
+
+/** The transaction events last waited for: since when, and when that was last logged. */
+let waiting: { xact: string; since: number; told: number } | null = null;
+
+/**
+ * Logs a warning naming the transaction that has held events back for a minute or more, then once a minute.
+ * It only reports: the events go out as soon as that transaction ends.
+ */
+export async function reportWaiting(state: AppState, now: number = performance.now()): Promise<void> {
+  const holder = await audit.heldBack(state.db().pool());
+  if (holder === null) {
+    waiting = null;
+    return;
+  }
+  if (waiting?.xact !== holder.xact) waiting = { xact: holder.xact, since: now, told: Number.NEGATIVE_INFINITY };
+  if (now - waiting.since < WAIT_REPORT_MS || now - waiting.told < WAIT_REPORT_MS) return;
+  waiting.told = now;
+  log.warn("service events wait for an open database transaction", {
+    xact: holder.xact,
+    pid: holder.pid ?? undefined,
+    open_seconds: holder.seconds === null ? undefined : Math.round(holder.seconds),
+    waiting_seconds: Math.round((now - waiting.since) / 1000),
+  });
+}
+
+async function deliver(state: AppState, row: Row): Promise<void> {
+  const pool = state.db().pool();
+  const legacy = row.events_cursor === null ? null : audit.legacyPosition(row.events_cursor);
+  const position = row.events_position ?? legacy;
+  if (position === null) return startPosition(pool, row.id);
+  const actions = ACTIONS.map(([action]) => action);
+  for (const read of await audit.readAfter(pool, position, actions, BATCH)) {
+    const entry: Entry = { id: read.id, at: read.at, action: read.action, target: read.target, data: read.data };
+    const found = event(entry);
+    const wanted = found !== null && wants(row.manifest, found.type) ? found : null;
+    if (wanted !== null && !(await post(state, row, wanted))) return;
+    await setPosition(pool, row.id, read.position);
+  }
+}
+
+/** Posts `made` to the module's webhook with a system actor token; `false` when it was not taken. */
+async function post(state: AppState, row: Row, made: Event): Promise<boolean> {
+  const webhook = row.manifest.events?.webhook;
+  if (webhook === undefined) return true;
+  const system: Who = {
+    id: NIL_UUID,
+    email: "",
+    name: "Omegastar Zero",
+    kind: "system",
+    key_id: null,
+  };
+  const token = await (await signer(state)).signToken(claims(row.id, system, []));
+  const addr = await address(state, row.manifest, rowPort(row));
+  let sent: { ok: number } | { err: unknown };
+  try {
+    const response = await state.http().fetch(`http://${addr.toString()}${webhook}`, {
+      method: "POST",
+      headers: { [ACTOR_HEADER]: token, "content-type": "application/json" },
+      body: jsonText(serializeEvent(made)),
+    });
+    await response.body?.cancel();
+    sent = { ok: response.status };
+  } catch (error) {
+    sent = { err: error };
+  }
+  log.debug("event posted", {
+    module: row.id,
+    answer: "ok" in sent ? `Ok(${sent.ok})` : `Err(${sent.err instanceof Error ? sent.err.message : String(sent.err)})`,
+  });
+  return "ok" in sent && sent.ok >= 200 && sent.ok < 300;
+}

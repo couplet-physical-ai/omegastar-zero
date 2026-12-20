@@ -1,0 +1,295 @@
+import { describe, expect, spyOn, test } from "bun:test";
+
+import { Actor, audit, jsonText, newId, nowTimestamp, USER_AGENT, uuidFromU128 } from "../../core/index.ts";
+import { type Entry, dispatch, event, reportWaiting, serializeEvent } from "./events.ts";
+import { ADA, harness, manifest, rawServer, round, running } from "./pg/harness.ts";
+import type { Manifest } from "./manifest.ts";
+import * as store from "./store.ts";
+
+/** Module `id`, subscribed to `person.created`. */
+function subscribed(id: string): Manifest {
+  return manifest(id, { events: { types: ["person.created"], webhook: "/omz/events" } });
+}
+
+function entry(action: string, target: string, data: unknown): Entry {
+  return { id: uuidFromU128(1n), at: nowTimestamp(), action, target, data };
+}
+
+describe("events", () => {
+  test("audit_entries_become_people_and_group_events", () => {
+    const person = uuidFromU128(7n);
+    const group = uuidFromU128(8n);
+    const created = event(entry("people.create", `person:${person}`, { email: "a@example.com" }));
+    if (created === null) throw new Error("people.create is an event");
+    expect([created.type, created.person_id, created.group_id]).toEqual(["person.created", person, null]);
+    expect((created.data as Record<string, unknown>)["email"]).toBe("a@example.com");
+    for (const [action, kind] of [
+      ["people.update", "person.updated"],
+      ["people.email_primary", "person.updated"],
+      ["people.deactivate", "person.deactivated"],
+      ["people.delete", "person.deleted"],
+    ] as const) {
+      expect(event(entry(action, `person:${person}`, {}))?.type).toBe(kind);
+    }
+    for (const [action, kind] of [
+      ["access.group.member_add", "group.member_added"],
+      ["access.group.member_remove", "group.member_removed"],
+    ] as const) {
+      const found = event(entry(action, `group:${group}`, { user: person }));
+      expect([found?.type, found?.person_id, found?.group_id]).toEqual([kind, person, group]);
+    }
+    const wire = JSON.parse(jsonText(serializeEvent(created))) as Record<string, unknown>;
+    expect(wire["type"]).toBe("person.created");
+    expect("group_id" in wire).toBe(false);
+  });
+
+  test("other_entries_are_not_events", () => {
+    const person = uuidFromU128(7n);
+    expect(event(entry("people.photo_upload", `person:${person}`, {}))).toBeNull();
+    expect(event(entry("people.create", "nobody", {}))).toBeNull();
+    expect(event(entry("people.create", `team:${person}`, {}))).toBeNull();
+  });
+
+  // TypeScript only: the webhook body is the JSON serde wrote, field for field.
+  test("the_webhook_body_is_the_json_serde_wrote", () => {
+    const group = uuidFromU128(8n);
+    const found = event({
+      id: uuidFromU128(1n),
+      at: "2026-12-19T10:00:00.123456Z",
+      action: "access.group.member_add",
+      target: `group:${group.toUpperCase()}`,
+      data: { user: "not a uuid" },
+    });
+    expect(jsonText(serializeEvent(found!))).toBe(
+      `{"id":"${uuidFromU128(1n)}","type":"group.member_added","at":"2026-12-19T10:00:00.123456Z",` +
+        `"person_id":null,"group_id":"${group}","data":{"user":"not a uuid"}}`,
+    );
+  });
+
+  // TypeScript only: the webhook gets a POST from `.post(url).header(ACTOR_HEADER, token).json(event)`.
+  // It includes the actor token, the `content-type` from `.json()`, the client's `user-agent`, and the serde JSON
+  // body with its length. The HTTP library supplies the other header lines and their order.
+  // A non-2xx response or a reset after connecting leaves the event for the next round.
+  test("the_webhook_gets_the_post", async () => {
+    const h = await harness();
+    if (h === null) return;
+    await using temp = h.temp;
+    let reply: string | null = "HTTP/1.1 500 Internal Server Error\r\ncontent-length: 0\r\n\r\n";
+    const raw = rawServer(() => reply);
+    try {
+      await running(h.state, subscribed("hello"), raw.port);
+      const pool = h.state.db().pool();
+      await round(h.state);
+      const person = newId();
+      const admin = Actor.user({ id: ADA, email: "ada@example.com", roles: ["admin"] });
+      await audit.record(pool, admin, "people.create", `person:${person}`, { email: "b@example.com" });
+      await round(h.state);
+      reply = null;
+      await round(h.state);
+      reply = "HTTP/1.1 204 No Content\r\n\r\n";
+      await round(h.state);
+      await round(h.state);
+      expect(raw.requests.length, "a 500 and a reset leave the event for the next round, a 204 takes it").toBe(3);
+      const sent = raw.requests[2] ?? "";
+      const cut = sent.indexOf("\r\n\r\n");
+      const body = sent.slice(cut + 4);
+      const [line, ...fields] = sent.slice(0, cut).split("\r\n");
+      expect(line).toBe("POST /omz/events HTTP/1.1");
+      const headers = new Map<string, string[]>();
+      for (const field of fields) {
+        const colon = field.indexOf(":");
+        const name = field.slice(0, colon).toLowerCase();
+        headers.set(name, [...(headers.get(name) ?? []), field.slice(colon + 1).trim()]);
+      }
+      const token = headers.get("x-omz-actor")?.[0] ?? "";
+      expect(token).toMatch(/^[\w-]+\.[\w-]+\.[\w-]+$/);
+      expect(headers.get("x-omz-actor")).toEqual([token]);
+      expect(headers.get("content-type")).toEqual(["application/json"]);
+      expect(headers.get("user-agent")).toEqual([USER_AGENT]);
+      expect(headers.get("host")).toEqual([`127.0.0.1:${raw.port}`]);
+      expect(headers.get("content-length")).toEqual([String(Buffer.byteLength(body))]);
+      const wire = JSON.parse(body) as Record<string, unknown>;
+      expect(Object.keys(wire)).toEqual(["id", "type", "at", "person_id", "data"]);
+      expect([wire["type"], wire["person_id"], wire["data"]]).toEqual([
+        "person.created",
+        person,
+        { email: "b@example.com" },
+      ]);
+    } finally {
+      raw.stop();
+    }
+    await temp.drop();
+  }, 60_000);
+
+  // Audit ids are made before their transaction commits, so two changes can commit out of id order.
+  // A round between the two commits must not move past the one still open.
+  test("a_change_that_commits_after_a_newer_one_still_reaches_the_webhook", async () => {
+    const h = await harness();
+    if (h === null) return;
+    await using temp = h.temp;
+    const raw = rawServer(() => "HTTP/1.1 204 No Content\r\n\r\n");
+    const people = (): unknown[] =>
+      raw.requests.map((sent) => {
+        const body = JSON.parse(sent.slice(sent.indexOf("\r\n\r\n") + 4)) as Record<string, unknown>;
+        return body["person_id"];
+      });
+    try {
+      const pool = h.state.db().pool();
+      const admin = Actor.user({ id: ADA, email: "ada@example.com", roles: ["admin"] });
+      await running(h.state, subscribed("hello"), raw.port);
+      await round(h.state);
+      const first = newId();
+      const second = newId();
+      const held = Promise.withResolvers<void>();
+      const opened = Promise.withResolvers<void>();
+      // The older id, in a transaction that stays open.
+      const slow = pool.begin(async (tx) => {
+        await audit.record(tx as never, admin, "people.create", `person:${first}`, {});
+        opened.resolve();
+        await held.promise;
+      });
+      await opened.promise;
+      // The newer id commits first, and a round runs while the older one is still open.
+      await audit.record(pool, admin, "people.create", `person:${second}`, {});
+      await dispatch(h.state);
+      expect(people(), "the newer entry waits for the older transaction").toEqual([]);
+      held.resolve();
+      await slow;
+      await round(h.state);
+      expect(people(), "both go out, in the order they committed").toEqual([first, second]);
+    } finally {
+      raw.stop();
+    }
+    await temp.drop();
+  }, 60_000);
+
+  // The warning only reports: the events still go out once the transaction ends.
+  test("a_transaction_that_holds_events_back_for_a_minute_is_named_in_the_log", async () => {
+    const h = await harness();
+    if (h === null) return;
+    await using temp = h.temp;
+    const lines: string[] = [];
+    const spy = spyOn(process.stderr, "write").mockImplementation((chunk: unknown) => {
+      lines.push(String(chunk));
+      return true;
+    });
+    try {
+      const pool = h.state.db().pool();
+      const admin = Actor.user({ id: ADA, email: "ada@example.com", roles: ["admin"] });
+      const held = Promise.withResolvers<void>();
+      const opened = Promise.withResolvers<number>();
+      const slow = pool.begin(async (tx) => {
+        await audit.record(tx as never, admin, "people.create", `person:${newId()}`, {});
+        const [row] = await tx.unsafe("SELECT pg_backend_pid() AS pid");
+        opened.resolve(Number(row?.["pid"]));
+        await held.promise;
+      });
+      const pid = await opened.promise;
+      await audit.record(pool, admin, "people.create", `person:${newId()}`, {});
+      const warned = (): string[] => lines.filter((line) => line.includes("wait for an open database transaction"));
+      await reportWaiting(h.state, 0);
+      await reportWaiting(h.state, 59_000);
+      expect(warned(), "under a minute: nothing").toEqual([]);
+      await reportWaiting(h.state, 61_000);
+      await reportWaiting(h.state, 90_000);
+      expect(warned().length, "a minute: once").toBe(1);
+      expect(warned()[0]).toContain(`pid=${pid}`);
+      await reportWaiting(h.state, 122_000);
+      expect(warned().length, "then once a minute").toBe(2);
+      held.resolve();
+      await slow;
+      await reportWaiting(h.state, 200_000);
+      expect(warned().length, "nothing once it ended").toBe(2);
+    } finally {
+      spy.mockRestore();
+    }
+    await temp.drop();
+  }, 60_000);
+
+  // A module installed on v0.2.5 kept the id of the last entry it took, and goes on from there.
+  test("a_module_from_v0_2_5_goes_on_from_the_id_it_kept", async () => {
+    const h = await harness();
+    if (h === null) return;
+    await using temp = h.temp;
+    const raw = rawServer(() => "HTTP/1.1 204 No Content\r\n\r\n");
+    const people = (): unknown[] =>
+      raw.requests.map((sent) => {
+        const body = JSON.parse(sent.slice(sent.indexOf("\r\n\r\n") + 4)) as Record<string, unknown>;
+        return body["person_id"];
+      });
+    try {
+      const pool = h.state.db().pool();
+      const admin = Actor.user({ id: ADA, email: "ada@example.com", roles: ["admin"] });
+      const taken = newId();
+      const missed = newId();
+      // Entries v0.2.5 wrote carry no transaction (0).
+      const kept = await audit.record(pool, admin, "people.create", `person:${taken}`, {});
+      await audit.record(pool, admin, "people.create", `person:${missed}`, {});
+      await pool.unsafe("UPDATE omz.audit_log SET xact = '0'");
+      // The row as v0.2.5 left it: the id it took last, and no position.
+      await running(h.state, subscribed("hello"), raw.port);
+      await pool.unsafe(
+        "UPDATE omz.services_modules SET events_position = NULL, events_cursor = $2 WHERE id = $1",
+        ["hello", kept],
+      );
+      const later = newId();
+      await audit.record(pool, admin, "people.create", `person:${later}`, {});
+      await round(h.state);
+      expect(people()).toEqual([missed, later]);
+      await round(h.state);
+      expect(people(), "nothing goes out twice").toEqual([missed, later]);
+    } finally {
+      raw.stop();
+    }
+    await temp.drop();
+  }, 60_000);
+
+  // A module starts its events when it first runs, as its install or update ends.
+  // So a change made right after the install reaches it.
+  // The first dispatch round used to set the cursor, and lost the changes made before that round.
+  test("a_change_made_right_after_the_install_reaches_the_webhook", async () => {
+    const h = await harness();
+    if (h === null) return;
+    await using temp = h.temp;
+    const raw = rawServer(() => "HTTP/1.1 204 No Content\r\n\r\n");
+    const people = (): unknown[] =>
+      raw.requests.map((sent) => {
+        const body = JSON.parse(sent.slice(sent.indexOf("\r\n\r\n") + 4)) as Record<string, unknown>;
+        return body["person_id"];
+      });
+    try {
+      const pool = h.state.db().pool();
+      const admin = Actor.user({ id: ADA, email: "ada@example.com", roles: ["admin"] });
+      await audit.record(pool, admin, "people.create", `person:${newId()}`, {});
+      await running(h.state, subscribed("hello"), raw.port);
+      const person = newId();
+      await audit.record(pool, admin, "people.create", `person:${person}`, {});
+      await round(h.state);
+      await round(h.state);
+      expect(people(), "the change right after the install goes out, the one before it does not").toEqual([person]);
+
+      // Stopping and starting again keeps the cursor: what came while it was stopped goes out once it runs.
+      await store.setStatus(pool, "hello", "stopped", "");
+      const later = newId();
+      await audit.record(pool, admin, "people.create", `person:${later}`, {});
+      await round(h.state);
+      await store.setStatus(pool, "hello", "running", "");
+      await round(h.state);
+      expect(people()).toEqual([person, later]);
+
+      // A module without events has no cursor; an update that subscribes starts it when the module runs again.
+      await store.del(pool, "hello");
+      await running(h.state, manifest("quiet", { events: null }), raw.port);
+      expect((await store.get(pool, "quiet")).events_position).toBeNull();
+      await audit.record(pool, admin, "people.create", `person:${newId()}`, {});
+      await running(h.state, subscribed("quiet"), raw.port);
+      const third = newId();
+      await audit.record(pool, admin, "people.create", `person:${third}`, {});
+      await round(h.state);
+      expect(people()).toEqual([person, later, third]);
+    } finally {
+      raw.stop();
+    }
+    await temp.drop();
+  }, 60_000);
+});

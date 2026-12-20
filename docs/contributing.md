@@ -66,8 +66,7 @@ Every commit needs a [Developer Certificate of Origin](https://developercertific
 
 Some files are touched by every new module. Change them with one-line additions only, so parallel work rebases cleanly:
 
-- `[workspace.dependencies]` in `Cargo.toml`
-- `crates/omz-server/Cargo.toml` and `crates/omz-server/src/modules.rs`
+- `server/src/server/modules.ts`, the imports and the list in `all()`
 - `app/src/modules/registry.ts`
 - the migration range table in `AGENTS.md`
 

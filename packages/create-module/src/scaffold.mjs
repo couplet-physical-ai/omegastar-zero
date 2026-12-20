@@ -1,11 +1,11 @@
 // Scaffolds a module of one of three kinds. Plain Node, no dependencies, so `npx` and `bunx` run it as is.
-import { spawnSync } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 export const TEMPLATES = join(dirname(fileURLToPath(import.meta.url)), "..", "templates");
-export const KINDS = ["rust", "plugin", "config"];
+export const KINDS = ["server", "plugin", "config"];
+/** Old kind names that still work, with the kind they became and the line that says so. */
 export const SDK_RELEASE = "https://github.com/couplet-physical-ai/omegastar-zero/releases/latest/download/omegastar-zero-sdk.tgz";
 
 const FIRST_ADDED_BLOCK = 10000;
@@ -52,8 +52,8 @@ export const pascalOf = (name) => titleOf(name).replaceAll(" ", "");
 /** Checks `name` for `kind` and returns why it is wrong, or null. */
 export function nameProblem(kind, name) {
   if (!name) return "give a name";
-  if (kind === "rust" && !/^[a-z][a-z0-9]{1,29}$/.test(name)) {
-    return "a Rust module id is 2-30 lowercase letters and digits, starting with a letter, such as tasks";
+  if (kind === "server" && !/^[a-z][a-z0-9]{1,29}$/.test(name)) {
+    return "a server module id is 2-30 lowercase letters and digits, starting with a letter, such as inventory";
   }
   if (kind === "plugin" && !/^[a-z][a-z0-9-]{0,40}$/.test(name)) {
     return "a plugin name is lowercase letters, digits and dashes, such as board";
@@ -96,14 +96,35 @@ export function copyTemplate(template, target, values, written = []) {
   return written;
 }
 
-/** The first free migration block of 1000 for an added module, from the range table in AGENTS.md. */
-export function nextBlock(agents) {
-  const taken = [...agents.matchAll(/^\|\s*(\d+) to (\d+)\s*\|/gm)]
+/** The migration blocks of 1000 that the range table in AGENTS.md hands out to modules, from 10000 on. */
+export function tableBlocks(agents) {
+  return [...agents.matchAll(/^\|\s*(\d+) to (\d+)\s*\|/gm)]
     .map((m) => [Number(m[1]), Number(m[2])])
     .filter(([start, end]) => start >= FIRST_ADDED_BLOCK && end - start === 999)
     .map(([start]) => start);
+}
+
+/** The blocks of 1000 that hold a migration of a server module: `server/src/modules/<id>/migrations/<version>_<name>.sql`. */
+export function migrationBlocks(repo) {
+  const modules = join(repo, "server", "src", "modules");
+  if (!existsSync(modules)) return [];
+  const blocks = new Set();
+  for (const module of readdirSync(modules)) {
+    const dir = join(modules, module, "migrations");
+    if (!existsSync(dir) || !statSync(dir).isDirectory()) continue;
+    for (const file of readdirSync(dir)) {
+      const version = /^(\d+)_.*\.sql$/.exec(file)?.[1];
+      if (version !== undefined) blocks.add(Math.floor(Number(version) / 1000) * 1000);
+    }
+  }
+  return [...blocks].sort((a, b) => a - b);
+}
+
+/** The first free migration block of 1000 for an added module: in neither the AGENTS.md table nor `taken`. */
+export function nextBlock(agents, taken = []) {
+  const used = new Set([...tableBlocks(agents), ...taken]);
   for (let block = FIRST_ADDED_BLOCK; block <= LAST_ADDED_BLOCK; block += 1000) {
-    if (!taken.includes(block)) return block;
+    if (!used.has(block)) return block;
   }
   throw new UsageError("every migration block from 10000 to 19999 is taken");
 }
@@ -126,26 +147,20 @@ export function insertLine(text, line, { after, before } = {}) {
   return lines.join("\n");
 }
 
-/** The one-line registrations a Rust module needs, each with its file and where it goes. */
-export function rustEdits(id, name, block) {
+/** The one-line registrations a server module needs, each with its file and where it goes. */
+export function serverEdits(id, name, block) {
   return [
     {
-      file: "Cargo.toml",
-      line: `omz-${id} = { path = "crates/omz-${id}" }`,
-      after: /^omz-[a-z0-9-]+ = \{ path = "crates\//,
-      where: "under [workspace.dependencies]",
+      file: "server/src/server/modules.ts",
+      line: `import { spec as ${id}Spec } from "../modules/${id}/index.ts";`,
+      after: /^import (\{ spec as \w+ \}|type \{ ModuleSpec \}) from "\.\.\//,
+      where: "after the other module imports",
     },
     {
-      file: "crates/omz-server/Cargo.toml",
-      line: `omz-${id}.workspace = true`,
-      after: /^omz-[a-z0-9-]+\.workspace = true$/,
-      where: "under [dependencies]",
-    },
-    {
-      file: "crates/omz-server/src/modules.rs",
-      line: `        omz_${id}::spec(),`,
-      after: /^\s*omz_[a-z0-9_]+::spec\(\),$/,
-      where: "in the list returned by all()",
+      file: "server/src/server/modules.ts",
+      line: `    ${id}Spec(),`,
+      after: /^\s+(\w+Spec\(\),|return \[)$/,
+      where: "at the end of the list returned by all()",
     },
     {
       file: "app/src/modules/registry.ts",
@@ -155,7 +170,7 @@ export function rustEdits(id, name, block) {
     },
     {
       file: "AGENTS.md",
-      line: `| ${block} to ${block + 999} | \`omz-${id}\` |`,
+      line: `| ${block} to ${block + 999} | \`${id}\` |`,
       before: /^\|\s*\d+ to 19999\s*\|/,
       after: /^\|\s*\d+ to \d+\s*\|/,
       where: "in the migration range table",
@@ -164,7 +179,7 @@ export function rustEdits(id, name, block) {
 }
 
 function requireRepo(repo) {
-  const marks = ["Cargo.toml", "AGENTS.md", "crates/omz-server/src/modules.rs", "app/src/modules/registry.ts"];
+  const marks = ["AGENTS.md", "server/src/core/index.ts", "server/src/server/modules.ts", "app/src/modules/registry.ts"];
   const missing = marks.filter((mark) => !existsSync(join(repo, mark)));
   if (missing.length > 0) {
     throw new UsageError(
@@ -173,30 +188,50 @@ function requireRepo(repo) {
   }
 }
 
-/** A Rust module: the crate, its migration, the app page, and the shared one-line registrations. */
-export function scaffoldRust(name, flags, log) {
-  const repo = resolve(flags.repo ?? ".");
-  requireRepo(repo);
-  const crate = join(repo, "crates", `omz-${name}`);
-  const page = join(repo, "app", "src", "modules", name);
-  for (const path of [crate, page]) {
-    if (existsSync(path)) throw new UsageError(`${path} exists already`);
+/** A display name that fits in the generated TypeScript, JSON and JSX strings as it is. */
+function checkTitle(title) {
+  if (!/^[^"\\`$<>{}\p{Cc}]{1,80}$/u.test(title) || title.includes("*/")) {
+    throw new UsageError("--title is 1 to 80 characters without quotes, backslashes, braces, angle brackets or line breaks");
   }
-  const block = flags.block ? Number(flags.block) : nextBlock(readFileSync(join(repo, "AGENTS.md"), "utf8"));
+  return title;
+}
+
+/** The migration block to use: `--block`, or the next free one. A block that is taken already is refused. */
+function chooseBlock(repo, flags) {
+  const agents = readFileSync(join(repo, "AGENTS.md"), "utf8");
+  const migrations = migrationBlocks(repo);
+  if (!flags.block) return nextBlock(agents, migrations);
+  const block = Number(flags.block);
   if (!Number.isInteger(block) || block < FIRST_ADDED_BLOCK || block > LAST_ADDED_BLOCK || block % 1000 !== 0) {
     throw new UsageError("--block is a multiple of 1000 from 10000 to 19000");
   }
-  const title = flags.title ?? titleOf(name);
-  const values = { ID: name, NAME: title, PASCAL: pascalOf(name), CRATE: `omz-${name}`, BLOCK: String(block), BLOCK_END: String(block + 999) };
-  if (flags["dry-run"]) {
-    log(`would create crates/omz-${name} with migrations from ${block} and app/src/modules/${name}`);
-    return { manual: rustEdits(name, title, block) };
+  if (tableBlocks(agents).includes(block) || migrations.includes(block)) {
+    throw new UsageError(`migration block ${block} is taken already; leave out --block to get the next free one`);
   }
-  const written = copyTemplate(join(TEMPLATES, "rust", "crate"), crate, values);
-  copyTemplate(join(TEMPLATES, "rust", "app"), page, values, written);
+  return block;
+}
+
+/** A server module: its directory under server/src/modules, its migration, the app page, and the shared one-line registrations. */
+export function scaffoldServer(name, flags, log) {
+  const repo = resolve(flags.repo ?? ".");
+  requireRepo(repo);
+  const module = join(repo, "server", "src", "modules", name);
+  const page = join(repo, "app", "src", "modules", name);
+  for (const path of [module, page]) {
+    if (existsSync(path)) throw new UsageError(`${path} exists already`);
+  }
+  const block = chooseBlock(repo, flags);
+  const title = checkTitle(flags.title ?? titleOf(name));
+  const values = { ID: name, NAME: title, PASCAL: pascalOf(name), BLOCK: String(block), BLOCK_END: String(block + 999) };
+  if (flags["dry-run"]) {
+    log(`would create server/src/modules/${name} with migrations from ${block} and app/src/modules/${name}`);
+    return { manual: serverEdits(name, title, block), block };
+  }
+  const written = copyTemplate(join(TEMPLATES, "server", "module"), module, values);
+  copyTemplate(join(TEMPLATES, "server", "app"), page, values, written);
   for (const path of written) log(`created ${relative(repo, path)}`);
   const manual = [];
-  for (const edit of rustEdits(name, title, block)) {
+  for (const edit of serverEdits(name, title, block)) {
     const path = join(repo, edit.file);
     const before = readFileSync(path, "utf8");
     const after = flags["no-edit"] ? null : insertLine(before, edit.line, edit);
@@ -207,14 +242,7 @@ export function scaffoldRust(name, flags, log) {
       log(`edited  ${edit.file}: ${edit.line.trim()}`);
     }
   }
-  formatCrate(repo, name, log);
   return { manual, block };
-}
-
-/** Runs `cargo fmt` on the new crate, so line wrapping fits its id; skipped when cargo is not there. */
-function formatCrate(repo, name, log) {
-  const fmt = spawnSync("cargo", ["fmt", "-p", `omz-${name}`], { cwd: repo, stdio: "ignore", timeout: 120_000 });
-  if (fmt.status !== 0) log(`note: run \`cargo fmt -p omz-${name}\` once the registrations are in place`);
 }
 
 /** A frontend plugin: a Vite Module Federation remote using the SDK. */

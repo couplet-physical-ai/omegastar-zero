@@ -55,7 +55,7 @@ See [CLI](docs/agents/cli.md) and [MCP](docs/agents/mcp.md).
 
 - [Config API](docs/build/config-api.md): a JSON spec becomes a table and a REST API, with no code.
 - [Frontend plugin](docs/build/plugin.md): a Module Federation remote using [`@omegastar-zero/sdk`](packages/sdk).
-- [Rust module](docs/build/rust.md): a crate with its own routes, tables and permissions.
+- [Server module](docs/build/server.md): a TypeScript module built into the server, with its own routes, tables and permissions.
 
 `packages/create-module` scaffolds each kind, and [`examples/`](examples) has a plugin and a config API.
 

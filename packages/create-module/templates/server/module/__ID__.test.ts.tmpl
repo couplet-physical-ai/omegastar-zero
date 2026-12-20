@@ -1,0 +1,162 @@
+import { describe, expect, test } from "bun:test";
+
+import type { Hono } from "hono";
+
+import { Actor, type AppState, type Authenticator, type OmzEnv, newId } from "../../core/index.ts";
+import { TempDb, moduleApp, testState } from "../../core/testing.ts";
+import { spec } from "./index.ts";
+import type { Item, ItemPage } from "./model.ts";
+import { routes } from "./routes.ts";
+
+interface ErrorBody {
+  error: { code: string; message: string; fields?: Record<string, string> };
+}
+
+const METHODS = ["get", "put", "post", "patch", "delete"] as const;
+
+function user(roles: string[]): Actor {
+  return Actor.user({ id: newId(), email: "someone@example.com", roles });
+}
+
+/** Each request names its actor in `x-test-actor`; without one it is anonymous. */
+function actors(named: Record<string, Actor>): Authenticator {
+  return (_state, headers) => Promise.resolve(named[headers.get("x-test-actor") ?? ""] ?? Actor.anonymous());
+}
+
+/** The module's routes on a database of their own, which is dropped afterwards. Skipped without `OMZ_TEST_DATABASE_URL`. */
+async function withApp(named: Record<string, Actor>, run: (app: Hono<OmzEnv>, state: AppState) => Promise<void>): Promise<void> {
+  const temp = await TempDb.create();
+  if (temp === null) return;
+  const db = await temp.connect();
+  try {
+    const state = testState([spec()], { authenticator: actors(named) });
+    await state.attachDb(db);
+    await run(moduleApp(state), state);
+  } finally {
+    await db.close();
+    await temp.drop();
+  }
+}
+
+async function send<T>(app: Hono<OmzEnv>, who: string | null, method: string, path: string, body?: unknown): Promise<[number, T]> {
+  const headers: Record<string, string> = {};
+  if (who !== null) headers["x-test-actor"] = who;
+  if (body !== undefined) headers["content-type"] = "application/json";
+  const response = await app.request(path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+  const text = await response.text();
+  return [response.status, (text === "" ? null : JSON.parse(text)) as T];
+}
+
+describe("__ID__", () => {
+  test("every operation has an id, a summary and a route, and every route an operation", async () => {
+    const doc = spec().openapi();
+    const operations: string[] = [];
+    const ids: string[] = [];
+    for (const [path, item] of Object.entries(doc.paths)) {
+      for (const method of METHODS) {
+        const operation = item[method];
+        if (operation === undefined) continue;
+        expect(operation.summary, `${method} ${path}`).toBeString();
+        ids.push(operation.operationId ?? "");
+        operations.push(`${method.toUpperCase()} ${path}`);
+      }
+    }
+    expect(ids.toSorted()).toEqual(["__ID__.create", "__ID__.delete", "__ID__.get", "__ID__.list", "__ID__.update"]);
+
+    const state = testState([spec()]);
+    const served = routes(state).routes.map((route) => `${route.method} ${route.path.replace(/:(\w+)/g, "{$1}")}`);
+    expect(served.toSorted()).toEqual(operations.toSorted());
+
+    const app = moduleApp(state);
+    for (const operation of operations) {
+      const [method, path] = operation.split(" ") as [string, string];
+      const response = await app.request(path.replace("{id}", newId()), { method });
+      expect(response.status, operation).toBe(401);
+    }
+  });
+
+  test("items are created, listed, changed and deleted", async () => {
+    const writer = user(["__ID__:write", "__ID__:read"]);
+    await withApp({ writer }, async (app, state) => {
+      const [status, first] = await send<Item>(app, "writer", "POST", "/api/v1/__ID__", { title: "  First  " });
+      expect(status).toBe(201);
+      expect(first.title).toBe("First");
+      expect(first.done).toBe(false);
+      expect(first.created_by).toBe(writer.person() ?? "");
+      expect(Object.keys(first)).toEqual(["id", "title", "done", "created_by", "created_at", "updated_at"]);
+      const [, second] = await send<Item>(app, "writer", "POST", "/api/v1/__ID__", { title: "x".repeat(200), done: true });
+      expect(second.done).toBe(true);
+
+      const [, page] = await send<ItemPage>(app, "writer", "GET", "/api/v1/__ID__?limit=1");
+      expect(page.items.map((item) => item.id)).toEqual([second.id]);
+      expect(page.next_cursor).toBeString();
+      const [, next] = await send<ItemPage>(app, "writer", "GET", `/api/v1/__ID__?limit=1&cursor=${page.next_cursor}`);
+      expect(next.items.map((item) => item.id)).toEqual([first.id]);
+      expect(next.next_cursor).toBeNull();
+      const [, open] = await send<ItemPage>(app, "writer", "GET", "/api/v1/__ID__?done=false");
+      expect(open.items.map((item) => item.id)).toEqual([first.id]);
+
+      const path = `/api/v1/__ID__/${first.id}`;
+      const [changedStatus, changed] = await send<Item>(app, "writer", "PATCH", path, { done: true });
+      expect(changedStatus).toBe(200);
+      expect([changed.title, changed.done]).toEqual(["First", true]);
+      expect(await send<Item>(app, "writer", "GET", path)).toEqual([200, changed]);
+
+      expect((await send(app, "writer", "DELETE", path))[0]).toBe(204);
+      expect((await send(app, "writer", "DELETE", path))[0]).toBe(404);
+      expect((await send(app, "writer", "GET", path))[0]).toBe(404);
+      expect((await send(app, "writer", "PATCH", path, { done: false }))[0]).toBe(404);
+
+      const target = `item:${first.id}`;
+      const audit = await state.db().sql`SELECT action, actor_id FROM omz.audit_log WHERE target = ${target}`;
+      expect(audit.map((row) => row["action"]).toSorted()).toEqual(["__ID__.create", "__ID__.delete", "__ID__.update"]);
+      expect(audit.every((row) => row["actor_id"] === writer.person())).toBe(true);
+    });
+  });
+
+  test("a client id is a version 7 UUID and makes one item only", async () => {
+    await withApp({ writer: user(["__ID__:write"]) }, async (app) => {
+      const id = newId();
+      const [status, item] = await send<Item>(app, "writer", "POST", "/api/v1/__ID__", { id, title: "Once" });
+      expect([status, item.id]).toEqual([201, id]);
+      const [again, error] = await send<ErrorBody>(app, "writer", "POST", "/api/v1/__ID__", { id, title: "Twice" });
+      expect([again, error.error.code]).toEqual([409, "already_exists"]);
+      const [v4, wrong] = await send<ErrorBody>(app, "writer", "POST", "/api/v1/__ID__", { id: crypto.randomUUID(), title: "No" });
+      expect([v4, wrong.error.code]).toEqual([400, "invalid_id"]);
+    });
+  });
+
+  test("titles, bodies and permissions are checked", async () => {
+    const named = { writer: user(["__ID__:write"]), reader: user(["__ID__:read"]) };
+    await withApp(named, async (app) => {
+      for (const title of ["", "   ", "x".repeat(201)]) {
+        const [status, error] = await send<ErrorBody>(app, "writer", "POST", "/api/v1/__ID__", { title });
+        expect(status, JSON.stringify(title)).toBe(400);
+        expect(error.error.code).toBe("invalid_title");
+        expect(error.error.fields?.["title"]).toBe("title must be 1 to 200 characters");
+      }
+      const [unknown] = await send(app, "writer", "POST", "/api/v1/__ID__", { title: "Typo", dnoe: true });
+      expect(unknown).toBe(422);
+      const [, item] = await send<Item>(app, "writer", "POST", "/api/v1/__ID__", { title: "Kept" });
+      const path = `/api/v1/__ID__/${item.id}`;
+      const [status, error] = await send<ErrorBody>(app, "writer", "PATCH", path, { title: "" });
+      expect([status, error.error.code]).toEqual([400, "invalid_title"]);
+      const [badId, idError] = await send<ErrorBody>(app, "reader", "GET", "/api/v1/__ID__/42");
+      expect([badId, idError.error.code]).toEqual([400, "bad_request"]);
+      const [badCursor, cursorError] = await send<ErrorBody>(app, "reader", "GET", "/api/v1/__ID__?cursor=nope");
+      expect([badCursor, cursorError.error.code]).toEqual([400, "invalid_cursor"]);
+
+      expect((await send(app, "reader", "GET", path))[0]).toBe(200);
+      expect((await send(app, "writer", "GET", "/api/v1/__ID__"))[0]).toBe(403);
+      const denied: [string, string, unknown][] = [
+        ["POST", "/api/v1/__ID__", { title: "No" }],
+        ["PATCH", path, { done: true }],
+        ["DELETE", path, undefined],
+      ];
+      for (const [method, uri, body] of denied) {
+        expect((await send(app, "reader", method, uri, body))[0], method).toBe(403);
+      }
+      expect((await send(app, null, "GET", "/api/v1/__ID__"))[0]).toBe(401);
+    });
+  });
+});

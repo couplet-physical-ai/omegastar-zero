@@ -87,38 +87,36 @@ Server code builds on `omz-core`:
 
 ## Add a module
 
-The steps below add a module with the id `tasks`. Replace the id and the name with your own.
+A compiled-in module is TypeScript in `server/src/modules/<id>/`. The steps below add one with the id `inventory`; replace the id and the name with your own. `node packages/create-module/bin/create-module.mjs inventory --kind server` does all of them, and the full guide is `docs/build/server.md`.
 
-1. Create `crates/omz-tasks/` by copying `crates/omz-people/`. Keep `build.rs`, `migrations/.keep` and `[lints] workspace = true`, and rename the package to `omz-tasks`.
-2. Write `crates/omz-tasks/src/lib.rs` around one function:
+1. Create `server/src/modules/inventory/` with `index.ts`, `routes.ts`, `openapi.json`, `migrations/` and `inventory.test.ts`. Import the foundation from `../../core/index.ts`, with the `.ts` extension on every import.
+2. Write `index.ts` around one function:
 
-   ```rust
-   use axum::Router;
-   use omz_core::ModuleSpec;
-   use sqlx::migrate::Migrator;
-   use utoipa::openapi::OpenApi;
+   ```ts
+   import type { ModuleSpec, OpenApi } from "../../core/index.ts";
+   import { MIGRATOR } from "./migrations/index.ts";
+   import doc from "./openapi.json" with { type: "json" };
+   import { routes } from "./routes.ts";
 
-   static MIGRATOR: Migrator = sqlx::migrate!("./migrations");
-
-   pub fn spec() -> ModuleSpec {
-       ModuleSpec {
-           id: "tasks",
-           name: "Tasks",
-           default_enabled: true,
-           migrator: Some(&MIGRATOR),
-           routes: |state| Router::new().with_state(state),
-           openapi: OpenApi::default,
-       }
+   export function spec(): ModuleSpec {
+     return {
+       id: "inventory",
+       name: "Inventory",
+       defaultEnabled: true,
+       migrations: MIGRATOR,
+       routes,
+       openapi: () => structuredClone(doc) as OpenApi,
+     };
    }
    ```
 
-   Serve routes under `/api/v1/tasks` and give every handler a `#[utoipa::path]` with `operation_id = "tasks.<verb>"`; return the module's `OpenApi` from `openapi` and its operations become MCP tools and `omzero tasks …` commands automatically. The full guide is `docs/build/rust.md`, and `packages/create-module` scaffolds all of this. Name permissions `tasks:read`, `tasks:write` and `tasks:admin`.
-3. Register the crate with one line in each shared file. Add `omz-tasks = { path = "crates/omz-tasks" }` to `[workspace.dependencies]` in `Cargo.toml`, `omz-tasks.workspace = true` to `crates/omz-server/Cargo.toml` and `omz_tasks::spec(),` to the list in `crates/omz-server/src/modules.rs`.
-4. Claim a migration block in the table above, for example 10000 to 10999. Put migrations in `crates/omz-tasks/migrations/10000_tasks.sql` and onward, with tables named `omz.tasks_…`.
-5. Add the page in `app/src/modules/tasks/index.tsx` with a default export, then add one line to `app/src/modules/registry.ts`:
+   `routes(state)` returns a `Hono<OmzEnv>` serving `/api/v1/inventory`. Handlers check `actorOf(c).require("inventory:read")` first, read requests with `jsonBody`, `queryParams` and `pathUuid`, page lists with `ListQuery` and `Page`, record changes with `audit.record` in the same transaction, and throw `OmzError`. Describe every route in `openapi.json` with `"operationId": "inventory.<verb>"`; its operations become MCP tools and `omzero inventory …` commands automatically. Name permissions `inventory:read`, `inventory:write` and `inventory:admin`.
+3. Register the module with one line in each part of `server/src/server/modules.ts`: `import { spec as inventorySpec } from "../modules/inventory/index.ts";` with the imports, and `inventorySpec(),` in the list in `all()`.
+4. Claim a migration block with a row in the table above, such as 18000 to 18999 for `inventory`. Put migrations in `server/src/modules/inventory/migrations/18000_inventory.sql` and onward, with tables named `omz.inventory_…`, and import each file in `migrations/index.ts` with `with { type: "text" }`.
+5. Add the page in `app/src/modules/inventory/index.tsx` with a default export, then add one line to `app/src/modules/registry.ts`:
 
    ```ts
-   { id: "tasks", name: "Tasks", path: "/tasks", page: lazy(() => import("./tasks")) },
+   { id: "inventory", name: "Inventory", path: "/inventory", page: lazy(() => import("./inventory")) },
    ```
 
-6. Run the gate: `scripts/check.sh origin/main`, `scripts/scrub-check.sh` and the app checks.
+6. Test it with `TempDb`, `testState` and `moduleApp` from `server/src/core/testing.ts`: `cd server && bun run typecheck && bun test src/modules/inventory && bun run lint`. Then run the gate.

@@ -1,7 +1,7 @@
 {
   "name": "@omegastar-zero/create-module",
   "version": "0.1.0",
-  "description": "Scaffold an Omegastar Zero module: a Rust crate, a frontend plugin or a config API.",
+  "description": "Scaffold an Omegastar Zero module: a TypeScript server module, a frontend plugin or a config API.",
   "license": "Apache-2.0",
   "type": "module",
   "repository": {

@@ -54,5 +54,5 @@ These screens are from the web app in a browser; the desktop app shows the same 
 
 - [Install](install.md) the server on a VM and pair the app.
 - Read about the [modules](modules/index.md) and their permissions.
-- [Build a module](build/index.md): a Rust crate, a config API with no code, or a frontend plugin.
+- [Build a module](build/index.md): a config API with no code, a frontend plugin, a server module in TypeScript, or a service module in any language.
 - Look at the [architecture](architecture.md) to see how the pieces fit.

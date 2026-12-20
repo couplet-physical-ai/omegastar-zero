@@ -17,7 +17,7 @@ Both need an API key. Make one under **Settings → API keys**, or let `omzero l
 - Its description is the operation's summary and description, followed by the method and path.
 - Its input schema holds the path and query parameters by name, and the request body under `body`.
 - Every tool carries MCP annotations. `GET` operations are read-only. `DELETE` operations are destructive and idempotent. `PUT` operations are idempotent. Other writes leave `destructiveHint` unset, which clients treat as "may be destructive".
-- An operation can override its method. `x-omz-read-only: true` in its OpenAPI entry marks a `POST` that only reads, such as a search or a preflight check. `x-omz-destructive: true` marks any operation destructive. In Rust: `#[utoipa::path(post, …, extensions(("x-omz-read-only" = json!(true))))]`.
+- An operation can override its method. `x-omz-read-only: true` in its OpenAPI entry marks a `POST` that only reads, such as a search or a preflight check. `x-omz-destructive: true` marks any operation destructive. In a server module, put the key on the operation in its `openapi.json`: `"post": {"operationId": "inventory.search", "x-omz-read-only": true, …}`.
 - Three fixed tools: `whoami` (your account, roles and permissions), `list_modules`, and `api_request`, which sends any method to any path for anything the other tools do not cover.
 
 ## Mentioning people and pages

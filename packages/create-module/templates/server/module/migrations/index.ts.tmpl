@@ -1,0 +1,7 @@
+/** Migrations of the __ID__ module, versions __BLOCK__ to __BLOCK_END__, embedded in the binary. Add a file and a line for each new one. */
+
+import m__BLOCK__ from "./__BLOCK_____ID__.sql" with { type: "text" };
+
+import { Migrator } from "../../../core/index.ts";
+
+export const MIGRATOR: Migrator = Migrator.fromFiles({ "__BLOCK_____ID__.sql": m__BLOCK__ });

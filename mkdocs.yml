@@ -76,7 +76,7 @@ nav:
       - MCP: agents/mcp.md
   - Build a module:
       - Overview: build/index.md
-      - Rust module: build/rust.md
+      - Server module: build/server.md
       - Config API (no code): build/config-api.md
       - Frontend plugin: build/plugin.md
       - Plugin SDK: build/sdk.md

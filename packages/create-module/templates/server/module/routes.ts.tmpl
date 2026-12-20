@@ -1,0 +1,122 @@
+/**
+ * The routes of the __NAME__ module. Each one is an operation in `openapi.ts` with the same method and path;
+ * the test checks that the two stay in step.
+ */
+
+import { type Context, Hono } from "hono";
+
+import {
+  type AppState,
+  ListQuery,
+  OmzError,
+  type OmzEnv,
+  Page,
+  actorOf,
+  audit,
+  jsonBody,
+  one,
+  pathUuid,
+  queryParams,
+  requireV7,
+} from "../../core/index.ts";
+import { CursorKey, type Item, type ItemPage, ItemPatch, ListFilter, NewItem, checkedTitle } from "./model.ts";
+
+/** Lets a caller list and read items. */
+export const READ = "__ID__:read";
+/** Lets a caller create, change and delete items. */
+export const WRITE = "__ID__:write";
+
+export function routes(state: AppState): Hono<OmzEnv> {
+  const app = new Hono<OmzEnv>();
+  app.get("/api/v1/__ID__", (c) => list(c, state));
+  app.post("/api/v1/__ID__", (c) => create(c, state));
+  app.get("/api/v1/__ID__/:id", (c) => read(c, state));
+  app.patch("/api/v1/__ID__/:id", (c) => update(c, state));
+  app.delete("/api/v1/__ID__/:id", (c) => remove(c, state));
+  return app;
+}
+
+/** `__ID__.list`: a page of items, newest first. Ids are version 7 UUIDs, so the id orders by creation time. */
+export async function list(c: Context<OmzEnv>, state: AppState): Promise<Response> {
+  actorOf(c).require(READ);
+  const query = ListQuery.fromQuery(c.req.query());
+  const { done } = queryParams(c, ListFilter);
+  const before = query.cursorKey((value) => CursorKey.parse(value));
+  const rows = await state.db().sql.unsafe<Item[]>(
+    "SELECT id, title, done, created_by, created_at, updated_at FROM omz.__ID___items " +
+      "WHERE ($1::uuid IS NULL OR id < $1) AND ($2::boolean IS NULL OR done = $2) " +
+      "ORDER BY id DESC LIMIT $3",
+    [before ?? null, done ?? null, query.fetch()],
+  );
+  const page: ItemPage = Page.fromRows([...rows], query, (item) => item.id);
+  return c.json(page);
+}
+
+/** `__ID__.create`: a new item, recorded in the audit log in the same transaction. */
+export async function create(c: Context<OmzEnv>, state: AppState): Promise<Response> {
+  const actor = actorOf(c);
+  actor.require(WRITE);
+  const body = await jsonBody(c, NewItem);
+  const id = requireV7(body.id);
+  const title = checkedTitle(body.title);
+  const item = await state.db().sql.begin(async (tx) => {
+    const created = one(
+      await tx.unsafe<Item[]>(
+        "INSERT INTO omz.__ID___items (id, title, done, created_by) VALUES ($1, $2, $3, $4) " +
+          "RETURNING id, title, done, created_by, created_at, updated_at",
+        [id, title, body.done, actor.person() ?? null],
+      ),
+    );
+    await audit.record(tx, actor, "__ID__.create", `item:${created.id}`, { title: created.title });
+    return created;
+  });
+  return c.json(item, 201);
+}
+
+/** `__ID__.get`: one item. */
+export async function read(c: Context<OmzEnv>, state: AppState): Promise<Response> {
+  actorOf(c).require(READ);
+  const id = pathUuid(c, "id");
+  const rows = await state.db().sql.unsafe<Item[]>(
+    "SELECT id, title, done, created_by, created_at, updated_at FROM omz.__ID___items WHERE id = $1",
+    [id],
+  );
+  const item = rows[0];
+  if (item === undefined) throw OmzError.notFound("item");
+  return c.json(item);
+}
+
+/** `__ID__.update`: changes the title, the done flag or both. */
+export async function update(c: Context<OmzEnv>, state: AppState): Promise<Response> {
+  const actor = actorOf(c);
+  actor.require(WRITE);
+  const id = pathUuid(c, "id");
+  const patch = await jsonBody(c, ItemPatch);
+  const title = patch.title === undefined || patch.title === null ? null : checkedTitle(patch.title);
+  const done = patch.done ?? null;
+  const item = await state.db().sql.begin(async (tx) => {
+    const rows = await tx.unsafe<Item[]>(
+      "UPDATE omz.__ID___items SET title = coalesce($2, title), done = coalesce($3, done), updated_at = now() " +
+        "WHERE id = $1 RETURNING id, title, done, created_by, created_at, updated_at",
+      [id, title, done],
+    );
+    const changed = rows[0];
+    if (changed === undefined) throw OmzError.notFound("item");
+    await audit.record(tx, actor, "__ID__.update", `item:${id}`, { title, done });
+    return changed;
+  });
+  return c.json(item);
+}
+
+/** `__ID__.delete`: deletes an item for good. */
+export async function remove(c: Context<OmzEnv>, state: AppState): Promise<Response> {
+  const actor = actorOf(c);
+  actor.require(WRITE);
+  const id = pathUuid(c, "id");
+  await state.db().sql.begin(async (tx) => {
+    const deleted = await tx.unsafe("DELETE FROM omz.__ID___items WHERE id = $1", [id]);
+    if (deleted.count === 0) throw OmzError.notFound("item");
+    await audit.record(tx, actor, "__ID__.delete", `item:${id}`, {});
+  });
+  return c.body(null, 204);
+}

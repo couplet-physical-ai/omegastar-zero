@@ -1,0 +1,68 @@
+/**
+ * The records of the __NAME__ module and the bodies its routes take, in their wire shape.
+ * Keys stay snake_case, as the API sends them; `openapi.ts` registers the bodies as they are.
+ */
+
+import { z } from "zod";
+
+import { OmzError } from "../../core/index.ts";
+
+/** The longest title, in characters. */
+export const MAX_TITLE = 200;
+
+/** An item, as the API answers it. Queries select the columns in this order, so a row is an item as it is. */
+export interface Item {
+  id: string;
+  title: string;
+  done: boolean;
+  /** The person who created it; `null` when the caller was no person. */
+  created_by: string | null;
+  /** Timestamps are text with microseconds, as the database keeps them; never pass them through `Date`. */
+  created_at: string;
+  updated_at: string;
+}
+
+/** One page of items, newest first. */
+export interface ItemPage {
+  items: Item[];
+  next_cursor: string | null;
+}
+
+/** The body of `__ID__.create`. Unknown fields are refused. */
+export const NewItem = z.strictObject({
+  id: z
+    .string()
+    .nullable()
+    .optional()
+    .openapi({ format: "uuid" })
+    .describe("A version 7 UUID of your choosing, so a retried create cannot make a second item."),
+  title: z.string().describe("1 to 200 characters."),
+  done: z.boolean().default(false).describe("False by default."),
+});
+
+/** The body of `__ID__.update`. A field left out, or `null`, stays as it is. Unknown fields are refused. */
+export const ItemPatch = z.strictObject({
+  title: z.string().nullable().optional().describe("1 to 200 characters."),
+  done: z.boolean().nullable().optional(),
+});
+
+/** The filter of `__ID__.list` next to `limit` and `cursor`. Query values arrive as text. */
+export const ListFilter = z.object({
+  done: z
+    .enum(["true", "false"])
+    .transform((value) => value === "true")
+    .optional(),
+});
+
+/** The cursor of `__ID__.list`: the id of the last item of the previous page. */
+export const CursorKey = z.uuid();
+
+/** The title without surrounding spaces; 400 `invalid_title` on the `title` field unless it has 1 to 200 characters. */
+export function checkedTitle(title: string): string {
+  const trimmed = title.trim();
+  const length = [...trimmed].length;
+  if (length === 0 || length > MAX_TITLE) {
+    throw OmzError.field("invalid_title", "title", `title must be 1 to ${MAX_TITLE} characters`);
+  }
+  return trimmed;
+}
