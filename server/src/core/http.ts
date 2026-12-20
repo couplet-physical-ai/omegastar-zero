@@ -277,8 +277,10 @@ function checkedUrl(url: string | URL): URL {
 }
 
 /// Response bodies nobody read before dropping the response: their connection closes, as hyper's does.
-const unread = new FinalizationRegistry<http.IncomingMessage>((incoming) => {
-  if (!incoming.complete) incoming.destroy();
+/// The registry holds only a weak reference: a held value that reached its response would keep both forever.
+const unread = new FinalizationRegistry<WeakRef<http.IncomingMessage>>((ref) => {
+  const incoming = ref.deref();
+  if (incoming !== undefined && !incoming.complete) incoming.destroy();
 });
 
 /// A WHATWG response over `incoming`: every header as received, the body streamed undecoded. A status outside
@@ -295,7 +297,7 @@ function toResponse(url: URL, method: string, incoming: http.IncomingMessage): R
   const response = new Response(body, { status: inRange ? status : 200, statusText: incoming.statusMessage ?? "", headers });
   if (!inRange) Object.defineProperties(response, { status: { value: status }, ok: { value: false } });
   Object.defineProperty(response, "url", { value: url.href });
-  if (body !== null) unread.register(response, incoming);
+  if (body !== null) unread.register(response, new WeakRef(incoming));
   return response;
 }
 
@@ -436,107 +438,116 @@ export class HttpClient {
     let written = 0;
     let resentAfterWrite = false;
     let settled = false;
-    return new Promise<Response>((resolve, reject) => {
-      const fail = (reason: unknown): void => {
-        if (settled) return;
-        settled = true;
-        if (written > 1 && typeof reason === "object" && reason !== null) RESENT.add(reason);
-        reject(reason);
+    // Request and socket listeners outlive the exchange, so they reach the promise only until it settles: a settled
+    // promise holds its Response.
+    let pending: PromiseWithResolvers<Response> | undefined = Promise.withResolvers<Response>();
+    const exchange = pending.promise;
+    const fail = (reason: unknown): void => {
+      if (settled) return;
+      settled = true;
+      if (written > 1 && typeof reason === "object" && reason !== null) RESENT.add(reason);
+      pending?.reject(reason);
+      pending = undefined;
+    };
+    const attempt = (): void => {
+      if (signal?.aborted === true) {
+        fail(signal.reason);
+        return;
+      }
+      const options: https.RequestOptions & { [SIGNAL]?: AbortSignal | undefined } = {
+        method,
+        path: method === "CONNECT" ? `${target.hostname}:${target.port || (target.protocol === "https:" ? 443 : 80)}` : path,
+        agent,
+        maxHeaderSize: MAX_HEADER_BYTES,
+        [SIGNAL]: signal,
       };
-      const attempt = (): void => {
-        if (signal?.aborted === true) {
-          fail(signal.reason);
+      const request = (target.protocol === "https:" ? https : http).request(bare, options);
+      // As given: node uppercases every method, reqwest sent extension methods as they were written.
+      if (request.method !== method) request.method = method;
+      // Node's own `Host` (which its proxy support reads) makes way for the one in its place among the others.
+      request.removeHeader("host");
+      for (const [name, values] of grouped) request.setHeader(name, values.length === 1 ? (values[0] ?? "") : values);
+      if (!grouped.has("connection")) request.removeHeader("connection");
+      if (unframed) {
+        request.removeHeader("content-length");
+        request.removeHeader("transfer-encoding");
+      }
+      let incoming: http.IncomingMessage | undefined;
+      const onAbort = (): void => {
+        const reason: unknown = signal?.reason;
+        const error = reason instanceof Error ? reason : new Error(String(reason));
+        incoming?.destroy(error);
+        request.destroy(error);
+        fail(reason);
+      };
+      signal?.addEventListener("abort", onAbort, { once: true });
+      const release = (): void => signal?.removeEventListener("abort", onAbort);
+      // Tracks whether an attempt wrote request bytes or yielded to a retry.
+      let wrote = false;
+      let over = false;
+      const write = (): void => {
+        if (over || settled || request.destroyed) return;
+        wrote = true;
+        written += 1;
+        if (body instanceof ReadableStream) Readable.fromWeb(body as never).pipe(request);
+        else request.end(body === undefined || body.byteLength === 0 ? undefined : body);
+      };
+      const again = (): void => {
+        over = true;
+        release();
+        request.destroy();
+        attempt();
+      };
+      request.on("socket", (socket: Duplex) => {
+        if (!request.reusedSocket) {
+          write();
           return;
         }
-        const options: https.RequestOptions & { [SIGNAL]?: AbortSignal | undefined } = {
-          method,
-          path: method === "CONNECT" ? `${target.hostname}:${target.port || (target.protocol === "https:" ? 443 : 80)}` : path,
-          agent,
-          maxHeaderSize: MAX_HEADER_BYTES,
-          [SIGNAL]: signal,
-        };
-        const request = (target.protocol === "https:" ? https : http).request(bare, options);
-        // As given: node uppercases every method, reqwest sent extension methods as they were written.
-        if (request.method !== method) request.method = method;
-        // Node's own `Host` (which its proxy support reads) makes way for the one in its place among the others.
-        request.removeHeader("host");
-        for (const [name, values] of grouped) request.setHeader(name, values.length === 1 ? (values[0] ?? "") : values);
-        if (!grouped.has("connection")) request.removeHeader("connection");
-        if (unframed) {
-          request.removeHeader("content-length");
-          request.removeHeader("transfer-encoding");
+        // Two event-loop turns allow the client to read a close already delivered to the pooled connection.
+        // One turn can miss a FIN. A closed connection receives no request bytes.
+        setImmediate(() =>
+          setImmediate(() => {
+            if (over || settled) return;
+            if (socket.destroyed || socket.readableEnded || !socket.writable) again();
+            else write();
+          }),
+        );
+      });
+      request.on("error", (error: NodeJS.ErrnoException) => {
+        if (over) return;
+        release();
+        if (settled) return;
+        // A pooled connection closed before the write receives no request bytes.
+        if (request.reusedSocket && !wrote) {
+          again();
+          return;
         }
-        let incoming: http.IncomingMessage | undefined;
-        const onAbort = (): void => {
-          const reason: unknown = signal?.reason;
-          const error = reason instanceof Error ? reason : new Error(String(reason));
-          incoming?.destroy(error);
-          request.destroy(error);
-          fail(reason);
-        };
-        signal?.addEventListener("abort", onAbort, { once: true });
-        const release = (): void => signal?.removeEventListener("abort", onAbort);
-        // Tracks whether an attempt wrote request bytes or yielded to a retry.
-        let wrote = false;
-        let over = false;
-        const write = (): void => {
-          if (over || settled || request.destroyed) return;
-          wrote = true;
-          written += 1;
-          if (body instanceof ReadableStream) Readable.fromWeb(body as never).pipe(request);
-          else request.end(body === undefined || body.byteLength === 0 ? undefined : body);
-        };
-        const again = (): void => {
-          over = true;
-          release();
-          request.destroy();
-          attempt();
-        };
-        request.on("socket", (socket: Duplex) => {
-          if (!request.reusedSocket) {
-            write();
-            return;
-          }
-          // Two event-loop turns allow the client to read a close already delivered to the pooled connection.
-          // One turn can miss a FIN. A closed connection receives no request bytes.
-          setImmediate(() =>
-            setImmediate(() => {
-              if (over || settled) return;
-              if (socket.destroyed || socket.readableEnded || !socket.writable) again();
-              else write();
-            }),
-          );
-        });
-        request.on("error", (error: NodeJS.ErrnoException) => {
-          if (over) return;
-          release();
-          if (settled) return;
-          // A pooled connection closed before the write receives no request bytes.
-          if (request.reusedSocket && !wrote) {
-            again();
-            return;
-          }
-          // One reset under the request after it went out: once more, only where sending it twice is harmless.
-          const stale = request.reusedSocket && (error.code === "ECONNRESET" || error.code === "EPIPE");
-          if (stale && !resentAfterWrite && incoming === undefined && !(body instanceof ReadableStream) && IDEMPOTENT.has(method)) {
-            resentAfterWrite = true;
-            again();
-            return;
-          }
-          fail(error);
-        });
-        const answer = (message: http.IncomingMessage): void => {
-          incoming = message;
-          message.once("close", release);
-          resolve(toResponse(target, method, message));
-        };
-        request.on("response", answer);
-        request.on("connect", (message: http.IncomingMessage, socket: Duplex) => {
-          socket.destroy();
-          answer(message);
-        });
+        // One reset under the request after it went out: once more, only where sending it twice is harmless.
+        const stale = request.reusedSocket && (error.code === "ECONNRESET" || error.code === "EPIPE");
+        if (stale && !resentAfterWrite && incoming === undefined && !(body instanceof ReadableStream) && IDEMPOTENT.has(method)) {
+          resentAfterWrite = true;
+          again();
+          return;
+        }
+        fail(error);
+      });
+      const answer = (message: http.IncomingMessage): void => {
+        incoming = message;
+        message.once("close", release);
+        pending?.resolve(toResponse(target, method, message));
+        pending = undefined;
       };
+      request.on("response", answer);
+      request.on("connect", (message: http.IncomingMessage, socket: Duplex) => {
+        socket.destroy();
+        answer(message);
+      });
+    };
+    try {
       attempt();
-    });
+    } catch (error) {
+      fail(error);
+    }
+    return exchange;
   }
 }

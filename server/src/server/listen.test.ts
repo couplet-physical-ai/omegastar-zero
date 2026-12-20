@@ -41,7 +41,8 @@ import {
 } from "./listen.ts";
 import { compose, routeTree } from "./compose.ts";
 import { MAX_STREAM_ID } from "./h2fields.ts";
-import { bounded, goaway, h2Connect, h2Events, h2Request, makeCert, parseClientHello } from "./listen-testing.ts";
+import { bounded, goaway, h2Connect, h2Events, h2Request, makeCert, parseClientHello, pinnedTls } from "./listen-testing.ts";
+import { heapPerCall } from "../core/testing.ts";
 import { Watch } from "../core/watch.ts";
 
 let dir = "";
@@ -1844,5 +1845,35 @@ describe("restart handover", () => {
 
   test("no socket is taken from systemd when it passed none for this process", () => {
     expect(takeInherited(7443)).toBeUndefined();
+  });
+});
+
+/// Heap one request may keep and still count as keeping nothing.
+const KEPT_PER_REQUEST = 200;
+
+describe("memory", () => {
+  test("requests through the TLS listener keep nothing: kept alive, a new connection each, and HTTP/2", async () => {
+    const { port, handle, served } = await start(peerApp(), pinnedTls(pem("pinned.test")));
+    const session = await h2Connect(port);
+    const statuses = new Set<number>();
+    // Test client only: the listener under test serves a self-signed certificate.
+    const insecure = { tls: { rejectUnauthorized: false } } as RequestInit;
+    const kept = async (): Promise<void> => {
+      const response = await fetch(`https://127.0.0.1:${port}/peer`, insecure);
+      await response.text();
+      statuses.add(response.status);
+    };
+    const fresh = async (): Promise<void> => void statuses.add((await httpsGet(port, "/peer")).status);
+    const h2 = async (): Promise<void> => void statuses.add((await h2Request(session, "/peer")).status);
+    try {
+      expect(await heapPerCall(kept, 3000)).toBeLessThan(KEPT_PER_REQUEST);
+      expect(await heapPerCall(fresh, 2000)).toBeLessThan(KEPT_PER_REQUEST);
+      expect(await heapPerCall(h2, 3000)).toBeLessThan(KEPT_PER_REQUEST);
+      expect([...statuses]).toEqual([200]);
+    } finally {
+      session.close();
+      handle.gracefulShutdown(1000);
+      await served;
+    }
   });
 });

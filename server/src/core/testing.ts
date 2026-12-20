@@ -1,6 +1,8 @@
 //! Test helpers create a disposable database beside `OMZ_TEST_DATABASE_URL` and build state with selected modules.
 //! They expose module routes behind authentication and error handling for `app.request()`.
 
+import { heapStats } from "bun:jsc";
+
 import { Hono, type MiddlewareHandler } from "hono";
 import postgres from "postgres";
 
@@ -156,6 +158,25 @@ export function testState(
   options: { config?: Config; authenticator?: Authenticator } = {},
 ): AppState {
   return new AppState(options.config ?? Config.default(), specs, options.authenticator ?? setupAuthenticator);
+}
+
+/// The JS heap in bytes after pending callbacks ran and a full collection.
+async function settledHeap(): Promise<number> {
+  await Bun.sleep(20);
+  Bun.gc(true);
+  await Bun.sleep(0);
+  Bun.gc(true);
+  return heapStats().heapSize;
+}
+
+/// Bytes of JS heap that each call of `work` keeps, over `count` calls after `warm` calls that fill pools and caches.
+/// The heap is measured after a full collection on both sides. A request whose objects stay reachable keeps
+/// kilobytes; one that keeps nothing measures a few bytes either way.
+export async function heapPerCall(work: (i: number) => Promise<unknown>, count: number, warm = Math.ceil(count / 4)): Promise<number> {
+  for (let i = 0; i < warm; i += 1) await work(i);
+  const before = await settledHeap();
+  for (let i = 0; i < count; i += 1) await work(warm + i);
+  return ((await settledHeap()) - before) / count;
 }
 
 /// An authenticator that makes every request the given actor.

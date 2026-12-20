@@ -24,7 +24,7 @@ import {
   uuidErrorText,
   VERSION,
 } from "../core/index.ts";
-import { TempDb } from "../core/testing.ts";
+import { heapPerCall, TempDb } from "../core/testing.ts";
 import { HEAD_ANSWERS } from "./compose.ts";
 
 // Sibling modules other threads write; stubbed only while their files are missing.
@@ -747,6 +747,39 @@ describe("router", () => {
       "ServeError",
     ]) {
       expect(server).toHaveProperty(name);
+    }
+  });
+});
+
+/// Heap one request may keep and still count as keeping nothing; a /healthz whose probe answers stay reachable keeps 23 KiB.
+const KEPT_PER_REQUEST = 200;
+
+describe("memory", () => {
+  test("a request through the router keeps nothing: an authenticated route, and /healthz with its three probes", async () => {
+    const stub = servicesStub(200);
+    const base = `http://127.0.0.1:${stub.port}`;
+    const config = configWith((c) => {
+      c.keycloak.url = `${base}/kc`;
+      c.runtime.keycloakHealthUrl = `${base}/kc/health/ready`;
+      c.vault.url = `${base}/vault/`;
+      c.zulip.url = base;
+    });
+    const state = new AppState(config, specs(), adminAuthenticator);
+    state.setMode("ready");
+    const served = router(state);
+    const env = { peer: { address: "127.0.0.1", port: 40000 } };
+    const statuses = new Set<number>();
+    const get = async (path: string, auth?: string): Promise<void> => {
+      const response = await served.request(path, { headers: auth === undefined ? {} : { authorization: auth } }, env);
+      await response.text();
+      statuses.add(response.status);
+    };
+    try {
+      expect(await heapPerCall(() => get("/api/v1/test/whoami", "Bearer admin"), 3000)).toBeLessThan(KEPT_PER_REQUEST);
+      expect(await heapPerCall(() => get("/healthz"), 2000)).toBeLessThan(KEPT_PER_REQUEST);
+      expect([...statuses]).toEqual([200]);
+    } finally {
+      await stub.stop(true);
     }
   });
 });

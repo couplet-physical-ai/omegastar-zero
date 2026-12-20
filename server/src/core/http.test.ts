@@ -22,6 +22,7 @@ import {
   wasResent,
 } from "./http.ts";
 import { MultipartForm, MultipartPart } from "./http-multipart.ts";
+import { heapPerCall } from "./testing.ts";
 import { USER_AGENT } from "./version.ts";
 
 // testdata/tls contains a root and its leaf for localhost and 127.0.0.1.
@@ -1051,6 +1052,69 @@ describe("request heads", () => {
     } finally {
       client.close();
       server.close();
+    }
+  });
+});
+
+/// Heap one request may keep and still count as keeping nothing; a request whose Response stays reachable keeps 7 KiB.
+const KEPT_PER_REQUEST = 200;
+
+describe("memory", () => {
+  test("a request keeps nothing once its body is cancelled or read", async () => {
+    const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("2026-12-20T00:00:00Z") });
+    const client = new HttpClient();
+    const url = `http://127.0.0.1:${server.port}/alive`;
+    try {
+      // As the /healthz probes: a total timeout of its own and the body cancelled unread, which closes the connection.
+      const cancelled = await heapPerCall(async () => {
+        const response = await client.fetch(url, { timeoutMs: 2000 });
+        await response.body?.cancel();
+      }, 2000);
+      expect(cancelled).toBeLessThan(KEPT_PER_REQUEST);
+      // Read to the end on a pooled connection, with a signal of the caller's.
+      const read = await heapPerCall(async () => {
+        await (await client.fetch(url, { signal: new AbortController().signal })).text();
+      }, 2000);
+      expect(read).toBeLessThan(KEPT_PER_REQUEST);
+    } finally {
+      client.close();
+      server.stop(true);
+    }
+  });
+
+  test("a response dropped unread closes its connection, as hyper's does", async () => {
+    let closed = 0;
+    const server = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: () => {
+        let timer: ReturnType<typeof setInterval> | undefined;
+        const body = new ReadableStream<Uint8Array>({
+          start: (controller) => {
+            timer = setInterval(() => controller.enqueue(new Uint8Array(1024)), 5);
+          },
+          cancel: () => {
+            clearInterval(timer);
+            closed += 1;
+          },
+        });
+        return new Response(body);
+      },
+    });
+    // No total timeout, so only dropping the response can end the body.
+    const client = new HttpClient({});
+    const status = async (): Promise<number> => (await client.fetch(`http://127.0.0.1:${server.port}/endless`)).status;
+    try {
+      for (let i = 0; i < 3; i += 1) expect(await status()).toBe(200);
+      for (let round = 0; round < 100; round += 1) {
+        if (closed === 3) break;
+        Bun.gc(true);
+        await Bun.sleep(20);
+      }
+      expect(closed).toBe(3);
+    } finally {
+      client.close();
+      server.stop(true);
     }
   });
 });
