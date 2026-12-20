@@ -197,6 +197,31 @@ describe("audit log in commit order", () => {
     });
   });
 
+  test("a reader that kept only the id of an entry written in commit order goes on right after it", async () => {
+    await withDb(async (db) => {
+      const first = await created(db, "first");
+      const second = await created(db, "second");
+      await created(db, "third");
+      // From the id alone, as v0.2.5 keeps it: nothing before the entry comes again.
+      const after = await audit.positionAfter(db.sql, second);
+      expect(audit.positionEntry(after)).toBe(second);
+      expect((await readUntil(db, after, 1))[0]).toEqual(["person:third"]);
+      // legacyPosition places every entry that has a transaction after the id.
+      expect((await readUntil(db, audit.legacyPosition(second), 3))[0]).toEqual([
+        "person:first",
+        "person:second",
+        "person:third",
+      ]);
+      // The position a read gives names that entry; a position of now names none.
+      const [, read] = await readUntil(db, audit.legacyPosition(first), 3);
+      expect(audit.positionEntry(read)).not.toBeNull();
+      expect(audit.positionEntry(await audit.positionNow(db.sql))).toBeNull();
+      // An id that is not in the log goes on as legacyPosition does.
+      const gone = newId();
+      expect(await audit.positionAfter(db.sql, gone)).toBe(audit.legacyPosition(gone));
+    });
+  });
+
   test("entries restored from a cluster further ahead are renumbered and readers resume by id", async () => {
     await withDb(async (db) => {
       const restored = [newId(), newId()];

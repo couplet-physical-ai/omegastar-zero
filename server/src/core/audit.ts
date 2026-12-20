@@ -94,6 +94,23 @@ export function legacyPosition(id: string): AuditPosition {
   return encode({ e: null, x: "0", i: id, s: null, r: id });
 }
 
+/// The id of the entry `position` comes right after, or `null` for a position of now (no entry was read for it).
+export function positionEntry(position: AuditPosition): string | null {
+  const place = decode(position);
+  return place.i === NIL_UUID ? null : place.i;
+}
+
+/// The position right after the entry `id`, for a reader that kept only that id (v0.2.5's events cursor).
+/// It names the entry's transaction too, so entries of earlier transactions stay behind it.
+/// [`legacyPosition`] would place every entry written since migration 1001 after it.
+/// When the entry is gone, it falls back to that.
+export async function positionAfter(conn: Executor, id: string): Promise<AuditPosition> {
+  const [row] = await query(conn, `SELECT xact::text AS xact, ${EPOCH_SQL} AS e FROM omz.audit_log WHERE id = $1`, [id]);
+  if (row === undefined) return legacyPosition(id);
+  const epoch = (row["e"] as string | null | undefined) ?? null;
+  return encode({ e: epoch, x: String(row["xact"]), i: id, s: null, r: id });
+}
+
 /** One entry as [`readAfter`] returns it, with the position right after it. */
 export interface AuditEntry {
   id: string;
