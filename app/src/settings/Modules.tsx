@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 
 import { api, ApiError } from "../api/client";
 import { modules as registry } from "../modules/registry";
+import { refreshPlatform } from "../platform/nav";
 import { REQUIRED_MODULES, type ServerModule, moduleIcon } from "../shell/nav";
 import { useSession } from "../shell/session";
 import {
@@ -163,11 +164,13 @@ export function Modules() {
       />
     );
   }
+  // A module's pages reach the sidebar through the platform layout, so it is read again with the module list.
+  const changed = () => Promise.all([reloadModules(), refreshPlatform()]);
   const toggle = async (module: ServerModule, enabled: boolean) => {
     setBusy(module.id);
     try {
       await api.patch(`/api/modules/${encodeURIComponent(module.id)}`, { enabled });
-      await reloadModules();
+      await changed();
       toast({ message: `${module.name} turned ${enabled ? "on" : "off"}`, tone: "ok" });
     } catch (failure) {
       toast({ message: `Could not change ${module.name}`, hint: reason(failure), tone: "error" });
@@ -236,7 +239,7 @@ export function Modules() {
       ) : null}
       {isAdmin && hosting ? (
         // Remounted, so read again, whenever the installed service modules change.
-        <Addons key={services.map((module) => module.id).join(",")} onInstalled={() => void reloadModules()} />
+        <Addons key={services.map((module) => module.id).join(",")} onInstalled={() => void changed()} />
       ) : null}
       {isAdmin && hosting ? <Backups /> : null}
       {installing ? (
@@ -245,7 +248,7 @@ export function Modules() {
           onDone={(name) => {
             setInstalling(false);
             toast({ message: `${name} installed`, tone: "ok" });
-            void reloadModules();
+            void changed();
           }}
         />
       ) : null}
@@ -256,7 +259,7 @@ export function Modules() {
           onDone={() => {
             toast({ message: `${removing.name} removed`, tone: "ok" });
             setRemoving(null);
-            void reloadModules();
+            void changed();
           }}
         />
       ) : null}

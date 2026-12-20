@@ -89,6 +89,20 @@ describe("Remove a service module", () => {
     expect(document.body.textContent).toContain("The database is busy.");
     expect(storedDrafts()).toBe("");
   });
+
+  it("reads the sidebar layout again once the module is gone, so its pages leave the sidebar without a reload", async () => {
+    const calls = server(({ method }) => (method === "DELETE" ? { status: 204, body: null } : undefined));
+    await render(page());
+    await settle();
+    await click(document.querySelector('[aria-label="Remove Wiki"]'));
+    await submit(field("purge"));
+    await settle();
+    const deleted = calls.findIndex((call) => call.method === "DELETE");
+    expect(calls[deleted]?.path).toBe("/api/v1/services/wiki");
+    const after = calls.slice(deleted + 1).map((call) => `${call.method} ${call.path}`);
+    expect(after).toContain("GET /api/v1/platform/layout");
+    expect(after).toContain("GET /api/modules");
+  });
 });
 
 describe("Backups", () => {
