@@ -7,7 +7,9 @@
 import { logger, nowTimestamp } from "../../../core/index.ts";
 import { sniff } from "../../../lib/docmodel/index.ts";
 import { FetchError, type Fetched, MAX_IMAGE_BYTES, type Policy, Want, fetch, page as fetchPage } from "./fetch.ts";
-import { asciiLower, type Head, type Icon, head as readHead, parseU32 } from "./html.ts";
+import { tasks as unfurlTasks } from "../blocking_unfurl.ts";
+import { pooled } from "../offload.ts";
+import { asciiLower, type Head, type Icon, parseU32 } from "./html.ts";
 import { type SafeUrl, resolve } from "./policy.ts";
 import { loginWall, unusableTitle } from "./walls.ts";
 
@@ -93,7 +95,8 @@ async function build(
   budget: Budget,
 ): Promise<WebPreview | null> {
   if (loginWall(fetched.url)) return null;
-  const head = readHead(fetched.body);
+  // A large head takes the scanner up to hundreds of milliseconds: the blocking pool reads it.
+  const head = await pooled(unfurlTasks, "unfurlHead", fetched.body.byteLength, { body: fetched.body });
   const title = head.title !== null && !unusableTitle(head.title) ? head.title : null;
   if (title === null) return null;
   const base = fetched.url.url;

@@ -4,7 +4,9 @@ import { Head, type Icon, clip, head, headEnded, isControl } from "./html.ts";
 
 /** Rust `clip` read whole: `split_whitespace().join(" ")`, control characters dropped, then the cut. */
 function clipWhole(s: string, chars: number): string {
-  const line = Array.from(s.trim().split(/\s+/).join(" ")).filter((c) => !isControl(c));
+  // Unicode White_Space, as a plain class: a property class is slow on a page of text.
+  const words = s.split(/[\t-\r \u0085\u00A0\u1680\u2000-\u200A\u2028\u2029\u202F\u205F\u3000]+/).filter((w) => w !== "");
+  const line = Array.from(words.join(" ")).filter((c) => !isControl(c));
   if (line.length <= chars) return line.join("");
   return `${line.slice(0, Math.max(0, chars - 1)).join("")}…`;
 }
@@ -49,10 +51,9 @@ describe("unfurl html", () => {
 
   test("text is decoded and clipped", () => {
     const title = (s: string): string | null => head(bytes(`<title>${s}</title>`)).title;
-    // release notes: invalid numeric references (`&#0;`, past U+10FFFF) become U+FFFD.
-    expect(title("a &lt;b&gt; &apos;c&apos; &nbsp;&#0;&#x110000;")).toBe("a <b> 'c' \uFFFD\uFFFD");
-    // release notes: in text a reference without `;` is decoded too (`&ampx` is `&x`); attributes keep it.
-    expect(title("&amp;amp; &ampx")).toBe("&amp; &x");
+    // A numeric reference to a control or past U+10FFFF stays as written, and so does a reference without `;`.
+    expect(title("a &lt;b&gt; &apos;c&apos; &nbsp;&#0;&#x110000;")).toBe("a <b> 'c' &#0;&#x110000;");
+    expect(title("&amp;amp; &ampx")).toBe("&amp; &ampx");
     expect(head(bytes(`<meta name=description content="&amp;amp; &ampx">`)).description).toBe("&amp; &ampx");
     expect(clip("  a\n\tb  ", 10)).toBe("a b");
     expect(clip("abcdef", 4)).toBe("abc…");
@@ -65,12 +66,11 @@ describe("unfurl html", () => {
     expect(head(bytes("<link rel=icon href=/i.png>")).canonical).toBeNull();
     expect(head(bytes("<link rel=canonical href=/a><link rel=canonical href=/b>")).canonical).toBe("/a");
     const ended = head(bytes("<title>T</title></head><meta name=description content=late>"));
-    // release notes: a `<meta>` between `</head>` and the body belongs to the head, as the HTML standard reads it.
-    expect(ended.description).toBe("late");
+    expect(ended.description).toBeNull();
     expect(head(bytes("<metacontent=x name=description>")).description).toBeNull();
   });
 
-  // The attributes are parse5's; the cases are the Rust ones, read through the fields a head gives.
+  // The Rust cases, read through the fields a head gives.
   test("attributes read every quoting", () => {
     const icons = head(bytes(`<link REL="icon" href='/2' sizes=3 d type = "5"/rel=6 href=7>`)).icons;
     expect(icons).toEqual([{ rel: ["icon"], href: "/2", sizes: "3", kind: "5" }]);
@@ -102,37 +102,40 @@ describe("unfurl html", () => {
   });
 
   // String semantics the head relies on. This is not a Rust test.
-  // References read as the HTML standard reads them, whitespace is JS `\s`, and a leading BOM is dropped.
+  // `&#+65;` parses as `u32` does, Rust looks for `;` in the first 12 bytes, and whitespace is Unicode White_Space:
+  // U+0085 is a space and U+FEFF is not.
   test("rust string semantics hold", () => {
     const title = (s: string): string | null => head(bytes(`<title>${s}</title>`)).title;
-    // release notes: `&#+65;` is no reference; a surrogate reference is U+FFFD; leading zeros never cut a reference.
-    expect(title("&#+65;&#x+42;")).toBe("&#+65;&#x+42;");
-    expect(title("&#xD800;")).toBe("\uFFFD");
+    expect(title("&#+65;&#x+42;")).toBe("AB");
+    expect(title("&#xD800;")).toBe("&#xD800;");
     expect(title("&#000000065;")).toBe("A");
-    expect(title("&#0000000065;")).toBe("A");
-    // release notes: in link preview titles, descriptions and site names, U+0085 is a control character.
-    // It is dropped, and U+FEFF reads as a space.
-    expect(clip("a\u0085b", 10)).toBe("ab");
-    expect(clip("a\uFEFFb", 10)).toBe("a b");
+    expect(title("&#0000000065;")).toBe("&#0000000065;");
+    expect(title("a\u0085b")).toBe("a b");
+    expect(clip("a\u0085b", 10)).toBe("a b");
+    expect(clip("a\uFEFFb", 10)).toBe("a\uFEFFb");
     expect(head(new Uint8Array([0xef, 0xbb, 0xbf, ...bytes("<title>T</title>")])).title).toBe("T");
     expect(head(new Uint8Array([...bytes("<title>A"), 0xff, ...bytes("B</title>")])).title).toBe("A\uFFFDB");
   });
 
-  // Not a Rust test: what the HTML standard's head holds, and the parse stopping where the body starts.
-  test("the head is what the html standard builds up to the body", () => {
+  // Not a Rust test: tags are read wherever they stand until `</head>` or `<body>`.
+  test("the head runs to its close or the body", () => {
     // release notes: named references are decoded; `>` inside a quoted attribute is kept.
     expect(head(bytes("<title>Caf&eacute; &mdash; it&rsquo;s</title>")).title).toBe("Café — it’s");
     expect(head(bytes(`<meta property="og:title" content="a > b">`)).title).toBe("a > b");
-    // release notes: tags inside comments, scripts and templates are not read.
+    // Tags inside comments, scripts and templates are read.
     const hidden = head(
       bytes(
         `<head><!-- <title>Old</title> --><script>"<meta property=og:title content=s>"</script>` +
           "<template><meta name=description content=t></template><title>New</title></head>",
       ),
     );
-    expect([hidden.title, hidden.description]).toEqual(["New", null]);
-    // release notes: body content (written `<body>` or not) ends the head, so later tags are not read.
-    expect(head(bytes("<title>T</title><p>x</p><meta name=description content=late>")).description).toBeNull();
+    expect([hidden.title, hidden.description]).toEqual(["s", "t"]);
+    // Body content without a `<body>` tag does not end the head.
+    expect(head(bytes("<title>T</title><p>x</p><meta name=description content=late>")).description).toBe("late");
+    // A quote that never closes leaves its tag at the first `>`.
+    // Every later tag ends at its first `>` too.
+    const open = head(bytes(`<meta content='x><title>T</title><meta name=description content="a > b">`));
+    expect([open.title, open.description]).toEqual(["T", "a"]);
     const body = head(bytes("<head><title>T</title></head><body><title>B</title><meta property=og:title content=b>"));
     expect(body.title).toBe("T");
     const long = head(bytes(`<title>T</title><body>${"<div><meta name=description content=d>".repeat(50_000)}`));

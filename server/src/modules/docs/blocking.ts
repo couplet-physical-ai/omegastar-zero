@@ -59,6 +59,7 @@ import { type ReadPage, tasks as exportTasks } from "./blocking_export.ts";
 import { tasks as pagesTasks } from "./blocking_pages.ts";
 import { type TemplateBody, tasks as templatesTasks } from "./blocking_templates.ts";
 import { tasks as upgradeTasks } from "./blocking_upgrade.ts";
+import { tasks as unfurlTasks } from "./blocking_unfurl.ts";
 import { type ReadArgs, tasks as versionsTasks } from "./blocking_versions.ts";
 import { docFromWire, docWire } from "./doc_wire.ts";
 import { Derived, type LinkRow, linkRows } from "./derived.ts";
@@ -631,6 +632,7 @@ export function transactReplica(args: TransactArgs): Transacted {
  */
 export const work = {
   ...versionsTasks,
+  ...unfurlTasks,
   ...exportTasks,
   ...upgradeTasks,
   ...pagesTasks,
@@ -734,6 +736,7 @@ function moved<T>(value: T, buffers: (ArrayBufferView | null)[]): T {
 /** Tasks by name, run as `runBlocking("docs.<name>", args)` ([`work`], their buffers and documents moved back). */
 export const tasks = {
   ...versionsTasks,
+  ...unfurlTasks,
   ...exportTasks,
   ...upgradeTasks,
   ...pagesTasks,
