@@ -1,5 +1,6 @@
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
+import { useAuthedSrc } from "../../api/useAuthedSrc";
 import { Avatar, Button, EmptyState as UiEmptyState, FormDialog, Icon, PageHeader as UiPageHeader, Spinner, StatusDot, useForm } from "../../ui";
 import { peopleApi } from "./people-api";
 import type { Person } from "./types";
@@ -62,8 +63,38 @@ export function PersonAvatar({
   version?: number;
 }) {
   const pixels = size === "small" ? 24 : size === "large" ? 40 : size === "profile" ? 72 : 32;
-  const src = peopleApi.photoUrl(id) + (version ? `?v=${version}` : "");
+  const src = photoSrc(id, version);
   return <span className={`people-avatar people-avatar--${size}`}><Avatar name={name} src={src} size={pixels} /></span>;
+}
+
+/** The URL of the person's photo, as `PersonAvatar` shows it. */
+function photoSrc(id: string, version: number): string {
+  return peopleApi.photoUrl(id) + (version ? `?v=${version}` : "");
+}
+
+/**
+ * Whether the person has a photo: `true` once it loads, `false` when there is none, `undefined` while it loads.
+ * It asks for the image `PersonAvatar` shows, so the browser answers from its cache.
+ */
+export function usePhotoShown(id: string, version = 0): boolean | undefined {
+  const src = useAuthedSrc(photoSrc(id, version));
+  const [result, setResult] = useState<{ src: string; shown: boolean } | null>(null);
+  useEffect(() => {
+    if (!src) return undefined;
+    let live = true;
+    const image = new Image();
+    image.addEventListener("load", () => {
+      if (live) setResult({ src, shown: true });
+    });
+    image.addEventListener("error", () => {
+      if (live) setResult({ src, shown: false });
+    });
+    image.src = src;
+    return () => {
+      live = false;
+    };
+  }, [src]);
+  return result !== null && result.src === src ? result.shown : undefined;
 }
 
 /** Asks before removing a person's photo (`people.photo_delete`); their initials show again. */

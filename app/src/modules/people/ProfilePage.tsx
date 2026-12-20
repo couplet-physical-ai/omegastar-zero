@@ -5,7 +5,7 @@ import { useSession } from "../../shell/session";
 import { canAdminPeople, canWritePeople } from "./access";
 import { DeletePersonDialog } from "./delete-person";
 import { AccessStatus, EmailsEditor, InviteLinkDialog, formatDay, invitable } from "./access-ui";
-import { ErrorState, Loading, PageHeader, PeopleLink, PersonAvatar, RemovePhotoDialog, SectionTitle, formatLocalTime, usePeopleNavigate } from "./components";
+import { ErrorState, Loading, PageHeader, PeopleLink, PersonAvatar, RemovePhotoDialog, SectionTitle, formatLocalTime, usePeopleNavigate, usePhotoShown } from "./components";
 import { peopleApi } from "./people-api";
 import type { Department, Person, PersonEmail, Team } from "./types";
 
@@ -27,6 +27,7 @@ export function ProfilePage({ id }: { id: string }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [removingPhoto, setRemovingPhoto] = useState(false);
   const [photoVersion, setPhotoVersion] = useState(0);
+  const hasPhoto = usePhotoShown(id, photoVersion);
   const loading = loadState.id !== id || loadState.loading;
   const error = loadState.id === id ? loadState.error : null;
 
@@ -133,7 +134,7 @@ export function ProfilePage({ id }: { id: string }) {
             {me.id === person.id ? <PeopleLink to="/people/me/edit" className="ui-btn people-button people-button--secondary">Edit my profile</PeopleLink> : null}
             {canWrite && invitable(person) ? <Button className="people-button people-button--secondary" icon="link" type="button" onClick={() => setInviting(true)}>{person.invite ? "Copy new invite link" : "Copy invite link"}</Button> : null}
             {canWrite && person.invite ? <Button variant="ghost" className="people-text-button" type="button" onClick={() => void withdraw()}>Withdraw invite link</Button> : null}
-            {me.id === person.id || canWrite ? <Button variant="ghost" className="people-text-button" type="button" onClick={() => setRemovingPhoto(true)}>Remove photo</Button> : null}
+            {(me.id === person.id || canWrite) && hasPhoto ? <Button variant="ghost" className="people-text-button" type="button" onClick={() => setRemovingPhoto(true)}>Remove photo</Button> : null}
             {canAdmin ? <Button variant="danger" className="people-text-button people-deactivate" type="button" onClick={() => void deactivate()} disabled={!active}>Deactivate person</Button> : null}
             {canAdmin && me.id !== person.id ? <Button variant="danger" className="people-text-button" icon="trash" type="button" onClick={() => setDeleting(true)}>Delete person…</Button> : null}
           </div>

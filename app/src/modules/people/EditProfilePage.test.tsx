@@ -2,20 +2,26 @@
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 
 import { SessionProvider, type Me } from "../../shell/session";
-import { button, click, fakeApi, fieldError, invalid, render, storedDrafts, submit, type, unmarkedFields, unmount } from "../../ui/form/testing";
+import { button, click, fakeApi, fieldError, invalid, render, settle, storedDrafts, submit, type, unmarkedFields, unmount } from "../../ui/form/testing";
+import { NavigationProvider } from "./components";
 import { EditProfilePage } from "./EditProfilePage";
+import { fakeImages, PHOTOS } from "./photo-testing";
 
 const ME: Me = { id: "p1", email: "lin@example.org", name: "Lin Wu", roles: ["member"], permissions: ["people:read"], photo_url: null };
 
 const PERSON = { id: "p1", name: "Lin Wu", email: "lin@example.org", title: "Engineer", timezone: "Europe/Lisbon", phone: "", bio: "" };
 
-function page(me: Me = ME) {
+function page(me: Me = ME, navigate: (path: string) => void = () => {}) {
   return (
     <SessionProvider me={me} onSignOut={() => Promise.resolve()}>
-      <EditProfilePage />
+      <NavigationProvider navigate={navigate}>
+        <EditProfilePage />
+      </NavigationProvider>
     </SessionProvider>
   );
 }
+
+const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const field = (host: HTMLElement, name: string) => host.querySelector(`[name="${name}"]`) as HTMLInputElement;
 
@@ -26,22 +32,38 @@ function profileApi(patch: (body: Record<string, unknown>) => ReturnType<typeof 
     if (method === "GET" && path === "/api/v1/people/p1") return { status: 200, body: PERSON };
     if (method === "GET" && path === "/api/v1/people/departments") return { status: 200, body: { items: [{ id: "d1", name: "Research" }] } };
     if (method === "PATCH" && path === "/api/v1/people/p1") return patch(body as Record<string, unknown>);
-    if (method === "DELETE" && path === "/api/v1/people/p1/photo") return { status: 204 };
+    if (method === "DELETE" && path === "/api/v1/people/p1/photo") {
+      PHOTOS.delete("p1");
+      return { status: 204 };
+    }
     return undefined;
   });
 }
 
-beforeEach(() => sessionStorage.clear());
+beforeEach(() => {
+  sessionStorage.clear();
+  fakeImages();
+});
 afterEach(async () => {
   await unmount();
   document.body.innerHTML = "";
 });
 
 describe("Edit my profile", () => {
+  it("offers to remove my photo only when I have one", async () => {
+    profileApi(() => ({ status: 200, body: PERSON }));
+    const host = await render(page());
+    await settle();
+    expect(field(host, "name").value).toBe("Lin Wu");
+    expect(button(host, "Remove photo")).toBeNull();
+  });
+
   it("removes my photo after asking, and keeps it when I cancel", async () => {
+    PHOTOS.add("p1");
     const calls = profileApi(() => ({ status: 200, body: PERSON }));
     const removals = () => calls.filter((call) => call.method === "DELETE" && call.path === "/api/v1/people/p1/photo");
     const host = await render(page());
+    await settle();
     await click(button(host, "Remove photo"));
     let dialog = host.querySelector("dialog[open]") as HTMLElement;
     expect(dialog.getAttribute("role")).toBe("alertdialog");
@@ -56,6 +78,8 @@ describe("Edit my profile", () => {
     expect(removals()).toHaveLength(1);
     expect(host.querySelector("dialog[open]")).toBeNull();
     expect(host.textContent).toContain("Photo removed.");
+    await settle();
+    expect(button(host, "Remove photo")).toBeNull();
   });
 
   it("keeps what was typed when the save fails and shows the server's reason on its field", async () => {
@@ -114,6 +138,26 @@ describe("Edit my profile", () => {
     expect(fieldError(field(host, "name"))).toBe("Name is required.");
     expect(fieldError(field(host, "status_text"))).toBe("Status can be at most 140 characters.");
     expect(calls.some((call) => call.method === "PATCH")).toBe(false);
+  });
+
+  it("opens my profile after a save, unless I left the page first", async () => {
+    profileApi(() => ({ status: 200, body: PERSON }));
+    const opened: string[] = [];
+    let host = await render(page(ME, (path) => opened.push(path)));
+    await type(field(host, "location"), "Lisbon");
+    await submit(button(host, "Save changes"));
+    expect(host.textContent).toContain("Profile saved.");
+    await wait(700);
+    expect(opened).toEqual(["/people/p1"]);
+    await unmount();
+
+    host = await render(page(ME, (path) => opened.push(path)));
+    await type(field(host, "location"), "Porto");
+    await submit(button(host, "Save changes"));
+    expect(host.textContent).toContain("Profile saved.");
+    await unmount();
+    await wait(700);
+    expect(opened).toEqual(["/people/p1"]);
   });
 
   it("refills the form after a reload", async () => {

@@ -5,7 +5,7 @@ import { Button, DateField, Form, FormActions, FormField, formKey, PickerField, 
 import { canWritePeople } from "./access";
 import { EmailsEditor } from "./access-ui";
 import { CropPreview } from "./CropPreview";
-import { ErrorState, Loading, PageHeader, PeopleLink, PersonAvatar, RemovePhotoDialog, usePeopleNavigate } from "./components";
+import { ErrorState, Loading, PageHeader, PeopleLink, PersonAvatar, RemovePhotoDialog, usePeopleNavigate, usePhotoShown } from "./components";
 import { departmentCreator, personCreator } from "./creators";
 import { peopleApi } from "./people-api";
 import { profileRules, profileServerCodes, profileServerFields, type ProfileValues } from "./rules";
@@ -83,6 +83,7 @@ function EditProfile({ person, canWrite, ...props }: { person: Person; departmen
   const [shown, setShown] = useState(person);
   const [removingPhoto, setRemovingPhoto] = useState(false);
   const [photoVersion, setPhotoVersion] = useState(0);
+  const hasPhoto = usePhotoShown(person.id, photoVersion);
   const [photoNote, setPhotoNote] = useState("");
   const form = useForm({
     formKey: formKey("people", "edit-profile", person.id),
@@ -94,11 +95,14 @@ function EditProfile({ person, canWrite, ...props }: { person: Person; departmen
       await peopleApi.update(person.id, profilePatch(values, person, canWrite));
       if (values.photo) await peopleApi.uploadPhoto(person.id, values.photo);
     },
-    onSuccess: () => {
-      setSaved(true);
-      window.setTimeout(() => navigate(`/people/${person.id}`), 500);
-    },
+    onSuccess: () => setSaved(true),
   });
+  // The profile opens half a second after "Profile saved." shows; leaving the page first cancels it.
+  useEffect(() => {
+    if (!saved) return;
+    const timer = window.setTimeout(() => navigate(`/people/${person.id}`), 500);
+    return () => window.clearTimeout(timer);
+  }, [saved, navigate, person.id]);
   const self = useMemo(() => new Set([person.id]), [person.id]);
   const { photo } = form.values;
   const [cropped, setCropped] = useState<{ image: Blob; url: string } | null>(null);
@@ -155,7 +159,7 @@ function EditProfile({ person, canWrite, ...props }: { person: Person; departmen
               {(field) => <CropPreview id={field.id} onCrop={acceptCrop} invalid={Boolean(field.error)} describedBy={field.describedBy} />}
             </FormField>
             <div className="people-photo-remove">
-              <Button variant="ghost" className="people-text-button" type="button" onClick={() => setRemovingPhoto(true)}>Remove photo</Button>
+              {hasPhoto ? <Button variant="ghost" className="people-text-button" type="button" onClick={() => setRemovingPhoto(true)}>Remove photo</Button> : null}
               {photoNote ? <span className="people-muted" role="status">{photoNote}</span> : null}
             </div>
           </div>

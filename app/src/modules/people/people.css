@@ -1166,6 +1166,46 @@
   font-size: var(--fs-sm);
 }
 
+/* a phone keeps the chart in the page's width at any depth.
+   Steps are smaller, rows shrink, long names end in an ellipsis, and the profile link is a full-size target. */
+@media (max-width: 640px) {
+  .people-org-chart {
+    overflow-x: visible;
+  }
+
+  .people-org-roots,
+  .people-org-branch {
+    min-width: 0;
+  }
+
+  .people-org-children {
+    margin-left: 12px;
+  }
+
+  .people-org-children > .people-org-branch {
+    padding-left: 12px;
+  }
+
+  .people-org-children > .people-org-branch::before {
+    width: 8px;
+  }
+
+  .people-org-branch summary {
+    gap: 8px;
+    padding-right: 10px;
+  }
+}
+
+@media (max-width: 640px), (pointer: coarse) {
+  .people-org-profile-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    margin-top: 0;
+    padding-right: var(--s-3);
+  }
+}
+
 @media (max-width: 900px) {
   .people-profile-details {
     grid-template-columns: minmax(0, 1fr);

@@ -107,6 +107,15 @@ export function ItemDetail({
   const [reveal, setReveal] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [moving, setMoving] = useState(false);
+  // The panel stays mounted from item to item. Another item starts with its password hidden and nothing asked.
+  // That holds from the first render that shows it, so one tap never deletes an item the question was not about.
+  const [shownId, setShownId] = useState(item?.id);
+  if (item?.id !== shownId) {
+    setShownId(item?.id);
+    setReveal(false);
+    setConfirmDelete(false);
+    setMoving(false);
+  }
   const close = () => {
     setReveal(false);
     setConfirmDelete(false);
