@@ -271,10 +271,19 @@ export function upstream(source: unknown): OmzError {
   const error = OmzError.upstream("chat", source);
   // Core answers 503 `service_starting` exactly when reqwest's `is_connect() || is_timeout()` held.
   if (error.status() === 503) {
-    log.info("chat is not answering yet", { error: source instanceof Error ? source.message : String(source) });
+    // An abort comes from the handler's own client going away. axum dropped the handler's future then, so v0.2.5
+    // logged nothing and the answer reaches nobody.
+    if (!aborted(source)) {
+      log.info("chat is not answering yet", { error: source instanceof Error ? source.message : String(source) });
+    }
     return starting();
   }
   return error;
+}
+
+/** The request signal's reason (`AbortError`, "The connection was closed." in Bun), which a timeout (`TimeoutError`) is not. */
+function aborted(source: unknown): boolean {
+  return typeof source === "object" && source !== null && (source as { name?: unknown }).name === "AbortError";
 }
 
 /**

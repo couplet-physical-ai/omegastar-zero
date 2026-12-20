@@ -68,7 +68,8 @@ function wrap(handler: Handler) {
     try {
       response = await handler(c);
     } catch (error) {
-      response = errorResponse(error, rawPath(c.req.url));
+      // With the request's signal: no `request failed` line for a client that went away, as core's `onError`.
+      response = errorResponse(error, rawPath(c.req.url), c.req.raw.signal);
     }
     return retryAfter(response);
   };
