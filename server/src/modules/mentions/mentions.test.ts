@@ -1,6 +1,6 @@
 // The same cases use the same names.
 
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { Hono } from "hono";
 
 import {
@@ -389,10 +389,13 @@ async function hookModulesOff(): Promise<void> {
   for (const notes of [false, null]) {
     const fx = await Fixture.with(true, notes);
     if (fx === null) return;
-    const ada = await fx.person("Ann A", "a@example.com");
-    expect(await fx.labels(user(ada, ["people:read", "notes:read"]), "q=ann")).toEqual([["Ann A"], null]);
-    expect(asked()).toEqual([]);
-    await fx.drop();
+    try {
+      const ada = await fx.person("Ann A", "a@example.com");
+      expect(await fx.labels(user(ada, ["people:read", "notes:read"]), "q=ann")).toEqual([["Ann A"], null]);
+      expect(asked()).toEqual([]);
+    } finally {
+      await fx.drop();
+    }
   }
 }
 
@@ -606,24 +609,54 @@ describe("mentions", () => {
   });
 
   /** One test runs every hook case, since the registry is the process's. */
-  test("a_module_hook_adds_its_kind_after_people_and_pages_as_the_caller", async () => {
-    hooks.register(NO_NOTES);
-    hooks.register(NOTES);
-    expect(hooks.find("note")?.permission()).toBe("notes:read");
-    expect(hooks.find("memo")).toBeUndefined();
-    const fx = await Fixture.with(true, true);
-    if (fx === null) return;
-    const ada = await fx.person("Ann A", "a@example.com");
-    fx.page("Team", "Ann notes", 0);
-    const all = user(ada, ["people:read", "docs:read", "notes:read"]);
-    await hookHitsComeLast(fx, ada, all);
-    await hookHitsPageOn(fx, all);
-    await hookRefusals(fx, ada);
-    await hookFailures(fx, all);
-    await hookOffsetsPast2To53(fx, all);
-    await fx.drop();
+  // One database for the hook scenarios, built once; each scenario is its own test so none runs into the time limit.
+  describe("a_module_hook_adds_its_kind_after_people_and_pages_as_the_caller", () => {
+    let fx: Fixture | null = null;
+    let ada = "";
+    let all: Actor = Actor.anonymous();
 
-    await hookModulesOff();
+    beforeAll(async () => {
+      hooks.register(NO_NOTES);
+      hooks.register(NOTES);
+      fx = await Fixture.with(true, true);
+      if (fx === null) return;
+      ada = await fx.person("Ann A", "a@example.com");
+      fx.page("Team", "Ann notes", 0);
+      all = user(ada, ["people:read", "docs:read", "notes:read"]);
+    }, 30_000);
+
+    afterAll(async () => {
+      await fx?.drop();
+    });
+
+    test("the hooks are found by kind", () => {
+      expect(hooks.find("note")?.permission()).toBe("notes:read");
+      expect(hooks.find("memo")).toBeUndefined();
+    });
+
+    test("hook hits come last", async () => {
+      if (fx !== null) await hookHitsComeLast(fx, ada, all);
+    });
+
+    test("hook hits page on with the cursor", async () => {
+      if (fx !== null) await hookHitsPageOn(fx, all);
+    });
+
+    test("hook refusals", async () => {
+      if (fx !== null) await hookRefusals(fx, ada);
+    });
+
+    test("hook failures", async () => {
+      if (fx !== null) await hookFailures(fx, all);
+    });
+
+    test("hook offsets past 2^53", async () => {
+      if (fx !== null) await hookOffsetsPast2To53(fx, all);
+    });
+
+    test("a hook adds nothing while its module is off", async () => {
+      await hookModulesOff();
+    }, 30_000);
   });
 
   test("notify_tells_each_active_person_mentioned_once_except_the_writer", async () => {
