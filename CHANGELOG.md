@@ -9,7 +9,7 @@ Update from Settings > Server > Updates or with `omzero server update apply`. Th
 ### Backend in TypeScript
 
 - Server: the server, the `omzero` CLI and the MCP server are rewritten in TypeScript and run on Bun. The API, the database, the files under `/etc/omegastar-zero` and `/var/lib/omegastar-zero`, the release assets and the update path stay the same.
-- Agents: routes, status codes, error codes, the OpenAPI document and the MCP tools are the same as in v0.2.5, apart from the stricter checks listed under Other differences. v0.2.5 desktop apps, CLIs and MCP clients work with a v0.3.0 server, and the v0.3.0 CLI works with a v0.2.5 server.
+- Agents: routes, status codes, error codes, the OpenAPI document and the MCP tools are the same as in v0.2.5, apart from the cases listed under Other differences. v0.2.5 desktop apps, CLIs and MCP clients work with a v0.3.0 server, and the v0.3.0 CLI works with a v0.2.5 server.
 - CLI: commands, options, exit codes and JSON output are the same. Help and error texts changed, as listed under Messages.
 
 ### For module authors
@@ -82,6 +82,10 @@ Update from Settings > Server > Updates or with `omzero server update apply`. Th
 - Passwords: an `Authorization` header with two spaces after `Bearer` is not passed on to Vaultwarden.
 - Server: outbound requests (setup, update checks, ACME) carry a `connection` header, and their header order and case follow Node's HTTP client. Keycloak admin paths encode `:` as `%3A`.
 - Builder: a plugin zip whose compressed data points back before its own start is refused with 400, where v0.2.5 read zeros.
+- API: a JSON body nested deeper than 127 levels inside an ignored field answers 400 before other fields are checked. For `{"x":[[...200 deep...]],"name":1}` v0.2.5 answered 422 invalid_body for the type error on `name`.
+- People: photo uploads read multipart bodies differently. An unterminated `name="file`, a part without headers, 31 extra headers, `Content-Type :` and NUL or CR in a header value are accepted. v0.2.5 answered 400 for those. Padding such as `xx--B`, bare-LF headers and a complete form followed by an over-limit chunk answer 400. So does a body of exactly the size limit. v0.2.5 accepted these.
+- Uploads: a part header line without a colon, an obs-folded header, more than 32 part headers and `boundary=b ` with a trailing blank are accepted. v0.2.5 answered 400. An unterminated `name="a` names the field `a`, where v0.2.5 gave no name. A boundary over 70 characters answers 400. v0.2.5 accepted it.
+- Server: the TOML time `07:32:60` reads as `07:32:59`, and more than 9 fraction digits are refused. v0.2.5 read the time as given and truncated the digits. An 81-part dotted key is accepted. The writer writes a bare datetime document and an i128. v0.2.5 refused the key and the document and wrapped the i128.
 - Server: the plain-HTTP listeners (the internal port and service hosts) speak HTTP/1.1 only. v0.2.5 also answered HTTP/2 with prior knowledge (h2c). HTTPS still offers HTTP/2.
 - CLI and server: outbound HTTPS checks certificates against the system's root certificates (or `SSL_CERT_FILE`) plus `NODE_EXTRA_CA_CERTS`, instead of the operating system's own verifier. A private CA that only that verifier trusted, for example through the macOS keychain, may need `NODE_EXTRA_CA_CERTS`. Pinned connections (profiles with a certificate fingerprint) are unaffected.
 - CLI and server: outbound requests take a proxy only from `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`. macOS and Windows system proxy settings are not read, and SOCKS proxies are refused.
