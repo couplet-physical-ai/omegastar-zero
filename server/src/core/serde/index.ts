@@ -239,23 +239,58 @@ export function deserializeJson<S extends z.ZodType>(bytes: Uint8Array, schema: 
 /// field (`deny_unknown_fields`) before the error is a 422. Enums and flattened structs buffer the whole value
 /// first, so the syntax error wins inside them. A missing field or a short sequence does not count either.
 function dataErrorBefore(bytes: Uint8Array, error: JsonError, schema: z.ZodType, paths: boolean): SerdeError | undefined {
-  if (error.line === 0) return undefined;
-  let text: string;
-  try {
-    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
-  } catch {
+  const text = validPrefix(bytes);
+  let end = text.length;
+  if (error.line > 0) {
+    let start = 0;
+    for (let line = 1; line < error.line; line += 1) start = text.indexOf("\n", start) + 1;
+    // A syntax error's column counts the character it stopped at; an end of input's does not.
+    end = Math.min(end, start + error.column - (error.category === "eof" ? 0 : 1));
+  } else if (text.length === bytes.length) {
     return undefined;
   }
-  let start = 0;
-  for (let line = 1; line < error.line; line += 1) start = text.indexOf("\n", start) + 1;
-  const closed = closePrefix(text.slice(0, start + error.column));
-  if (closed === undefined) return undefined;
+  const prefix = text.slice(0, Math.max(0, end));
+  const closed = closePrefix(prefix) ?? { complete: prefix.trim(), withKey: undefined };
   const complete = typeError(closed.complete, schema, paths);
   if (complete !== undefined && readsInOrder(schema, pathSegments(complete.path))) return complete;
   if (closed.withKey === undefined) return undefined;
   const key = typeError(closed.withKey, schema, paths);
   if (key === undefined || !key.message.includes("is not a known field")) return undefined;
   return readsInOrder(schema, pathSegments(key.path)) ? key : undefined;
+}
+
+/// The text of `bytes` up to their first byte that is not UTF-8 (all of it when every byte is).
+function validPrefix(bytes: Uint8Array): string {
+  let at = 0;
+  while (at < bytes.length) {
+    const width = utf8Width(bytes, at);
+    if (width === 0) break;
+    at += width;
+  }
+  return new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes.subarray(0, at));
+}
+
+/// The length of the well-formed UTF-8 character at `at` (RFC 3629 table), or 0.
+function utf8Width(bytes: Uint8Array, at: number): number {
+  const first = bytes[at] ?? 0;
+  if (first < 0x80) return 1;
+  const [width, low, high] =
+    first >= 0xc2 && first <= 0xdf ? [2, 0x80, 0xbf]
+    : first === 0xe0 ? [3, 0xa0, 0xbf]
+    : first === 0xed ? [3, 0x80, 0x9f]
+    : first >= 0xe1 && first <= 0xef ? [3, 0x80, 0xbf]
+    : first === 0xf0 ? [4, 0x90, 0xbf]
+    : first >= 0xf1 && first <= 0xf3 ? [4, 0x80, 0xbf]
+    : first === 0xf4 ? [4, 0x80, 0x8f]
+    : [0, 0, 0];
+  if (width === 0 || at + width > bytes.length) return 0;
+  const second = bytes[at + 1] ?? 0;
+  if (second < low || second > high) return 0;
+  for (let i = 2; i < width; i += 1) {
+    const next = bytes[at + i] ?? 0;
+    if (next < 0x80 || next > 0xbf) return 0;
+  }
+  return width;
 }
 
 /// serde_path_to_error's path text (`a.b[0].c`) as keys and indexes.
@@ -309,7 +344,8 @@ function closePrefix(prefix: string): { complete: string; withKey: string | unde
     .map((o) => (o.char === "{" ? "}" : "]"))
     .join("");
   const comma = prefix[top.cut] === ",";
-  const key = top.char === "{" ? /^\s*("(?:[^"\\]|\\.)*")\s*:/.exec(prefix.slice(comma ? top.cut + 1 : top.cut)) : null;
+  // serde_json checks a key as soon as its string ends, before the colon.
+  const key = top.char === "{" ? /^\s*("(?:[^"\\]|\\.)*")/.exec(prefix.slice(comma ? top.cut + 1 : top.cut)) : null;
   const withKey = key === null ? undefined : `${text}${comma ? "," : ""}${key[1] as string}:null${close}`;
   return { complete: text + close, withKey };
 }

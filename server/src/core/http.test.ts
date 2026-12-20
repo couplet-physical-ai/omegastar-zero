@@ -1060,6 +1060,59 @@ describe("request heads", () => {
 const KEPT_PER_REQUEST = 200;
 
 describe("memory", () => {
+  test("a body read after its Response is collected streams to its end: re-wrapped as a proxy does, or through a reader", async () => {
+    const chunk = "chunk\n";
+    const server = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: () => {
+        let sent = 0;
+        let timer: ReturnType<typeof setInterval> | undefined;
+        const body = new ReadableStream<Uint8Array>({
+          start: (controller) => {
+            timer = setInterval(() => {
+              controller.enqueue(new TextEncoder().encode(chunk));
+              sent += 1;
+              if (sent === 20) {
+                clearInterval(timer);
+                controller.close();
+              }
+            }, 20);
+          },
+          cancel: () => clearInterval(timer),
+        });
+        return new Response(body);
+      },
+    });
+    const client = new HttpClient({});
+    const url = `http://127.0.0.1:${server.port}/slow`;
+    // Only the body is kept; the Response it came in is garbage from here on.
+    const rewrapped = async (): Promise<Response> => {
+      const upstream = await client.fetch(url);
+      return new Response(upstream.body, { status: upstream.status });
+    };
+    const reader = async () => {
+      const body = (await client.fetch(url)).body;
+      if (body === null) throw new Error("no body");
+      return body.getReader();
+    };
+    try {
+      const proxied = (await rewrapped()).text();
+      const kept = await reader();
+      for (let round = 0; round < 10; round += 1) {
+        Bun.gc(true);
+        await Bun.sleep(30);
+      }
+      expect(await proxied).toBe(chunk.repeat(20));
+      let text = "";
+      for (let read = await kept.read(); !read.done; read = await kept.read()) text += new TextDecoder().decode(read.value);
+      expect(text).toBe(chunk.repeat(20));
+    } finally {
+      client.close();
+      server.stop(true);
+    }
+  });
+
   test("a request keeps nothing once its body is cancelled or read", async () => {
     const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: () => new Response("2026-12-20T00:00:00Z") });
     const client = new HttpClient();

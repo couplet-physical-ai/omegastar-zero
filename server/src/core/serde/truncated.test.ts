@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 
 import { z } from "zod";
 
-import { deserializeJson, SerdeError } from "./index.ts";
+import { deserializeJson, serde, SerdeError } from "./index.ts";
 
 const strict = z.object({ name: z.string(), pinned: z.array(z.string()).optional() }).strict();
 const loose = z.object({ name: z.string(), count: z.number().optional() });
@@ -35,6 +35,30 @@ describe("a body that breaks off or turns malformed", () => {
     expect(refusal(nested, '{"inner":{"b":"s","c":')[0]).toBe("data");
     expect(refusal(nested, '{"inner":{"b":1,"c":')[0]).not.toBe("data");
     expect(refusal(nested, '{"items":[{"b":1},{"c":')[0]).not.toBe("data");
+  });
+
+  test("sidebar layout bodies answer as v0.2.5 did", () => {
+    const layout = serde(z.object({ pinned: z.array(z.string()), more: z.array(z.string()).default([]) }).strict(), { name: "Layout" });
+    const refused = (body: string | Uint8Array): string => {
+      try {
+        deserializeJson(typeof body === "string" ? new TextEncoder().encode(body) : body, layout);
+      } catch (e) {
+        if (e instanceof SerdeError) return e.kind === "data" ? "422" : "400";
+        throw e;
+      }
+      return "OK";
+    };
+    // Each answered 422 on v0.2.5: serde_json met the type error before the broken text.
+    expect(refused('{"pinned":[],"x":nul}')).toBe("422");
+    expect(refused('{"x":nul,"pinned":[]}')).toBe("422");
+    expect(refused('{"pinned":[1,}')).toBe("422");
+    expect(refused(Uint8Array.of(0x35, 0xff))).toBe("422");
+    expect(refused('{"x"}')).toBe("422");
+    // These stayed 400: nothing wrong before the break.
+    expect(refused('{"pinned":[]} x')).toBe("400");
+    expect(refused('{"pinned":[] "more":[]}')).toBe("400");
+    expect(refused('{"pinned":["\\ud800"]}')).toBe("400");
+    expect(refused('{"pinned":[], 5:1}')).toBe("400");
   });
 
   test("a wrong type before the break is a type error (422)", () => {
