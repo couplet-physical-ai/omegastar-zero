@@ -960,6 +960,53 @@ function build(schema: z.ZodType, mode: Mode): z.ZodType {
 const memos: Record<Mode, WeakMap<z.ZodType, z.ZodType>> = { text: new WeakMap(), value: new WeakMap(), content: new WeakMap(), url: new WeakMap() };
 
 /// `input` read as `schema`'s Rust type from `mode` input: zod's result.
+/// Whether serde_json reads every container on `path` member by member, so an error there comes before anything
+/// later in the text. Structs without a tag, `untagged`, flatten or hooks, sequences, tuples and maps qualify;
+/// enums and flattened structs buffer the whole value first. The node at the end of `path` may be any type.
+export function readsInOrder(schema: z.ZodType, path: readonly (string | number)[]): boolean {
+  let node: z.ZodType | undefined = schema;
+  for (const segment of path) {
+    if (node === undefined) return true;
+    let u = unwrap(node);
+    while (defOf(u.core).type === "lazy") u = unwrap(lazyInner(u.core));
+    const meta = u.meta;
+    if (meta.custom !== undefined || meta.parse !== undefined || meta.type !== undefined) return false;
+    const def = defOf(u.core);
+    switch (def.type) {
+      case "object": {
+        if (buffers(u.core) || meta.tag !== undefined || meta.untagged === true || meta.content !== undefined) return false;
+        node = typeof segment === "string" ? (def.shape?.[segment] ?? def.catchall) : undefined;
+        break;
+      }
+      case "array":
+        node = def.element;
+        break;
+      case "tuple":
+        node = typeof segment === "number" ? def.items?.[segment] : undefined;
+        break;
+      case "record":
+      case "map":
+        node = def.valueType;
+        break;
+      default:
+        return false;
+    }
+  }
+  return node === undefined || !buffers(node);
+}
+
+/// Whether serde reads `schema`'s whole value before it checks it: an enum, or a struct with a flattened field.
+function buffers(schema: z.ZodType): boolean {
+  let u = unwrap(schema);
+  while (defOf(u.core).type === "lazy") u = unwrap(lazyInner(u.core));
+  const def = defOf(u.core);
+  if (def.type === "union") return true;
+  if (def.type !== "object") return false;
+  const meta = u.meta;
+  if (meta.tag !== undefined || meta.untagged === true || meta.content !== undefined) return true;
+  return Object.values(def.shape ?? {}).some((field) => unwrap(field).meta.flatten === true);
+}
+
 export function decodeAs(schema: z.ZodType, mode: Mode, input: unknown): z.ZodSafeParseResult<unknown> {
   const outer = fromText;
   fromText = mode === "text";

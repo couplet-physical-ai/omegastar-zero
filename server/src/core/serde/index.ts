@@ -110,7 +110,7 @@ import { z } from "zod";
 
 import { JsonError, jsonPosition as position, parseJsonBytesOrdered, parseJsonOrdered } from "../json.ts";
 import { ChronoError, parseDateTime as chronoDateTime, parseDateTimeDb as chronoDateTimeDb } from "./chrono.ts";
-import { decodeAs, metaOf, type Mode, PAIRS, type SerdeMeta } from "./schema.ts";
+import { decodeAs, metaOf, type Mode, PAIRS, readsInOrder, type SerdeMeta } from "./schema.ts";
 import { parsePairs } from "./urlencoded.ts";
 
 export type { IntName, SerdeMeta } from "./schema.ts";
@@ -234,12 +234,12 @@ export function deserializeJson<S extends z.ZodType>(bytes: Uint8Array, schema: 
   return decode(schema, "text", value, options.paths ?? true);
 }
 
-/// The type error serde_json would meet before the syntax error `error`, if any, for a plain struct body.
-/// serde_json reads a struct member by member, so a top-level member of the wrong type or an unknown top-level
+/// The type error serde_json would meet before the syntax error `error`, if any.
+/// serde_json reads structs and sequences member by member, so a complete member of the wrong type or an unknown
 /// field (`deny_unknown_fields`) before the error is a 422. Enums and flattened structs buffer the whole value
-/// first, so the syntax error wins there. A missing field or a short sequence does not count either.
+/// first, so the syntax error wins inside them. A missing field or a short sequence does not count either.
 function dataErrorBefore(bytes: Uint8Array, error: JsonError, schema: z.ZodType, paths: boolean): SerdeError | undefined {
-  if (error.line === 0 || !plainStruct(schema)) return undefined;
+  if (error.line === 0) return undefined;
   let text: string;
   try {
     text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
@@ -251,19 +251,16 @@ function dataErrorBefore(bytes: Uint8Array, error: JsonError, schema: z.ZodType,
   const closed = closePrefix(text.slice(0, start + error.column));
   if (closed === undefined) return undefined;
   const complete = typeError(closed.complete, schema, paths);
-  if (complete !== undefined && /^[^.[]*$/.test(complete.path)) return complete;
+  if (complete !== undefined && readsInOrder(schema, pathSegments(complete.path))) return complete;
   if (closed.withKey === undefined) return undefined;
   const key = typeError(closed.withKey, schema, paths);
-  return key !== undefined && /^[^.[]*$/.test(key.path) && key.message.includes("is not a known field") ? key : undefined;
+  if (key === undefined || !key.message.includes("is not a known field")) return undefined;
+  return readsInOrder(schema, pathSegments(key.path)) ? key : undefined;
 }
 
-/// Whether `schema` is a struct read member by member: an object that is no enum and has no flattened field.
-function plainStruct(schema: z.ZodType): boolean {
-  const def = (Reflect.get(schema, "_zod") as { def: { type: string; shape?: Record<string, z.ZodType> } }).def;
-  if (def.type !== "object") return false;
-  const meta = metaOf(schema);
-  if (meta.tag !== undefined || meta.untagged === true) return false;
-  return Object.values(def.shape ?? {}).every((field) => metaOf(field).flatten !== true);
+/// serde_path_to_error's path text (`a.b[0].c`) as keys and indexes.
+function pathSegments(path: string): (string | number)[] {
+  return [...path.matchAll(/([^.[\]]+)|\[(\d+)\]/g)].map((m) => (m[2] === undefined ? (m[1] as string) : Number(m[2])));
 }
 
 /// The 422 `text` gets as `schema`, or `undefined` when it fits, cannot be read, or lacks a field or an element.
@@ -284,11 +281,10 @@ function typeError(text: string, schema: z.ZodType, paths: boolean): SerdeError 
   return undefined;
 }
 
-/// The top-level object of `prefix` cut after its last complete member and closed (`complete`), and the same
-/// with a key that follows the cut read as `null` (`withKey`).
+/// `prefix` cut after the last complete member of its innermost open container, then closed (`complete`).
+/// `withKey` is the same plus the key that follows the cut in an object, read as `null`.
 function closePrefix(prefix: string): { complete: string; withKey: string | undefined } | undefined {
-  let depth = 0;
-  let cut = -1;
+  const open: { char: string; cut: number }[] = [];
   let inString = false;
   for (let i = 0; i < prefix.length; i += 1) {
     const c = prefix[i];
@@ -298,17 +294,24 @@ function closePrefix(prefix: string): { complete: string; withKey: string | unde
       continue;
     }
     if (c === '"') inString = true;
-    else if (c === "{" || c === "[") {
-      depth += 1;
-      if (depth === 1 && c === "{") cut = i + 1;
-    } else if (c === "}" || c === "]") depth -= 1;
-    else if (c === "," && depth === 1) cut = i;
+    else if (c === "{" || c === "[") open.push({ char: c, cut: i + 1 });
+    else if (c === "}" || c === "]") open.pop();
+    else if (c === ",") {
+      const top = open.at(-1);
+      if (top !== undefined) top.cut = i;
+    }
   }
-  if (cut < 0) return undefined;
-  const text = prefix.slice(0, cut);
-  const key = /^\s*("(?:[^"\\]|\\.)*")\s*:/.exec(prefix.slice(prefix[cut] === "," ? cut + 1 : cut));
-  const withKey = key === null ? undefined : `${text}${prefix[cut] === "," ? "," : ""}${key[1] as string}:null}`;
-  return { complete: `${text}}`, withKey };
+  const top = open.at(-1);
+  if (top === undefined) return undefined;
+  const text = prefix.slice(0, top.cut);
+  const close = open
+    .toReversed()
+    .map((o) => (o.char === "{" ? "}" : "]"))
+    .join("");
+  const comma = prefix[top.cut] === ",";
+  const key = top.char === "{" ? /^\s*("(?:[^"\\]|\\.)*")\s*:/.exec(prefix.slice(comma ? top.cut + 1 : top.cut)) : null;
+  const withKey = key === null ? undefined : `${text}${comma ? "," : ""}${key[1] as string}:null${close}`;
+  return { complete: text + close, withKey };
 }
 
 const encoder = new TextEncoder();
