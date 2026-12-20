@@ -355,23 +355,48 @@ expect "the admin reads the direct message" "[.body.messages[] | select(.content
 module docs
 check "turn the Docs module on" omz e2e-admin api PATCH /api/modules/docs --data '{"enabled": true}'
 expect "Docs is on" '[.items[] | select(.id == "docs" and .enabled)] | length == 1' "$(omz e2e-admin api GET /api/modules)"
-SPACE="e2e-$RUN"
-expect "create a space" ".key == \"$SPACE\"" "$(omz e2e-admin api POST /api/v1/docs/spaces --data "$(jq -n --arg k "$SPACE" '{key: $k, name: "Handbook", description: "How we work.", visibility: "everyone", members: [], groups: []}')")"
-page=$(omz e2e-admin api POST "/api/v1/docs/spaces/$SPACE/pages" --data "$(jq -n --arg r "$RUN" '{title: "Onboarding", format: "markdown", content: ("# Onboarding\n\nWelcome aboard, run " + $r + ".\n\n- Set up your vault\n- Join #general")}')")
-expect "create a page from markdown" '.id != null and .version == 1' "$(jq '.page // .' <<<"$page")"
-PAGE_ID=$(jq -r '(.page // .).id // empty' <<<"$page")
-updated=$(omz e2e-admin api PUT "/api/v1/docs/pages/$PAGE_ID" --data "$(jq -n --arg r "$RUN" '{title: "Onboarding", format: "markdown", version: 1, content: ("# Onboarding\n\nWelcome aboard, run " + $r + ".\n\n- Set up your vault\n- Join #general\n- Create an API key")}')")
-expect "edit the page" '.version == 2' "$(jq '.page // .' <<<"$updated")"
-expect "a stale edit is refused" 'tostring == "409"' "$(status_of "$ADMIN_KEY" PUT "/api/v1/docs/pages/$PAGE_ID" '{"title": "Onboarding", "format": "markdown", "version": 1, "content": "stale"}')"
-expect "the history lists the current version first, then version 1" '.next_cursor == null and (.items | .[0].current and .[0].version == 2 and (.[0].author.name | length > 0) and (.[1].current | not) and .[1].version == 1)' "$(omz e2e-admin api GET "/api/v1/docs/pages/$PAGE_ID/revisions")"
+# Team space keys are 2 to 16 upper-case letters and digits, starting with a letter.
+SPACE=$(printf 'E2E%s' "$RUN" | tr '[:lower:]' '[:upper:]' | tr -cd 'A-Z0-9' | cut -c 1-16)
+expect "create a space" ".key == \"$SPACE\"" "$(omz e2e-admin api POST /api/v1/docs/spaces --data "$(jq -n --arg k "$SPACE" --arg a "person:$ADMIN_ID" \
+  '{key: $k, name: "Handbook", description: "How we work.", grants: [{principal: "everyone", level: "comment"}, {principal: $a, level: "admin"}]}')")"
+page=$(omz e2e-admin api POST /api/v1/docs/pages --data "$(jq -n --arg s "$SPACE" --arg r "$RUN" \
+  '{space_key: $s, title: "Onboarding", format: "markdown", content: ("# Onboarding\n\nWelcome aboard, run " + $r + ".\n\n- Set up your vault\n- Join #general")}')")
+expect "create a page from markdown" ".id != null and .space.key == \"$SPACE\" and .content_rev != null" "$page"
+PAGE_ID=$(jq -r '.id // empty' <<<"$page")
+REV=$(jq -r '.content_rev // empty' <<<"$page")
+updated=$(omz e2e-admin api PUT "/api/v1/docs/pages/$PAGE_ID/content" --data "$(jq -n --arg r "$RUN" --argjson b "${REV:-0}" \
+  '{format: "markdown", base_rev: $b, content: ("# Onboarding\n\nWelcome aboard, run " + $r + ".\n\n- Set up your vault\n- Join #general\n- Create an API key")}')")
+expect "edit the page" ".stored and .content_rev > ${REV:-0}" "$updated"
+expect "a stale edit is refused" 'tostring == "409"' "$(status_of "$ADMIN_KEY" PUT "/api/v1/docs/pages/$PAGE_ID/content" \
+  "$(jq -n --argjson b "${REV:-0}" '{format: "markdown", base_rev: $b, content: "stale"}')")"
+expect "the edit keeps the page as it was in version 1" '.version == 1' "$updated"
+check "name the current version" omz e2e-admin api POST "/api/v1/docs/pages/$PAGE_ID/versions" --data '{"label": "Reviewed"}'
+expect "the history lists the newest version first, then version 1" '.next_cursor == null and (.items | length == 2 and .[0].number == 2 and .[0].kind == "named" and .[0].label == "Reviewed" and (.[0].author.name | length > 0) and .[1].number == 1 and .[1].kind == "auto")' "$(omz e2e-admin api GET "/api/v1/docs/pages/$PAGE_ID/versions")"
+expect "version 1 holds the text before the edit" '(.content | test("Join #general")) and (.content | test("API key") | not)' "$(omz e2e-admin api GET "/api/v1/docs/pages/$PAGE_ID/versions/1?format=markdown")"
 check "comment on the page" omz e2e-member api POST "/api/v1/docs/pages/$PAGE_ID/comments" --data '{"body": "Can we add the on-call rota?"}'
-expect "comments name their author" '.items | length > 0 and all(.[]; .author.name | length > 0)' "$(omz e2e-admin api GET "/api/v1/docs/pages/$PAGE_ID/comments")"
-expect "search finds the page" "has(\"next_cursor\") and ([.items[] | select(.id == \"$PAGE_ID\")] | length == 1)" "$(omz e2e-member docs search --q "$RUN")"
+expect "comments name their author" ".items | length > 0 and all(.[]; .author.name | length > 0)" "$(omz e2e-admin api GET "/api/v1/docs/pages/$PAGE_ID/comments")"
+# The search index follows a write shortly after it lands.
+for _ in $(seq 1 30); do
+  found=$(omz e2e-member docs search --q "$RUN")
+  jq -e --arg p "$PAGE_ID" '[.items[] | select(.page.id == $p)] | length == 1' >/dev/null 2>&1 <<<"$found" && break
+  sleep 1
+done
+expect "search finds the page" "has(\"next_cursor\") and ([.items[] | select(.page.id == \"$PAGE_ID\")] | length == 1)" "$found"
 TRICKY=$'- Monday: planning\n- a: b: c\n- key:value\n- \\- \\[ \\] task: x\n\n\\# Heading: sub\n\n**bold**: text and http://x.y'
-tricky=$(omz e2e-admin api POST "/api/v1/docs/spaces/$SPACE/pages" --data "$(jq -n --arg c "$TRICKY" '{title: "Tricky text", format: "markdown", content: $c}')")
-expect "markdown with colons and markdown characters round-trips exactly" ".markdown == $(jq -n --arg c "$TRICKY" '$c')" "$(omz e2e-admin api GET "/api/v1/docs/pages/$(jq -r '.id' <<<"$tricky")?format=markdown")"
+tricky=$(omz e2e-admin api POST /api/v1/docs/pages --data "$(jq -n --arg s "$SPACE" --arg c "$TRICKY" '{space_key: $s, title: "Tricky text", format: "markdown", content: $c}')")
+TRICKY_ID=$(jq -r '.id // empty' <<<"$tricky")
+# The text as a reader sees it: every colon kept, the escaped markdown characters literal.
+TRICKY_TEXT=$'Monday: planning\na: b: c\nkey:value\n- [ ] task: x\n# Heading: sub\nbold: text and http://x.y'
+expect "markdown with colons and markdown characters keeps its text" ".content == $(jq -n --arg c "$TRICKY_TEXT" '$c')" \
+  "$(omz e2e-admin api GET "/api/v1/docs/pages/$TRICKY_ID?format=text")"
+# The markdown the server writes may escape more than the input did (a bare URL's colon), so the exact round trip
+# starts from the server's own markdown.
+tricky_md=$(omz e2e-admin api GET "/api/v1/docs/pages/$TRICKY_ID?format=markdown")
+again=$(omz e2e-admin api POST /api/v1/docs/pages --data "$(jq --arg s "$SPACE" '{space_key: $s, title: "Tricky text again", format: "markdown", content: .content}' <<<"$tricky_md")")
+expect "its markdown round-trips exactly" ".content == $(jq '.content' <<<"$tricky_md")" \
+  "$(omz e2e-admin api GET "/api/v1/docs/pages/$(jq -r '.id // empty' <<<"$again")?format=markdown")"
 expect "the member reads the page" "tostring | test(\"API key\")" "$(omz e2e-member api GET "/api/v1/docs/pages/$PAGE_ID")"
-expect "attach a file with the CLI" '.file_name == "photo.png" and .content_type == "image/png"' "$(omz e2e-admin docs attachment-upload "$PAGE_ID" --file "file=@$STATE/photo.png")"
+expect "attach a file with the CLI" '.filename == "photo.png" and .mime == "image/png"' "$(omz e2e-admin docs attachment-upload "$PAGE_ID" --file "file=@$STATE/photo.png")"
 
 # ---- builder: config APIs, layout, plugins ---------------------------------------------------------------
 
@@ -428,7 +453,24 @@ if [[ -n "${OMZ_E2E_PLUGIN:-}" ]]; then
   check "register a plugin" omz e2e-admin api PUT "/api/v1/platform/plugins/$PLUGIN" --data '{"name": "E2E board"}'
   expect "upload its bundle" '.version != null' "$(http "$ADMIN_KEY" POST "/api/v1/platform/plugins/$PLUGIN/versions" -H 'Content-Type: application/gzip' --data-binary "@$OMZ_E2E_PLUGIN")"
   check "turn it on for everyone" omz e2e-admin api PATCH "/api/v1/platform/plugins/$PLUGIN" --data '{"enabled": true, "audience": {"everyone": true, "people": [], "roles": [], "groups": []}}'
-  expect "its pages are in the member's layout" "[.pages | keys[] | select(startswith(\"plugin:$PLUGIN/\"))] | length >= 1" "$(json_http "$MEMBER_SESSION" GET /api/v1/platform/layout/resolved)"
+  # A plugin reaches only the people who hold every permission its manifest requires, whatever its audience.
+  # The example board requires x.tasks:read and x.tasks:write, the permissions of the "tasks" config API.
+  plugin_pages="[.pages | keys[] | select(startswith(\"plugin:$PLUGIN/\"))] | length"
+  expect "its pages are in the admin's layout" "$plugin_pages >= 1" "$(json_http "$ADMIN_SESSION" GET /api/v1/platform/layout/resolved)"
+  expect "a member without its permissions does not get them" "$plugin_pages == 0" "$(json_http "$MEMBER_SESSION" GET /api/v1/platform/layout/resolved)"
+  if [[ "$(status_of "$ADMIN_KEY" GET /api/v1/platform/apis/tasks)" == "404" ]]; then
+    expect "create the Tasks API the board needs" '.api.status == "live"' \
+      "$(omz e2e-admin api POST /api/v1/platform/apis --data "$(jq . "$HERE/../../examples/tasks-board/apis/tasks.json")")"
+  else
+    ok "the tasks API exists from an earlier run"
+  fi
+  # People get the board's permissions through Access (examples/tasks-board/README.md), in a role of their own.
+  TASKS_ROLE="tasks-$RUN"
+  check "create a role for the board" omz e2e-admin api POST /api/v1/access/roles \
+    --data "$(jq -n --arg n "$TASKS_ROLE" '{name: $n, description: "Uses the Tasks board.", permissions: ["x.tasks:read", "x.tasks:write"]}')"
+  check "give the member the role" omz e2e-admin api PUT "/api/v1/access/users/$MEMBER_ID/roles" \
+    --data "$(jq -n --arg r "$ROLE" --arg t "$TASKS_ROLE" '{roles: ["member", $r, $t]}')"
+  expect "then its pages are in the member's layout" "$plugin_pages >= 1" "$(json_http "$MEMBER_SESSION" GET /api/v1/platform/layout/resolved)"
 else
   ok "no OMZ_E2E_PLUGIN bundle given; plugin upload skipped"
 fi
