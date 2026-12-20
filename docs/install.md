@@ -293,6 +293,7 @@ On the VM, as root:
 systemctl disable --now omegastar-zero.service
 k3s kubectl delete namespace omz --wait=true
 rm -f /etc/systemd/system/omegastar-zero.service /etc/systemd/system/omegastar-zero-update.service /usr/local/bin/omzero /usr/local/bin/omzero-tui
+rm -rf /etc/systemd/system/omegastar-zero.service.d
 rm -rf /usr/local/lib/omegastar-zero /usr/local/share/omegastar-zero
 rm -rf /etc/omegastar-zero /var/lib/omegastar-zero
 systemctl daemon-reload

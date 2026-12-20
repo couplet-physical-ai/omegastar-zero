@@ -351,6 +351,8 @@ async function installDaemon(args: Args, configPath: string): Promise<void> {
   await withContextAsync("writing the update unit", async () =>
     systemd.writeUpdateUnit(UNIT, finisher, await job.Job.path(dataDir)),
   );
+  // systemd keeps the listening sockets while the server restarts, so restarts and updates refuse no connection.
+  changed = withContext("writing the listening socket drop-in", () => systemd.writeListenDropIn(UNIT, finisher)) || changed;
   step("Starting the omegastar-zero service");
   sh("systemctl", ["daemon-reload"], 120);
   sh("systemctl", ["enable", UNIT], 120);
