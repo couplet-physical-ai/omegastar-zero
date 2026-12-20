@@ -81,7 +81,7 @@ Update from Settings > Server > Updates or with `omzero server update apply`. Th
 - Docs: link previews and embeds refuse an IPv6 address with zone id 0 (such as `%0`). They also refuse a host label the URL standard refuses (such as `xn--a`) and a port above 65535.
 - Passwords: an `Authorization` header with two spaces after `Bearer` is not passed on to Vaultwarden.
 - Server: outbound requests (setup, update checks, ACME) carry a `connection` header, and their header order and case follow Node's HTTP client. Keycloak admin paths encode `:` as `%3A`.
-- Builder: a plugin zip whose compressed data refers back to bytes before its start is refused with 400. v0.2.5 read those bytes as zeros.
+- Builder: a plugin zip whose compressed data points back before its own start is refused with 400, where v0.2.5 read zeros.
 - Server: the plain-HTTP listeners (the internal port and service hosts) speak HTTP/1.1 only. v0.2.5 also answered HTTP/2 with prior knowledge (h2c). HTTPS still offers HTTP/2.
 - CLI and server: outbound HTTPS checks certificates against the system's root certificates (or `SSL_CERT_FILE`) plus `NODE_EXTRA_CA_CERTS`, instead of the operating system's own verifier. A private CA that only that verifier trusted, for example through the macOS keychain, may need `NODE_EXTRA_CA_CERTS`. Pinned connections (profiles with a certificate fingerprint) are unaffected.
 - CLI and server: outbound requests take a proxy only from `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`. macOS and Windows system proxy settings are not read, and SOCKS proxies are refused.
