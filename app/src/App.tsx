@@ -65,8 +65,12 @@ async function signedIn(profile: Profile | null, asked: Promise<Me>): Promise<St
   } catch (failure) {
     if (failure instanceof ApiError && failure.code === "service_starting") return { kind: "starting" };
     if (!(failure instanceof ApiError) || failure.status !== 401) throw failure;
+    // The stored session is over (ended on the server, or expired). The app sends it on every request, and the
+    // server refuses a request with a session that does not check out, sign-in included: forget it first.
+    const fresh = profile?.session ? { ...profile, session: null } : profile;
+    if (fresh !== profile && fresh) await desktop.saveProfile(fresh);
     const providers = await loadProviders().catch(() => asProviders(undefined));
-    return { kind: "login", providers, profile };
+    return { kind: "login", providers, profile: fresh };
   }
 }
 
