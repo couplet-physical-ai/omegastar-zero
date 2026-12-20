@@ -4,7 +4,7 @@ import type * as Y from "yjs";
 import * as json from "../json.ts";
 import type { Json, JsonObject } from "../json.ts";
 import { z } from "zod";
-import { Doc, Node, SchemaError, SchemaErrorCode, deParse } from "../model.ts";
+import { DeError, Doc, Node, SchemaError, SchemaErrorCode, deParse } from "../model.ts";
 import { repair } from "../repair.ts";
 import { schema } from "../schema.ts";
 import { grownTable } from "../text.ts";
@@ -31,7 +31,10 @@ export type BlockOp =
   /** Replaces the first occurrence of `find` in the block's text (a nested textblock's for containers). */
   | { op: "replace_text"; block_id: string; find: string; replace: string };
 
-/** The fields of each variant in declaration order (`op` first on the wire); `true` marks an `Option` field. */
+/**
+ * The fields of each variant in declaration order (`op` first on the wire).
+ * `true` marks an `Option` field with `#[serde(default)]`.
+ */
 const VARIANT_FIELDS: Readonly<Record<BlockOp["op"], readonly (readonly [string, boolean])[]>> = {
   append: [
     ["blocks", true],
@@ -64,13 +67,42 @@ const VARIANT_FIELDS: Readonly<Record<BlockOp["op"], readonly (readonly [string,
   ],
 };
 
+function isVariant(tag: Json | undefined): tag is BlockOp["op"] {
+  return typeof tag === "string" && Object.hasOwn(VARIANT_FIELDS, tag);
+}
+
+/**
+ * serde's internally tagged `visit_seq`: the tag first, then the variant's fields by position.
+ * A missing trailing `Option` field is `None`.
+ * A missing required field is left out, so the object reader refuses it.
+ * Extra elements are refused here.
+ */
+function mapFromSeq(v: readonly Json[]): JsonObject {
+  const tag = v[0];
+  if (tag === undefined) return {};
+  const out: JsonObject = { op: tag };
+  if (!isVariant(tag)) return out;
+  const fields = VARIANT_FIELDS[tag];
+  const given = v.length - 1;
+  if (given > fields.length) {
+    const want = fields.length === 1 ? "1 element" : `${fields.length} elements`;
+    throw new DeError(`invalid length ${given}, expected ${want} in sequence`);
+  }
+  for (const [i, [name]] of fields.entries()) {
+    const x = v[i + 1];
+    if (x !== undefined) json.set(out, name, x);
+  }
+  return out;
+}
+
 export const BlockOp = {
   /**
-   * serde `Deserialize` (`tag = "op"`, `deny_unknown_fields`) for a parsed value. A sequence such as
-   * `["delete", "id"]` is refused.
+   * serde `Deserialize` (`tag = "op"`, `deny_unknown_fields`) for a parsed value.
+   * A sequence such as `["delete", "id"]` is read by position, as serde does.
    */
   fromJson(v: Json): BlockOp {
-    return blockOpFromSerde(deParse(blockOpValueSchema(), v));
+    const input = Array.isArray(v) ? mapFromSeq(v) : v;
+    return blockOpFromSerde(deParse(blockOpValueSchema(), input));
   },
 
   /**

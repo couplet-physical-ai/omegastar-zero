@@ -131,8 +131,7 @@ function cases(): Case[] {
     { bytes: png(0, 3), kind: ImageKind.Png, mimeType: "image/png", size: undefined },
     { bytes: png(3, 20001), kind: ImageKind.Png, mimeType: "image/png", size: undefined },
     { bytes: png(3, 0), kind: ImageKind.Png, mimeType: "image/png", size: undefined },
-    // release notes: JPEG with fill bytes (0xFF padding) before a marker has no size (Rust: [3, 2]).
-    { bytes: jpeg(3, 2), kind: ImageKind.Jpeg, mimeType: "image/jpeg", size: undefined },
+    { bytes: jpeg(3, 2), kind: ImageKind.Jpeg, mimeType: "image/jpeg", size: [3, 2] },
     { bytes: jpeg(0, 2), kind: ImageKind.Jpeg, mimeType: "image/jpeg", size: undefined },
     { bytes: gif(5, 7), kind: ImageKind.Gif, mimeType: "image/gif", size: [5, 7] },
     { bytes: ascii("GIF87a"), kind: ImageKind.Gif, mimeType: "image/gif", size: undefined },
@@ -141,12 +140,10 @@ function cases(): Case[] {
     { bytes: webpL(100, 50), kind: ImageKind.Webp, mimeType: "image/webp", size: [100, 50] },
     { bytes: webpLossy(33, 44), kind: ImageKind.Webp, mimeType: "image/webp", size: [33, 44] },
     { bytes: riff(ascii("VP8Z"), new Uint8Array(20)), kind: ImageKind.Webp, mimeType: "image/webp", size: undefined },
-    // release notes: AVIF named only by a compatible brand (major brand not avif/avis) is not an image (Rust: Avif).
-    { bytes: avif(ascii("mif1"), [ascii("mif1"), ascii("avif"), ascii("miaf")], 28), kind: ImageKind.None, mimeType: "application/octet-stream", size: undefined },
+    { bytes: avif(ascii("mif1"), [ascii("mif1"), ascii("avif"), ascii("miaf")], 28), kind: ImageKind.Avif, mimeType: "image/avif", size: undefined },
     { bytes: avif(ascii("avis"), [ascii("msf1")], 20), kind: ImageKind.Avif, mimeType: "image/avif", size: undefined },
     { bytes: avif(ascii("mif1"), [ascii("mif1"), ascii("avif")], 20), kind: ImageKind.None, mimeType: "application/octet-stream", size: undefined },
-    // release notes: AVIF named only by a compatible brand (major brand not avif/avis) is not an image (Rust: Avif).
-    { bytes: avif(ascii("mif1"), [ascii("avif")], 0), kind: ImageKind.None, mimeType: "application/octet-stream", size: undefined },
+    { bytes: avif(ascii("mif1"), [ascii("avif")], 0), kind: ImageKind.Avif, mimeType: "image/avif", size: undefined },
     { bytes: avif(ascii("avif"), [], 256), kind: ImageKind.Avif, mimeType: "image/avif", size: undefined },
     { bytes: ico(0, 32), kind: ImageKind.Ico, mimeType: "image/x-icon", size: [256, 32] },
     { bytes: ico(16, 0), kind: ImageKind.Ico, mimeType: "image/x-icon", size: [16, 256] },
@@ -157,6 +154,10 @@ function cases(): Case[] {
 
 function hex(s: Uint8Array): string {
   return Array.from(s, (b) => b.toString(16).padStart(2, "0")).join(" ");
+}
+
+function unhex(s: string): Uint8Array {
+  return Uint8Array.from(s.match(/../g) ?? [], (pair) => Number.parseInt(pair, 16));
 }
 
 function kindOracle(s: Uint8Array): ImageKind {
@@ -176,45 +177,6 @@ function kindOracle(s: Uint8Array): ImageKind {
   if (isAvif) return ImageKind.Avif;
   if (at(0, Uint8Array.of(0, 0, 1, 0))) return ImageKind.Ico;
   return ImageKind.None;
-}
-
-/**
- * What `sniffKind` answers: Rust's kind (`kindOracle`) where `file-type` agrees, and the release-notes classes where it
- * does not. Every class only turns an accepted kind into `None` (or AVIF into ICO); a refusal is never turned around.
- */
-function sniffOracle(s: Uint8Array): ImageKind {
-  const kind = kindOracle(s);
-  const at = (i: number, magic: Uint8Array) => s.length >= i + magic.length && s.subarray(i, i + magic.length).every((b, j) => b === magic[j]);
-  const brandAscii = ((s[8] ?? 0) & 0x60) !== 0;
-  const ftyp = at(4, ascii("ftyp")) && brandAscii;
-  switch (kind) {
-    case ImageKind.Png: {
-      // A PNG without a complete first chunk header is rejected.
-      // The first chunk must be IHDR or CgBI, and its length cannot be negative.
-      // IHDR must have length 13 (Rust: Png).
-      if (s.length < 16) return ImageKind.None;
-      const type = String.fromCharCode(...s.subarray(12, 16));
-      const length = new DataView(s.buffer, s.byteOffset, s.length).getInt32(8);
-      if (type !== "IHDR" && type !== "CgBI") return ImageKind.None;
-      if (length < 0 || (type === "IHDR" && length !== 13)) return ImageKind.None;
-      return kind;
-    }
-    case ImageKind.Jpeg:
-      // release notes: JPEG-LS (FF D8 FF F7) is not an image (Rust: Jpeg).
-      return s[3] === 0xf7 ? ImageKind.None : kind;
-    case ImageKind.Avif:
-      // release notes: an AVIF whose box size starts 00 00 01 BA (an MPEG pack header) is not an image (Rust: Avif).
-      if (at(0, Uint8Array.of(0, 0, 1, 0xba))) return ImageKind.None;
-      if (ftyp && (at(8, ascii("avif")) || at(8, ascii("avis")))) return kind;
-      // A compatible brand alone does not identify AVIF.
-      // Icon magic with a non-letter major brand yields ICO; otherwise the AVIF kind is rejected (Rust: Avif).
-      return !brandAscii && at(0, Uint8Array.of(0, 0, 1, 0)) ? ImageKind.Ico : ImageKind.None;
-    case ImageKind.Ico:
-      // release notes: icon magic followed by an ISO-BMFF ftyp box is not an image (Rust: Ico).
-      return ftyp ? ImageKind.None : kind;
-    default:
-      return kind;
-  }
 }
 
 const ok = (size: Size) => size === undefined || (size[0] >= 1 && size[0] <= MAX_SIDE && size[1] >= 1 && size[1] <= MAX_SIDE);
@@ -239,15 +201,13 @@ describe("docmodel sniff", () => {
     expect(dimensions(bad, ImageKind.Jpeg), "a truncated SOF is no size").toBeUndefined();
     const walks: readonly Walk[] = [
       { middle: new Uint8Array(), size: [7, 9] },
-      // release notes: standalone markers (TEM, RST0-7, SOI) before the frame header give no size (Rust: [7, 9]).
-      { middle: Uint8Array.of(0xff, 0x01), size: undefined },
-      { middle: Uint8Array.of(0xff, 0xd0), size: undefined },
-      { middle: Uint8Array.of(0xff, 0xd7, 0xff, 0xd8), size: undefined },
+      { middle: Uint8Array.of(0xff, 0x01), size: [7, 9] },
+      { middle: Uint8Array.of(0xff, 0xd0), size: [7, 9] },
+      { middle: Uint8Array.of(0xff, 0xd7, 0xff, 0xd8), size: [7, 9] },
       { middle: Uint8Array.of(0xff, 0xc8, 0x00, 0x02), size: [7, 9] },
       { middle: Uint8Array.of(0xff, 0xcc, 0x00, 0x03, 0x00), size: [7, 9] },
-      // EOI or SOS before the frame header does not end the scan; a later SOF may provide the size (Rust: none).
-      { middle: Uint8Array.of(0xff, 0xd9, 0x00, 0x02), size: [7, 9] },
-      { middle: Uint8Array.of(0xff, 0xda, 0x00, 0x02), size: [7, 9] },
+      { middle: Uint8Array.of(0xff, 0xd9, 0x00, 0x02), size: undefined },
+      { middle: Uint8Array.of(0xff, 0xda, 0x00, 0x02), size: undefined },
       { middle: Uint8Array.of(0x00), size: undefined },
     ];
     for (const { middle, size } of walks) expect(dimensions(jpegWith(middle), ImageKind.Jpeg), hex(middle)).toEqual(size);
@@ -255,13 +215,17 @@ describe("docmodel sniff", () => {
     for (const marker of sofs) {
       const bytes = jpegWith(new Uint8Array());
       bytes[3] = marker;
-      // Only SOF0-SOF2 (baseline, extended, progressive) provide a size.
-      // Lossless, hierarchical and arithmetic-coded frames have none (Rust: [7, 9]).
-      const want: Size = marker <= 0xc2 ? [7, 9] : undefined;
-      expect(dimensions(bytes, ImageKind.Jpeg), `SOF ${marker.toString(16)}`).toEqual(want);
+      expect(dimensions(bytes, ImageKind.Jpeg), `SOF ${marker.toString(16)}`).toEqual([7, 9]);
     }
     expect(dimensions(Uint8Array.of(0xff, 0xd8, 0xff), ImageKind.Jpeg)).toBeUndefined();
     expect(dimensions(Uint8Array.of(0xff, 0xd8, 0xff, 0xe0, 0x00), ImageKind.Jpeg)).toBeUndefined();
+  });
+
+  test("jpeg_reports_its_first_frame", () => {
+    // A SOF3 (lossless) frame of 7x9 comes before a SOF0 of 3x2: the first frame is the size.
+    const bytes = concat(jpegWith(new Uint8Array()).subarray(0, -2), sof0(3, 2));
+    bytes[3] = 0xc3;
+    expect(dimensions(bytes, ImageKind.Jpeg)).toEqual([7, 9]);
   });
 
   test("ico_needs_a_whole_first_entry", () => {
@@ -273,9 +237,7 @@ describe("docmodel sniff", () => {
     expect(dimensions(empty, ImageKind.Ico), "an empty directory").toBeUndefined();
     const many = bytes.slice();
     many[5] = 1;
-    // release notes: an icon whose directory counts more entries than the bytes hold has no size (Rust: the first
-    // entry, [16, 16]).
-    expect(dimensions(many, ImageKind.Ico)).toBeUndefined();
+    expect(dimensions(many, ImageKind.Ico)).toEqual([16, 16]);
   });
 
   test("ico_reports_its_first_entry", () => {
@@ -284,6 +246,34 @@ describe("docmodel sniff", () => {
     const bytes = concat(ico(16, 16), second);
     bytes[4] = 2;
     expect(dimensions(bytes, ImageKind.Ico)).toEqual([16, 16]);
+  });
+
+  test("v0_2_5_kinds_and_sizes", async () => {
+    // Inputs where a format library answers another kind or size than v0.2.5 did.
+    const rows: readonly [string, ImageKind, Size][] = [
+      ["ffd8fff7", ImageKind.Jpeg, undefined],
+      ["00000014667479706d6966310000000061766966", ImageKind.Avif, undefined],
+      ["000000146674797069736f6d0000000061766966", ImageKind.Avif, undefined],
+      ["0000001466747970000000000000000061766966", ImageKind.Avif, undefined],
+      ["000001ba6674797061766966", ImageKind.Avif, undefined],
+      ["000001ba667479706d6966310000000061766966", ImageKind.Avif, undefined],
+      ["0000010066747970000000000000000061766966", ImageKind.Avif, undefined],
+      ["00000100667479706d69663100000000", ImageKind.Ico, undefined],
+      ["000001006674797069736f6d00000000", ImageKind.Ico, undefined],
+      ["89504e470d0a1a0a", ImageKind.Png, undefined],
+      ["89504e470d0a1a0a1100000d49484452000000010000000108060000001f15c489", ImageKind.Png, [1, 1]],
+      ["89504e470d0a1a0a0000000d00484452000000010000000108060000001f15c489", ImageKind.Png, undefined],
+      ["89504e470d0a1a0a0000000e49484452000000020000000308060000001f15c489", ImageKind.Png, [2, 3]],
+      ["00000100020000200000010020002800000016000000", ImageKind.Ico, [256, 32]],
+      ["00000100040010080000000020004b00000046000000", ImageKind.Ico, [16, 8]],
+      ["524946461600000057454250565038200a000000000000007f0200df0100", ImageKind.Webp, undefined],
+      ["524946461600000057454250565038580a000000010000007f0200df0100", ImageKind.Webp, [640, 480]],
+    ];
+    for (const [bytes, kind, size] of rows) {
+      const got = await sniffKind(unhex(bytes));
+      expect(got, bytes).toBe(kind);
+      expect(dimensions(unhex(bytes), got), bytes).toEqual(size);
+    }
   });
 
   test("every_prefix_is_safe", async () => {
@@ -309,20 +299,16 @@ describe("docmodel sniff", () => {
         for (let value = 0; value <= 0xff; value++) {
           const changed = sample.slice();
           changed[at] = value;
-          const kind = await sniffKind(changed);
-          expect(kind, hex(changed)).toBe(sniffOracle(changed));
-          if (kindOracle(changed) === ImageKind.None) expect(kind, hex(changed)).toBe(ImageKind.None);
+          expect(await sniffKind(changed), hex(changed)).toBe(kindOracle(changed));
           const truncated = changed.subarray(0, at);
-          const cut = await sniffKind(truncated);
-          expect(cut, hex(truncated)).toBe(sniffOracle(truncated));
-          if (kindOracle(truncated) === ImageKind.None) expect(cut, hex(truncated)).toBe(ImageKind.None);
+          expect(await sniffKind(truncated), hex(truncated)).toBe(kindOracle(truncated));
         }
       }
     }
-  }, 600_000);
+  });
 
   test("wrapped_or_short_magic_is_refused", async () => {
-    // `file-type` alone accepts each of these; the bytes do not start with the kind's magic, so they are refused.
+    // Magic behind a byte order mark or an ID3 tag, and magic cut short, is not an image.
     const image = [cases()[0]!.bytes, jpeg(3, 2), gif(5, 7), webpX(640, 480), ico(16, 16), avif(ascii("avif"), [], 20)];
     const wrapped = image.flatMap((bytes) => [
       concat(Uint8Array.of(0xef, 0xbb, 0xbf), bytes),

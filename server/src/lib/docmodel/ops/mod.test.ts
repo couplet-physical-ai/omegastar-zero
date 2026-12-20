@@ -33,20 +33,15 @@ const OP_CASES: readonly string[] = [
   "{\"in\":{\"block_id\":\"a\"},\"out\":{\"err\":true}}",
   "{\"in\":{},\"out\":{\"err\":true}}",
   "{\"in\":[],\"out\":{\"err\":true}}",
-  // release notes: struct-as-array form (serde read it by position; refused now).
-  "{\"in\":[\"delete\",\"a\"],\"out\":{\"err\":true}}",
+  "{\"in\":[\"delete\",\"a\"],\"out\":{\"ok\":{\"block_id\":\"a\",\"op\":\"delete\"}}}",
   "{\"in\":[\"delete\"],\"out\":{\"err\":true}}",
   "{\"in\":[\"delete\",\"a\",\"b\"],\"out\":{\"err\":true}}",
-  // release notes: struct-as-array form (serde read it by position; refused now).
-  "{\"in\":[\"append\"],\"out\":{\"err\":true}}",
-  // release notes: struct-as-array form (serde read it by position; refused now).
-  "{\"in\":[\"append\",[1]],\"out\":{\"err\":true}}",
-  // release notes: struct-as-array form (serde read it by position; refused now).
-  "{\"in\":[\"append\",null,\"md\"],\"out\":{\"err\":true}}",
+  "{\"in\":[\"append\"],\"out\":{\"ok\":{\"op\":\"append\"}}}",
+  "{\"in\":[\"append\",[1]],\"out\":{\"ok\":{\"blocks\":[1],\"op\":\"append\"}}}",
+  "{\"in\":[\"append\",null,\"md\"],\"out\":{\"ok\":{\"markdown\":\"md\",\"op\":\"append\"}}}",
   "{\"in\":[\"append\",null,\"md\",3],\"out\":{\"err\":true}}",
   "{\"in\":[\"set_attrs\",\"a\"],\"out\":{\"err\":true}}",
-  // release notes: struct-as-array form (serde read it by position; refused now).
-  "{\"in\":[\"set_attrs\",\"a\",{}],\"out\":{\"err\":true}}",
+  "{\"in\":[\"set_attrs\",\"a\",{}],\"out\":{\"ok\":{\"attrs\":{},\"block_id\":\"a\",\"op\":\"set_attrs\"}}}",
   "{\"in\":[3,\"a\"],\"out\":{\"err\":true}}",
   "{\"in\":[\"x\"],\"out\":{\"err\":true}}",
   "{\"in\":{\"block_id\":\"a\",\"op\":4},\"out\":{\"err\":true}}",
@@ -130,11 +125,9 @@ const OP_CASES: readonly string[] = [
   "{\"in\":[\"append\",5],\"out\":{\"err\":true}}",
   "{\"in\":[\"set_attrs\",\"a\",[]],\"out\":{\"err\":true}}",
   "{\"in\":[\"replace_text\",\"a\",\"f\",null],\"out\":{\"err\":true}}",
-  // release notes: struct-as-array form (serde read it by position; refused now).
-  "{\"in\":[\"replace_text\",\"a\",\"f\",\"r\"],\"out\":{\"err\":true}}",
+  "{\"in\":[\"replace_text\",\"a\",\"f\",\"r\"],\"out\":{\"ok\":{\"block_id\":\"a\",\"find\":\"f\",\"op\":\"replace_text\",\"replace\":\"r\"}}}",
   "{\"in\":[\"insert_after\"],\"out\":{\"err\":true}}",
-  // release notes: struct-as-array form (serde read it by position; refused now).
-  "{\"in\":[\"insert_after\",\"a\"],\"out\":{\"err\":true}}",
+  "{\"in\":[\"insert_after\",\"a\"],\"out\":{\"ok\":{\"block_id\":\"a\",\"op\":\"insert_after\"}}}",
   "{\"in\":[\"delete\",null],\"out\":{\"err\":true}}",
   "{\"in\":[null],\"out\":{\"err\":true}}",
   "{\"in\":[true],\"out\":{\"err\":true}}",

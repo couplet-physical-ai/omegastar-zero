@@ -1,6 +1,7 @@
 // `BLOCK_OP_SCHEMA` validates request text read by core's JSON reader (`Json<OpsIn>` in the pages API).
 // The same variants validate parsed values for `BlockOp.fromJson`.
-// Both paths accept and refuse the same objects. Only the text path reads serde's sequence form (`["append"]`).
+// Both paths accept and refuse the same inputs.
+// Both read serde's sequence form (`["append"]`) by position.
 import { z } from "zod";
 import { serde, value } from "../../../core/index.ts";
 import * as json from "../json.ts";

@@ -112,8 +112,13 @@ describe("BlockOp from request text (Rust oracle)", () => {
   for (const [i, row] of (rows as Row[]).entries()) {
     test(`${i}: ${label(row.in)}`, () => {
       const bytes = bytesOf(row.in);
-      // `BlockOp.fromJson` refuses struct-as-array ops; the text reader reads them by position, as serde does.
-      for (const op of arrayFormOps(bytes)) expect(() => BlockOp.fromJson(op)).toThrow(DeError);
+      // `BlockOp.fromJson` reads struct-as-array ops by position, as serde does.
+      // It gives the text reader's value for the op alone, or refuses where that reader refuses.
+      for (const op of arrayFormOps(bytes)) {
+        const want = vecAnswer(new TextEncoder().encode(json.stringify([op]))).ok;
+        if (want === undefined) expect(() => BlockOp.fromJson(op)).toThrow(DeError);
+        else expect(jsonText([BlockOp.toJson(BlockOp.fromJson(op))])).toBe(want);
+      }
       const pick = SYNTAX_PATH.has(i) ? status : (o: Outcome): Outcome => o;
       expect(pick(vecAnswer(bytes))).toEqual(pick(rust(row.vec)));
       expect(pick(opsInAnswer(bytes))).toEqual(pick(rust(row.ops_in)));
@@ -128,8 +133,6 @@ describe("blockOpFromSerde", () => {
     for (const row of rows as Row[]) {
       if (row.vec.ok === undefined) continue;
       const bytes = bytesOf(row.in);
-      // Struct-as-array ops are excluded because `BlockOp.fromJson` refuses them.
-      if (arrayFormOps(bytes).length > 0) continue;
       const fromText = deserializeJson(bytes, VEC).map((op) => blockOpFromSerde(op));
       const values = json.parse(new TextDecoder().decode(bytes)) as Json[];
       const fromValue = values.map((v) => BlockOp.fromJson(v));
