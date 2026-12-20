@@ -10,6 +10,7 @@ These were found after the v0.3.0 cut and also apply to v0.3.0.
 
 - Apps: plugin pages are new in the iPhone and desktop apps. In the iPhone app, the first time a plugin page opens after the app starts, two of the plugin's shared files download twice, about 67 KB extra. The plugin works, and later opens in the same session download nothing again.
 - Drive: on a computer, the first spreadsheet open after an update can pause the page once for about a quarter of a second. Later opens, and opens on a phone, do not.
+- Docs: writing a very large page can pause the server while it reclaims memory, for example an import or replacing a whole page. That needs about 2 MB of content or more. The pause lasts up to about a quarter of a second, and nothing is lost.
 
 ## v0.3.0
 
