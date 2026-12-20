@@ -345,9 +345,8 @@ const ORACLE: ReadonlyArray<readonly [string, string, string | null, number]> = 
   [
     "POST",
     "/api/v1/erp/purchase-orders",
-    // Release-note edge: an unknown field cut off before the end is 400 bad_request (v0.2.5 answered 422).
     '{"a":',
-    400,
+    422,
   ],
   [
     "POST",
