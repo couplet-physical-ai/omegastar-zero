@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import { countLabel } from "./Bell";
-import { dayGroup, groupByDay, kindIcon, timeAgo } from "./format";
+import { dayGroup, groupByDay, kindIcon, shownSubtitle, timeAgo } from "./format";
 import { isClock, KINDS, testLines } from "./NotificationSettings";
 
 const at = (year: number, month: number, day: number, hour: number, minute: number, second = 0) =>
@@ -109,5 +109,20 @@ describe("day groups", () => {
       ["Earlier", ["b"]],
     ]);
     expect(groupByDay([], now)).toEqual([]);
+  });
+});
+
+describe("shownSubtitle", () => {
+  it("drops a subtitle the body already shows, as a task assignment's title", () => {
+    expect(shownSubtitle({ subtitle: "Ship it", body: "Ship it" })).toBeNull();
+    expect(shownSubtitle({ subtitle: "Ship it", body: " Ship it\n" })).toBeNull();
+  });
+  it("keeps a subtitle that adds something", () => {
+    expect(shownSubtitle({ subtitle: "Ship it", body: "looks good" })).toBe("Ship it");
+    expect(shownSubtitle({ subtitle: "Ship it", body: null })).toBe("Ship it");
+  });
+  it("shows none for an empty subtitle", () => {
+    expect(shownSubtitle({ subtitle: "", body: "x" })).toBeNull();
+    expect(shownSubtitle({ subtitle: null, body: "x" })).toBeNull();
   });
 });

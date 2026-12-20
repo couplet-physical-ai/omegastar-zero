@@ -50,3 +50,10 @@ const KIND_ICONS: Record<string, IconName> = {
 
 /** The icon for a notification kind such as `chat.mention`, by its module. */
 export const kindIcon = (kind: string): IconName => KIND_ICONS[kind.split(".")[0] ?? ""] ?? "bell";
+
+/** The subtitle a row shows: none when the body already says the same (an assignment repeats the task title). */
+export function shownSubtitle(item: { subtitle?: string | null; body?: string | null }): string | null {
+  const subtitle = item.subtitle?.trim() ?? "";
+  if (subtitle === "" || subtitle === (item.body ?? "").trim()) return null;
+  return item.subtitle ?? null;
+}
