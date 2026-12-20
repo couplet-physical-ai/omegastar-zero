@@ -640,16 +640,22 @@ describe("docs.page", () => {
     await waitFor(() => expect(reads()).toBeGreaterThan(0));
     const before = reads();
     const threads: string[] = [];
+    const first = performance.now();
+    let last = first;
     for (let n = 1; n <= 9; n++) {
       threads.push(seedComment(s, pageId, { text: `Change ${n}`, kind: "inline", anchor: { ...ANCHOR, blockId: "b1", offset: 4 } }).thread_id);
+      last = performance.now();
       act(() => peer.awareness.setLocalStateField("comments", { n }));
       await new Promise((r) => setTimeout(r, 90));
     }
+    // Reads fold over a second each. A busy machine can stretch the nine changes past one second, and then each
+    // further second may take one more read.
+    const most = 1 + Math.max(1, Math.ceil((last - first) / 1000));
     // The ninth change, said ~0.8 s after the first, is on screen once the folded read lands.
     await waitFor(() => expect(new Set(seen.props?.comments?.map((t) => t.id))).toEqual(new Set(threads)), { timeout: 3000 });
     await new Promise((r) => setTimeout(r, 1200));
     expect(reads() - before).toBeGreaterThanOrEqual(1);
-    expect(reads() - before).toBeLessThanOrEqual(2);
+    expect(reads() - before).toBeLessThanOrEqual(most);
     peer.destroy();
   });
 
