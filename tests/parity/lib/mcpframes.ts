@@ -187,6 +187,59 @@ export function toolsListResult(doc: LValue): LValue | undefined {
   return { tools };
 }
 
+/** One accepted v0.3.0 addition to a recorded tool result (golden/mcp-frames/accepted.json). */
+export interface AcceptedAddition {
+  scenarios: string[];
+  frame: number;
+  tool: string;
+  /** Items appended, in order, to these arrays of the tool's JSON result. */
+  append: Record<string, string[]>;
+  reason: string;
+  ref: string;
+}
+
+function appendTo(result: LObject, key: string, items: string[], where: string): LObject {
+  const list = result[key];
+  if (!Array.isArray(list)) throw new Error(`${where}: no array ${key} to extend`);
+  return { ...result, [key]: [...list, ...items] };
+}
+
+/**
+ * The golden stays the v0.2.5 record.
+ * An accepted addition extends the expected reply of one tools/call frame, in its structured content and its text.
+ * A frame that does not call the named tool or lacks the array is a broken entry, so loading fails.
+ */
+export function applyAccepted(golden: FramesGolden, accepted: AcceptedAddition[]): void {
+  for (const a of accepted) {
+    for (const id of a.scenarios) {
+      const scenario = golden.scenarios.find((s) => s.id === id);
+      const frame = scenario?.frames.find((f) => f.n === a.frame);
+      const where = `accepted.json ${id} frame ${a.frame}`;
+      if (frame === undefined) throw new Error(`${where}: no such frame`);
+      if (!sentText(frame).includes(`"name":"${a.tool}"`)) throw new Error(`${where}: does not call ${a.tool}`);
+      frame.replies = frame.replies.map((line) => {
+        const reply = parseLossless(line);
+        if (!isLObject(reply) || !isLObject(reply.result)) throw new Error(`${where}: the reply has no result`);
+        let result: LObject = reply.result;
+        for (const [key, items] of Object.entries(a.append)) {
+          if (isLObject(result.structuredContent)) result = { ...result, structuredContent: appendTo(result.structuredContent, key, items, where) };
+          if (Array.isArray(result.content)) {
+            result = {
+              ...result,
+              content: result.content.map((c) => {
+                if (!isLObject(c) || typeof c.text !== "string") return c;
+                const inner = parseLossless(c.text);
+                return isLObject(inner) ? { ...c, text: compact(appendTo(inner, key, items, where)) } : c;
+              }),
+            };
+          }
+        }
+        return compact({ ...reply, result });
+      });
+    }
+  }
+}
+
 export function loadGolden(dir: string): LoadedGolden {
   const index = join(dir, "index.json");
   const golden = JSON.parse(readFileSync(index, "utf8")) as FramesGolden;
@@ -201,6 +254,11 @@ export function loadGolden(dir: string): LoadedGolden {
     if (!existsSync(file)) throw new Error(`${index}: tools_list ${file} does not exist`);
     toolsList = toolsListResult(parseLossless(readFileSync(file, "utf8")));
     if (toolsList === undefined) throw new Error(`${file}: no http.tools`);
+  }
+  const acceptedFile = join(dir, "accepted.json");
+  if (existsSync(acceptedFile)) {
+    const doc = JSON.parse(readFileSync(acceptedFile, "utf8")) as { accepted?: AcceptedAddition[] };
+    applyAccepted(golden, doc.accepted ?? []);
   }
   return { dir, golden, inputs, ...(toolsList !== undefined ? { toolsList } : {}) };
 }

@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { frameTargets, parseArgs, UsageError } from "./check.ts";
 import {
   alignReplies,
+  applyAccepted,
   canonical,
   checkHttp,
   checkStdio,
@@ -375,5 +376,40 @@ describe("check.ts", () => {
     } finally {
       rmSync(empty, { recursive: true, force: true });
     }
+  });
+});
+
+const perms = (line: string): { structured: string[]; text: string[] } => {
+  const r = JSON.parse(line) as { result: { structuredContent: { permissions: string[] }; content: { text: string }[] } };
+  return { structured: r.result.structuredContent.permissions, text: (JSON.parse(r.result.content[0]?.text ?? "{}") as { permissions: string[] }).permissions };
+};
+const reply = (list: string[]) =>
+  JSON.stringify({ jsonrpc: "2.0", id: 21, result: { content: [{ type: "text", text: JSON.stringify({ permissions: list }) }], structuredContent: { permissions: list }, isError: false } });
+
+describe("accepted v0.3.0 additions (golden/mcp-frames/accepted.json)", () => {
+
+  test("the real golden: whoami in the three script scenarios expects the config API permissions after v0.2.5's 60", () => {
+    const { golden } = loadGolden(join(import.meta.dir, "golden", "mcp-frames"));
+    for (const id of ["http--script", "stdio--script", "stdio--script-pin-colons"]) {
+      const frame = golden.scenarios.find((s) => s.id === id)?.frames.find((f) => f.n === 32);
+      const p = perms(frame?.replies[0] ?? "{}");
+      expect(p.structured).toHaveLength(63);
+      expect(p.text).toEqual(p.structured);
+      expect(p.structured.slice(60)).toEqual(["x.parity-sample:read", "x.parity-sample:write", "x.parity-sample:admin"]);
+    }
+  });
+
+  test("a v0.2.5-shaped answer is now a difference, and a broken entry fails loading", () => {
+    const golden = {
+      format: 1 as const,
+      source: "t",
+      scenarios: [{ id: "s", about: "", needs: "none" as const, transport: "http" as const, frames: [{ n: 1, method: "POST", headers: {}, sent: '{"jsonrpc":"2.0","id":21,"method":"tools/call","params":{"name":"whoami","arguments":{}}}', replies: [reply(["a"])], http: { status: 200, content_type: "application/json", body_kind: "json" as const } }] }],
+    };
+    applyAccepted(golden, [{ scenarios: ["s"], frame: 1, tool: "whoami", append: { permissions: ["b"] }, reason: "", ref: "" }]);
+    const expected = golden.scenarios[0]?.frames[0]?.replies[0] ?? "";
+    expect(diffMessage(parseLossless(expected), parseLossless(reply(["a", "b"])))).toEqual([]);
+    expect(diffMessage(parseLossless(expected), parseLossless(reply(["a"]))).length).toBeGreaterThan(0);
+    expect(() => applyAccepted(golden, [{ scenarios: ["s"], frame: 1, tool: "people_get", append: { permissions: ["b"] }, reason: "", ref: "" }])).toThrow("does not call people_get");
+    expect(() => applyAccepted(golden, [{ scenarios: ["s"], frame: 9, tool: "whoami", append: { permissions: ["b"] }, reason: "", ref: "" }])).toThrow("no such frame");
   });
 });

@@ -30,6 +30,7 @@ A failing case compares the HTTP status and code of `error: <status> <code>:` li
 | `cli/index.json`, `cli/*.out`, `cli/*.err` | `omzero` invocations: every `--help`, the generated module commands, and the common error cases, with exit code, stdout and stderr. |
 | `migrations.json` | Every migration: owner crate, version, description (as sqlx derives it), file name, SHA-384 of the file bytes. |
 | `migrations-added.json` | Migrations v0.3.0 adds on top of v0.2.5, each pinned like a golden migration, with its reason and commit: core `1001_audit_xact.sql` and services `11001_services_events_position.sql` (audit commit-order fix). A missing file is fine. A present file or applied row must match its entry. |
+| `mcp-frames/accepted.json` | Replies v0.3.0 changes on purpose. Each entry is pinned with its reason. The checker appends the listed items to the recorded reply before it compares. The one entry: the admin's `whoami` permissions gain `x.parity-sample:read/write/admin`, because config API permissions are grantable. |
 | `routes.json`, `layers.json` | Every route the daemon mounts, API and non-API, on every listener, from the code; and the middleware layers in application order. |
 | `errors.json` | Every error code string the server can return, with its HTTP status. |
 | `runtime.json` | `server.toml` keys, `OMZ_*` environment variables, files and directories read or written (with modes), cookies and response headers. |

@@ -1,0 +1,13 @@
+{
+  "about": "Changes v0.3.0 makes on purpose to replies recorded from v0.2.5. index.json stays the v0.2.5 record. The checker extends the expected reply of each listed frame before it compares. Update an entry in the same change as the behaviour.",
+  "accepted": [
+    {
+      "scenarios": ["http--script", "stdio--script", "stdio--script-pin-colons"],
+      "frame": 32,
+      "tool": "whoami",
+      "append": { "permissions": ["x.parity-sample:read", "x.parity-sample:write", "x.parity-sample:admin"] },
+      "reason": "Config API permissions are grantable in v0.3.0, so an admin's permissions include those of the config API parity-sample.",
+      "ref": "done/identity.md difference 41"
+    }
+  ]
+}
