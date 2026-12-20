@@ -1,145 +1,111 @@
-//! Timestamps on the wire, exactly as chrono's serde wrote them in the Rust server.
+//! Chrono serde output defines wire timestamps, represented with `Temporal`.
 //!
-//! PostgreSQL keeps microseconds; JS `Date` keeps milliseconds. Timestamps therefore never pass through
-//! `Date` on their way to the wire: `Db` hands every `timestamptz` column over already formatted by
-//! [`chronoTimestamp`], and handlers pass the string on unchanged.
+//! PostgreSQL stores microseconds; JavaScript `Date` stores milliseconds.
+//! `Db` formats each `timestamptz` column with [`chronoTimestamp`] before handlers receive it.
+//! Timestamp strings bypass `Date` to preserve microseconds.
+//! Handlers pass the formatted string through unchanged.
 
-import { formatUtc, parseInstant, toDbNanos } from "./serde/chrono.ts";
+import { Temporal } from "temporal-polyfill";
 
-/// Seconds since the epoch plus the sub-second nanoseconds of one instant.
-interface Instant {
-  seconds: number;
-  nanos: number;
+import { formatUtc, isoYear, parseInstant, toDbNanos } from "./serde/chrono.ts";
+
+/// PostgreSQL's ISO text (`2026-12-19 10:00:00.5+05`, ` BC`, years past 9999) as `Temporal` reads it.
+function pgIso(pg: string): string {
+  let text = pg.trim();
+  const bc = text.endsWith(" BC");
+  if (bc) text = text.slice(0, -3);
+  text = text.replace(" ", "T").replace(/([+-]\d{2})(\d{2})?$/, (_m, h: string, m?: string) => `${h}:${m ?? "00"}`);
+  const dash = text.indexOf("-");
+  const year = Number(text.slice(0, dash));
+  return isoYear(bc ? 1 - year : year) + text.slice(dash);
 }
 
-const PG_TIMESTAMP =
-  /^(\d{4,})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2}):(\d{2})(?:\.(\d{1,9}))?(?:([+-])(\d{2})(?::?(\d{2}))?(?::?(\d{2}))?|Z)?( BC)?$/;
-
-function parse(text: string, naive: boolean): Instant {
-  const m = PG_TIMESTAMP.exec(text.trim());
-  if (m === null) throw new RangeError(`not a timestamp: ${text}`);
-  const [, y, mo, d, h, mi, s, frac, sign, oh, om, os, bc] = m;
-  let year = Number(y);
-  if (bc !== undefined) year = 1 - year;
-  const date = new Date(0);
-  date.setUTCFullYear(year, Number(mo) - 1, Number(d));
-  date.setUTCHours(Number(h), Number(mi), Number(s), 0);
-  let seconds = Math.floor(date.getTime() / 1000);
-  if (!naive && sign !== undefined) {
-    const offset = Number(oh) * 3600 + Number(om ?? 0) * 60 + Number(os ?? 0);
-    seconds -= sign === "+" ? offset : -offset;
+/// Nanoseconds of a PostgreSQL text; one without an offset is UTC.
+function pgNanos(pg: string): bigint {
+  const iso = pgIso(pg);
+  try {
+    return Temporal.Instant.from(iso).epochNanoseconds;
+  } catch {
+    return Temporal.PlainDateTime.from(iso).toZonedDateTime("UTC").epochNanoseconds;
   }
-  const nanos = frac === undefined ? 0 : Number(frac.padEnd(9, "0"));
-  return { seconds, nanos };
-}
-
-function pad(value: number, width: number): string {
-  return String(value).padStart(width, "0");
-}
-
-/// chrono's `NaiveDateTime` Debug text (what serde writes), without an offset.
-function format({ seconds, nanos }: Instant): string {
-  const date = new Date(seconds * 1000);
-  const year = date.getUTCFullYear();
-  const yearText = year >= 0 && year <= 9999 ? pad(year, 4) : `${year < 0 ? "-" : "+"}${pad(Math.abs(year), 4)}`;
-  let text = `${yearText}-${pad(date.getUTCMonth() + 1, 2)}-${pad(date.getUTCDate(), 2)}T${pad(date.getUTCHours(), 2)}:${pad(date.getUTCMinutes(), 2)}:${pad(date.getUTCSeconds(), 2)}`;
-  if (nanos !== 0) {
-    if (nanos % 1_000_000 === 0) text += `.${pad(nanos / 1_000_000, 3)}`;
-    else if (nanos % 1_000 === 0) text += `.${pad(nanos / 1_000, 6)}`;
-    else text += `.${pad(nanos, 9)}`;
-  }
-  return text;
 }
 
 /// A PostgreSQL `timestamptz` in its text form (any `TimeZone` setting, ISO `DateStyle`) as chrono's
 /// `DateTime<Utc>` serializes it: `2026-12-19T10:00:00.123456Z`. Fractions use 0, 3, 6 or 9 digits.
 export function chronoTimestamp(pgText: string): string {
-  return `${format(parse(pgText, false))}Z`;
+  return formatUtc(Temporal.Instant.from(pgIso(pgText)).epochNanoseconds);
 }
 
 /// A PostgreSQL `timestamp` (without time zone) as chrono's `NaiveDateTime` serializes it.
 export function chronoNaive(pgText: string): string {
-  return format(parse(pgText, true));
+  return formatUtc(Temporal.PlainDateTime.from(pgIso(pgText)).toZonedDateTime("UTC").epochNanoseconds).slice(0, -1);
+}
+
+/// Nanoseconds of chrono's text (`FromStr`) or, failing that, PostgreSQL's.
+function anyNanos(text: string): bigint {
+  try {
+    return parseInstant(text).ns;
+  } catch {
+    return pgNanos(text);
+  }
+}
+
+const I64_MIN = -(2n ** 63n);
+const I64_MAX = 2n ** 63n - 1n;
+
+/// Chrono's `timestamp_nanos` returns nanoseconds since the epoch with exact precision.
+/// Accepts chrono or PostgreSQL text.
+/// Chrono text follows `DateTime<Utc>::from_str`, including any offset.
+/// A leap second maps `23:59:60.5` to `00:00:00.5` on the next day.
+/// Out-of-range values throw `RangeError` instead of triggering chrono's `timestamp_nanos` panic.
+export function timestampNanos(text: string): bigint {
+  const ns = anyNanos(text);
+  if (ns < I64_MIN || ns > I64_MAX) throw new RangeError(`timestamp out of range for nanoseconds: ${text}`);
+  return ns;
 }
 
 /// Microseconds since the epoch of a timestamp in chrono or PostgreSQL text, for comparisons and arithmetic.
 export function timestampMicros(text: string): bigint {
-  const { seconds, nanos } = parse(text.endsWith("Z") ? text.slice(0, -1) : text, text.endsWith("Z"));
-  return BigInt(seconds) * 1_000_000n + BigInt(Math.floor(nanos / 1000));
+  const ns = anyNanos(text);
+  return ns / 1000n - (ns % 1000n < 0n ? 1n : 0n);
 }
 
 /// The chrono text of an instant given in microseconds since the epoch.
 export function timestampFromMicros(micros: bigint): string {
-  const seconds = micros / 1_000_000n;
-  let rest = micros % 1_000_000n;
-  let whole = seconds;
-  if (rest < 0n) {
-    rest += 1_000_000n;
-    whole -= 1n;
-  }
-  return `${format({ seconds: Number(whole), nanos: Number(rest) * 1000 })}Z`;
+  return formatUtc(micros * 1000n);
 }
 
 /// The chrono text of an instant given in nanoseconds since the epoch.
 export function timestampFromNanos(nanos: bigint): string {
-  let whole = nanos / 1_000_000_000n;
-  let rest = nanos % 1_000_000_000n;
-  if (rest < 0n) {
-    rest += 1_000_000_000n;
-    whole -= 1n;
-  }
-  return `${format({ seconds: Number(whole), nanos: Number(rest) })}Z`;
+  return formatUtc(nanos);
 }
 
-/// `process.hrtime` anchored to the wall clock. Re-anchored whenever the two drift apart by a millisecond or more
-/// (the system clock was set, or NTP slewed it), so the result follows the wall clock as `CLOCK_REALTIME` does.
-let anchor = BigInt(Date.now()) * 1_000_000n - process.hrtime.bigint();
-
-/// `Utc::now()` in nanoseconds since the epoch: the wall clock, with the monotonic clock's digits below the
-/// millisecond.
+/// `Utc::now()` in nanoseconds since the epoch (the wall clock).
 export function nowNanos(): bigint {
-  const wall = BigInt(Date.now()) * 1_000_000n;
-  const hr = process.hrtime.bigint();
-  let now = anchor + hr;
-  const drift = now - wall;
-  if (drift >= 1_000_000n || drift < -1_000_000n) {
-    anchor = wall - hr;
-    now = wall;
-  }
-  return now;
+  return Temporal.Now.instant().epochNanoseconds;
 }
 
 /// `Utc::now()` serialized directly by serde: chrono's `SecondsFormat::AutoSi`, so 0, 3, 6 or 9 fraction digits.
 export function nowTimestamp(): string {
-  return timestampFromNanos(nowNanos());
+  return formatUtc(nowNanos());
 }
 
 /// `Utc::now()` as it reads back after a round trip through PostgreSQL: sqlx sent whole microseconds (truncated),
 /// so 0, 3 or 6 fraction digits. Use it where Rust stored the time and answered with the stored value.
 export function nowTimestampDb(): string {
-  const nanos = nowNanos();
-  return timestampFromNanos(nanos - (((nanos % 1000n) + 1000n) % 1000n));
+  return formatUtc(toDbNanos(nowNanos()));
 }
 
-/// A timestamp as it reads back after sqlx-postgres bound it as a `DateTime<Utc>`: microseconds since
-/// 2000-01-01 truncated toward zero, a leap second (`:60`) folded into the next second. Takes chrono's text
-/// (any offset, nanoseconds; what `datetime()` gives) or PostgreSQL's. Bind this, never a nanosecond text:
-/// PostgreSQL rounds the text it parses, sqlx truncated.
+/// sqlx-postgres binds `DateTime<Utc>` as microseconds since 2000-01-01.
+/// Values truncate toward zero, and leap seconds fold into the next second.
+/// Chrono text from `datetime()` may use any offset and nanoseconds; PostgreSQL text is also accepted.
+/// Use the returned value for database binds.
+/// PostgreSQL rounds parsed nanosecond text; sqlx truncates it.
 export function toDbPrecision(text: string): string {
-  let ns: bigint;
-  try {
-    ns = parseInstant(text).ns;
-  } catch {
-    const { seconds, nanos } = parse(text.endsWith("Z") ? text.slice(0, -1) : text, text.endsWith("Z"));
-    ns = BigInt(seconds) * 1_000_000_000n + BigInt(nanos);
-  }
-  return formatUtc(toDbNanos(ns));
+  return formatUtc(toDbNanos(anyNanos(text)));
 }
 
 /// tracing-subscriber's timestamp of a log line: always six fraction digits.
 export function logTimestamp(): string {
-  const nanos = nowNanos();
-  const seconds = nanos / 1_000_000_000n;
-  const micros = (nanos % 1_000_000_000n) / 1000n;
-  return `${format({ seconds: Number(seconds), nanos: 0 })}.${micros.toString().padStart(6, "0")}Z`;
+  return Temporal.Now.instant().toString({ fractionalSecondDigits: 6 });
 }

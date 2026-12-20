@@ -16,8 +16,8 @@ export const setupAuthenticator: Authenticator = (state, headers) => {
   }
 };
 
-/// A header's value as `HeaderValue::to_str` gives it: `undefined` when absent or when it holds anything but
-/// visible ASCII and tabs.
+/// A header value as `HeaderValue::to_str` would return it.
+/// Returns `undefined` when absent or when it contains bytes outside visible ASCII and tabs.
 export function headerStr(headers: Headers, name: string): string | undefined {
   const value = headers.get(name);
   if (value === null || !/^[\t\x20-\x7e]*$/.test(value)) return undefined;

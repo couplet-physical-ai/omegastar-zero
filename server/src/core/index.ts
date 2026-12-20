@@ -6,6 +6,7 @@ export * as acme from "./acme.ts";
 export { Acme, LETS_ENCRYPT } from "./acme.ts";
 export { ADMIN, Actor, type ActorData, type ActorKind, type Membership, type MembershipLookup } from "./actor.ts";
 export * as audit from "./audit.ts";
+export type { AuditEntry, AuditPosition } from "./audit.ts";
 export { jsonParam } from "./audit.ts";
 export { type Authenticator, headerStr, setupActor, setupAuthenticator } from "./auth.ts";
 export * as config from "./config.ts";
@@ -48,6 +49,8 @@ export {
   wrapSql,
 } from "./db.ts";
 export { type PgConnectOptions, parsePgUrl, toUrlLossy } from "./pgurl.ts";
+export { clientOptions } from "./db.ts";
+export type { PgSystem } from "./pgurl.ts";
 export {
   compareUtf8,
   type ErrorBody,
@@ -96,18 +99,16 @@ export {
 export { Field, type Mime, Multipart, multipart, type MultipartField, parseBoundary, parseMime } from "./multipart.ts";
 export {
   BadScheme,
+  captureLeafCertificate,
+  CertificateRefused,
   CONNECT_TIMEOUT_MS,
   ConnectTimeout,
-  genBoundary,
   type HttpBody,
   HttpClient,
   type HttpClientOptions,
+  type HttpHeaders,
   type HttpInit,
-  type Intercept,
   MAX_REDIRECTS,
-  MimeError,
-  MultipartForm,
-  MultipartPart,
   NoProxy,
   parseProxy,
   PinMismatch,
@@ -117,7 +118,11 @@ export {
   RedirectError,
   type RedirectPolicy,
   REQUEST_TIMEOUT_MS,
+  wasResent,
+  webpkiLeafRefusal,
 } from "./http.ts";
+export { ANY_SIGALGS, peerChain, WEBPKI_SIGALGS, webpkiChainRefusal, webpkiLeafKeyRefusal } from "./webpki.ts";
+export { MimeError, MultipartForm, MultipartPart } from "./http-multipart.ts";
 export * as ids from "./ids.ts";
 export { isUuid, MAX_UUID, NIL_UUID, newId, requireV7, uuidFromU128, uuidSimple, uuidVersion } from "./ids.ts";
 export { type Migration, MigrateError, Migrator, runMigrations } from "./migrate.ts";
@@ -126,7 +131,19 @@ export * as module from "./module.ts";
 export { Module, type ModuleSpec, ModuleState, setState, syncStates } from "./module.ts";
 export { type IpAddr, parseIpAddr, SocketAddr } from "./net.ts";
 export * as openapi from "./openapi.ts";
-export { emptyOpenApi, mergeOpenApi, newOpenApi, type OpenApi, serializeOpenApi } from "./openapi.ts";
+export { copyOpenApi, emptyOpenApi, mergeOpenApi, newOpenApi, type OpenApi, serializeOpenApi } from "./openapi.ts";
+export { normalizeOpenApi, type Operation, type Parameter } from "./openapi.ts";
+export {
+  adaptGenerated,
+  MODULE_LICENSE,
+  type ModuleDocInfo,
+  moduleOpenApi,
+  named,
+  OpenApiRegistry,
+  type ResponseConfig,
+  type RouteConfig,
+  type ZodOpenAPIMetadata,
+} from "./openapi-zod.ts";
 export { DEFAULT_LIMIT, decodeCursor, encodeCursor, ListQuery, MAX_LIMIT, Page } from "./page.ts";
 export { Base64Error, decodeBase64, decodeBase64Pem, decodeBase64UrlNoPad } from "./base64.ts";
 export type { PersonRef } from "./person.ts";
@@ -143,11 +160,38 @@ export {
   timestampFromMicros,
   timestampFromNanos,
   timestampMicros,
+  timestampNanos,
   toDbPrecision,
 } from "./time.ts";
+export {
+  type Answer,
+  bodyOf,
+  dial,
+  Exchange,
+  ExchangeError,
+  type ExchangeErrorKind,
+  type ExchangeInit,
+  type Handshake,
+  MAX_HEADER_SIZE,
+  openUpstream,
+  type OutBody,
+  rawPairs,
+  Receiver,
+  receiverCloseCode,
+  Sender,
+  setLength,
+  type Upstream,
+  type UpstreamInit,
+  WebSocket,
+} from "./proxykit.ts";
 export { describeUuidError, parseUuid, type UuidError, uuidErrorText } from "./uuid.ts";
+export { parseRfc3339Strict, parseYmd } from "./serde/chrono.ts";
+export { formatUtc, parseInstant } from "./serde/chrono.ts";
+export { numberOf } from "./serde/schema.ts";
+export { parseJsonBytes } from "./json.ts";
 export { USER_AGENT, VERSION } from "./version.ts";
 export { DebugField, dbg, debugStr, type Level, type Logger, logger } from "./log.ts";
+export { changesTo, type Unsubscribe, until, waitFor, Watch, type Watchable } from "./watch.ts";
 export {
   F64,
   f64,

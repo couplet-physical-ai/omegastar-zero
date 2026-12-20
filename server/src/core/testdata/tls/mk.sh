@@ -1,5 +1,6 @@
-# The test certificates of http.test.ts, webpki.test.ts and db.test.ts (test use only). Regenerate with
-# `bash mk.sh` in an empty directory, then copy root.pem, rsaroot.pem and the combined <name>.pem files here.
+# Test certificates used by http.test.ts, webpki.test.ts and db.test.ts.
+# Run `bash mk.sh` in an empty directory to regenerate them.
+# Copy root.pem, rsaroot.pem and the combined <name>.pem files into this directory.
 set -e
 ec() { openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -out "$1.key" 2>/dev/null; }
 rsa() { openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:$2 -out "$1.key" 2>/dev/null; }

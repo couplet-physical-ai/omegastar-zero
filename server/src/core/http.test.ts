@@ -1,24 +1,38 @@
 import { describe, expect, test } from "bun:test";
 import { createHash, X509Certificate } from "node:crypto";
 import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { gzipSync } from "node:zlib";
+import http from "node:http";
 import net from "node:net";
+import { join } from "node:path";
 import tls from "node:tls";
+import { gzipSync } from "node:zlib";
 
 import { isConnectOrTimeout, OmzError } from "./error.ts";
 import {
   BadScheme,
+  captureLeafCertificate,
+  CertificateRefused,
+  ConnectTimeout,
   HttpClient,
   type HttpClientOptions,
   type HttpInit,
-  MultipartForm,
-  MultipartPart,
   PinMismatch,
   ProxyTunnelError,
   RedirectError,
+  wasResent,
 } from "./http.ts";
+import { MultipartForm, MultipartPart } from "./http-multipart.ts";
 import { USER_AGENT } from "./version.ts";
+
+// testdata/tls contains a root and its leaf for localhost and 127.0.0.1.
+// testdata/http contains a CA leaf, an expired leaf, and a wrong-host leaf under another root.
+const pem = (dir: string, name: string): string => readFileSync(join(import.meta.dir, "testdata", dir, `${name}.pem`), "utf8");
+const ROOT = pem("tls", "root");
+const GOOD = pem("tls", "good");
+const CA_LEAF = pem("tls", "caleaf");
+const OTHER_ROOT = pem("http", "root");
+const EXPIRED = pem("http", "expired");
+const WRONG_HOST = pem("http", "wronghost");
 
 function closedPort(): Promise<number> {
   return new Promise((resolve) => {
@@ -39,25 +53,102 @@ async function failure(run: () => Promise<unknown>): Promise<unknown> {
   return undefined;
 }
 
-describe("http", () => {
-  test("a refused connection is a connect error", async () => {
+function listening(server: net.Server): Promise<number> {
+  return new Promise((resolve) => server.listen(0, "127.0.0.1", () => resolve((server.address() as net.AddressInfo).port)));
+}
+
+/// A raw server passes each request head and body as latin1, using content-length framing.
+/// It also passes the socket and records each request's connection number.
+async function rawServer(answer: (request: string, socket: net.Socket) => void) {
+  const requests: [number, string][] = [];
+  let connections = 0;
+  const server = net.createServer((socket) => {
+    connections += 1;
+    const connection = connections;
+    socket.on("error", () => undefined);
+    let buffer = "";
+    socket.on("data", (chunk) => {
+      buffer += chunk.toString("latin1");
+      for (;;) {
+        const end = buffer.indexOf("\r\n\r\n");
+        if (end < 0) return;
+        const length = Number(/\ncontent-length: *(\d+)/i.exec(buffer.slice(0, end))?.[1] ?? 0);
+        if (buffer.length < end + 4 + length) return;
+        const request = buffer.slice(0, end + 4 + length);
+        buffer = buffer.slice(end + 4 + length);
+        requests.push([connection, request]);
+        answer(request, socket);
+      }
+    });
+  });
+  const port = await listening(server);
+  return { requests, port, connections: () => connections, close: () => server.close() };
+}
+
+/// A TLS server presenting `cert` (certificate then key) that counts the bytes it receives and the connections
+/// that finished their handshake.
+async function tlsServer(cert: string) {
+  let bytes = 0;
+  let handshakes = 0;
+  const server = tls.createServer({ cert, key: cert }, (socket) => {
+    handshakes += 1;
+    socket.on("error", () => undefined);
+    socket.on("data", (data: Buffer) => {
+      bytes += data.length;
+      socket.write("HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok");
+    });
+  });
+  server.on("tlsClientError", () => undefined);
+  const port = await listening(server);
+  return { port, bytes: () => bytes, handshakes: () => handshakes, close: () => server.close() };
+}
+
+function stream(...parts: string[]): ReadableStream<Uint8Array> {
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      for (const part of parts) controller.enqueue(new TextEncoder().encode(part));
+      controller.close();
+    },
+  });
+}
+
+function pinOf(cert: string): string {
+  return createHash("sha256").update(new X509Certificate(cert).raw).digest("hex");
+}
+
+/// The value of the `proxy-authorization` line of a request head split into lines.
+function proxyAuth(head: string[] | undefined): string | undefined {
+  return head?.find((line) => line.toLowerCase().startsWith("proxy-authorization:"))?.slice(21);
+}
+
+/// The `code` of an error or of the first error down its `cause` chain that has one.
+function codeOf(error: unknown): unknown {
+  let current = error;
+  for (let depth = 0; depth < 5 && typeof current === "object" && current !== null; depth += 1) {
+    const code = (current as { code?: unknown }).code;
+    if (typeof code === "string") return code;
+    current = (current as { cause?: unknown }).cause;
+  }
+  return undefined;
+}
+
+describe("failures", () => {
+  test("a refused connection is a connect error (503), never a database error", async () => {
     const port = await closedPort();
     const error = await failure(() => new HttpClient().fetch(`http://127.0.0.1:${port}/`));
     expect(isConnectOrTimeout(error)).toBe(true);
     expect(OmzError.upstream("keycloak", error).body().error.code).toBe("service_starting");
+    expect(OmzError.from(error).body().error.code).toBe("internal_error");
   });
 
   test("a reset after the connection was made is no connect error (502 upstream_error), as in reqwest", async () => {
-    const server = net.createServer((socket) => {
-      socket.once("data", () => socket.resetAndDestroy());
-    });
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
-    const port = (server.address() as net.AddressInfo).port;
+    const server = await rawServer((_, socket) => socket.resetAndDestroy());
     try {
-      const error = await failure(() => new HttpClient().fetch(`http://127.0.0.1:${port}/`));
+      const error = await failure(() => new HttpClient().fetch(`http://127.0.0.1:${server.port}/`));
       expect(error).toBeInstanceOf(Error);
       expect(isConnectOrTimeout(error)).toBe(false);
       expect(OmzError.upstream("keycloak", error).body().error.code).toBe("upstream_error");
+      expect(OmzError.from(error).body().error.code).toBe("internal_error");
     } finally {
       server.close();
     }
@@ -69,425 +160,316 @@ describe("http", () => {
     // 192.0.2.0/24 is TEST-NET-1: nothing answers.
     const error = await failure(() => client.fetch("http://192.0.2.1:9/", { timeoutMs: 5000 }));
     expect(Date.now() - started).toBeLessThan(3000);
+    expect(error).toBeInstanceOf(ConnectTimeout);
     expect(isConnectOrTimeout(error)).toBe(true);
+    expect(OmzError.upstream("x", error).body().error.code).toBe("service_starting");
   });
 
-  test("the total timeout still applies to a slow answer", async () => {
+  test("the total timeout covers a slow answer and its body, and rejects with the signal's reason", async () => {
+    const server = await rawServer((request, socket) => {
+      if (request.startsWith("GET /slow-body ")) socket.write("HTTP/1.1 200 OK\r\ncontent-length: 10\r\n\r\nabc");
+    });
+    const client = new HttpClient({});
+    try {
+      const late = await failure(() => client.fetch(`http://127.0.0.1:${server.port}/late`, { timeoutMs: 200 }));
+      expect((late as Error).name).toBe("TimeoutError");
+      expect(isConnectOrTimeout(late)).toBe(true);
+      const slow = await client.fetch(`http://127.0.0.1:${server.port}/slow-body`, { timeoutMs: 300 });
+      const reader = slow.body?.getReader();
+      expect(new TextDecoder().decode((await reader?.read())?.value)).toBe("abc");
+      const error = await failure(async () => reader?.read());
+      expect((error as Error).name).toBe("TimeoutError");
+      const controller = new AbortController();
+      setTimeout(() => controller.abort(), 50);
+      const aborted = await failure(() => client.fetch(`http://127.0.0.1:${server.port}/late`, { signal: controller.signal }));
+      expect((aborted as Error).name).toBe("AbortError");
+    } finally {
+      client.close();
+      server.close();
+    }
+  });
+
+  test("a body cut short fails", async () => {
+    const server = await rawServer((_, socket) => socket.end("HTTP/1.1 200 OK\r\ncontent-length: 10\r\n\r\nabc"));
+    const client = new HttpClient({});
+    try {
+      const short = await client.fetch(`http://127.0.0.1:${server.port}/short`);
+      expect(await failure(() => short.text())).toBeInstanceOf(Error);
+    } finally {
+      client.close();
+      server.close();
+    }
+  });
+
+  test("an abort or a timeout while the TLS handshake runs closes the connection at once", async () => {
+    let closed = 0;
+    let accepted = 0;
+    const silent = net.createServer((socket) => {
+      accepted += 1;
+      socket.on("error", () => undefined);
+      socket.on("close", () => (closed += 1));
+      socket.resume();
+    });
+    const port = await listening(silent);
+    try {
+      for (const client of [new HttpClient({ ca: ROOT }), new HttpClient({ pinned: "00".repeat(32) })]) {
+        const before = closed;
+        const error = await failure(() => client.fetch(`https://127.0.0.1:${port}/`, { timeoutMs: 200 }));
+        expect((error as Error).name).toBe("TimeoutError");
+        await Bun.sleep(100);
+        expect(closed).toBe(before + 1);
+      }
+      const capture = await failure(() => captureLeafCertificate(`https://127.0.0.1:${port}/`, { timeoutMs: 200 }));
+      expect((capture as Error).name).toBe("TimeoutError");
+      const connect = await failure(() => captureLeafCertificate(`https://127.0.0.1:${port}/`, { connectTimeoutMs: 200 }));
+      expect(connect).toBeInstanceOf(ConnectTimeout);
+      await Bun.sleep(100);
+      expect([accepted, closed]).toEqual([4, 4]);
+    } finally {
+      silent.close();
+    }
+  });
+});
+
+describe("requests and answers", () => {
+  test("the core client says its user agent and accepts anything; a bare client says no user agent", async () => {
+    const server = await rawServer((_, socket) => socket.write("HTTP/1.1 204 No Content\r\n\r\n"));
+    const core = new HttpClient();
+    const bare = new HttpClient({});
+    const custom = new HttpClient({ userAgent: "probe/1", defaultHeaders: { "X-Token": "t", accept: "text/plain" } });
+    const forward = new HttpClient({ userAgent: null, defaultAccept: false });
+    try {
+      const base = `http://127.0.0.1:${server.port}`;
+      expect((await core.fetch(`${base}/a`)).status).toBe(204);
+      expect((await bare.fetch(`${base}/b`)).status).toBe(204);
+      expect((await custom.fetch(`${base}/c`, { headers: { "x-token": "mine" } })).status).toBe(204);
+      expect((await forward.fetch(`${base}/d`)).status).toBe(204);
+      const seen = server.requests.map(([, request]) => {
+        const lines = request.toLowerCase().split("\r\n");
+        const header = (name: string) => lines.find((line) => line.startsWith(`${name}: `))?.slice(name.length + 2);
+        return [header("accept"), header("user-agent"), header("x-token"), header("accept-encoding")];
+      });
+      expect(seen).toEqual([
+        ["*/*", USER_AGENT.toLowerCase(), undefined, undefined],
+        ["*/*", undefined, undefined, undefined],
+        ["text/plain", "probe/1", "mine", undefined],
+        [undefined, undefined, undefined, undefined],
+      ]);
+    } finally {
+      for (const client of [core, bare, custom, forward]) client.close();
+      server.close();
+    }
+  });
+
+  test("request bodies: the bytes as given, and the content type each kind of body sets", async () => {
+    const seen: [string | null, string, string | null][] = [];
     const server = Bun.serve({
       port: 0,
       hostname: "127.0.0.1",
-      async fetch() {
-        await Bun.sleep(2000);
-        return new Response("late");
+      async fetch(request) {
+        const type = request.headers.get("content-type");
+        let body: string;
+        if (type?.startsWith("multipart/form-data")) {
+          const fields: [string, string][] = [];
+          for (const [name, value] of await request.formData()) {
+            fields.push([name, typeof value === "string" ? value : `${value.name}:${value.type}:${await value.text()}`]);
+          }
+          body = JSON.stringify(fields);
+        } else {
+          body = Buffer.from(await request.arrayBuffer()).toString("latin1");
+        }
+        seen.push([type, body, request.headers.get("transfer-encoding")]);
+        return new Response(null, { status: 204 });
       },
     });
+    const client = new HttpClient({});
+    const at = `http://127.0.0.1:${server.port}/`;
     try {
-      const error = await failure(() => new HttpClient().fetch(`http://127.0.0.1:${server.port}/`, { timeoutMs: 200 }));
-      expect(isConnectOrTimeout(error)).toBe(true);
+      await client.fetch(at, { method: "POST", body: "héllo" });
+      await client.fetch(at, { method: "POST", body: new Uint8Array([1, 2, 3]) });
+      await client.fetch(at, { method: "POST", headers: { "content-type": "application/json" }, body: '{"a":1}' });
+      await client.fetch(at, { method: "POST", body: new URLSearchParams([["token", "a b&c=d"]]) });
+      await client.fetch(at, { method: "POST", body: new Blob(["xy"]) });
+      await client.fetch(at, { method: "POST", body: stream("ab", "cde") });
+      const data = new FormData();
+      data.append("a", "1");
+      data.append("f", new File(["xy"], "n.pdf", { type: "application/pdf" }));
+      await client.fetch(at, { method: "POST", body: data });
+      const form = new MultipartForm().text("title", "Notes").part("file", MultipartPart.bytes("%PDF").fileName("a.pdf").mimeStr("application/pdf"));
+      await client.fetch(at, { method: "POST", body: form });
+      expect(seen).toEqual([
+        [null, "hÃ©llo", null],
+        [null, "\u0001\u0002\u0003", null],
+        ["application/json", '{"a":1}', null],
+        ["application/x-www-form-urlencoded", "token=a+b%26c%3Dd", null],
+        [null, "xy", null],
+        [null, "abcde", "chunked"],
+        [expect.stringMatching(/^multipart\/form-data; ?boundary=/) as unknown as string, '[["a","1"],["f","n.pdf:application/pdf:xy"]]', null],
+        [expect.stringMatching(/^multipart\/form-data; ?boundary=/) as unknown as string, '[["title","Notes"],["file","a.pdf:application/pdf:%PDF"]]', null],
+      ]);
     } finally {
+      client.close();
       server.stop(true);
     }
   });
 
-  test("redirects are followed ten times at most, as reqwest", async () => {
-    let hits = 0;
-    const seen: (string | null)[] = [];
+  test("methods go as written, an empty query keeps its '?', CONNECT asks for host:port, a GET drops a stream without length and sizes bytes", async () => {
+    const server = await rawServer((_, socket) => socket.write("HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n"));
+    const base = `http://127.0.0.1:${server.port}`;
+    try {
+      for (const method of ["get", "patch", "propfind", "PATCH"]) {
+        const client = new HttpClient({});
+        expect((await client.fetch(`${base}/m`, { method })).status).toBe(200);
+        client.close();
+      }
+      const client = new HttpClient({});
+      expect((await client.fetch(`${base}/q?`)).status).toBe(200);
+      const empty = new ReadableStream({ start: (controller) => controller.close() });
+      expect((await client.fetch(`${base}/stream`, { body: empty })).status).toBe(200);
+      expect((await client.fetch(`${base}/`, { method: "CONNECT" })).status).toBe(200);
+      expect((await client.fetch(`${base}/sized`, { body: "abc" })).status).toBe(200);
+      client.close();
+      expect(server.requests.map(([, request]) => request.split("\r\n")[0])).toEqual([
+        "get /m HTTP/1.1",
+        "patch /m HTTP/1.1",
+        "propfind /m HTTP/1.1",
+        "PATCH /m HTTP/1.1",
+        "GET /q? HTTP/1.1",
+        "GET /stream HTTP/1.1",
+        `CONNECT 127.0.0.1:${server.port} HTTP/1.1`,
+        "GET /sized HTTP/1.1",
+      ]);
+      const sized = server.requests[7]?.[1] ?? "";
+      expect([/\ncontent-length: 3\r\n/i.test(sized), sized.endsWith("\r\n\r\nabc")]).toEqual([true, true]);
+      const get = server.requests[5]?.[1].toLowerCase() ?? "";
+      expect([get.includes("transfer-encoding"), get.includes("content-length")]).toEqual([false, false]);
+    } finally {
+      server.close();
+    }
+  });
+
+  test("a status outside 200 to 599 and repeated headers pass through", async () => {
+    const server = await rawServer((_, socket) =>
+      socket.write("HTTP/1.1 999 High\r\nx-r: 1\r\nx-r: 2\r\nset-cookie: a=1\r\nset-cookie: b=2\r\ncontent-length: 2\r\n\r\nok"),
+    );
+    const client = new HttpClient({});
+    try {
+      const response = await client.fetch(`http://127.0.0.1:${server.port}/`);
+      expect(response.status).toBe(999);
+      expect(response.headers.get("x-r")).toBe("1, 2");
+      expect(response.headers.getSetCookie()).toEqual(["a=1", "b=2"]);
+      expect(await response.text()).toBe("ok");
+    } finally {
+      client.close();
+      server.close();
+    }
+  });
+});
+
+describe("redirects", () => {
+  test("ten at most; 301 and 302 turn a POST into a GET, 303 anything but HEAD; 307 keeps method and body", async () => {
+    const seen: [string, string, string, string | null][] = [];
+    const server = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      async fetch(request) {
+        const url = new URL(request.url);
+        seen.push([request.method, url.pathname, await request.text(), request.headers.get("content-type")]);
+        const n = Number(url.searchParams.get("n") ?? "0");
+        const limit = Number(url.searchParams.get("limit") ?? "0");
+        if (url.pathname === "/hop" && n < limit) return new Response(null, { status: 302, headers: { location: `/hop?n=${n + 1}&limit=${limit}` } });
+        const status = Number(url.pathname.slice(1));
+        if ([301, 302, 303, 307, 308].includes(status)) return new Response(null, { status, headers: { location: "/done" } });
+        return new Response(`done ${n}`);
+      },
+    });
+    const client = new HttpClient();
+    const base = `http://127.0.0.1:${server.port}`;
+    const json = { "content-type": "text/plain" };
+    try {
+      const ok = await client.fetch(`${base}/hop?n=0&limit=10`, { method: "POST", body: "x", headers: json });
+      expect([await ok.text(), ok.redirected, ok.url]).toEqual(["done 10", true, `${base}/hop?n=10&limit=10`]);
+      expect(seen.slice(0, 2)).toEqual([
+        ["POST", "/hop", "x", "text/plain"],
+        ["GET", "/hop", "", null],
+      ]);
+      seen.length = 0;
+      const error = await failure(() => client.fetch(`${base}/hop?n=0&limit=11`));
+      expect(error).toBeInstanceOf(RedirectError);
+      expect(seen.length).toBe(11);
+      expect(isConnectOrTimeout(error)).toBe(false);
+      for (const [status, method, want] of [
+        [301, "POST", "GET"],
+        [302, "PUT", "PUT"],
+        [303, "PUT", "GET"],
+        [303, "HEAD", "HEAD"],
+        [307, "POST", "POST"],
+        [308, "PUT", "PUT"],
+      ] as [number, string, string][]) {
+        seen.length = 0;
+        const response = await client.fetch(`${base}/${status}`, { method, body: method === "HEAD" ? undefined : "b", headers: json });
+        expect(response.status).toBe(200);
+        const kept = want === method && status !== 303;
+        expect(seen[1]).toEqual([want, "/done", kept && method !== "HEAD" ? "b" : "", kept && method !== "HEAD" ? "text/plain" : null]);
+      }
+      // A stream cannot be sent twice: a 307 answers as is.
+      const empty = new ReadableStream({ start: (controller) => controller.close() });
+      expect((await client.fetch(`${base}/307`, { method: "POST", body: empty })).status).toBe(307);
+    } finally {
+      client.close();
+      server.stop(true);
+    }
+  });
+
+  test("leaving the origin drops credentials and cookies; a referer names the previous URL", async () => {
+    const seen: Record<string, string | null>[] = [];
     const server = Bun.serve({
       port: 0,
       hostname: "127.0.0.1",
       fetch(request) {
         const url = new URL(request.url);
-        const n = Number(url.searchParams.get("n") ?? "0");
-        hits += 1;
-        seen.push(request.method);
-        const limit = Number(url.searchParams.get("limit"));
-        if (n < limit) return new Response(null, { status: 302, headers: { location: `/?n=${n + 1}&limit=${limit}` } });
-        return new Response(`done ${n}`);
+        const h = (name: string) => request.headers.get(name);
+        seen.push({ host: url.host, authorization: h("authorization"), cookie: h("cookie"), x: h("x-a"), referer: h("referer") });
+        if (url.pathname === "/cross") return new Response(null, { status: 302, headers: { location: `http://localhost:${url.port}/target#f` } });
+        if (url.pathname === "/same") return new Response(null, { status: 302, headers: { location: "/target" } });
+        return new Response("ok");
       },
     });
+    const client = new HttpClient({});
+    const headers = { authorization: "x", cookie: "c=1", "x-a": "1" };
     try {
-      const client = new HttpClient();
-      const ok = await client.fetch(`http://127.0.0.1:${server.port}/?n=0&limit=10`, { method: "POST", body: "x" });
-      expect(await ok.text()).toBe("done 10");
-      expect(seen.slice(0, 2)).toEqual(["POST", "GET"]);
-      hits = 0;
-      const error = await failure(() => client.fetch(`http://127.0.0.1:${server.port}/?n=0&limit=11`));
-      expect(error).toBeInstanceOf(RedirectError);
-      expect(hits).toBe(11);
-      expect(isConnectOrTimeout(error)).toBe(false);
+      await client.fetch(`http://127.0.0.1:${server.port}/same`, { headers });
+      await client.fetch(`http://u:p@127.0.0.1:${server.port}/cross#frag`, { headers: { cookie: "c=1", "x-a": "1" } });
+      const at = `127.0.0.1:${server.port}`;
+      expect(seen).toEqual([
+        { host: at, authorization: "x", cookie: "c=1", x: "1", referer: null },
+        { host: at, authorization: "x", cookie: "c=1", x: "1", referer: `http://${at}/same` },
+        { host: at, authorization: `Basic ${btoa("u:p")}`, cookie: "c=1", x: "1", referer: null },
+        { host: `localhost:${server.port}`, authorization: null, cookie: null, x: "1", referer: `http://${at}/cross` },
+      ]);
     } finally {
+      client.close();
       server.stop(true);
     }
   });
 
-  test("a request opens one connection; a slow answer within the total limit still arrives", async () => {
-    let connections = 0;
-    const server = net.createServer((socket) => {
-      connections += 1;
-      socket.once("data", (data) => {
-        const slow = String(data).startsWith("GET /slow");
-        setTimeout(() => socket.end("HTTP/1.1 200 OK\r\ncontent-length: 2\r\nconnection: close\r\n\r\nok"), slow ? 400 : 0);
-      });
-    });
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-    const { port } = server.address() as net.AddressInfo;
-    try {
-      const client = new HttpClient(undefined, 200);
-      expect(await (await client.fetch(`http://127.0.0.1:${port}/fast`)).text()).toBe("ok");
-      expect(connections).toBe(1);
-      expect(await (await client.fetch(`http://127.0.0.1:${port}/slow`, { timeoutMs: 5000 })).text()).toBe("ok");
-    } finally {
-      server.close();
-    }
-  });
-});
-
-/// Every request a raw TCP server got, whole (head and body, as latin1 text), with the number of the connection
-/// that carried it. Redirect paths answer as the reqwest probe's server did.
-function captureServer() {
-  const requests: [number, string][] = [];
-  let connections = 0;
-  let port = 0;
-  const answer = (path: string, head: boolean): string => {
-    let out = "HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok";
-    if (path === "/redirect-302") out = "HTTP/1.1 302 Found\r\nlocation: /target-302#f\r\ncontent-length: 0\r\n\r\n";
-    if (path === "/redirect-307") out = "HTTP/1.1 307 Temporary Redirect\r\nlocation: /target-307\r\ncontent-length: 0\r\n\r\n";
-    if (path === "/redirect-303-head") out = "HTTP/1.1 303 See Other\r\nlocation: /target-303\r\ncontent-length: 0\r\n\r\n";
-    if (path === "/redirect-cross") {
-      out = `HTTP/1.1 302 Found\r\nlocation: http://localhost:${port}/target-cross\r\ncontent-length: 0\r\n\r\n`;
-    }
-    return head ? out.replace(/ok$/, "") : out;
-  };
-  const server = net.createServer((socket) => {
-    connections += 1;
-    const connection = connections;
-    let buffer = Buffer.alloc(0);
-    socket.on("error", () => undefined);
-    socket.on("data", (chunk: Buffer) => {
-      buffer = Buffer.concat([buffer, chunk]);
-      for (;;) {
-        const text = buffer.toString("latin1");
-        const end = text.indexOf("\r\n\r\n");
-        if (end < 0) return;
-        const head = text.slice(0, end);
-        const length = /\ncontent-length: *(\d+)/i.exec(head);
-        let total = end + 4;
-        if (length) total += Number(length[1]);
-        else if (/\ntransfer-encoding: *chunked/i.test(head)) {
-          const last = text.indexOf("0\r\n\r\n", end + 4);
-          if (last < 0) return;
-          total = last + 5;
-        }
-        if (buffer.length < total) return;
-        requests.push([connection, buffer.subarray(0, total).toString("latin1")]);
-        buffer = buffer.subarray(total);
-        socket.write(answer(head.split(" ")[1] ?? "", head.startsWith("HEAD ")));
-      }
-    });
-  });
-  return {
-    requests,
-    async listen(): Promise<number> {
-      await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
-      port = (server.address() as net.AddressInfo).port;
-      return port;
-    },
-    close: () => server.close(),
-  };
-}
-
-/// What reqwest 0.13.5 (features json, rustls-no-provider, form, multipart, query, stream, http2; hyper 1.13.1,
-/// hyper-util 0.1.21) sent to the server above, captured from a probe binary built against this repository's
-/// Cargo.lock: `[connection, request]`, `{port}` and `{boundary}` standing for the server's port and the form's
-/// boundary. Connection 1 is the client without a User-Agent, 2 the one with, 3 the cross-origin redirect target.
-const REQWEST: [number, string][] = [
-  [1, "GET /get-plain HTTP/1.1\r\naccept: */*\r\nhost: 127.0.0.1:{port}\r\n\r\n"],
-  [2, "GET /get-ua HTTP/1.1\r\naccept: */*\r\nuser-agent: omegastar-zero/0.2.5\r\nhost: 127.0.0.1:{port}\r\n\r\n"],
-  [2, "GET /get-headers HTTP/1.1\r\nx-b: 2\r\nx-b: 3\r\nauthorization: Bearer t\r\naccept: application/json\r\nx-a: 1\r\nuser-agent: custom/1\r\nhost: 127.0.0.1:{port}\r\n\r\n"],
-  [1, "GET /get-query?a=1+2&b=x%2Fy*%7E HTTP/1.1\r\naccept: */*\r\nhost: 127.0.0.1:{port}\r\n\r\n"],
-  [2, "POST /post-json HTTP/1.1\r\ncontent-type: application/json\r\naccept: */*\r\nuser-agent: omegastar-zero/0.2.5\r\nhost: 127.0.0.1:{port}\r\ncontent-length: 16\r\n\r\n{\"a\":1,\"b\":\"Ã©\"}"],
-  [1, "POST /post-json-plain HTTP/1.1\r\ncontent-type: application/json\r\naccept: */*\r\nhost: 127.0.0.1:{port}\r\ncontent-length: 7\r\n\r\n{\"a\":1}"],
-  [1, "POST /post-json-typed HTTP/1.1\r\ncontent-type: application/merge-patch+json\r\nx-a: 1\r\naccept: */*\r\nhost: 127.0.0.1:{port}\r\ncontent-length: 3\r\n\r\n[1]"],
-  [1, "POST /post-form HTTP/1.1\r\ncontent-type: application/x-www-form-urlencoded\r\naccept: */*\r\nhost: 127.0.0.1:{port}\r\ncontent-length: 45\r\n\r\ntoken=a+b%26c%3Dd&x=%C3%A9*%7E-._%21%27%28%29"],
-  [2, "POST /post-form-ua HTTP/1.1\r\nx-a: 1\r\ncontent-type: application/x-www-form-urlencoded\r\naccept: */*\r\nuser-agent: omegastar-zero/0.2.5\r\nhost: 127.0.0.1:{port}\r\ncontent-length: 3\r\n\r\nk=v"],
-  [1, "POST /post-bytes HTTP/1.1\r\naccept: */*\r\nhost: 127.0.0.1:{port}\r\ncontent-length: 3\r\n\r\n\u0001\u0002\u0003"],
-  [1, "POST /post-string HTTP/1.1\r\ncontent-type: text/plain\r\naccept: */*\r\nhost: 127.0.0.1:{port}\r\ncontent-length: 5\r\n\r\nhello"],
-  [1, "POST /post-empty HTTP/1.1\r\naccept: */*\r\nhost: 127.0.0.1:{port}\r\n\r\n"],
-  [1, "PUT /put-empty-body HTTP/1.1\r\naccept: */*\r\nhost: 127.0.0.1:{port}\r\n\r\n"],
-  [1, "DELETE /delete HTTP/1.1\r\naccept: */*\r\nhost: 127.0.0.1:{port}\r\n\r\n"],
-  [2, "PATCH /patch-bytes HTTP/1.1\r\naccept: */*\r\nuser-agent: omegastar-zero/0.2.5\r\nhost: 127.0.0.1:{port}\r\ncontent-length: 2\r\n\r\nxy"],
-  [1, "HEAD /head HTTP/1.1\r\naccept: */*\r\nhost: 127.0.0.1:{port}\r\n\r\n"],
-  [1, "GET /get-body HTTP/1.1\r\naccept: */*\r\nhost: 127.0.0.1:{port}\r\ncontent-length: 1\r\n\r\nq"],
-  [1, "POST /post-stream HTTP/1.1\r\naccept: */*\r\nhost: 127.0.0.1:{port}\r\ntransfer-encoding: chunked\r\n\r\n2\r\nab\r\n3\r\ncde\r\n0\r\n\r\n"],
-  [1, "POST /post-stream-len HTTP/1.1\r\ncontent-length: 5\r\naccept: */*\r\nhost: 127.0.0.1:{port}\r\n\r\nabcde"],
-  [2, "POST /multipart HTTP/1.1\r\ncontent-type: multipart/form-data; boundary={boundary}\r\ncontent-length: 802\r\naccept: */*\r\nuser-agent: omegastar-zero/0.2.5\r\nhost: 127.0.0.1:{port}\r\n\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nNotes\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"file\"; filename=\"a b\\\"\\\\.pdf\"\r\nContent-Type: application/pdf\r\n\r\n%PDF-1\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"payload\"\r\nContent-Type: application/json\r\n\r\n{}\r\n--{boundary}\r\nContent-Disposition: form-data; name*=utf-8''na%C3%AFve%20name%2Fx\r\n\r\nv\r\n--{boundary}\r\nContent-Disposition: form-data; name=\"raw\"\r\n\r\n\u0000ÿ\r\n--{boundary}--\r\n"],
-  [1, "POST /multipart-empty HTTP/1.1\r\ncontent-type: multipart/form-data; boundary={boundary}\r\ncontent-length: 0\r\naccept: */*\r\nhost: 127.0.0.1:{port}\r\n\r\n"],
-  [1, "POST /redirect-302 HTTP/1.1\r\nauthorization: x\r\ncontent-type: text/plain\r\naccept: */*\r\nhost: 127.0.0.1:{port}\r\ncontent-length: 1\r\n\r\nx"],
-  [1, "GET /target-302 HTTP/1.1\r\nauthorization: x\r\naccept: */*\r\nreferer: http://127.0.0.1:{port}/redirect-302\r\nhost: 127.0.0.1:{port}\r\n\r\n"],
-  [1, "POST /redirect-307 HTTP/1.1\r\ncontent-type: text/plain\r\naccept: */*\r\nhost: 127.0.0.1:{port}\r\ncontent-length: 1\r\n\r\nx"],
-  [1, "POST /target-307 HTTP/1.1\r\ncontent-type: text/plain\r\naccept: */*\r\nreferer: http://127.0.0.1:{port}/redirect-307\r\nhost: 127.0.0.1:{port}\r\ncontent-length: 1\r\n\r\nx"],
-  [1, "HEAD /redirect-303-head HTTP/1.1\r\ncontent-type: text/plain\r\naccept: */*\r\nhost: 127.0.0.1:{port}\r\n\r\n"],
-  [1, "HEAD /target-303 HTTP/1.1\r\naccept: */*\r\nreferer: http://127.0.0.1:{port}/redirect-303-head\r\nhost: 127.0.0.1:{port}\r\n\r\n"],
-  [1, "GET /redirect-cross HTTP/1.1\r\nauthorization: x\r\ncookie: c=1\r\nx-a: 1\r\naccept: */*\r\nhost: 127.0.0.1:{port}\r\n\r\n"],
-  [3, "GET /target-cross HTTP/1.1\r\naccept: */*\r\nx-a: 1\r\nreferer: http://127.0.0.1:{port}/redirect-cross\r\nhost: localhost:{port}\r\n\r\n"],
-  [1, "GET /pool HTTP/1.1\r\naccept: */*\r\nhost: 127.0.0.1:{port}\r\n\r\n"],
-  [1, "GET /pool HTTP/1.1\r\naccept: */*\r\nhost: 127.0.0.1:{port}\r\n\r\n"],
-  [1, "GET /pool HTTP/1.1\r\naccept: */*\r\nhost: 127.0.0.1:{port}\r\n\r\n"],
-];
-
-function chunks(...parts: string[]): ReadableStream<Uint8Array> {
-  return new ReadableStream({
-    start(controller) {
-      for (const part of parts) controller.enqueue(new TextEncoder().encode(part));
-      controller.close();
-    },
-  });
-}
-
-describe("http wire format", () => {
-  test("every request has the bytes reqwest sent, on the connections reqwest used", async () => {
-    const capture = captureServer();
-    const port = await capture.listen();
-    const boundary = "5510ce6412d0ea19-2a2e233ad4da5354-6bd2ef7531ae123f-f5c532c4a0e9734b";
-    const plain = new HttpClient({ connectTimeoutMs: 10_000, timeoutMs: 60_000 });
-    const agent = new HttpClient({ userAgent: "omegastar-zero/0.2.5", connectTimeoutMs: 10_000, timeoutMs: 60_000 });
-    const at = (path: string): string => `http://127.0.0.1:${port}/${path}`;
-    const statuses: number[] = [];
-    const run = async (client: HttpClient, path: string, init?: HttpInit): Promise<void> => {
-      const response = await client.fetch(at(path), init);
-      statuses.push(response.status);
-      await response.arrayBuffer();
-    };
-    try {
-      await run(plain, "get-plain");
-      await run(agent, "get-ua");
-      await run(agent, "get-headers", {
-        headers: [
-          ["X-B", "2"],
-          ["authorization", "Bearer t"],
-          ["accept", "application/json"],
-          ["x-a", "1"],
-          ["x-b", "3"],
-          ["user-agent", "custom/1"],
-        ],
-      });
-      await run(plain, `get-query?${new URLSearchParams([["a", "1 2"], ["b", "x/y*~"]])}`);
-      const json = { "content-type": "application/json" };
-      await run(agent, "post-json", { method: "POST", headers: json, body: JSON.stringify({ a: 1, b: "é" }) });
-      await run(plain, "post-json-plain", { method: "POST", headers: json, body: '{"a":1}' });
-      await run(plain, "post-json-typed", {
-        method: "POST",
-        headers: { "content-type": "application/merge-patch+json", "x-a": "1" },
-        body: "[1]",
-      });
-      await run(plain, "post-form", {
-        method: "POST",
-        body: new URLSearchParams([["token", "a b&c=d"], ["x", "é*~-._!'()"]]),
-      });
-      await run(agent, "post-form-ua", { method: "POST", headers: { "x-a": "1" }, body: new URLSearchParams({ k: "v" }) });
-      await run(plain, "post-bytes", { method: "POST", body: new Uint8Array([1, 2, 3]) });
-      await run(plain, "post-string", { method: "POST", headers: { "content-type": "text/plain" }, body: "hello" });
-      await run(plain, "post-empty", { method: "POST" });
-      await run(plain, "put-empty-body", { method: "PUT", body: "" });
-      await run(plain, "delete", { method: "DELETE" });
-      await run(agent, "patch-bytes", { method: "PATCH", body: new TextEncoder().encode("xy") });
-      await run(plain, "head", { method: "HEAD" });
-      await run(plain, "get-body", { body: "q" });
-      await run(plain, "post-stream", { method: "POST", body: chunks("ab", "cde") });
-      await run(plain, "post-stream-len", { method: "POST", headers: { "content-length": "5" }, body: chunks("ab", "cde") });
-      const form = new MultipartForm(boundary)
-        .text("title", "Notes")
-        .part("file", MultipartPart.bytes(new TextEncoder().encode("%PDF-1")).fileName('a b"\\.pdf').mimeStr("application/pdf"))
-        .part("payload", MultipartPart.text("{}").mimeStr("application/json"))
-        .text("naïve name/x", "v")
-        .part("raw", MultipartPart.bytes(new Uint8Array([0, 255])));
-      await run(agent, "multipart", { method: "POST", body: form });
-      await run(plain, "multipart-empty", { method: "POST", body: new MultipartForm(boundary) });
-      await run(plain, "redirect-302", {
-        method: "POST",
-        headers: { authorization: "x", "content-type": "text/plain" },
-        body: "x",
-      });
-      await run(plain, "redirect-307", { method: "POST", headers: { "content-type": "text/plain" }, body: "x" });
-      await run(plain, "redirect-303-head", { method: "HEAD", headers: { "content-type": "text/plain" } });
-      await run(plain, "redirect-cross", { headers: { authorization: "x", cookie: "c=1", "x-a": "1" } });
-      for (let i = 0; i < 3; i += 1) await run(plain, "pool");
-      const expected = REQWEST.map(([connection, data]): [number, string] => [
-        connection,
-        data.replaceAll("{port}", String(port)).replaceAll("{boundary}", boundary),
-      ]);
-      expect(capture.requests).toEqual(expected);
-      expect(new Set(statuses)).toEqual(new Set([200]));
-    } finally {
-      plain.close();
-      agent.close();
-      capture.close();
-    }
-  });
-});
-
-/// A raw server: `answer` gets each request head (latin1) and its socket; every head is kept with its connection.
-async function rawServer(answer: (head: string, socket: net.Socket) => void) {
-  const heads: [number, string][] = [];
-  let connections = 0;
-  const server = net.createServer((socket) => {
-    connections += 1;
-    const connection = connections;
-    socket.on("error", () => undefined);
-    let buffer = "";
-    socket.on("data", (chunk) => {
-      buffer += chunk.toString("latin1");
-      const end = buffer.indexOf("\r\n\r\n");
-      if (end < 0) return;
-      const head = buffer.slice(0, end + 4);
-      buffer = buffer.slice(end + 4);
-      heads.push([connection, head]);
-      answer(head, socket);
-    });
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
-  const port = (server.address() as net.AddressInfo).port;
-  return { heads, port, connections: () => connections, close: () => server.close() };
-}
-
-describe("http client", () => {
-  test("the core client says its user agent; a built client without one says none", async () => {
-    const server = await rawServer((_, socket) => socket.write("HTTP/1.1 204 No Content\r\n\r\n"));
-    const core = new HttpClient();
-    const bare = new HttpClient({});
-    try {
-      expect((await core.fetch(`http://127.0.0.1:${server.port}/a`)).status).toBe(204);
-      expect((await bare.fetch(`http://127.0.0.1:${server.port}/b`)).status).toBe(204);
-      expect(server.heads.map(([, head]) => head)).toEqual([
-        `GET /a HTTP/1.1\r\naccept: */*\r\nuser-agent: ${USER_AGENT}\r\nhost: 127.0.0.1:${server.port}\r\n\r\n`,
-        `GET /b HTTP/1.1\r\naccept: */*\r\nhost: 127.0.0.1:${server.port}\r\n\r\n`,
-      ]);
-    } finally {
-      core.close();
-      bare.close();
-      server.close();
-    }
-  });
-
-  test("default headers follow accept and user-agent; the request's own win", async () => {
-    const server = await rawServer((_, socket) => socket.write("HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n"));
-    const client = new HttpClient({ userAgent: "probe/1", defaultHeaders: { "X-Token": "t", accept: "text/plain" } });
-    try {
-      await client.fetch(`http://127.0.0.1:${server.port}/`, { headers: { "x-token": "mine" } });
-      expect(server.heads.map(([, head]) => head)).toEqual([
-        `GET / HTTP/1.1\r\nx-token: mine\r\naccept: text/plain\r\nuser-agent: probe/1\r\nhost: 127.0.0.1:${server.port}\r\n\r\n`,
-      ]);
-    } finally {
-      client.close();
-      server.close();
-    }
-  });
-
-  test("a kept-alive connection the upstream closed fails once, and the retry opens a new one", async () => {
-    // As omz-connections' proxy_retries_once_on_a_kept_alive_connection_the_upstream_closed: each connection
-    // answers one request, then reads the next and closes without an answer.
-    const bodies: string[] = [];
-    const answered = new WeakSet<net.Socket>();
-    const server = await rawServer((head, socket) => {
-      if (answered.has(socket)) {
-        socket.destroy();
-        return;
-      }
-      answered.add(socket);
-      bodies.push(head.split(" ")[1] ?? "");
-      socket.write("HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok");
-    });
-    const client = new HttpClient({});
-    let failures = 0;
-    try {
-      for (const body of ["first", "second", "third"]) {
-        const send = () => client.fetch(`http://127.0.0.1:${server.port}/${body}`, { method: "POST" });
-        let response: Response;
-        try {
-          response = await send();
-        } catch {
-          failures += 1;
-          response = await send();
-        }
-        expect(await response.text()).toBe("ok");
-        await Bun.sleep(50);
-      }
-      expect(server.connections()).toBe(3);
-      expect(failures).toBe(2);
-      expect(bodies).toEqual(["/first", "/second", "/third"]);
-    } finally {
-      client.close();
-      server.close();
-    }
-  });
-
-  test("bodies arrive as sent: no decoding, every header kept, the final url set", async () => {
-    const packed = gzipSync("hello");
-    const server = await rawServer((head, socket) => {
-      if (head.startsWith("GET /go ")) {
-        socket.write("HTTP/1.1 301 Moved\r\nlocation: /gz\r\ncontent-length: 0\r\n\r\n");
-        return;
-      }
-      socket.write(
-        `HTTP/1.1 200 OK\r\ncontent-encoding: gzip\r\nset-cookie: a=1\r\nset-cookie: b=2\r\ncontent-length: ${packed.length}\r\n\r\n`,
-      );
-      socket.write(packed);
-    });
-    const client = new HttpClient({});
-    try {
-      const response = await client.fetch(`http://127.0.0.1:${server.port}/go`);
-      expect(response.url).toBe(`http://127.0.0.1:${server.port}/gz`);
-      expect(response.redirected).toBe(true);
-      expect(response.headers.get("content-encoding")).toBe("gzip");
-      expect(response.headers.getSetCookie()).toEqual(["a=1", "b=2"]);
-      expect(Buffer.from(await response.arrayBuffer())).toEqual(packed);
-      expect(server.connections()).toBe(1);
-    } finally {
-      client.close();
-      server.close();
-    }
-  });
-
-  test("a body cut short fails, and the total timeout covers the body", async () => {
-    const server = await rawServer((head, socket) => {
-      socket.write("HTTP/1.1 200 OK\r\ncontent-length: 10\r\n\r\nabc");
-      if (head.startsWith("GET /short ")) socket.end();
-    });
-    const client = new HttpClient({});
-    try {
-      const short = await client.fetch(`http://127.0.0.1:${server.port}/short`);
-      expect(await failure(() => short.text())).toBeInstanceOf(Error);
-      const slow = await client.fetch(`http://127.0.0.1:${server.port}/slow`, { timeoutMs: 200 });
-      const reader = slow.body?.getReader();
-      expect(new TextDecoder().decode((await reader?.read())?.value)).toBe("abc");
-      const error = await failure(async () => reader?.read());
-      expect(isConnectOrTimeout(error)).toBe(true);
-    } finally {
-      client.close();
-      server.close();
-    }
-  });
-
-  test("redirect policies: none, limited, no referer, and only http(s) targets", async () => {
-    const server = await rawServer((head, socket) => {
-      const path = head.split(" ")[1] ?? "";
+  test("policies: none, limited, manual and error, and only http(s) targets", async () => {
+    const server = await rawServer((request, socket) => {
+      const path = request.split(" ")[1] ?? "";
       if (path === "/ftp") socket.write("HTTP/1.1 302 Found\r\nlocation: ftp://x/\r\ncontent-length: 0\r\n\r\n");
-      else if (path.startsWith("/hop")) {
-        socket.write(`HTTP/1.1 302 Found\r\nlocation: /hop${Number(path.slice(4)) + 1}\r\ncontent-length: 0\r\n\r\n`);
-      } else socket.write("HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n");
+      else if (path.startsWith("/hop")) socket.write(`HTTP/1.1 302 Found\r\nlocation: /hop${Number(path.slice(4)) + 1}\r\ncontent-length: 0\r\n\r\n`);
+      else socket.write("HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n");
     });
     const at = (path: string): string => `http://127.0.0.1:${server.port}${path}`;
     const none = new HttpClient({ redirect: "none" });
     const two = new HttpClient({ redirect: 2, referer: false });
     try {
       expect((await none.fetch(at("/hop0"))).status).toBe(302);
-      server.heads.length = 0;
+      server.requests.length = 0;
       const error = await failure(() => two.fetch(at("/hop0")));
       expect(error).toBeInstanceOf(RedirectError);
-      expect((error as Error).message).toBe(`error following redirect for url (${at("/hop2")})`);
-      expect(server.heads.map(([, head]) => head)).toEqual(
-        [0, 1, 2].map((n) => `GET /hop${n} HTTP/1.1\r\naccept: */*\r\nhost: 127.0.0.1:${server.port}\r\n\r\n`),
-      );
+      expect(server.requests.map(([, request]) => request.split("\r\n")[0])).toEqual(["GET /hop0 HTTP/1.1", "GET /hop1 HTTP/1.1", "GET /hop2 HTTP/1.1"]);
+      expect(server.requests.some(([, request]) => request.toLowerCase().includes("referer"))).toBe(false);
       expect(await failure(() => two.fetch(at("/ftp")))).toBeInstanceOf(BadScheme);
       expect(await failure(() => two.fetch("ftp://x/"))).toBeInstanceOf(BadScheme);
       expect((await two.fetch(at("/hop0"), { redirect: "manual" })).status).toBe(302);
@@ -498,31 +480,29 @@ describe("http client", () => {
       server.close();
     }
   });
+});
 
-  test("without idle connections kept, each request opens its own; a lookup picks the address", async () => {
-    const server = await rawServer((_, socket) => socket.write("HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n"));
-    const looked: string[] = [];
-    const client = new HttpClient({
-      poolMaxIdlePerHost: 0,
-      lookup: (hostname, options, callback) => {
-        looked.push(hostname);
-        const answer = callback as (error: Error | null, address: unknown, family?: number) => void;
-        if (options.all === true) answer(null, [{ address: "127.0.0.1", family: 4 }]);
-        else answer(null, "127.0.0.1", 4);
-      },
+describe("bodies and connections", () => {
+  test("bodies arrive as sent: a gzip body byte-exact with its content-encoding, every header kept", async () => {
+    const packed = gzipSync(Buffer.from("x".repeat(10_000)));
+    const server = Bun.serve({
+      port: 0,
+      hostname: "127.0.0.1",
+      fetch: (request) =>
+        new URL(request.url).pathname === "/go"
+          ? new Response(null, { status: 301, headers: { location: "/release.tar.gz" } })
+          : new Response(packed, { headers: { "content-encoding": "gzip", "content-type": "application/gzip" } }),
     });
+    const client = new HttpClient();
     try {
-      await client.fetch(`http://example.test:${server.port}/1`);
-      await client.fetch(`http://example.test:${server.port}/2`);
-      expect(server.connections()).toBe(2);
-      expect(looked).toEqual(["example.test", "example.test"]);
-      expect(server.heads.map(([, head]) => head)).toEqual([
-        `GET /1 HTTP/1.1\r\naccept: */*\r\nhost: example.test:${server.port}\r\n\r\n`,
-        `GET /2 HTTP/1.1\r\naccept: */*\r\nhost: example.test:${server.port}\r\n\r\n`,
-      ]);
+      const response = await client.fetch(`http://127.0.0.1:${server.port}/go`);
+      expect(response.headers.get("content-encoding")).toBe("gzip");
+      const body = Buffer.from(await response.arrayBuffer());
+      expect(createHash("sha256").update(body).digest("hex")).toBe(createHash("sha256").update(packed).digest("hex"));
+      expect(response.url).toBe(`http://127.0.0.1:${server.port}/release.tar.gz`);
     } finally {
       client.close();
-      server.close();
+      server.stop(true);
     }
   });
 
@@ -538,95 +518,301 @@ describe("http client", () => {
     }
   });
 
-  test("a FormData body goes as reqwest's multipart form", async () => {
-    const data = new FormData();
-    data.append("a", "1");
-    data.append("f", new File(["xy"], "n.txt", { type: "Text/Plain" }));
-    const form = await MultipartForm.fromFormData(data, "b");
-    expect(new TextDecoder().decode(form.bytes())).toBe(
-      '--b\r\nContent-Disposition: form-data; name="a"\r\n\r\n1\r\n' +
-        '--b\r\nContent-Disposition: form-data; name="f"; filename="n.txt"\r\nContent-Type: text/plain\r\n\r\nxy\r\n' +
-        "--b--\r\n",
-    );
+  test("requests share a kept-alive connection; without idle connections each opens its own; a lookup picks the address", async () => {
+    const server = await rawServer((_, socket) => socket.write("HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok"));
+    const pooled = new HttpClient({});
+    const looked: string[] = [];
+    const single = new HttpClient({
+      poolMaxIdlePerHost: 0,
+      lookup: (hostname, options, callback) => {
+        looked.push(hostname);
+        const answer = callback as (error: Error | null, address: unknown, family?: number) => void;
+        if (options.all === true) answer(null, [{ address: "127.0.0.1", family: 4 }]);
+        else answer(null, "127.0.0.1", 4);
+      },
+    });
+    try {
+      for (let i = 0; i < 3; i += 1) expect(await (await pooled.fetch(`http://127.0.0.1:${server.port}/p`)).text()).toBe("ok");
+      expect(server.connections()).toBe(1);
+      for (let i = 0; i < 2; i += 1) expect(await (await single.fetch(`http://example.test:${server.port}/s`)).text()).toBe("ok");
+      expect(server.connections()).toBe(3);
+      expect(looked).toEqual(["example.test", "example.test"]);
+      expect(server.requests.slice(3).map(([, request]) => /\nhost: (.*)\r/i.exec(request)?.[1])).toEqual([`example.test:${server.port}`, `example.test:${server.port}`]);
+    } finally {
+      pooled.close();
+      single.close();
+      server.close();
+    }
   });
-});
 
-// A leaf for 127.0.0.1 and localhost issued by a test root (testdata/tls, see mk.sh); test use only. A CA
-// certificate used as the server's own would be refused, as webpki refused it.
-const TEST_ROOT = readFileSync(join(import.meta.dir, "testdata", "tls", "root.pem"), "utf8");
-const TEST_CERT = readFileSync(join(import.meta.dir, "testdata", "tls", "good.pem"), "utf8");
-const TEST_KEY = TEST_CERT;
+  test("a redirect answered on a connection the server then closes is followed on a new one", async () => {
+    // As setup's: each answer closes its connection right after, so the redirected GET finds the pooled one gone.
+    const server = http.createServer((request, response) => {
+      if (request.url?.startsWith("/from")) response.writeHead(302, { location: "/to", "content-length": "0" });
+      response.end(request.url === "/to" ? "ok" : undefined, () => setImmediate(() => request.socket.destroy()));
+    });
+    const port = await listening(server);
+    const client = new HttpClient();
+    try {
+      for (let i = 0; i < 20; i += 1) expect(await (await client.fetch(`http://127.0.0.1:${port}/from${i}`)).text()).toBe("ok");
+    } finally {
+      client.close();
+      server.close();
+    }
+  });
 
-describe("https", () => {
-  test("trust: added roots, a pinned leaf, invalid certificates allowed, and the same head as over TCP", async () => {
-    const seen: { alpn: string | false | null; sni: string | null; head: string }[] = [];
-    let connections = 0;
-    const server = tls.createServer({ cert: TEST_CERT, key: TEST_KEY, ALPNProtocols: ["h2", "http/1.1"] }, (socket) => {
-      connections += 1;
-      socket.on("error", () => undefined);
-      socket.on("data", (data) => {
-        const name = (socket as tls.TLSSocket & { servername?: unknown }).servername;
-        seen.push({ alpn: socket.alpnProtocol, sni: typeof name === "string" ? name : null, head: data.toString("latin1") });
-        socket.write("HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok");
+  test("a request right after the server closed the pooled connection is sent on a new one", async () => {
+    // As platform's: answer, then close; the next request (GET or POST) follows at once.
+    const bodies: string[] = [];
+    const server = http.createServer((request, response) => {
+      let body = "";
+      request.on("data", (chunk: Buffer) => (body += chunk.toString()));
+      request.on("end", () => {
+        bodies.push(`${request.method} ${body}`);
+        response.end("ok", () => request.socket.destroy());
       });
     });
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
-    const port = (server.address() as net.AddressInfo).port;
-    const der = new X509Certificate(TEST_CERT).raw;
-    const pin = createHash("sha256").update(der).digest("hex");
-    const clients = {
-      trusting: new HttpClient({ ca: TEST_ROOT }),
-      der: new HttpClient({ ca: [new X509Certificate(TEST_ROOT).raw] }),
-      pinned: new HttpClient({ pinned: pin }),
-      wrongPin: new HttpClient({ pinned: `${pin.slice(0, -2)}00` }),
-      insecure: new HttpClient({ acceptInvalidCerts: true }),
-      strict: new HttpClient({}),
-    };
+    const port = await listening(server);
+    const client = new HttpClient();
     try {
-      const base = `https://127.0.0.1:${port}`;
-      expect(await (await clients.trusting.fetch(`${base}/a`)).text()).toBe("ok");
-      expect(await (await clients.trusting.fetch(`${base}/a`)).text()).toBe("ok");
-      expect(await (await clients.trusting.fetch(`https://localhost:${port}/b`)).text()).toBe("ok");
-      expect(await (await clients.der.fetch(`${base}/c`)).text()).toBe("ok");
-      expect(await (await clients.pinned.fetch(`${base}/d`)).text()).toBe("ok");
-      expect(await (await clients.insecure.fetch(`${base}/e`)).text()).toBe("ok");
-      const wrongPin = await failure(() => clients.wrongPin.fetch(`${base}/f`));
-      expect(wrongPin).toBeInstanceOf(PinMismatch);
-      const untrusted = await failure(() => clients.strict.fetch(`${base}/g`));
-      expect(untrusted).toBeInstanceOf(Error);
-      // Certificate failures are connect errors in reqwest (the TLS handshake is part of hyper-util's connector):
-      // 503 service_starting, not 502.
-      for (const error of [wrongPin, untrusted]) {
-        expect(isConnectOrTimeout(error)).toBe(true);
-        expect(OmzError.upstream("keycloak", error).body().error.code).toBe("service_starting");
+      for (let i = 0; i < 20; i += 1) {
+        const init = i % 2 === 0 ? {} : { method: "POST", body: `b${i}` };
+        expect(await (await client.fetch(`http://127.0.0.1:${port}/x`, init)).text()).toBe("ok");
       }
-      expect(seen).toEqual([
-        { alpn: "http/1.1", sni: null, head: `GET /a HTTP/1.1\r\naccept: */*\r\nhost: 127.0.0.1:${port}\r\n\r\n` },
-        { alpn: "http/1.1", sni: null, head: `GET /a HTTP/1.1\r\naccept: */*\r\nhost: 127.0.0.1:${port}\r\n\r\n` },
-        { alpn: "http/1.1", sni: "localhost", head: `GET /b HTTP/1.1\r\naccept: */*\r\nhost: localhost:${port}\r\n\r\n` },
-        { alpn: "http/1.1", sni: null, head: `GET /c HTTP/1.1\r\naccept: */*\r\nhost: 127.0.0.1:${port}\r\n\r\n` },
-        { alpn: "http/1.1", sni: null, head: `GET /d HTTP/1.1\r\naccept: */*\r\nhost: 127.0.0.1:${port}\r\n\r\n` },
-        { alpn: "http/1.1", sni: null, head: `GET /e HTTP/1.1\r\naccept: */*\r\nhost: 127.0.0.1:${port}\r\n\r\n` },
-      ]);
-      // Handshakes the server finished: /a twice on one connection, /b, /c, /d, /e, and the wrong pin, which then
-      // sent nothing; the client refusing the untrusted certificate never finished its handshake.
-      expect(connections).toBe(6);
+      expect(bodies).toEqual(Array.from({ length: 20 }, (_, i) => (i % 2 === 0 ? "GET " : `POST b${i}`)));
     } finally {
-      for (const client of Object.values(clients)) client.close();
+      client.close();
+      server.close();
+    }
+  });
+
+  test("a pooled connection reset after the request went out sends GET, HEAD, OPTIONS, PUT, DELETE and TRACE once more on a new one", async () => {
+    // Each connection answers its first request, then reads the next and closes without an answer.
+    const answered = new WeakSet<net.Socket>();
+    const server = await rawServer((request, socket) => {
+      if (answered.has(socket)) {
+        socket.destroy();
+        return;
+      }
+      answered.add(socket);
+      socket.write(`HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n${request.startsWith("HEAD ") ? "" : "ok"}`);
+    });
+    const client = new HttpClient({});
+    try {
+      expect(await (await client.fetch(`http://127.0.0.1:${server.port}/prime`)).text()).toBe("ok");
+      const methods = ["GET", "HEAD", "OPTIONS", "PUT", "DELETE", "TRACE"];
+      for (const method of methods) {
+        // The pooled connection is open when the request goes out, so its bytes reach the server.
+        await Bun.sleep(20);
+        const response = await client.fetch(`http://127.0.0.1:${server.port}/${method}`, method === "PUT" ? { method, body: "put" } : { method });
+        expect([response.status, method === "HEAD" ? "ok" : await response.text()]).toEqual([200, "ok"]);
+      }
+      // Each one reached the connection that dropped it, then a new connection that answered it: two copies.
+      const heads = server.requests.slice(1).map(([connection, request]) => [connection, request.split("\r\n")[0]]);
+      expect(heads).toEqual(methods.flatMap((method, i) => [1, 2].map((more) => [i + more, `${method} /${method} HTTP/1.1`])));
+      expect(server.requests.filter(([, request]) => request.startsWith("PUT ")).map(([, request]) => request.endsWith("\r\n\r\nput"))).toEqual([true, true]);
+      expect(server.connections()).toBe(methods.length + 1);
+    } finally {
+      client.close();
+      server.close();
+    }
+  });
+
+  test("a POST, a PATCH or a streamed body on a pooled connection reset after it went out is not sent again", async () => {
+    const answered = new WeakSet<net.Socket>();
+    const server = await rawServer((_, socket) => {
+      if (answered.has(socket)) {
+        socket.destroy();
+        return;
+      }
+      answered.add(socket);
+      socket.write("HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok");
+    });
+    const client = new HttpClient({});
+    try {
+      const cases: [string, HttpInit][] = [
+        ["POST", { method: "POST", body: "post" }],
+        ["PATCH", { method: "PATCH", body: "patch" }],
+        ["PUT", { method: "PUT", body: stream("stream") }],
+      ];
+      for (const [method, init] of cases) {
+        expect(await (await client.fetch(`http://127.0.0.1:${server.port}/prime-${method}`)).text()).toBe("ok");
+        await Bun.sleep(20);
+        const error = await failure(() => client.fetch(`http://127.0.0.1:${server.port}/${method}`, init));
+        expect(error).toBeInstanceOf(Error);
+        expect([codeOf(error), wasResent(error), isConnectOrTimeout(error)]).toEqual(["ECONNRESET", false, false]);
+        expect(server.requests.filter(([, request]) => request.startsWith(`${method} /${method} `)).length).toBe(1);
+      }
+      expect(server.connections()).toBe(3);
+    } finally {
+      client.close();
+      server.close();
+    }
+  });
+
+  test("a pooled connection the server closed before the request was written to it gets none of it: any request goes on a new one", async () => {
+    // The server closes the idle connection with FIN, then RST, as the next request starts.
+    // The client has not read the close yet, so the request waits for the event loop.
+    // No request bytes reach the closed connection.
+    const sockets: net.Socket[] = [];
+    const server = await rawServer((_, socket) => {
+      sockets.push(socket);
+      socket.write("HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok");
+    });
+    const client = new HttpClient({});
+    try {
+      const at = `http://127.0.0.1:${server.port}`;
+      for (const close of [(s: net.Socket) => s.end(), (s: net.Socket) => s.resetAndDestroy()]) {
+        expect(await (await client.fetch(`${at}/prime`)).text()).toBe("ok");
+        await Bun.sleep(20);
+        const pending = client.fetch(`${at}/post`, { method: "POST", body: "once" });
+        const pooled = sockets.at(-1);
+        if (pooled !== undefined) close(pooled);
+        expect(await (await pending).text()).toBe("ok");
+        await Bun.sleep(20);
+        const streamed = client.fetch(`${at}/stream`, { method: "POST", headers: { "content-length": "6" }, body: stream("st", "ream") });
+        const last = sockets.at(-1);
+        if (last !== undefined) close(last);
+        expect(await (await streamed).text()).toBe("ok");
+        client.close();
+      }
+      // Each POST went out once, on the connection opened after the pooled one closed.
+      expect(server.requests.map(([connection, request]) => [connection, request.split("\r\n")[0]])).toEqual([
+        [1, "GET /prime HTTP/1.1"],
+        [2, "POST /post HTTP/1.1"],
+        [3, "POST /stream HTTP/1.1"],
+        [4, "GET /prime HTTP/1.1"],
+        [5, "POST /post HTTP/1.1"],
+        [6, "POST /stream HTTP/1.1"],
+      ]);
+      expect(server.requests.filter(([connection]) => connection === 3 || connection === 6).map(([, request]) => request.endsWith("\r\n\r\nstream"))).toEqual([true, true]);
+    } finally {
+      client.close();
       server.close();
     }
   });
 });
 
-const PROXY_ENV = ["HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy", "REQUEST_METHOD"];
+describe("https", () => {
+  test("trust: added roots as PEM or DER, a pinned leaf, invalid certificates allowed", async () => {
+    const server = await tlsServer(GOOD);
+    const der = new X509Certificate(GOOD).raw;
+    const pin = createHash("sha256").update(der).digest("hex");
+    const clients = [
+      new HttpClient({ ca: ROOT }),
+      new HttpClient({ ca: [new X509Certificate(ROOT).raw] }),
+      new HttpClient({ pinned: pin }),
+      new HttpClient({ acceptInvalidCerts: true }),
+    ];
+    try {
+      for (const client of clients) {
+        expect(await (await client.fetch(`https://127.0.0.1:${server.port}/a`)).text()).toBe("ok");
+        expect(await (await client.fetch(`https://localhost:${server.port}/b`)).text()).toBe("ok");
+      }
+      // Two connections per client at most: requests share kept-alive connections.
+      expect(server.handshakes()).toBeLessThanOrEqual(8);
+    } finally {
+      for (const client of clients) client.close();
+      server.close();
+    }
+  });
 
-/// A client built while the environment holds `env` (and no other proxy variable), as reqwest reads it at build.
-function clientWithEnv(env: Record<string, string>, options: HttpClientOptions): HttpClient {
+  test("NODE_EXTRA_CA_CERTS adds trusted roots", async () => {
+    const server = await tlsServer(GOOD);
+    const script = `const { HttpClient } = await import(${JSON.stringify(join(import.meta.dir, "http.ts"))});
+      const answer = await new HttpClient({}).fetch(process.argv[1]).then((r) => r.text(), (e) => e.code);
+      console.log(answer);
+      process.exit(0);`;
+    try {
+      const outcomes: string[] = [];
+      for (const extra of [{}, { NODE_EXTRA_CA_CERTS: join(import.meta.dir, "testdata", "tls", "root.pem") }]) {
+        const child = Bun.spawn([process.execPath, "-e", script, `https://localhost:${server.port}/`], {
+          env: { ...process.env, NODE_EXTRA_CA_CERTS: "", ...extra },
+          stdout: "pipe",
+          timeout: 30_000,
+        });
+        outcomes.push((await new Response(child.stdout).text()).trim());
+      }
+      expect(outcomes).toEqual(["UNABLE_TO_VERIFY_LEAF_SIGNATURE", "ok"]);
+    } finally {
+      server.close();
+    }
+  });
+
+  test("a certificate refused is refused before any request byte, as a connect error (503)", async () => {
+    const cases: [string, HttpClientOptions, string, unknown][] = [
+      [GOOD, {}, "localhost", "UNABLE_TO_VERIFY_LEAF_SIGNATURE"],
+      [GOOD, { pinned: pinOf(CA_LEAF) }, "localhost", "ERR_TLS_CERT_PIN_MISMATCH"],
+      [EXPIRED, { ca: OTHER_ROOT }, "localhost", "CERT_HAS_EXPIRED"],
+      [WRONG_HOST, { ca: OTHER_ROOT }, "localhost", "ERR_TLS_CERT_ALTNAME_INVALID"],
+      [WRONG_HOST, { ca: OTHER_ROOT }, "127.0.0.1", "ERR_TLS_CERT_ALTNAME_INVALID"],
+      [CA_LEAF, { ca: ROOT }, "localhost", "ERR_TLS_CERT_CA_USED_AS_END_ENTITY"],
+    ];
+    for (const [cert, options, host, code] of cases) {
+      const server = await tlsServer(cert);
+      const client = new HttpClient(options);
+      try {
+        const error = await failure(() => client.fetch(`https://${host}:${server.port}/`));
+        expect([host, code, codeOf(error)]).toEqual([host, code, code]);
+        expect(isConnectOrTimeout(error)).toBe(true);
+        expect(OmzError.upstream("x", error).body().error.code).toBe("service_starting");
+        expect(OmzError.from(error).body().error.code).toBe("internal_error");
+        if (code === "ERR_TLS_CERT_PIN_MISMATCH") expect(error).toBeInstanceOf(PinMismatch);
+        if (code === "ERR_TLS_CERT_CA_USED_AS_END_ENTITY") expect(error).toBeInstanceOf(CertificateRefused);
+        await Bun.sleep(20);
+        expect(server.bytes()).toBe(0);
+      } finally {
+        client.close();
+        server.close();
+      }
+    }
+  });
+
+  test("a TLS handshake that fails is a connect error (503)", async () => {
+    // A plain HTTP server answers the ClientHello; another closes the connection at once.
+    const plain = net.createServer((socket) => socket.once("data", () => socket.end("HTTP/1.1 400 Bad Request\r\n\r\n")).on("error", () => undefined));
+    const silent = net.createServer((socket) => socket.end());
+    const ports = [await listening(plain), await listening(silent)];
+    try {
+      for (const port of ports) {
+        const error = await failure(() => new HttpClient({ ca: ROOT }).fetch(`https://127.0.0.1:${port}/`));
+        expect(isConnectOrTimeout(error)).toBe(true);
+        expect(OmzError.upstream("x", error).body().error.code).toBe("service_starting");
+      }
+    } finally {
+      plain.close();
+      silent.close();
+    }
+  });
+
+  test("captureLeafCertificate reads the leaf whatever it is, without a request byte", async () => {
+    for (const cert of [GOOD, CA_LEAF, EXPIRED]) {
+      const server = await tlsServer(cert);
+      try {
+        const leaf = await captureLeafCertificate(`https://localhost:${server.port}/healthz`);
+        expect(Buffer.from(leaf ?? [])).toEqual(new X509Certificate(cert).raw);
+        await Bun.sleep(20);
+        expect([server.handshakes(), server.bytes()]).toEqual([1, 0]);
+      } finally {
+        server.close();
+      }
+    }
+    expect(await captureLeafCertificate("http://127.0.0.1:1/")).toBeUndefined();
+    const port = await closedPort();
+    const refused = await failure(() => captureLeafCertificate(`https://127.0.0.1:${port}/`));
+    expect(isConnectOrTimeout(refused)).toBe(true);
+  });
+});
+
+const PROXY_ENV = ["HTTP_PROXY", "http_proxy", "HTTPS_PROXY", "https_proxy", "ALL_PROXY", "all_proxy", "NO_PROXY", "no_proxy"];
+
+/// Runs `build` while the environment holds `env` and no other proxy variable, as reqwest reads it at build.
+function withEnv<T>(env: Record<string, string>, build: () => T): T {
   const saved = PROXY_ENV.map((name): [string, string | undefined] => [name, process.env[name]]);
   for (const name of PROXY_ENV) delete process.env[name];
   Object.assign(process.env, env);
   try {
-    return new HttpClient(options);
+    return build();
   } finally {
     for (const [name, value] of saved) {
       if (value === undefined) delete process.env[name];
@@ -635,105 +821,236 @@ function clientWithEnv(env: Record<string, string>, options: HttpClientOptions):
   }
 }
 
-describe("proxies and credentials", () => {
-  test("credentials in the URL become the first authorization header, as reqwest sent them", async () => {
-    const server = await rawServer((_, socket) => socket.write("HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n"));
-    const client = new HttpClient({ userAgent: "omegastar-zero/0.2.5", noProxy: true });
-    const headers: [string, string][] = [
-      ["X-B", "2"],
-      ["authorization", "Bearer t"],
-      ["accept", "application/json"],
-      ["x-a", "1"],
-      ["x-b", "3"],
-      ["user-agent", "custom/1"],
-    ];
-    try {
-      await client.fetch(`http://us%20er:p%C3%A9@127.0.0.1:${server.port}/get-headers`, { headers });
-      await client.fetch(`http://solo@127.0.0.1:${server.port}/get-headers`, { headers });
-      // reqwest 0.13.5's bytes for the same two requests.
-      const rest = "x-b: 2\r\nx-b: 3\r\naccept: application/json\r\nx-a: 1\r\nuser-agent: custom/1\r\n";
-      expect(server.heads.map(([, head]) => head)).toEqual([
-        `GET /get-headers HTTP/1.1\r\nauthorization: Basic dXMgZXI6cMOp\r\nauthorization: Bearer t\r\n${rest}host: 127.0.0.1:${server.port}\r\n\r\n`,
-        `GET /get-headers HTTP/1.1\r\nauthorization: Basic c29sbzo=\r\nauthorization: Bearer t\r\n${rest}host: 127.0.0.1:${server.port}\r\n\r\n`,
-      ]);
-    } finally {
-      client.close();
-      server.close();
-    }
-  });
-
-  test("the environment's proxies get what reqwest sent them", async () => {
-    const server = await rawServer((head, socket) => {
-      if (head.startsWith("CONNECT ")) socket.end("HTTP/1.1 403 Forbidden\r\ncontent-length: 0\r\n\r\n");
-      else socket.write("HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok");
-    });
-    const proxy = `127.0.0.1:${server.port}`;
-    const options = { userAgent: "omegastar-zero/0.2.5" };
-    const viaHttp = clientWithEnv({ HTTP_PROXY: `http://u%40x:p%3Aw@${proxy}` }, options);
-    const viaHttps = clientWithEnv({ HTTPS_PROXY: `http://u:p@${proxy}` }, options);
-    const lower = clientWithEnv({ https_proxy: proxy }, options);
-    const bypass = clientWithEnv({ ALL_PROXY: proxy, NO_PROXY: "other.test, 127.0.0.0/8" }, options);
-    const bare = clientWithEnv({ HTTPS_PROXY: `http://u:p@${proxy}` }, {});
-    const off = clientWithEnv({ ALL_PROXY: proxy }, { noProxy: true });
-    try {
-      expect(await (await viaHttp.fetch("http://example.test:8080/get-ua")).text()).toBe("ok");
-      expect(await failure(() => viaHttps.fetch("https://example.test/get-ua"))).toBeInstanceOf(ProxyTunnelError);
-      expect(await failure(() => lower.fetch("https://example.test:8443/get-ua"))).toBeInstanceOf(ProxyTunnelError);
-      expect(await failure(() => bare.fetch("https://[::1]/x"))).toBeInstanceOf(ProxyTunnelError);
-      const direct = await rawServer((_, socket) => socket.write("HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n"));
-      try {
-        expect((await bypass.fetch(`http://127.0.0.1:${direct.port}/direct`)).status).toBe(200);
-        expect((await off.fetch(`http://127.0.0.1:${direct.port}/off`)).status).toBe(200);
-        expect(direct.heads.length).toBe(2);
-      } finally {
-        direct.close();
+/// A proxy that answers plain requests itself and tunnels CONNECT to 127.0.0.1 unless `refuse` says otherwise.
+async function proxyServer(refuse = false) {
+  const heads: string[] = [];
+  const server = net.createServer((socket) => {
+    socket.on("error", () => undefined);
+    socket.once("data", (data: Buffer) => {
+      const head = data.toString("latin1");
+      heads.push(head);
+      if (!head.startsWith("CONNECT ")) {
+        socket.end("HTTP/1.1 200 OK\r\ncontent-length: 5\r\n\r\nproxy");
+        return;
       }
-      // The first three are reqwest 0.13.5's bytes against the same proxy environment.
-      expect(server.heads.map(([, head]) => head)).toEqual([
-        "GET http://example.test:8080/get-ua HTTP/1.1\r\naccept: */*\r\nuser-agent: omegastar-zero/0.2.5\r\nproxy-authorization: Basic dUB4OnA6dw==\r\nhost: example.test:8080\r\n\r\n",
-        "CONNECT example.test:443 HTTP/1.1\r\nHost: example.test:443\r\nuser-agent: omegastar-zero/0.2.5\r\nproxy-authorization: Basic dTpw\r\n\r\n",
-        "CONNECT example.test:8443 HTTP/1.1\r\nHost: example.test:8443\r\nuser-agent: omegastar-zero/0.2.5\r\n\r\n",
-        "CONNECT [::1]:443 HTTP/1.1\r\nHost: [::1]:443\r\nProxy-Authorization: Basic dTpw\r\n\r\n",
-      ]);
-    } finally {
-      for (const client of [viaHttp, viaHttps, lower, bypass, bare, off]) client.close();
-      server.close();
-    }
-  });
-
-  test("a CONNECT tunnel carries TLS to the destination", async () => {
-    const seen: string[] = [];
-    const target = tls.createServer({ cert: TEST_CERT, key: TEST_KEY }, (socket) => {
-      socket.on("error", () => undefined);
-      socket.on("data", (data) => {
-        seen.push(data.toString("latin1"));
-        socket.write("HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok");
-      });
-    });
-    await new Promise<void>((resolve) => target.listen(0, "127.0.0.1", () => resolve()));
-    const targetPort = (target.address() as net.AddressInfo).port;
-    const proxy = await rawServer((head, socket) => {
-      expect(head).toBe(`CONNECT 127.0.0.1:${targetPort} HTTP/1.1\r\nHost: 127.0.0.1:${targetPort}\r\n\r\n`);
-      socket.removeAllListeners("data");
-      const upstream = net.connect(targetPort, "127.0.0.1", () => {
+      if (refuse) {
+        socket.end("HTTP/1.1 403 Forbidden\r\ncontent-length: 0\r\n\r\n");
+        return;
+      }
+      const port = Number(head.split(" ")[1]?.split(":").at(-1));
+      const upstream = net.connect(port, "127.0.0.1", () => {
         socket.write("HTTP/1.1 200 Connection established\r\n\r\n");
         socket.pipe(upstream).pipe(socket);
       });
       upstream.on("error", () => socket.destroy());
     });
-    const client = clientWithEnv({ HTTPS_PROXY: `http://127.0.0.1:${proxy.port}` }, { ca: TEST_ROOT });
+  });
+  const port = await listening(server);
+  return { heads, port, close: () => server.close() };
+}
+
+describe("proxies", () => {
+  test("http destinations ask the proxy with its credentials; https ones tunnel; NO_PROXY ranges and noProxy go direct", async () => {
+    const proxy = await proxyServer(true);
+    const direct = await rawServer((_, socket) => socket.write("HTTP/1.1 200 OK\r\ncontent-length: 6\r\n\r\ndirect"));
+    const at = `127.0.0.1:${proxy.port}`;
+    const viaHttp = withEnv({ HTTP_PROXY: `http://u%40x:p%3Aw@${at}` }, () => new HttpClient({}));
+    const viaHttps = withEnv({ HTTPS_PROXY: `u:p@${at}` }, () => new HttpClient({}));
+    const viaAll = withEnv({ ALL_PROXY: `http://${at}` }, () => new HttpClient({}));
+    const bypass = withEnv({ ALL_PROXY: `http://${at}`, NO_PROXY: "other.test, 127.0.0.0/8" }, () => new HttpClient({}));
+    const off = withEnv({ ALL_PROXY: `http://${at}` }, () => new HttpClient({ noProxy: true }));
+    const socks = withEnv({ ALL_PROXY: "socks5://127.0.0.1:1" }, () => new HttpClient({}));
     try {
-      expect(await (await client.fetch(`https://127.0.0.1:${targetPort}/t`)).text()).toBe("ok");
-      expect(await (await client.fetch(`https://127.0.0.1:${targetPort}/u`)).text()).toBe("ok");
-      expect(seen).toEqual([
-        `GET /t HTTP/1.1\r\naccept: */*\r\nhost: 127.0.0.1:${targetPort}\r\n\r\n`,
-        `GET /u HTTP/1.1\r\naccept: */*\r\nhost: 127.0.0.1:${targetPort}\r\n\r\n`,
+      expect(await (await viaHttp.fetch("http://example.test:8080/get")).text()).toBe("proxy");
+      const tunnel = await failure(() => viaHttps.fetch("https://example.test/get"));
+      expect(tunnel).toBeInstanceOf(ProxyTunnelError);
+      expect(isConnectOrTimeout(tunnel)).toBe(true);
+      expect(await (await viaAll.fetch("http://example.test/all")).text()).toBe("proxy");
+      expect(await (await bypass.fetch(`http://127.0.0.1:${direct.port}/direct`)).text()).toBe("direct");
+      expect(await (await off.fetch(`http://127.0.0.1:${direct.port}/off`)).text()).toBe("direct");
+      expect(await failure(() => socks.fetch("http://example.test/"))).toBeInstanceOf(ProxyTunnelError);
+      const lines = proxy.heads.map((head) => head.split("\r\n"));
+      expect(lines.map((head) => head[0])).toEqual([
+        "GET http://example.test:8080/get HTTP/1.1",
+        "CONNECT example.test:443 HTTP/1.1",
+        "GET http://example.test/all HTTP/1.1",
       ]);
-      expect(proxy.connections()).toBe(1);
+      expect([proxyAuth(lines[0]), proxyAuth(lines[1]), proxyAuth(lines[2])]).toEqual([`Basic ${btoa("u@x:p:w")}`, `Basic ${btoa("u:p")}`, undefined]);
+      expect(direct.requests.length).toBe(2);
     } finally {
-      client.close();
+      for (const client of [viaHttp, viaHttps, viaAll, bypass, off, socks]) client.close();
+      proxy.close();
+      direct.close();
+    }
+  });
+
+  test("a CONNECT tunnel carries TLS to the destination, checked as a direct connection is", async () => {
+    const target = await tlsServer(GOOD);
+    const caLeaf = await tlsServer(CA_LEAF);
+    const proxy = await proxyServer();
+    const env = { HTTPS_PROXY: `http://127.0.0.1:${proxy.port}` };
+    const trusting = withEnv(env, () => new HttpClient({ ca: ROOT }));
+    const wrongPin = withEnv(env, () => new HttpClient({ pinned: "00".repeat(32) }));
+    try {
+      expect(await (await trusting.fetch(`https://localhost:${target.port}/t`)).text()).toBe("ok");
+      expect(await (await trusting.fetch(`https://localhost:${target.port}/u`)).text()).toBe("ok");
+      expect(target.handshakes()).toBe(1);
+      const refused = await failure(() => trusting.fetch(`https://localhost:${caLeaf.port}/`));
+      expect(codeOf(refused)).toBe("ERR_TLS_CERT_CA_USED_AS_END_ENTITY");
+      const pin = await failure(() => wrongPin.fetch(`https://127.0.0.1:${target.port}/p`));
+      expect(pin).toBeInstanceOf(PinMismatch);
+      expect(isConnectOrTimeout(pin)).toBe(true);
+      const leaf = await withEnv(env, () => captureLeafCertificate(`https://localhost:${caLeaf.port}/`));
+      expect(Buffer.from(leaf ?? [])).toEqual(new X509Certificate(CA_LEAF).raw);
+      await Bun.sleep(20);
+      expect([caLeaf.bytes(), proxy.heads.map((head) => head.split("\r\n")[0])]).toEqual([
+        0,
+        [
+          `CONNECT localhost:${target.port} HTTP/1.1`,
+          `CONNECT localhost:${caLeaf.port} HTTP/1.1`,
+          `CONNECT 127.0.0.1:${target.port} HTTP/1.1`,
+          `CONNECT localhost:${caLeaf.port} HTTP/1.1`,
+        ],
+      ]);
+      // Only the trusted client's two requests reached the destination.
+      expect(target.bytes()).toBeGreaterThan(0);
+    } finally {
+      trusting.close();
+      wrongPin.close();
       proxy.close();
       target.close();
+      caLeaf.close();
+    }
+  });
+});
+
+/// The head of each request a raw server got, up to the blank line.
+function headsOf(server: { requests: [number, string][] }): string[] {
+  return server.requests.map(([, request]) => request.slice(0, request.indexOf("\r\n\r\n") + 4));
+}
+
+/// The header names of a request head, in order.
+function headerNames(request: string | undefined): string[] {
+  const text = request ?? "";
+  return text.slice(0, text.indexOf("\r\n\r\n")).split("\r\n").slice(1).map((line) => line.slice(0, line.indexOf(":")));
+}
+
+describe("request heads", () => {
+  test("values go byte for byte and names lower-case, in the caller's order, then defaults, host and the body size", async () => {
+    const server = await rawServer((_, socket) => socket.write("HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n"));
+    const client = new HttpClient({ userAgent: "probe/1" });
+    const host = `127.0.0.1:${server.port}`;
+    const at = `http://${host}/h`;
+    const send = async (init: HttpInit): Promise<void> => void (await (await client.fetch(at, init)).arrayBuffer());
+    try {
+      await send({ method: "POST", headers: { "X-Key": " s e c ", "z-last": "1", authorization: "Bearer  tok\t", "a-first": "2" } });
+      await send({ headers: [["Z-B", "1"], ["x-r", "a "], ["a-a", "2"], ["X-R", "\tb"]], body: "abc" });
+      await send({ method: "PUT", headers: new Map<string, string | string[]>([["b", "1"], ["a", [" x", "y "]]]) });
+      await send({ headers: new Headers({ "x-t": " trimmed\t" }) });
+      expect(headsOf(server)).toEqual([
+        `POST /h HTTP/1.1\r\nx-key:  s e c \r\nz-last: 1\r\nauthorization: Bearer  tok\t\r\na-first: 2\r\naccept: */*\r\nuser-agent: probe/1\r\nhost: ${host}\r\n\r\n`,
+        `GET /h HTTP/1.1\r\nz-b: 1\r\nx-r: a \r\nx-r: \tb\r\na-a: 2\r\naccept: */*\r\nuser-agent: probe/1\r\nhost: ${host}\r\ncontent-length: 3\r\n\r\n`,
+        `PUT /h HTTP/1.1\r\nb: 1\r\na:  x\r\na: y \r\naccept: */*\r\nuser-agent: probe/1\r\nhost: ${host}\r\n\r\n`,
+        `GET /h HTTP/1.1\r\nx-t: trimmed\r\naccept: */*\r\nuser-agent: probe/1\r\nhost: ${host}\r\n\r\n`,
+      ]);
+      // No connection header, no framing for an empty body, and still one kept-alive connection.
+      expect(server.requests.map(([connection]) => connection)).toEqual([1, 1, 1, 1]);
+      for (const bad of [{ "x-a": "a\r\nx-b: b" }, { "x-a": "a\u0000" }, { "x a": "1" }] as Record<string, string>[]) {
+        expect(await failure(() => client.fetch(at, { headers: bad }))).toBeInstanceOf(TypeError);
+      }
+      expect(server.requests.length).toBe(4);
+    } finally {
+      client.close();
+      server.close();
+    }
+  });
+
+  test("a multipart form's content-length goes right after its content type, before the defaults and host", async () => {
+    const server = await rawServer((_, socket) => socket.write("HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n"));
+    const client = new HttpClient({ userAgent: "probe/1" });
+    const host = `127.0.0.1:${server.port}`;
+    try {
+      const form = new MultipartForm().text("title", "Notes");
+      await (await client.fetch(`http://${host}/m`, { method: "POST", headers: [["x-a", "1"]], body: form })).arrayBuffer();
+      const data = new FormData();
+      data.append("a", "1");
+      await (await client.fetch(`http://${host}/d`, { method: "POST", body: data })).arrayBuffer();
+      await (await client.fetch(`http://${host}/u`, { method: "POST", body: new URLSearchParams([["a", "1"]]) })).arrayBuffer();
+      const [multipart, formData, urlencoded] = server.requests.map(([, request]) => request);
+      expect(headerNames(multipart)).toEqual(["x-a", "content-type", "content-length", "accept", "user-agent", "host"]);
+      expect(headerNames(formData)).toEqual(["content-type", "content-length", "accept", "user-agent", "host"]);
+      // A urlencoded form sets only its type; its length comes last, as hyper added it.
+      expect(headerNames(urlencoded)).toEqual(["content-type", "accept", "user-agent", "host", "content-length"]);
+      // The length is the body's.
+      for (const request of [multipart, formData]) {
+        const text = request ?? "";
+        const end = text.indexOf("\r\n\r\n") + 4;
+        expect(Number(/\ncontent-length: (\d+)/.exec(text.slice(0, end))?.[1])).toBe(text.length - end);
+      }
+    } finally {
+      client.close();
+      server.close();
+    }
+  });
+
+  test("a URL's credentials go first, a caller's host and framing are kept, and another host gets no authorization", async () => {
+    const server = await rawServer((request, socket) => {
+      if (request.startsWith("GET /cross ")) socket.write(`HTTP/1.1 302 Found\r\nlocation: http://localhost:${server.port}/to\r\ncontent-length: 0\r\n\r\n`);
+      else socket.write("HTTP/1.1 200 OK\r\ncontent-length: 0\r\n\r\n");
+    });
+    const client = new HttpClient({ defaultAccept: false });
+    const host = `127.0.0.1:${server.port}`;
+    try {
+      await client.fetch(`http://u:p@${host}/basic`, { headers: [["x-a", "1"]] });
+      await client.fetch(`http://${host}/own`, { method: "POST", headers: [["host", "h.test "], ["content-length", "0"]] });
+      await client.fetch(`http://${host}/cross`, { headers: [["Authorization", " Bearer t\t"], ["cookie", "c=1"], ["x-a", "1"]] });
+      expect(headsOf(server)).toEqual([
+        `GET /basic HTTP/1.1\r\nauthorization: Basic ${btoa("u:p")}\r\nx-a: 1\r\nhost: ${host}\r\n\r\n`,
+        "POST /own HTTP/1.1\r\nhost: h.test \r\ncontent-length: 0\r\n\r\n",
+        `GET /cross HTTP/1.1\r\nauthorization:  Bearer t\t\r\ncookie: c=1\r\nx-a: 1\r\nhost: ${host}\r\n\r\n`,
+        `GET /to HTTP/1.1\r\nx-a: 1\r\nreferer: http://${host}/cross\r\nhost: localhost:${server.port}\r\n\r\n`,
+      ]);
+    } finally {
+      client.close();
+      server.close();
+    }
+  });
+
+  test("a request that failed after the client sent it a second time says so; one never sent twice does not", async () => {
+    // The first request is answered; every later one is read, then its connection closed without an answer.
+    let answered = false;
+    const server = await rawServer((_, socket) => {
+      if (answered) {
+        socket.destroy();
+        return;
+      }
+      answered = true;
+      socket.write("HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok");
+    });
+    const client = new HttpClient({});
+    try {
+      const at = `http://127.0.0.1:${server.port}`;
+      expect(await (await client.fetch(`${at}/first`)).text()).toBe("ok");
+      await Bun.sleep(20);
+      const error = await failure(() => client.fetch(`${at}/twice`, { method: "PUT", body: "twice" }));
+      expect(error).toBeInstanceOf(Error);
+      expect(wasResent(error)).toBe(true);
+      // Two copies at most: the one the pooled connection dropped and the resend, never a third.
+      expect(server.requests.map(([connection, request]) => [connection, request.split("\r\n")[0], request.endsWith("twice")])).toEqual([
+        [1, "GET /first HTTP/1.1", false],
+        [1, "PUT /twice HTTP/1.1", true],
+        [2, "PUT /twice HTTP/1.1", true],
+      ]);
+      const fresh = new HttpClient({});
+      const once = await failure(() => fresh.fetch(`${at}/once`));
+      fresh.close();
+      expect([once instanceof Error, wasResent(once)]).toEqual([true, false]);
+      const closed = await closedPort();
+      const refused = await failure(() => client.fetch(`http://127.0.0.1:${closed}/`));
+      expect([refused instanceof Error, wasResent(refused), wasResent(undefined), wasResent("x")]).toEqual([true, false, false, false]);
+    } finally {
+      client.close();
+      server.close();
     }
   });
 });

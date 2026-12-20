@@ -1,12 +1,15 @@
-/// The migration runner. It reads and writes the same tracking table, with the same statements, as
-/// sqlx 0.9 (`sqlx-core` migrator plus the `sqlx-postgres` driver), so a database migrated by either
-/// one upgrades in place under the other.
+/// The migration runner applies pending migrations with umzug in version order.
+/// Its storage uses the sqlx 0.9 tracking table, including the `sqlx-core` migrator and `sqlx-postgres` driver.
+/// It reads and writes rows with sqlx statements, allowing either runner to upgrade databases created by the other.
+/// The adapter adds sqlx file names and checksums, an advisory lock, and failed-run tracking.
+/// One transaction holds each migration and its row.
 
 import { createHash } from "node:crypto";
-import { readdir, readFile, realpath, stat } from "node:fs/promises";
+import { readdir, readFile, stat } from "node:fs/promises";
 import { join } from "node:path";
 import { crc32 } from "node:zlib";
 import type { Parameter, ReservedSql, Sql } from "postgres";
+import type { MigrationParams, UmzugStorage } from "umzug";
 
 /// The schema that holds every table and the shared migrations table.
 const SCHEMA = "omz";
@@ -24,7 +27,7 @@ export interface Migration {
   noTx: boolean;
 }
 
-/// Why a migration run failed, with sqlx's messages.
+/// Why a migration run failed.
 export class MigrateError extends Error {
   readonly kind: "dirty" | "version_mismatch" | "execute" | "other";
   readonly version?: number;
@@ -64,31 +67,13 @@ export class Migrator {
     return new Migrator(migrations);
   }
 
-  /// Reads every `*.sql` file of `dir`. Other files are ignored, as sqlx does.
+  /// Reads every `*.sql` file of `dir`. Other files are ignored, as sqlx does; a file that is not UTF-8 fails.
   static async fromDir(dir: string): Promise<Migrator> {
-    const path = await realpath(dir).catch((error: unknown) => {
-      throw resolveError(`error canonicalizing path ${dir}`, error);
-    });
-    const entries = await readdir(path).catch((error: unknown) => {
-      throw resolveError(`error reading migration directory ${path}`, error);
-    });
     const files: Record<string, string> = {};
-    for (const name of entries.toSorted()) {
-      const entryPath = join(path, name);
-      const metadata = await stat(entryPath).catch((error: unknown) => {
-        throw resolveError(`error getting metadata of migration path ${entryPath}`, error);
-      });
-      if (!metadata.isFile() || !name.endsWith(".sql")) {
-        continue;
-      }
-      const bytes = await readFile(entryPath);
-      try {
-        files[name] = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
-      } catch (error) {
-        throw resolveError(
-          `error reading contents of migration ${entryPath}: stream did not contain valid UTF-8`,
-          error,
-        );
+    for (const name of await readdir(dir)) {
+      const path = join(dir, name);
+      if (name.endsWith(".sql") && (await stat(path)).isFile()) {
+        files[name] = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(await readFile(path));
       }
     }
     return Migrator.fromFiles(files);
@@ -100,54 +85,37 @@ export class Migrator {
 /// Applied versions that no migrator lists, such as those of a removed module, do not fail the run.
 export async function runMigrations(sql: Sql, migrators: Migrator[]): Promise<void> {
   const migrations = new Migrator(migrators.flatMap((migrator) => migrator.migrations)).migrations;
-  // The advisory lock belongs to a session, so every statement runs on one reserved connection.
-  const conn = await sql.reserve().catch((error: unknown) => {
-    throw executeError(error);
-  });
-  let locked = false;
+  // Import umzug only when migrations run.
+  // It loads a command-line parser and adds over 100 ms to startup for processes that never migrate.
+  const { MigrationError, Umzug } = await import("umzug");
   try {
-    await run(conn, "SELECT pg_advisory_lock($1)", [int8(conn, await currentLockId(conn))]);
-    locked = true;
-
-    await run(conn, `CREATE SCHEMA IF NOT EXISTS ${SCHEMA};`);
-    await run(conn, CREATE_TABLE);
-
-    const dirty = await run(conn, DIRTY_VERSION);
-    if (dirty[0] !== undefined) {
-      const version = Number(dirty[0]["version"]);
-      throw new MigrateError(
-        "dirty",
-        `migration ${version} is partially applied; fix and remove row from \`_sqlx_migrations\` table`,
-        { version },
-      );
+    // The advisory lock belongs to a session, so every statement runs on one reserved connection.
+    const conn = await sql.reserve();
+    try {
+      await withLock(conn, async () => {
+        await conn.unsafe(`CREATE SCHEMA IF NOT EXISTS ${SCHEMA};`);
+        await conn.unsafe(CREATE_TABLE);
+        const storage = new SqlxStorage(conn, migrations);
+        const umzug = new Umzug({
+          // umzug names a migration by its version, the one key sqlx tracks.
+          migrations: migrations.map((migration) => ({
+            name: String(migration.version),
+            up: () => storage.execute(migration),
+          })),
+          storage,
+          logger: undefined,
+        });
+        await umzug.up();
+      });
+    } finally {
+      conn.release();
     }
-
-    const applied = new Map<bigint, Uint8Array>();
-    for (const row of await run(conn, APPLIED)) {
-      applied.set(BigInt(row["version"] as string | number | bigint), row["checksum"] as Uint8Array);
+  } catch (error) {
+    if (error instanceof MigrateError) throw error;
+    if (error instanceof MigrationError) {
+      throw new MigrateError("execute", error.message, { version: Number(error.migration.name), cause: error.cause });
     }
-
-    for (const migration of migrations) {
-      const checksum = applied.get(BigInt(migration.version));
-      if (checksum === undefined) {
-        await apply(conn, migration);
-      } else if (!sameBytes(checksum, migration.checksum)) {
-        throw new MigrateError(
-          "version_mismatch",
-          `migration ${migration.version} was previously applied but has been modified`,
-          { version: migration.version },
-        );
-      }
-    }
-
-    locked = false;
-    await unlock(conn);
-  } finally {
-    // sqlx leaves the lock held when a run fails; releasing it here lets the next run start.
-    if (locked) {
-      await unlock(conn).catch(() => {});
-    }
-    conn.release();
+    throw new MigrateError("execute", error instanceof Error ? error.message : String(error), { cause: error });
   }
 }
 
@@ -178,51 +146,104 @@ const UPDATE_EXECUTION_TIME = `
     WHERE version = $2
                 `;
 
-/// Runs one migration and records it. The script and its row share one transaction, so a migration
-/// never runs twice; the execution time, in nanoseconds, is written after the commit.
-async function apply(conn: ReservedSql, migration: Migration): Promise<void> {
-  const start = process.hrtime.bigint();
-  if (migration.noTx) {
-    await executeMigration(conn, migration);
-  } else {
-    await run(conn, "BEGIN");
+/// umzug's storage on sqlx's tracking table, with the rows sqlx writes.
+class SqlxStorage implements UmzugStorage {
+  readonly #conn: ReservedSql;
+  readonly #migrations: Migration[];
+  /// The migration [`SqlxStorage.execute`] started, and when.
+  #running: { migration: Migration; start: bigint } | undefined;
+
+  constructor(conn: ReservedSql, migrations: Migration[]) {
+    this.#conn = conn;
+    this.#migrations = migrations;
+  }
+
+  /// Returns applied versions and refuses failed rows where `success = false` or changed migration files.
+  /// Both checks run before migrations here.
+  /// sqlx checks applied files in version order, so lower pending versions may run before a later file is refused.
+  async executed(): Promise<string[]> {
+    const [dirty] = await this.#conn.unsafe(DIRTY_VERSION);
+    if (dirty !== undefined) {
+      const version = Number(dirty["version"]);
+      throw new MigrateError(
+        "dirty",
+        `migration ${version} is partially applied; fix and remove row from \`_sqlx_migrations\` table`,
+        { version },
+      );
+    }
+    const applied = new Map<string, Uint8Array>();
+    for (const row of await this.#conn.unsafe(APPLIED)) {
+      applied.set(String(row["version"]), row["checksum"] as Uint8Array);
+    }
+    for (const migration of this.#migrations) {
+      const checksum = applied.get(String(migration.version));
+      if (checksum !== undefined && !Buffer.from(migration.checksum).equals(checksum)) {
+        throw new MigrateError(
+          "version_mismatch",
+          `migration ${migration.version} was previously applied but has been modified`,
+          { version: migration.version },
+        );
+      }
+    }
+    return [...applied.keys()];
+  }
+
+  /// Runs one migration through umzug's `up`.
+  /// Opens a transaction that also holds the migration row unless the file starts with `-- no-transaction`.
+  /// The file runs without parameters through the simple query protocol, which allows multiple statements.
+  async execute(migration: Migration): Promise<void> {
+    this.#running = { migration, start: process.hrtime.bigint() };
+    if (!migration.noTx) await this.#conn.unsafe("BEGIN");
     try {
-      await executeMigration(conn, migration);
-      await run(conn, "COMMIT");
+      await this.#conn.unsafe(migration.sql);
     } catch (error) {
-      await conn.unsafe("ROLLBACK").catch(() => {});
+      await this.#rollback(migration);
       throw error;
     }
   }
-  const elapsed = process.hrtime.bigint() - start;
-  await run(conn, UPDATE_EXECUTION_TIME, [int8(conn, elapsed), int8(conn, BigInt(migration.version))]);
-}
 
-async function executeMigration(conn: ReservedSql, migration: Migration): Promise<void> {
-  try {
-    // No parameters: the simple query protocol, so a file may hold many statements.
-    await conn.unsafe(migration.sql);
-  } catch (error) {
-    throw new MigrateError(
-      "execute",
-      `while executing migration ${migration.version}: ${sqlxDisplay(error)}`,
-      { version: migration.version, cause: error },
-    );
+  /// Records the migration run by [`SqlxStorage.execute`].
+  /// The row starts with `execution_time = -1` and commits with the migration, preventing reruns.
+  /// After commit, the runner writes the duration in nanoseconds.
+  async logMigration(): Promise<void> {
+    if (this.#running === undefined) throw new Error("logMigration without a migration running");
+    const { migration, start } = this.#running;
+    this.#running = undefined;
+    const version = int8(this.#conn, BigInt(migration.version));
+    try {
+      await this.#conn.unsafe(INSERT, [version, migration.description, migration.checksum]);
+      if (!migration.noTx) await this.#conn.unsafe("COMMIT");
+    } catch (error) {
+      await this.#rollback(migration);
+      throw error;
+    }
+    const elapsed = int8(this.#conn, process.hrtime.bigint() - start);
+    await this.#conn.unsafe(UPDATE_EXECUTION_TIME, [elapsed, version]);
   }
-  await run(conn, INSERT, [
-    int8(conn, BigInt(migration.version)),
-    migration.description,
-    migration.checksum,
-  ]);
+
+  /// umzug's `down`, which a run never calls: the server has no down migrations.
+  unlogMigration({ name }: MigrationParams<unknown>): Promise<void> {
+    return Promise.reject(new Error(`migration ${name} cannot be reverted`));
+  }
+
+  async #rollback(migration: Migration): Promise<void> {
+    if (!migration.noTx) await this.#conn.unsafe("ROLLBACK").catch(() => {});
+  }
 }
 
-async function unlock(conn: ReservedSql): Promise<void> {
-  await run(conn, "SELECT pg_advisory_unlock($1)", [int8(conn, await currentLockId(conn))]);
-}
-
-async function currentLockId(conn: ReservedSql): Promise<bigint> {
-  const rows = await run(conn, "SELECT current_database()");
-  return lockId(String(Object.values(rows[0] ?? {})[0]));
+/// Runs `body` holding sqlx-postgres's advisory lock of the database. sqlx leaves the lock held when a run fails;
+/// releasing it then too lets the next run start.
+async function withLock(conn: ReservedSql, body: () => Promise<void>): Promise<void> {
+  const [row] = await conn.unsafe("SELECT current_database()");
+  const id = int8(conn, lockId(String(row?.["current_database"])));
+  await conn.unsafe("SELECT pg_advisory_lock($1)", [id]);
+  try {
+    await body();
+  } catch (error) {
+    await conn.unsafe("SELECT pg_advisory_unlock($1)", [id]).catch(() => {});
+    throw error;
+  }
+  await conn.unsafe("SELECT pg_advisory_unlock($1)", [id]);
 }
 
 /// sqlx-postgres's lock id for a database: CRC-32 (ISO-HDLC) of its name times 0x3d32ad9e.
@@ -233,38 +254,6 @@ export function lockId(databaseName: string): bigint {
 /// A bigint bound as `int8` (OID 20), as sqlx binds an `i64`.
 function int8(conn: ReservedSql, value: bigint): Parameter<bigint> {
   return conn.typed(value, 20);
-}
-
-/// Runs one bookkeeping statement; a failure becomes sqlx's `while executing migrations` error.
-async function run(
-  conn: ReservedSql,
-  text: string,
-  params: (Parameter<bigint> | string | Uint8Array)[] = [],
-): Promise<Record<string, unknown>[]> {
-  try {
-    return await conn.unsafe(text, params);
-  } catch (error) {
-    throw executeError(error);
-  }
-}
-
-function executeError(error: unknown): MigrateError {
-  return new MigrateError("execute", `while executing migrations: ${sqlxDisplay(error)}`, {
-    cause: error,
-  });
-}
-
-/// The text sqlx prints for a driver error.
-function sqlxDisplay(error: unknown): string {
-  if (error instanceof Error && error.name === "PostgresError") {
-    const line = /^\d+/.exec(String((error as { line?: unknown }).line ?? ""));
-    return `error returned from database: ${error.message}${line ? ` at line ${line[0]}` : ""}`;
-  }
-  return `error communicating with database: ${error instanceof Error ? error.message : String(error)}`;
-}
-
-function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
-  return a.length === b.length && a.every((byte, i) => byte === b[i]);
 }
 
 /// Parses `<VERSION>_<DESCRIPTION>.sql` as sqlx does. Returns null for a down migration, which a run
@@ -311,6 +300,6 @@ function parseVersion(text: string): number | null {
   return Number.isSafeInteger(value) ? value : null;
 }
 
-function resolveError(message: string, cause?: unknown): MigrateError {
-  return new MigrateError("other", `while resolving migrations: ${message}`, { cause });
+function resolveError(message: string): MigrateError {
+  return new MigrateError("other", `while resolving migrations: ${message}`);
 }

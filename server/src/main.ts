@@ -1,28 +1,30 @@
 //! `omzero`: the Omegastar Zero daemon, installer and client in one command.
 //!
-//! This entry only routes. `--version` and `version` answer at once; `serve` loads the server; everything
-//! else (every client command, `--help` and every usage error) goes to the CLI, which reproduces clap's
-//! parsing and messages. Nothing heavy is imported up front, so client commands start fast.
+//! Lazy imports keep simple CLI operations fast. `--version` and `version` return immediately.
+//! `serve` loads the server. Other input, including client commands, `--help`, and usage errors, goes to the CLI.
+//! Commander parses CLI input and provides the help and usage text.
 //!
-//! Logging: `core/log.ts` reads `RUST_LOG` (or `OMZ_LOG`); without it the level is `info`, as the Rust
-//! build's default filter `info,rustls_platform_verifier=off` was.
+//! `core/log.ts` reads `RUST_LOG` or `OMZ_LOG`.
+//! Without either variable, logging uses `info`, matching the Rust build's `info,rustls_platform_verifier=off` filter.
 
+// `@peculiar/x509`, loaded through tsyringe, requires Reflect metadata before loading.
+// Modules importing x509 also import the polyfill. A compiled bundle may evaluate tsyringe earlier.
+// The entry loads the polyfill first. It defines `Reflect.metadata` and related APIs.
+import "reflect-metadata";
 import { VERSION } from "./core/version.ts";
 
-/// What one command line asks for.
 export type Route =
   | { kind: "version" }
   | { kind: "serve"; config: string }
   | { kind: "cli" };
 
-/// The flags clap accepted anywhere on the line (`#[arg(global = true)]`).
+/// Preserve clap's position-independent `--json` and `--local` behavior with `#[arg(global = true)]`.
 const GLOBAL_FLAGS = new Set(["--json", "--local"]);
 
-/// Picks the route the way clap parsed the line. Anything this does not recognise for certain goes to the
-/// CLI, so usage errors keep clap's exact text and exit code.
+/// Unknown or ambiguous arguments go to the CLI so it can produce the usage text and exit code.
 export function route(argv: readonly string[], env: Record<string, string | undefined>, defaultPath: string): Route {
   const seen = new Set<string>();
-  /// A global flag once is fine; twice is clap's "cannot be used multiple times", which the CLI reports.
+  /// Duplicate global flags go to the CLI for its usage error.
   const global = (arg: string): boolean | "repeat" => {
     if (!GLOBAL_FLAGS.has(arg)) return false;
     if (seen.has(arg)) return "repeat";

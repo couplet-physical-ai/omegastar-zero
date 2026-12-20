@@ -1,5 +1,5 @@
-//! Test helpers for every module: a throwaway database next to `OMZ_TEST_DATABASE_URL`, a state with
-//! chosen modules, and a module's routes behind the auth layer and error handler, ready for `app.request()`.
+//! Test helpers create a disposable database beside `OMZ_TEST_DATABASE_URL` and build state with selected modules.
+//! They expose module routes behind authentication and error handling for `app.request()`.
 
 import { Hono, type MiddlewareHandler } from "hono";
 import postgres from "postgres";
@@ -18,9 +18,9 @@ import type { ModuleSpec } from "./module.ts";
 import { emptyOpenApi } from "./openapi.ts";
 import { AppState } from "./state.ts";
 
-/// Ends the sessions matching `where` (with `$1` = `value`) that the test role may end: its own and those of
-/// roles it is a member of (such as a [`TempRole`]), waiting up to 5 s for each to exit. Autovacuum workers have
-/// no role and are left to `DROP DATABASE`, which signals them itself.
+/// Ends sessions matching `where`, with `$1` bound to `value`, when the test role may terminate them.
+/// Targets its own sessions and member-role sessions such as [`TempRole`]. It waits up to 5 seconds for exit.
+/// Autovacuum workers have no role. `DROP DATABASE` signals them.
 async function endSessions(admin: postgres.Sql, where: string, value: string): Promise<void> {
   await admin.unsafe(
     "SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity " +
@@ -41,17 +41,16 @@ export interface TempDbOptions {
   lcCtype?: string;
   /// The owner: a [`TempRole`]'s name. Drop the database before the role.
   owner?: string;
-  /// An exact database name instead of `omz_t_<id>` (a fixed name a test needs, as the Rust test had it). A plain
-  /// name; creating it fails when a database of that name already exists.
+  /// An exact database name instead of `omz_t_<id>`. Rust tests use fixed names.
+  /// The name must be plain; creation fails when a database of that name already exists.
   name?: string;
 }
 
-/// A quoted SQL string literal of a setting value made only of safe characters.
-function settingLiteral(option: string, value: string): string {
-  if (!/^[A-Za-z0-9_.@-]+$/.test(value)) {
+/// Refuses a setting value with anything but plain characters.
+function plainSetting(option: string, value: string | undefined): void {
+  if (value !== undefined && !/^[A-Za-z0-9_.@-]+$/.test(value)) {
     throw new Error(`TempDb: ${option} must be a plain setting value, got ${JSON.stringify(value)}`);
   }
-  return `'${value}'`;
 }
 
 const PLAIN_NAME = /^[a-z_][a-z0-9_]*$/;
@@ -64,10 +63,10 @@ export class TempDb {
     readonly url: string,
   ) {}
 
-  /// `null` (and a note on stderr) when `OMZ_TEST_DATABASE_URL` is unset: the test returns early.
-  /// `template`: `undefined` takes `OMZ_TEST_DB_TEMPLATE` when it is set (e.g. a template holding an extension
-  /// such as pgvector, owned by the test role), `null` creates from the server's default template, a name uses
-  /// that template.
+  /// Returns `null` when `OMZ_TEST_DATABASE_URL` is unset. The helper writes a skip note to stderr.
+  /// For `template`, `undefined` uses `OMZ_TEST_DB_TEMPLATE` when set.
+  /// A template may hold extensions such as pgvector owned by the test role.
+  /// `null` creates from the server's default template. A name selects the named template.
   static async create(options: TempDbOptions = {}): Promise<TempDb | null> {
     const base = process.env["OMZ_TEST_DATABASE_URL"];
     if (base === undefined || base === "") {
@@ -85,18 +84,24 @@ export class TempDb {
     if (options.owner !== undefined && !PLAIN_NAME.test(options.owner)) {
       throw new Error(`TempDb: the owner must be a plain role name, got ${JSON.stringify(options.owner)}`);
     }
+    plainSetting("encoding", options.encoding);
+    plainSetting("lcCollate", options.lcCollate);
+    plainSetting("lcCtype", options.lcCtype);
     const name = options.name ?? `omz_t_${uuidSimple(newId())}`;
-    const clauses = [
-      options.owner === undefined ? "" : ` OWNER ${options.owner}`,
-      typeof template === "string" ? ` TEMPLATE ${template}` : "",
-      options.encoding === undefined ? "" : ` ENCODING ${settingLiteral("encoding", options.encoding)}`,
-      options.lcCollate === undefined ? "" : ` LC_COLLATE ${settingLiteral("lcCollate", options.lcCollate)}`,
-      options.lcCtype === undefined ? "" : ` LC_CTYPE ${settingLiteral("lcCtype", options.lcCtype)}`,
-    ];
     const admin = postgres(base, { max: 1, onnotice: () => {}, connect_timeout: 10 });
+    // DDL takes no bind parameters: postgres.js quotes every name with `admin(name)`. PostgreSQL takes a quoted
+    // name for a setting value as it takes a string (`ENCODING "SQL_ASCII"`).
+    const { owner, encoding, lcCollate, lcCtype } = options;
+    const clauses = [
+      owner === undefined ? admin`` : admin` OWNER ${admin(owner)}`,
+      typeof template === "string" ? admin` TEMPLATE ${admin(template)}` : admin``,
+      encoding === undefined ? admin`` : admin` ENCODING ${admin(encoding)}`,
+      lcCollate === undefined ? admin`` : admin` LC_COLLATE ${admin(lcCollate)}`,
+      lcCtype === undefined ? admin`` : admin` LC_CTYPE ${admin(lcCtype)}`,
+    ] as const;
     try {
       // An existing database of that name is an error (42P04), never reused.
-      await admin.unsafe(`CREATE DATABASE ${name}${clauses.join("")}`);
+      await admin`CREATE DATABASE ${admin(name)}${clauses[0]}${clauses[1]}${clauses[2]}${clauses[3]}${clauses[4]}`;
     } catch (error) {
       await admin.end({ timeout: 5 });
       throw error;
@@ -111,16 +116,16 @@ export class TempDb {
     return Db.connect(this.url);
   }
 
-  /// Drops the database: ends the test role's own sessions in it, then a plain `DROP DATABASE`, which signals
-  /// an autovacuum worker in it and waits for it. (`WITH (FORCE)` refuses with "permission denied to terminate
-  /// process" when an autovacuum worker is there and the role is neither superuser nor in `pg_signal_backend`.)
-  /// Retries for a few seconds while ended sessions are still exiting.
+  /// End the test role's sessions first.
+  /// Plain `DROP DATABASE` signals autovacuum workers and waits for them to exit.
+  /// `WITH (FORCE)` requires superuser or `pg_signal_backend` membership to terminate autovacuum workers.
+  /// Retry for several seconds while terminated sessions exit.
   async drop(): Promise<void> {
     try {
       for (let attempt = 0; ; attempt += 1) {
         try {
           await endSessions(this.admin, "datname = $1", this.name);
-          await this.admin.unsafe(`DROP DATABASE IF EXISTS ${this.name}`);
+          await this.admin`DROP DATABASE IF EXISTS ${this.admin(this.name)}`;
           return;
         } catch (error) {
           if (attempt >= 50) throw error;
@@ -158,11 +163,11 @@ export function fixedAuthenticator(actor: Actor): Authenticator {
   return () => Promise.resolve(actor);
 }
 
-/// The routes of `specs` (default: every module of the state) composed as the server composes them (matchit
-/// path-first matching, axum's 405 with `Allow`, each path running only its own handlers), behind the JSON
-/// rejections and the state's authenticator; paths no route matches answer 404 `route not found`. Without the
-/// server's module gate, version stamp, health or web app. Use `router(state)` from `server/src/server` for the
-/// full server.
+/// Composes routes from `specs`, or every module in `state`, using the server's `matchit` path-first matching.
+/// Each path runs only its own handlers. Unsupported methods return 405 with `Allow`, matching axum.
+/// Unknown paths return the route-not-found 404. JSON rejections and the state's authenticator run before handlers.
+/// The app omits the module gate, version stamp, health route, and web app.
+/// Use `router(state)` from `server/src/server` for the complete server.
 export function moduleApp(state: AppState, specs?: ModuleSpec[]): Hono<OmzEnv> {
   const owners = (specs ?? state.modules().map((m) => m.spec)).map((one) => ({
     app: one.routes(state),
@@ -188,7 +193,7 @@ export class TempRole {
     readonly password: string,
   ) {}
 
-  /// `null` (and a note on stderr) when `OMZ_TEST_DATABASE_URL` is unset: the test returns early.
+  /// Returns `null` when `OMZ_TEST_DATABASE_URL` is unset. The helper writes a skip note to stderr.
   static async create(): Promise<TempRole | null> {
     const base = process.env["OMZ_TEST_DATABASE_URL"];
     if (base === undefined || base === "") {
@@ -198,8 +203,11 @@ export class TempRole {
     const admin = postgres(base, { max: 1, onnotice: () => {}, connect_timeout: 10 });
     const name = `omz_r_${uuidSimple(newId())}`;
     const password = uuidSimple(newId());
-    await admin.unsafe(`CREATE ROLE ${name} LOGIN PASSWORD '${password}'`);
-    await admin.unsafe(`GRANT ${name} TO current_user`);
+    // DDL takes no bind parameters, so PostgreSQL's own format() quotes the name (%I) and the password (%L).
+    const [statement] = await admin<{ q: string }[]>`
+      SELECT format('CREATE ROLE %I LOGIN PASSWORD %L', ${name}::text, ${password}::text) AS q`;
+    await admin.unsafe(statement!.q);
+    await admin`GRANT ${admin(name)} TO current_user`;
     return new TempRole(admin, name, password);
   }
 
@@ -212,8 +220,9 @@ export class TempRole {
     return url.toString();
   }
 
-  /// Ends the role's sessions, drops the test databases it owns (`omz_t_…`), what it owns in the current database
-  /// and the role itself; retries for a few seconds while ended sessions are still exiting.
+  /// Ends the role's sessions and drops its `omz_t_…` test databases.
+  /// It also drops objects owned in the current database and removes the role.
+  /// Retries for several seconds while terminated sessions exit.
   async drop(): Promise<void> {
     try {
       for (let attempt = 0; ; attempt += 1) {
@@ -226,10 +235,10 @@ export class TempRole {
           );
           for (const { datname } of owned) {
             await endSessions(this.admin, "datname = $1", datname);
-            await this.admin.unsafe(`DROP DATABASE IF EXISTS ${datname}`);
+            await this.admin`DROP DATABASE IF EXISTS ${this.admin(datname)}`;
           }
-          await this.admin.unsafe(`DROP OWNED BY ${this.name}`);
-          await this.admin.unsafe(`DROP ROLE IF EXISTS ${this.name}`);
+          await this.admin`DROP OWNED BY ${this.admin(this.name)}`;
+          await this.admin`DROP ROLE IF EXISTS ${this.admin(this.name)}`;
           return;
         } catch (error) {
           if (attempt >= 50) throw error;

@@ -18,7 +18,12 @@
     "isolatedModules": true,
     "skipLibCheck": true,
     "noEmit": true,
-    "types": ["bun"]
+    "types": ["bun"],
+    // The package has no `exports`, so Bun would load its CommonJS build and a second zod.
+    // Without an extension, Bun picks `index.mjs` and tsc picks `index.d.ts`.
+    "paths": {
+      "@asteasolutions/zod-to-openapi": ["./node_modules/@asteasolutions/zod-to-openapi/dist/index"]
+    }
   },
   "include": ["src", "build"]
 }

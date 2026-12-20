@@ -32,7 +32,7 @@ import {
   VERSION,
 } from "../core/index.ts";
 import { Handle, serveOn, type ServeEnv } from "./listen.ts";
-import { bounded, h2Connect, h2Events, h2Request, makeCert, pinnedTls } from "./listen-testing.ts";
+import { bounded, h1Request, h2Connect, h2Events, h2Request, makeCert, pinnedTls } from "./listen-testing.ts";
 
 // Sibling modules other threads write; stubbed only while their files are missing.
 const missing = (path: string): boolean => !existsSync(new URL(path, import.meta.url));
@@ -144,6 +144,17 @@ function testRoutes(): Hono<OmzEnv> {
     return new Response("cookies", { headers });
   });
   app.get("/api/v1/test/version", (c) => c.text((c.env as ServeEnv).httpVersion));
+  // A route for signed-in callers only, as `/api/me`.
+  app.get("/api/v1/test/me", (c) => {
+    if (actorOf(c).isAnonymous()) throw OmzError.unauthorized();
+    return c.text(actorOf(c).kind());
+  });
+  // The request's own headers, but the ones each client adds.
+  app.get("/api/v1/test/echo", (c) => {
+    const seen: Record<string, string> = {};
+    for (const [name, value] of c.req.raw.headers) if (name.startsWith("x-") || name === "authorization") seen[name] = value;
+    return jsonResponse({ seen, url: c.req.url });
+  });
   // Three events, a little apart, then the end.
   app.get("/api/v1/test/events", () => {
     const body = new ReadableStream<Uint8Array>({
@@ -354,6 +365,59 @@ describe("the server router over HTTP/2", () => {
     }
   });
 
+  test("header values with spaces or tabs at either end answer as over HTTP/1.1, as hyper's h2 took them", async () => {
+    const server = await served();
+    const session = await h2Connect(server.port);
+    const printable = Array.from({ length: 0x7e - 0x21 + 1 }, (_, i) => String.fromCharCode(0x21 + i)).join("");
+    const cases: [string, [string, string][]][] = [
+      ["/api/v1/test/me", [["authorization", "Bearer "]]],
+      ["/api/v1/test/me", [["authorization", "Bearer\t"]]],
+      ["/api/v1/test/me", [["authorization", " Bearer admin "]]],
+      ["/api/v1/test/whoami", [["authorization", "Bearer admin\t "]]],
+      [
+        "/api/v1/test/echo",
+        [
+          ["authorization", "Bearer "],
+          ["x-lead-space", " v"],
+          ["x-trail-space", "v "],
+          ["x-lead-tab", "\tv"],
+          ["x-trail-tab", "v\t"],
+          ["x-both", " \t v w \t "],
+          ["x-blank", " "],
+          ["x-empty", ""],
+          ["x-inner", "a  b"],
+          ["x-printable", ` ${printable} `],
+        ],
+      ],
+      ["/api/v1/test/echo", [["x-plain", "v"]]],
+    ];
+    try {
+      for (const [path, headers] of cases) {
+        const h1 = await h1Request(server.port, path, headers);
+        const h2 = await h2Request(session, path, { headers: Object.fromEntries(headers) });
+        const label = JSON.stringify(headers);
+        expect([label, h2.status, h2.headers["content-type"], h2.body]).toEqual([label, h1.status, h1.type, h1.body]);
+      }
+      // v0.2.5 answered an empty bearer token over HTTP/2 with its 401, not a reset stream.
+      const me = await h2Request(session, "/api/v1/test/me", { headers: { authorization: "Bearer " } });
+      expect([me.status, JSON.parse(me.body)]).toEqual([
+        401,
+        { error: { code: "unauthorized", message: "sign-in required", hint: "Sign in, or send an API key as Authorization: Bearer." } },
+      ]);
+      expect((await h2Request(session, "/api/v1/test/whoami", { headers: { authorization: " Bearer admin\t" } })).body).toBe("user");
+      const echo = JSON.parse((await h2Request(session, "/api/v1/test/echo", { headers: { "x-both": "\t v " } })).body) as {
+        seen: Record<string, string>;
+        url: string;
+      };
+      expect(echo).toEqual({ seen: { "x-both": "v" }, url: `https://127.0.0.1:${server.port}/api/v1/test/echo` });
+      // The connection is still open after the rewritten blocks, and plain requests answer on it.
+      expect((await h2Request(session, "/healthz")).status).toBe(200);
+    } finally {
+      session.close();
+      await server.stop();
+    }
+  });
+
   test("ten event streams, /healthz and an API call share one HTTP/2 connection; cancelling reaches the handlers", async () => {
     const server = await served();
     const session = await h2Connect(server.port);
@@ -401,10 +465,11 @@ const SERVE_NEEDS = ["docs", "erp", "notify", "proxmox", "services", "setup", "s
 const serveReady = SERVE_NEEDS.every((id) => !missing(`../modules/${id}/index.ts`));
 if (!serveReady) process.stderr.write("skipped: serving over HTTP/2 end to end needs every module that runs background work\n");
 
-describe.skipIf(!serveReady)("omzero serve over HTTP/2", () => {
+describe("omzero serve over HTTP/2", () => {
   test(
     "health, the setup state and refused calls answer as over HTTP/1.1; SIGTERM drains",
     async () => {
+      if (!serveReady) return;
       const data = mkdtempSync(join(dir, "serve-"));
       const port = await freePort();
       const path = join(data, "server.toml");

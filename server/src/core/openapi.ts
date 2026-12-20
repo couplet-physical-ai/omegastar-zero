@@ -159,11 +159,13 @@ export function newOpenApi(title: string, version: string): OpenApi {
 const METHODS = ["get", "put", "post", "delete", "options", "head", "patch", "trace", "query"] as const;
 
 /**
- * `OpenApi::merge`: takes from `other` every server, path, schema, response, security scheme,
- * security requirement and tag that `target` lacks. Paths both have keep `target`'s item and gain the
- * operations it lacks; for components only the name counts; servers, requirements and tags compare whole.
- * `info`, `openapi`, `webhooks`, `externalDocs`, the dialect, `$schema`, `$self`, extensions and the
- * other component kinds are not merged. What `target` takes is copied, so `other` stays untouched.
+ * `OpenApi::merge` adds missing servers, paths, schemas, and responses from `other`.
+ * It also adds missing security schemes, security requirements, and tags.
+ * When a path exists in both documents, its target item stays and missing operations are added.
+ * Components compare by name; servers, requirements, and tags compare as whole values.
+ * The merge omits `info`, `openapi`, `webhooks`, and `externalDocs`.
+ * It also omits dialect fields, `$schema`, `$self`, extensions, and other component kinds.
+ * Values from `other` are copied, leaving `other` unchanged.
  */
 export function mergeOpenApi(target: OpenApi, other: OpenApi): void {
   if (other.servers != null) {
@@ -258,9 +260,10 @@ export function serializeOpenApi(doc: OpenApi): string {
 }
 
 /**
- * The document as it reads back after a round trip through utoipa's types: unknown fields dropped,
- * empty optional fields left out, missing required fields given their defaults, keys in utoipa's order.
- * Keys that look like array indexes come first in a JS object; [`serializeOpenApi`] has none of that.
+ * Models a document after a round trip through utoipa's types.
+ * Unknown fields are dropped. Empty optional fields are omitted; missing required fields receive defaults.
+ * Keys follow utoipa's order.
+ * JS objects put array-index-like keys first. [`serializeOpenApi`] avoids JS object ordering.
  */
 export function normalizeOpenApi(doc: OpenApi): OpenApi {
   return toPlain(OPENAPI(doc)) as OpenApi;
@@ -272,11 +275,17 @@ export function serializeValue(value: unknown): string {
 }
 
 /**
- * `serde_json::to_value(&openapi)`: the document as a `serde_json::Value`, which is what the MCP tools and
- * the commands read operations from. Keys sorted, floats as [`F64`], integers past 2^53 as raw JSON.
+ * `serde_json::to_value(&openapi)` produces a `serde_json::Value` document.
+ * MCP tools and commands read operations from the resulting value.
+ * Object keys are sorted. Floats use [`F64`], and integers above 2^53 remain raw JSON.
  */
 export function openApiValue(doc: OpenApi): unknown {
   return parseJson(serializeOpenApi(doc));
+}
+
+/** A deep copy of `doc` that keeps [`F64`] and raw JSON leaves as they are (`structuredClone` would not). */
+export function copyOpenApi(doc: OpenApi): OpenApi {
+  return copy(doc);
 }
 
 /** A deep copy that keeps [`F64`] and raw JSON leaves as they are (`structuredClone` would not). */
@@ -369,9 +378,11 @@ function plain(value: unknown): Node {
 const I64_LIMIT = 2 ** 63;
 
 /**
- * utoipa's `Number` (`multipleOf`, `maximum`, `minimum`, `exclusiveMaximum`, `exclusiveMinimum`), written by
- * `omit_decimal_zero`: an integer as an integer, a whole `f64` within `i64` as an integer (saturating at
- * `i64::MAX`), any other `f64` in serde_json's float format.
+ * Utoipa's `Number` covers `multipleOf`, `maximum`, and `minimum`.
+ * It also covers `exclusiveMaximum` and `exclusiveMinimum`.
+ * `omit_decimal_zero` writes integers as integers.
+ * Whole `f64` values within `i64` also become integers, saturating at `i64::MAX`.
+ * Other `f64` values use serde_json's float format.
  */
 const NUMBER: Kind = (number) => {
   // A plain number beyond 2^53 can only be an f64 (parseJson keeps larger integers as raw JSON text).

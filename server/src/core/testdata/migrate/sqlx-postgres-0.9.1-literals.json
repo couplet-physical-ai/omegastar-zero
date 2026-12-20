@@ -1,0 +1,31 @@
+{
+ "crate": "sqlx-postgres 0.9.1",
+ "file": "src/migrate.rs",
+ "literals": [
+  "\n    INSERT INTO {table_name} ( version, description, success, checksum, execution_time )\n    VALUES ( $1, $2, TRUE, $3, -1 )\n                ",
+  "\n    UPDATE {table_name}\n    SET execution_time = $1\n    WHERE version = $2\n                ",
+  "\nCREATE TABLE IF NOT EXISTS {table_name} (\n    version BIGINT PRIMARY KEY,\n    description TEXT NOT NULL,\n    installed_on TIMESTAMPTZ NOT NULL DEFAULT now(),\n    success BOOLEAN NOT NULL,\n    checksum BYTEA NOT NULL,\n    execution_time BIGINT NOT NULL\n);\n                ",
+  "', ",
+  "CREATE DATABASE \\\"{}\\\"",
+  "CREATE SCHEMA IF NOT EXISTS {schema_name};",
+  "DELETE FROM {table_name} WHERE version = $1",
+  "DROP DATABASE IF EXISTS \\\"{}\\\"",
+  "SELECT current_database()",
+  "SELECT current_setting('server_version_num')",
+  "SELECT pg_advisory_lock($1)",
+  "SELECT pg_advisory_unlock($1)",
+  "SELECT version FROM {table_name} WHERE success = false ORDER BY version LIMIT 1",
+  "SELECT version, checksum FROM {table_name} ORDER BY version",
+  "\\\"",
+  "pid",
+  "postgres",
+  "procpid",
+  "select exists(SELECT 1 from pg_database WHERE datname = $1)",
+  "template1"
+ ],
+ "lockLines": [
+  "const CRC_IEEE: crc::Crc<u32> = crc::Crc::<u32>::new(&crc::CRC_32_ISO_HDLC);",
+  "// 0x3d32ad9e chosen by fair dice roll",
+  "0x3d32ad9e * (CRC_IEEE.checksum(database_name.as_bytes()) as i64)"
+ ]
+}

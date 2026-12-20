@@ -1,18 +1,23 @@
-//! Packs the release tarballs `omzero-<rust triple>.tar.gz`, as the release workflow's `Assemble assets`
-//! step did, so installers and the self-updater of earlier releases unpack them unchanged.
+//! Packs `omzero-<rust triple>.tar.gz` release archives. The layout matches the release workflow's `Assemble assets`
+//! step, so earlier installers and self-updaters unpack them unchanged.
 //!
 //! Usage: bun build/package.ts [--bin-dir <dir>] [--web <dir|tar.gz>] [--tui <dir>] [--out <dir>]
 //!
-//! - `--bin-dir`: where `bin-<triple>/omzero` are (`build/compile.ts`'s `--outdir`); default `dist/`.
-//!   A missing Linux binary is an error; a missing macOS binary is skipped.
-//! - `--web`: the web app, either `dist/omegastar-zero-web.tar.gz` (the default, from `scripts/web-build.sh`)
-//!   or a directory holding the built app (its `index.html` at the top).
-//! - `--tui`: a directory with `omzero-tui-<triple>` or `omzero-tui-<arch>` builds. When given, each Linux
-//!   tarball must get one.
-//! - `--out`: where the tarballs go; default `dist/release/`.
+//! `--bin-dir` selects the directory containing `bin-<triple>/omzero`. Its default is `dist/`.
+//! `build/compile.ts` uses `--outdir` to choose the output directory.
+//! Missing Linux binaries cause an error. Missing macOS binaries are skipped.
 //!
-//! Each Linux tarball holds `omzero` (mode 0755), `web/` and, with `--tui`, `omzero-tui` (mode 0755), in that
-//! order; the macOS tarball holds only `omzero`. The archive itself is written by `tar -czf` as before.
+//! `--web` accepts `dist/omegastar-zero-web.tar.gz`, the default built by `scripts/web-build.sh`.
+//! It also accepts a directory containing the built app, with `index.html` at its top.
+//!
+//! `--tui` selects a directory with `omzero-tui-<triple>` or `omzero-tui-<arch>` builds.
+//! When supplied, every Linux tarball must include one.
+//!
+//! `--out` sets the output directory. Its default is `dist/release/`.
+//!
+//! Linux tarballs hold `omzero` with mode 0755, `web/`, and `omzero-tui` with mode 0755 when `--tui` is supplied.
+//! Linux archive order is `omzero`, `web/`, then `omzero-tui`. macOS tarballs hold only `omzero`.
+//! `tar -czf` writes the archive, as before.
 
 import { chmodSync, copyFileSync, cpSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";

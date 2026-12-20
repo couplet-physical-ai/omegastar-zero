@@ -1,12 +1,12 @@
-//! The router of the whole server: health, the module registry and the API description, each module's routes
-//! behind its enabled check, the service modules' API, MCP, then the web app; under the version stamp, the JSON
-//! rejections and the auth layer.
+//! The router composes health, module registry and API description routes, followed by enabled modules, service APIs,
+//! MCP and the web app. The version stamp, JSON rejections and auth layer wrap the composed routes.
 //!
-//! Paths are matched as axum 0.8 (matchit 0.8) matched them, whatever order the routes came in: a static segment
-//! beats a parameter, which beats a catch-all, with backtracking. A path that matches a route but not its method
-//! answers 405 with axum's `Allow` header, even when a less specific route has that method. Each matched path
-//! runs only its own handlers (and its module's layers), in a copy of its module's Hono router, so a module's
-//! middleware never runs for another module's paths.
+//! Paths match as axum 0.8 did with matchit 0.8, regardless of registration order.
+//! Static segments beat parameters, which beat catch-alls, with backtracking.
+//! A matching path with an unsupported method answers 405 with axum's `Allow` header.
+//! A less-specific route with the requested method cannot override the 405.
+//! Each matched path runs only its own handlers and module layers in a copy of its Hono router.
+//! Module middleware does not run on another module's paths.
 
 import type { MiddlewareHandler } from "hono";
 import { Hono } from "hono";
@@ -64,8 +64,15 @@ export function router(state: AppState): Hono<OmzEnv> {
     for (const [segments, route] of mcp) root.insert(segments, route);
   }
   const dir = state.config().webDir;
-  const fallback: Fallback = dir === undefined ? noRoute : webApp(dir);
+  const web: Fallback = dir === undefined ? noRoute : webApp(dir);
+  const fallback: Fallback = (c) => (isApiPath(uriPath(c.req.url)) ? proxy(c, state) : web(c));
   return compose(root, fallback, [takePeer, traceLayer, stamp, jsonRejections, authenticate(state)]);
+}
+
+/// Whether `path` is one v0.2.5's `/api/{*rest}` route took: `/api/` and at least one more byte.
+/// That route answered every such path no other route served, so the web app never answers one.
+export function isApiPath(path: string): boolean {
+  return path.startsWith("/api/") && path.length > "/api/".length;
 }
 
 function coreRoutes(state: AppState): Hono<OmzEnv> {

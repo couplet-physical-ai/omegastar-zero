@@ -1,15 +1,17 @@
-//! `bun run test`: every module's tests in a `bun test` process of its own, several at once.
+//! `bun run test` starts one `bun test` process per module path. Several processes can run at once.
 //!
-//! Rust ran each crate's tests in a binary of its own, so statics (`OnceLock`, `Lazy`) never leaked from one
-//! crate's tests into another's. One `bun test` process shares module state across every file it loads, so the
-//! runner gives each module the process Rust gave each crate: `src/core`, `src/server`, `src/cli`, each
-//! `src/lib/*`, each `src/modules/*` (MCP included) and `src/main.test.ts`, plus the repository's parity suite
-//! `tests/parity` (run from the repository root, as `bun test tests/parity`; left out on a branch without it).
+//! Rust gave every crate its own test binary. Per-module processes isolate statics ported from `OnceLock` and `Lazy`.
+//! Test groups include `src/core`, `src/server`, `src/cli`, `build`, each `src/lib/*`, and each `src/modules/*`.
+//! MCP tests run within each module group. `src/main.test.ts` runs as its own group.
+//! The repository's `tests/parity` suite runs from the repository root with `bun test tests/parity`.
+//! Branches without `tests/parity` omit that group.
 //!
-//! Usage: `bun run test [group…] [-- bun-test-args…]`. A group is a name (`core`, `docs`, `lib/update`) or a path
-//! (`src/modules/docs`); none means all. Options: `--max-concurrency N` (default: the CPU count),
-//! `--group-timeout SECONDS` (default 1800; a group still running then is killed and fails). The exit status is
-//! non-zero when any group fails.
+//! Usage: `bun run test [group…] [-- bun-test-args…]`.
+//! A group can be a name such as `core`, `docs`, or `lib/update`, or a path such as `src/modules/docs`.
+//! Pass no group to run all tests.
+//! `--max-concurrency N` defaults to the CPU count.
+//! `--group-timeout SECONDS` defaults to 1800. A group still running then is killed and fails.
+//! The exit status is non-zero when any group fails.
 
 import { availableParallelism } from "node:os";
 import { existsSync, readdirSync, statSync } from "node:fs";
@@ -56,7 +58,7 @@ function subdirs(dir: string): string[] {
 }
 
 /// Every group that has test files, in a stable order.
-export function discoverGroups(src = SRC, repo = REPO): Group[] {
+export function discoverGroups(src = SRC, repo = REPO, build = join(ROOT, "build")): Group[] {
   const groups: Group[] = [];
   const add = (name: string, dir: string): void => {
     if (existsSync(dir) && hasTests(dir)) groups.push({ name, path: `./${relative(ROOT, dir)}` });
@@ -64,6 +66,7 @@ export function discoverGroups(src = SRC, repo = REPO): Group[] {
   add("core", join(src, "core"));
   add("server", join(src, "server"));
   add("cli", join(src, "cli"));
+  add("build", build);
   for (const lib of subdirs(join(src, "lib"))) add(`lib/${lib}`, join(src, "lib", lib));
   for (const module of subdirs(join(src, "modules"))) add(module, join(src, "modules", module));
   if (existsSync(join(src, "main.test.ts"))) groups.push({ name: "main", path: "./src/main.test.ts" });

@@ -1,5 +1,4 @@
-//! Port of crates/omz-core/tests/pg.rs. Every test makes its own database next to `OMZ_TEST_DATABASE_URL`
-//! and returns early when it is unset.
+//! Every test makes its own database beside `OMZ_TEST_DATABASE_URL` and returns early when it is unset.
 
 import { describe, expect, test } from "bun:test";
 
@@ -33,7 +32,7 @@ async function caught(run: () => Promise<unknown>): Promise<OmzError | undefined
   return undefined;
 }
 
-/// Runs `body` with a fresh database and drops it (and every pool `body` opened through `track`) after.
+/// Runs `body` against a fresh database, then drops it and every pool registered through `track`.
 async function withTemp(body: (temp: TempDb, track: (state: AppState) => AppState) => Promise<void>): Promise<void> {
   const temp = await TempDb.create();
   if (temp === null) return;
@@ -54,7 +53,7 @@ describe("core on PostgreSQL", () => {
     await withTemp(async (temp, track) => {
       const state = track(await attached(temp.url));
       const db = state.db();
-      expect(await versions(db)).toEqual([1000]);
+      expect(await versions(db)).toEqual([1000, 1001]);
       expect(state.mode()).toBe("setup");
       const second = await Db.connect(temp.url);
       const again = await caught(() => state.attachDb(second));

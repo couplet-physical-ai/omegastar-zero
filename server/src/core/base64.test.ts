@@ -2,8 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { Base64Error, decodeBase64, decodeBase64Pem, decodeBase64UrlNoPad } from "./base64.ts";
 
-// Answers of the real Rust engines (base64 0.22.1 STANDARD / URL_SAFE_NO_PAD, rustls-pki-types 1.16.0 PEM) for
-// hand-picked edge cases plus generated canonical, mutated and random inputs (testdata/base64/oracle.json).
+// Oracle answers from Rust base64 0.22.1 STANDARD and URL_SAFE_NO_PAD, plus rustls-pki-types 1.16.0 PEM decoding.
+// Cases include selected edges and generated canonical, mutated, and random inputs in testdata/base64/oracle.json.
 const oracle = JSON.parse(readFileSync(new URL("./testdata/base64/oracle.json", import.meta.url), "utf8")) as {
   cases: Record<"std" | "url" | "pem", [string, string | null][]>;
 };

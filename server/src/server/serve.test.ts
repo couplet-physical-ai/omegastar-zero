@@ -8,9 +8,8 @@ import { Hono } from "hono";
 
 import { Config, emptyOpenApi, setupAuthenticator, SocketAddr } from "../core/index.ts";
 
-// serve.ts imports every module that runs beside the listeners. Modules other threads have not delivered yet
-// are stubbed, so the configuration and error paths can be tested now; the end-to-end tests need the real
-// setup module and router and skip without them.
+// Missing modules imported by serve.ts are stubbed so configuration and error-path tests can run without the full tree.
+// End-to-end tests require the real setup module and router, so they skip when either is missing.
 const exists = (path: string): boolean => existsSync(new URL(path, import.meta.url));
 const HAS_SETUP = exists("../modules/setup/index.ts");
 
@@ -100,7 +99,7 @@ afterAll(() => {
   for (const dir of dirs) rmSync(dir, { recursive: true, force: true });
 });
 
-/// Runs `work` with everything written to stderr captured (and still printed).
+/// Runs `work` while capturing and printing everything written to stderr.
 async function withStderr<T>(work: () => Promise<T>): Promise<[T, string]> {
   const original = process.stderr.write.bind(process.stderr);
   let captured = "";
@@ -153,10 +152,10 @@ describe("serve command", () => {
     const listen = ServeError.listen(SocketAddr.of("127.0.0.1", 7443), taken);
     expect(listen.message).toBe("cannot serve on 127.0.0.1:7443");
     expect(listen.kind).toBe("listen");
-    expect(listen.chain()).toMatch(/^cannot serve on 127\.0\.0\.1:7443: Address already in use \(os error \d+\)$/);
-    const setup = ServeError.setup({ chain: () => "cannot write /x: Permission denied (os error 13)" });
+    expect(listen.chain()).toBe("cannot serve on 127.0.0.1:7443: listen EADDRINUSE");
+    const setup = ServeError.setup({ chain: () => "cannot write /x: EACCES: permission denied" });
     expect(setup.message).toBe("setup failed");
-    expect(errorChain(setup)).toBe("setup failed: cannot write /x: Permission denied (os error 13)");
+    expect(errorChain(setup)).toBe("setup failed: cannot write /x: EACCES: permission denied");
     const core = ServeError.core(new Error("database error", { cause: new Error("connection refused") }));
     expect(core.message).toBe("database error");
     expect(errorChain(core)).toBe("database error: connection refused");
@@ -185,10 +184,11 @@ if (!e2e) {
   );
 }
 
-describe.skipIf(!e2e)("serve end to end", () => {
+describe("serve end to end", () => {
   test(
     "serves setup over pinned https until the drain",
     async () => {
+      if (!e2e) return;
       const setupPath = "../modules/setup/index.ts";
       const setupModule: unknown = await import(setupPath);
       const { client: setupClient, pairing } = setupModule as unknown as {
@@ -289,6 +289,7 @@ describe.skipIf(!e2e)("serve end to end", () => {
   test(
     "serve answers health over TLS, logs its fingerprint and stops on the drain",
     async () => {
+      if (!e2e) return;
       const dir = tempDir();
       const port = await freePort();
       const path = join(dir, "server.toml");

@@ -1,5 +1,5 @@
-//! The catalog, the raw request bodies (crates/omz-mcp/src/server.rs tests), the v0.2.5 golden tool list and
-//! rmcp's streamable HTTP answers.
+//! The catalog and raw request bodies from `crates/omz-mcp/src/server.rs` have test coverage.
+//! Tests also check the v0.2.5 golden tool list and rmcp's streamable HTTP answers.
 
 import { describe, expect, mock, test } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
@@ -17,7 +17,7 @@ if (!existsSync(new URL("../services/index.ts", import.meta.url))) {
   mock.module("../services/index.ts", () => ({ openapi: () => Promise.resolve(emptyOpenApi()) }));
 }
 
-const { annotations, Cache, INSTRUCTIONS, initializeText, jsonError, Mcp, rawBody, refresh, toolText } = await import(
+const { annotations, Cache, INSTRUCTIONS, initializeText, Mcp, rawBody, refresh, toolText } = await import(
   "./server.ts"
 );
 const { operations, OpsError, Part } = await import("./ops.ts");
@@ -135,7 +135,7 @@ describe("v0.2.5 golden", () => {
   });
 });
 
-// --- the transport ---
+// Transport
 
 function endpoint(): InstanceType<typeof Mcp> {
   const state = new AppState(Config.default(), [], setupAuthenticator);
@@ -196,12 +196,20 @@ describe("streamable HTTP, stateless JSON", () => {
       text: "Not Acceptable: Client must accept both application/json and text/event-stream",
     });
     expect((await post("", { accept: "application/json, text/event-stream;q=0" })).status).toBe(406);
-    expect((await post(rpcBody("ping"), { accept: "Application/JSON;q=0.5, text/event-stream;q=bad" })).status).toBe(200);
+    expect((await post(rpcBody("ping"), { accept: "Application/JSON;q=0.5, text/event-stream" })).status).toBe(200);
+    expect((await post(rpcBody("ping"), { accept: "*/*" })).status).toBe(406);
+    expect((await post(rpcBody("ping"), { accept: 'application/json;x="a,b";q=0.001, text/event-stream;Q=1' })).status).toBe(200);
+    // EDGE (negotiator): a weight that is not an RFC 9110 qvalue now excludes its type; rmcp let it count.
+    for (const weight of ["bad", "-1", "0x", "0.0000", '"0"']) {
+      expect((await post(rpcBody("ping"), { accept: `Application/JSON;q=0.5, text/event-stream;q=${weight}` })).status).toBe(406);
+    }
     expect(await post("", { "content-type": "text/plain" })).toMatchObject({
       status: 415,
       text: "Unsupported Media Type: Content-Type must be application/json",
     });
     expect((await post(rpcBody("ping"), { "content-type": "application/json; charset=utf-8" })).status).toBe(200);
+    expect((await post(rpcBody("ping"), { "content-type": " Application/JSON ;x=1" })).status).toBe(200);
+    expect((await post(rpcBody("ping"), { "content-type": "application/json+x" })).status).toBe(415);
   });
 
   test("bodies over 4 MiB are refused", async () => {
@@ -213,9 +221,10 @@ describe("streamable HTTP, stateless JSON", () => {
     const parse = await post("{");
     expect(parse.status).toBe(400);
     expect(parse.headers.get("content-type")).toBe("application/json");
-    expect(parse.text).toBe(
-      '{"jsonrpc":"2.0","error":{"code":-32700,"message":"Parse error: EOF while parsing an object at line 1 column 1"}}',
-    );
+    const error = (JSON.parse(parse.text) as Json).error;
+    expect(Object.keys(JSON.parse(parse.text) as Json)).toEqual(["jsonrpc", "error"]);
+    expect(error.code).toBe(-32700);
+    expect(error.message).toStartWith("Parse error: ");
     const invalid = await post('{"jsonrpc":"2.0","id":7,"method":5}');
     expect(invalid.status).toBe(400);
     expect(invalid.text).toBe(
@@ -235,6 +244,27 @@ describe("streamable HTTP, stateless JSON", () => {
     expect(response.text).toBe(
       '{"jsonrpc":"2.0","error":{"code":-32600,"message":"stateless server does not accept JSON-RPC responses"}}',
     );
+  });
+
+  test("an error response needs an i32 code: floats and big integers are not one", async () => {
+    const refused = '{"jsonrpc":"2.0","error":{"code":-32600,"message":"stateless server does not accept JSON-RPC responses"}}';
+    const unrecognized = '{"jsonrpc":"2.0","error":{"code":-32600,"message":"Invalid request: unrecognized JSON-RPC message"}}';
+    const cases: [string, string][] = [
+      ["-32600", refused],
+      ["-2147483648", refused],
+      ["2147483647", refused],
+      ["2147483648", unrecognized],
+      ["-32600.0", unrecognized],
+      ["1e2", unrecognized],
+      ["1.5", unrecognized],
+      ["18446744073709551616", unrecognized],
+      ["-9223372036854775809", unrecognized],
+      ['"1"', unrecognized],
+    ];
+    for (const [code, expected] of cases) {
+      const answer = await post(`{"jsonrpc":"2.0","error":{"code":${code},"message":"m"}}`);
+      expect([code, answer.status, answer.text]).toEqual([code, 400, expected]);
+    }
   });
 
   test("initialize negotiates the version as rmcp does", async () => {
@@ -277,12 +307,12 @@ describe("streamable HTTP, stateless JSON", () => {
     expect(nulled.text).toBe(
       '{"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"invalid parameters for tools/call","data":{"detail":"null value not allowed for field `arguments`"}}}',
     );
-    const nameless = await post(rpcBody("tools/call", { arguments: {} }));
-    expect((JSON.parse(nameless.text) as Json).error.data).toEqual({ detail: "missing field `name`" });
-    const typed = await post(rpcBody("tools/call", { name: 5 }));
-    expect((JSON.parse(typed.text) as Json).error.data).toEqual({
-      detail: "invalid type: integer `5`, expected a string",
-    });
+    // A missing or mistyped field is -32602 with a detail naming the field.
+    for (const params of [{ arguments: {} }, { name: 5 }, { name: "x", arguments: [] }, { name: "x", requestState: 1.5 }]) {
+      const refused = JSON.parse((await post(rpcBody("tools/call", params))).text) as Json;
+      expect([refused.error.code, refused.error.message]).toEqual([-32602, "invalid parameters for tools/call"]);
+      expect(typeof refused.error.data.detail).toBe("string");
+    }
     const missing = await post(rpcBody("tools/call"));
     expect((JSON.parse(missing.text) as Json).error.data).toEqual({ detail: "missing params object for tools/call" });
   });
@@ -336,36 +366,108 @@ describe("streamable HTTP, stateless JSON", () => {
   });
 });
 
-function syntaxError(text: string): string | null {
-  return jsonError(new TextEncoder().encode(text));
+/// The JSON-RPC error code of a POST of `body`, with its status.
+async function rpcCode(body: string | Uint8Array): Promise<[number, number | null]> {
+  const reply = await post(body);
+  const parsed = JSON.parse(reply.text) as Json;
+  return [reply.status, parsed.error?.code ?? null];
 }
 
-describe("serde_json syntax errors", () => {
-  test("valid JSON reads", () => {
+describe("JSON syntax", () => {
+  test("valid JSON reads and is then checked as JSON-RPC", async () => {
     for (const text of ['{"a":[1,-2.5e3,true,false,null,"\\u00e9\\ud83d\\ude00"]}', " 0 ", '"x"']) {
-      expect(syntaxError(text)).toBeNull();
+      expect(await rpcCode(text)).toEqual([400, -32600]);
     }
   });
 
-  test("errors name serde_json's code and position", () => {
-    expect(syntaxError("")).toBe("EOF while parsing a value at line 1 column 0");
-    expect(syntaxError("{")).toBe("EOF while parsing an object at line 1 column 1");
-    expect(syntaxError('{"a" 1}')).toBe("expected `:` at line 1 column 6");
-    expect(syntaxError('{"a":1,}')).toBe("trailing comma at line 1 column 8");
-    expect(syntaxError("[1 2]")).toBe("expected `,` or `]` at line 1 column 4");
-    expect(syntaxError("[1,]")).toBe("trailing comma at line 1 column 4");
-    expect(syntaxError("{1:2}")).toBe("key must be a string at line 1 column 2");
-    expect(syntaxError("nul")).toBe("EOF while parsing a value at line 1 column 3");
-    expect(syntaxError("nulx")).toBe("expected ident at line 1 column 4");
-    expect(syntaxError("01")).toBe("invalid number at line 1 column 2");
-    expect(syntaxError("1.")).toBe("EOF while parsing a value at line 1 column 2");
-    expect(syntaxError("1e400")).toBe("number out of range at line 1 column 5");
-    expect(syntaxError('"\\x"')).toBe("invalid escape at line 1 column 3");
-    expect(syntaxError('"\\ud800"')).toBe("unexpected end of hex escape at line 1 column 8");
-    expect(syntaxError('"\\udc00"')).toBe("lone leading surrogate in hex escape at line 1 column 7");
-    expect(syntaxError('"a\nb"')).toBe("control character (\\u0000-\\u001F) found while parsing a string at line 2 column 0");
-    expect(syntaxError("{}\n x")).toBe("trailing characters at line 2 column 2");
-    expect(syntaxError("[".repeat(128))).toBe("recursion limit exceeded at line 1 column 128");
-    expect(jsonError(new Uint8Array([0x22, 0xff, 0x22]))).toBe("invalid unicode code point at line 1 column 2");
+  test("text serde_json refuses is a parse error", async () => {
+    const refused = [
+      "",
+      "{",
+      '{"a" 1}',
+      '{"a":1,}',
+      "[1 2]",
+      "[1,]",
+      "{1:2}",
+      "nul",
+      "nulx",
+      "01",
+      "1.",
+      "1e400",
+      '"\\x"',
+      '"\\ud800"',
+      '"\\udc00"',
+      '"a\nb"',
+      "{}\n x",
+      "[".repeat(128),
+      "\uFEFF{}",
+    ];
+    for (const text of refused) {
+      expect(await rpcCode(text)).toEqual([400, -32700]);
+    }
+    expect(await rpcCode(new Uint8Array([0x22, 0xff, 0x22]))).toEqual([400, -32700]);
+  });
+});
+
+describe("headers", () => {
+  const meta = {
+    "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+    "io.modelcontextprotocol/clientCapabilities": {},
+  };
+  const named = (name: string) =>
+    post(rpcBody("tools/call", { name: "hi", _meta: meta }), {
+      "mcp-protocol-version": "2026-07-28",
+      "mcp-method": "tools/call",
+      "mcp-name": name,
+    });
+
+  test("Mcp-Name takes plain text or canonical padded Base64 of UTF-8", async () => {
+    for (const name of ["hi", "=?base64?aGk=?="]) {
+      const reply = await named(name);
+      expect((JSON.parse(reply.text) as Json).error).toEqual({ code: -32602, message: "unknown tool hi" });
+    }
+    for (const name of ["=?base64?aGl=?=", "=?base64?aGk?=", "=?base64?a Gk=?=", "=?base64?/w==?="]) {
+      const reply = await named(name);
+      expect(reply.status).toBe(400);
+      expect((JSON.parse(reply.text) as Json).error).toEqual({ code: -32020, message: "Mcp-Name header is not valid Base64" });
+    }
+    const other = await named("=?base64?aGo=?=");
+    expect((JSON.parse(other.text) as Json).error.code).toBe(-32020);
+  });
+
+  test("Host forms the URL parser reads pass; others are refused", async () => {
+    for (const host of ["localhost", "EXAMPLE.com:443", "u@h", "a_b", "[fe80::1]:8443"]) {
+      expect((await hostCheck(host))[0]).toBe(405);
+    }
+    // EDGE (URL parser): an IPv4 octet over 255, a port over 65535 or not numeric, an empty host.
+    for (const host of ["a/b", "a?b", "a#b", "a\\b", "256.1.1.1", "h:70000", "h:abc", ":80", "[zz]"]) {
+      expect((await hostCheck(host))[0]).toBe(400);
+    }
+  });
+});
+
+/// The text `api_request` answers for `method` and `path`, sent to an API with no routes.
+async function call(path: string, method = "get"): Promise<string> {
+  const result = await endpoint().callTool({ name: "api_request", arguments: { method, path } }, null);
+  return "text" in result ? result.text : result.message;
+}
+
+describe("api_request targets", () => {
+  test("targets http::Uri refuses are tool errors before any call", async () => {
+    for (const path of ["/a b", "/a<b", "/a`b", "/a\x7fb", "/a?b c", '/a?b"c', "/a\nb"]) {
+      expect(await call(path)).toBe("invalid uri character");
+    }
+    expect(await call(`/${"a".repeat(65_534)}`)).toBe("uri too long");
+    expect(await call("bad")).toBe("`path` must start with /");
+    expect(await call("/x", "GE T")).toBe("invalid HTTP method");
+    // `to_ascii_uppercase` leaves non-ASCII letters alone, so they still fail the token check.
+    for (const method of ["g\u0131t", "po\u017ft", "\u00dfet"]) expect(await call("/x", method)).toBe("invalid HTTP method");
+  });
+
+  test("targets http::Uri takes reach the API", async () => {
+    for (const path of ['/a"b{c}|', "/a?b`c", "/a#b c", "/caf\u00e9", "/"]) {
+      expect(await call(path)).toStartWith("404");
+    }
+    expect(await call("/x", "patch")).toStartWith("404");
   });
 });

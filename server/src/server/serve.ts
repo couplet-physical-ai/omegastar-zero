@@ -7,6 +7,7 @@ import { Config, logger, SocketAddr } from "../core/index.ts";
 import { start as startDocs } from "../modules/docs/index.ts";
 import { start as startErp } from "../modules/erp/index.ts";
 import { serveBouncer } from "../modules/notify/index.ts";
+import { start as startPlatform } from "../modules/platform/index.ts";
 import { start as startProxmox } from "../modules/proxmox/index.ts";
 import { internalAddrs, start as startServices } from "../modules/services/index.ts";
 import {
@@ -23,7 +24,6 @@ import { start as startTasks } from "../modules/tasks/index.ts";
 import { boot } from "./index.ts";
 import {
   drainOn,
-  ioErrorText,
   layered,
   serveDomain,
   serveHostnames,
@@ -96,10 +96,8 @@ export function errorChain(error: unknown): string {
   return parts.join(": ");
 }
 
-/// One error's own text: an OS error as Rust's `io::Error` prints it, else its message.
+/// One error's own text: the runtime's message.
 function display(error: unknown): string {
-  const code = typeof error === "object" && error !== null ? (error as { code?: unknown }).code : undefined;
-  if (typeof code === "string" && /^E[A-Z0-9]+$/.test(code)) return ioErrorText(error);
   return error instanceof Error ? error.message : String(error);
 }
 
@@ -155,25 +153,31 @@ export async function serve(config: Config, configPath: string, options: ServeOp
       .catch((error: unknown) => log.warn("the push bouncer failed", { error: errorChain(error) }));
     log.info("serving", { listen: listen.toString(), fingerprint, mode: debugMode(state.mode()) });
     startServices(state);
+    startPlatform(state);
     const internal: SocketAddr[] = internalAddrs(state.config());
     startTasks(state);
     startProxmox(state);
     startErp(state, setup);
     startSign(state, setup);
     const docs = startDocs(state);
+    // The drain stops docs after the last ordinary request and before the WebSockets close, as v0.2.5 did.
+    // Each docs socket then gets the final stored count before its 1001.
+    let docsStopped: Promise<void> | undefined;
+    const stopDocs = (): Promise<void> => (docsStopped ??= docs.stop());
+    handle.beforeSocketsClose(stopDocs);
     const app = router(state);
     for (const addr of internal) void serveInternal(app, handle, addr);
     const front = layered(app, hostnames.front(setup));
     const upgradeHeaders = (): Record<string, string> => publicUrl(setup);
-    void serveDomain(setup.domain(), front, tls, stopping, { upgradeHeaders });
-    void serveHostnames(setup.hostnames(), (service) => hostnames.portApp(setup, service), tls, stopping);
+    void serveDomain(setup.domain(), front, tls, stopping, { upgradeHeaders, main: handle });
+    void serveHostnames(setup.hostnames(), (service) => hostnames.portApp(setup, service), tls, stopping, { main: handle });
     let served: ServeError | undefined;
     try {
       await serveOn(listen, front, { tls, handle, upgradeHeaders });
     } catch (error) {
       served = ServeError.listen(listen, error);
     }
-    await docs.stop();
+    await stopDocs();
     if (served !== undefined) throw served;
   } finally {
     // The Rust process ended here, and every listener with it.

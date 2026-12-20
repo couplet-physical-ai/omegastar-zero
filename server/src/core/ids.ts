@@ -1,8 +1,7 @@
 import { randomUUIDv7 } from "bun";
 
 import { OmzError } from "./error.ts";
-
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+import { parseUuid } from "./uuid.ts";
 
 /// A fresh time-ordered (version 7) UUID, as `Uuid::now_v7()`.
 export function newId(): string {
@@ -11,7 +10,7 @@ export function newId(): string {
 
 /// Whether `text` is a UUID in its hyphenated form.
 export function isUuid(text: string): boolean {
-  return UUID.test(text);
+  return text.length === 36 && typeof parseUuid(text) === "string";
 }
 
 /// The version number of a hyphenated UUID, as `Uuid::get_version_num`.

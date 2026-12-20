@@ -133,8 +133,8 @@ export class OmzError extends Error {
     return new OmzError("not_ready", "the server is not set up yet");
   }
 
-  /// A call to a bundled or outside service failed. A refused connection or a timeout means the
-  /// service is still starting (503 `service_starting`); anything else is a 502 `upstream_error`.
+  /// Bundled or outside service calls map connection refusal and timeout to status 503, code `service_starting`.
+  /// Other failures map to status 502, code `upstream_error`.
   static upstream(service: string, cause: unknown): OmzError {
     return new OmzError("upstream", `${service} request failed`, { service, cause });
   }
@@ -256,6 +256,8 @@ export function sqlState(error: unknown): string | undefined {
 
 function isDbError(error: unknown): boolean {
   if (error instanceof RowNotFound || error instanceof PoolTimedOut) return true;
+  // A failed outbound HTTP call is no database error, whatever its socket code.
+  if (isHttpError(error)) return false;
   if (sqlState(error) !== undefined) return true;
   if (typeof error !== "object" || error === null) return false;
   const code = (error as { code?: unknown }).code;
@@ -322,14 +324,31 @@ const CONNECT_CODES = new Set([
   "UND_ERR_CONNECT_TIMEOUT",
 ]);
 
-/// Marks an error of the connect phase (DNS, TCP, proxy tunnel, TLS handshake and certificate checks, a
-/// pinned-certificate mismatch): what hyper-util's connector returned, so reqwest's `is_connect()` held.
+/// Marks connection-setup failures from DNS, TCP, proxy tunnels, TLS handshakes, or certificate checks.
+/// Pinned-certificate mismatches also count.
+/// The marker identifies hyper-util connector errors for which reqwest's `is_connect()` is true.
 const CONNECT_PHASE = Symbol.for("omz.http.connectPhase");
+
+/// Marks an error the HTTP client threw.
+const HTTP_CLIENT = Symbol.for("omz.http.client");
 
 /// Marks `error` as a connect-phase failure for [`isConnectOrTimeout`] and returns it.
 export function markConnectError<E extends Error>(error: E): E {
-  Object.defineProperty(error, CONNECT_PHASE, { value: true, enumerable: false });
+  Object.defineProperty(error, CONNECT_PHASE, { value: true, enumerable: false, configurable: true });
   return error;
+}
+
+/// Marks `error` as a failure of an outbound HTTP call, which `OmzError.from` never takes for a database error.
+export function markHttpError<E>(error: E): E {
+  if (typeof error === "object" && error !== null && !Object.isFrozen(error)) {
+    Object.defineProperty(error, HTTP_CLIENT, { value: true, enumerable: false, configurable: true });
+  }
+  return error;
+}
+
+function isHttpError(error: unknown): boolean {
+  if (typeof error !== "object" || error === null) return false;
+  return Reflect.get(error, HTTP_CLIENT) === true || Reflect.get(error, CONNECT_PHASE) === true;
 }
 
 /// reqwest's `is_connect() || is_timeout()`: the service did not answer at all. A reset after the connection

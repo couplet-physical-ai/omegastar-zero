@@ -1,10 +1,11 @@
 //! Helpers for the listener tests: self-signed certificates, a ClientHello reader with setup's rules, a TLS
-//! identity holding one certificate, and an HTTP/2 client (node:http2) with every wait bounded.
+//! identity holding one certificate, an HTTP/2 client (node:http2) and a raw HTTP/1.1 client, with every wait bounded.
 
 import { readFileSync } from "node:fs";
 import http2 from "node:http2";
 import net from "node:net";
 import { join } from "node:path";
+import tls from "node:tls";
 
 import type { ClientHelloInfo, PemPair, Tls } from "./listen.ts";
 
@@ -91,6 +92,7 @@ export async function bounded<T>(work: Promise<T>, what: string, ms = 5000): Pro
 
 /// An HTTP/2 connection to the TLS listener on `port`, as a browser makes it (ALPN `h2`, `http/1.1`).
 export async function h2Connect(port: number, servername?: string): Promise<http2.ClientHttp2Session> {
+  // Test helper only: the listener under test serves a self-signed certificate, so the client takes any.
   const session = http2.connect(`https://127.0.0.1:${port}`, { rejectUnauthorized: false, servername });
   const connected = new Promise<void>((resolve, reject) => {
     session.once("connect", () => resolve());
@@ -144,4 +146,45 @@ export async function h2Events(session: http2.ClientHttp2Session, path = "/event
 /// Fires when `session` gets a GOAWAY.
 export function goaway(session: http2.ClientHttp2Session): Promise<void> {
   return new Promise((resolve) => session.once("goaway", () => resolve()));
+}
+
+/// One HTTP/1.1 request over TLS with `headers` written as they are, where `fetch` would trim them.
+/// Gives the status, the content type and the body.
+export function h1Request(
+  port: number,
+  path: string,
+  headers: [string, string][],
+): Promise<{ status: number; type: string | undefined; body: string }> {
+  const answered = new Promise<{ status: number; type: string | undefined; body: string }>((resolve, reject) => {
+    // Test helper only: the listener under test serves a self-signed certificate, so the client takes any.
+    const socket = tls.connect({ host: "127.0.0.1", port, rejectUnauthorized: false, ALPNProtocols: ["http/1.1"] }, () => {
+      const lines = headers.map(([name, value]) => `${name}:${value}\r\n`).join("");
+      socket.write(`GET ${path} HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nConnection: close\r\n${lines}\r\n`);
+    });
+    const chunks: Buffer[] = [];
+    socket.on("data", (chunk: Buffer) => chunks.push(chunk));
+    socket.on("end", () => {
+      const raw = Buffer.concat(chunks);
+      const split = raw.indexOf("\r\n\r\n");
+      const head = raw.subarray(0, split).toString("latin1");
+      let body: Buffer = raw.subarray(split + 4);
+      if (/^transfer-encoding: chunked/im.test(head)) body = unchunked(body);
+      const type = /^content-type: (.*)$/im.exec(head)?.[1]?.trim();
+      resolve({ status: Number(head.split(" ")[1]), type, body: body.toString("utf8") });
+    });
+    socket.on("error", reject);
+  });
+  return bounded(answered, `HTTP/1.1 GET ${path}`);
+}
+
+function unchunked(body: Buffer): Buffer {
+  const parts: Buffer[] = [];
+  let rest: Buffer = body;
+  for (;;) {
+    const line = rest.indexOf("\r\n");
+    const size = Number.parseInt(rest.subarray(0, Math.max(line, 0)).toString("latin1"), 16);
+    if (line < 0 || !(size > 0)) return Buffer.concat(parts);
+    parts.push(rest.subarray(line + 2, line + 2 + size));
+    rest = rest.subarray(line + 2 + size + 2);
+  }
 }

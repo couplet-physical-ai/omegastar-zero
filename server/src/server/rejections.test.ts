@@ -6,10 +6,11 @@ import { compose, routeTree } from "./compose.ts";
 
 import { asError, jsonRejections, RETRY_SECONDS, uriPath, uriQuery } from "./rejections.ts";
 
-const REJECTED = "Failed to deserialize the JSON body into the target type: missing field `name`";
+const REJECTED = "Failed to deserialize the JSON body into the target type: name: required";
 const PLAIN = "text/plain; charset=utf-8";
 
-/// A text answer of known size, as axum sent `String`/`&str` bodies (and core's rejections do).
+/// A known-size text answer, as axum sent for `String` and `&str` bodies.
+/// Core rejections also return known-size text answers.
 function answer(status: number, kind: string, text = REJECTED): Response {
   return new Response(text, {
     status,

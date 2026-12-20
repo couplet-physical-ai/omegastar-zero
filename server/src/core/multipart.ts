@@ -1,14 +1,19 @@
-//! axum's `Multipart` extractor over multer 3.1, streaming: fields come one at a time as the body arrives, the
-//! route's body limit applies to the bytes actually pulled (a handler that stops early never reads past it), and
-//! every error has multer's text and the status axum gives it.
+//! Axum's `Multipart` extractor uses @remix-run/multipart-parser. Fields arrive as the body is read.
+//! The route body limit applies only to bytes pulled; stopping early leaves unread bytes untouched.
+//! Exceeding the limit returns axum's 413. Parser failures return 400 with parser details.
+//!
+//! `parseMime` uses the `mime` crate because axum's `Json` content-type check in `hono.ts` depends on it.
+//! Boundary validation and part Content-Type display use the same parser.
 
+import { ContentDisposition } from "@remix-run/headers";
+import { type MultipartPart, parseMultipartStream } from "@remix-run/multipart-parser";
 import type { Context } from "hono";
 
 import { DEFAULT_BODY_LIMIT, MultipartError, Rejection, type OmzEnv } from "./hono.ts";
 
-/// A parsed `mime::Mime`: lower-cased type and subtype, the suffix after `+`, the parameters (names lower-cased,
-/// values as sent) and `source`, the text `Mime` displays (type, subtype and parameter names lower-cased, the
-/// `charset` value too).
+/// A parsed `mime::Mime` with lower-cased type and subtype, a `+` suffix, and parameters.
+/// Parameter names are lower-cased; values retain their input spelling.
+/// `source` is the displayed MIME text, with the type, subtype, parameter names, and `charset` value lower-cased.
 export interface Mime {
   type: string;
   subtype: string;
@@ -186,12 +191,7 @@ export function parseMime(s: string): Mime | null {
 
 /// `HeaderValue::to_str`: visible ASCII and tab only; `null` otherwise.
 export function headerStr(value: string | null | undefined): string | null {
-  if (value === null || value === undefined) return null;
-  for (let k = 0; k < value.length; k += 1) {
-    const b = value.charCodeAt(k);
-    if (!(b === 0x09 || (b >= 0x20 && b < 0x7f))) return null;
-  }
-  return value;
+  return value !== null && value !== undefined && /^[\t\x20-\x7e]*$/.test(value) ? value : null;
 }
 
 /// `multer::parse_boundary` on a Content-Type value.
@@ -201,401 +201,118 @@ export function parseBoundary(contentType: string): string | null {
   return mime.params.find(([name]) => name === "boundary")?.[1] ?? null;
 }
 
-/// Rust's `{:?}` of a `str`.
-function debugStr(text: string): string {
-  let out = '"';
-  for (const ch of text) {
-    const code = ch.codePointAt(0) ?? 0;
-    if (ch === '"') out += '\\"';
-    else if (ch === "\\") out += "\\\\";
-    else if (ch === "\n") out += "\\n";
-    else if (ch === "\r") out += "\\r";
-    else if (ch === "\t") out += "\\t";
-    else if (ch === "\0") out += "\\0";
-    else if (ch !== " " && /^[\p{Cc}\p{Cf}\p{Zs}\p{Zl}\p{Zp}\p{Co}\p{Cn}\p{Grapheme_Extend}]$/u.test(ch)) {
-      out += `\\u{${code.toString(16)}}`;
-    } else out += ch;
-  }
-  return `${out}"`;
-}
-
-const incompleteStream = () => new MultipartError(400, "incomplete multipart stream");
-const incompleteFieldData = (name: string | null) =>
-  new MultipartError(400, `field ${debugStr(name ?? "<unknown>")} received with incomplete data`);
-const readHeaderFailed = () => new MultipartError(400, "failed to read headers");
-const incompleteHeaders = () => new MultipartError(400, "failed to read field complete headers");
-
-/// httparse's header value bytes.
-function isValueToken(byte: number): boolean {
-  return byte === 0x09 || (byte >= 0x20 && byte <= 0x7e) || byte >= 0x80;
-}
-
-/// httparse `parse_headers` with 32 slots; `null` when partial. Values are raw bytes, trailing space trimmed.
-function parseHeaders(s: Uint8Array): [string, Uint8Array][] | null {
-  const headers: [string, Uint8Array][] = [];
-  const n = s.length;
-  let i = 0;
-  for (;;) {
-    if (i >= n) return null;
-    let b = s[i++] ?? 0;
-    if (b === 0x0d) {
-      if (i >= n) return null;
-      if (s[i++] !== 0x0a) throw readHeaderFailed();
-      return headers;
-    }
-    if (b === 0x0a) return headers;
-    if (!isToken(b)) throw readHeaderFailed();
-    const nameStart = i - 1;
-    while (i < n && isToken(s[i] ?? 0)) i += 1;
-    if (i >= n) return null;
-    b = s[i++] ?? 0;
-    if (b !== 0x3a) throw readHeaderFailed();
-    const name = Buffer.from(s.subarray(nameStart, i - 1)).toString("latin1");
-    let value: Uint8Array | null = null;
-    for (;;) {
-      if (i >= n) return null;
-      b = s[i++] ?? 0;
-      if (b === 0x20 || b === 0x09) continue;
-      if (isValueToken(b)) break;
-      if (b === 0x0d) {
-        if (i >= n) return null;
-        if (s[i++] !== 0x0a) throw readHeaderFailed();
-      } else if (b !== 0x0a) {
-        throw readHeaderFailed();
-      }
-      value = new Uint8Array();
-      break;
-    }
-    if (value === null) {
-      const valueStart = i - 1;
-      while (i < n && isValueToken(s[i] ?? 0)) i += 1;
-      if (i >= n) return null;
-      b = s[i++] ?? 0;
-      if (b === 0x0d) {
-        if (i >= n) return null;
-        if (s[i++] !== 0x0a) throw readHeaderFailed();
-        value = s.subarray(valueStart, i - 2);
-      } else if (b === 0x0a) {
-        value = s.subarray(valueStart, i - 1);
-      } else {
-        throw readHeaderFailed();
-      }
-    }
-    if (headers.length === 32) throw readHeaderFailed();
-    let end = value.length;
-    while (end > 0 && [0x20, 0x09, 0x0d, 0x0a].includes(value[end - 1] ?? 0)) end -= 1;
-    headers.push([name, value.subarray(0, end)]);
+/// Why the body stopped: past the route's limit (axum's 413) or the client's body failed to arrive (500).
+class BodyStop extends Error {
+  constructor(readonly status: 413 | 500) {
+    super("failed to read stream");
   }
 }
 
-function isAsciiWs(byte: number): boolean {
-  return byte === 0x20 || byte === 0x09 || byte === 0x0a || byte === 0x0c || byte === 0x0d;
+/// The request body, pulled one chunk at a time and failing once more than `limit` bytes were pulled (axum's
+/// `with_limited_body`).
+function limited(body: ReadableStream<Uint8Array> | null, limit: number | null): ReadableStream<Uint8Array> {
+  const reader = body?.getReader();
+  let pulled = 0;
+  return new ReadableStream<Uint8Array>(
+    {
+      async pull(controller) {
+        let result: { done: boolean; value?: Uint8Array | undefined };
+        try {
+          result = reader === undefined ? { done: true } : await reader.read();
+        } catch {
+          return controller.error(new BodyStop(500));
+        }
+        if (result.done || result.value === undefined) return controller.close();
+        pulled += result.value.byteLength;
+        if (limit !== null && pulled > limit) {
+          void reader?.cancel().catch(() => undefined);
+          return controller.error(new BodyStop(413));
+        }
+        controller.enqueue(result.value);
+      },
+      cancel: (reason) => reader?.cancel(reason),
+    },
+    { highWaterMark: 0 },
+  );
 }
 
-function trimWsThen(bytes: Uint8Array, ch: number): Uint8Array | null {
-  let i = 0;
-  while (i < bytes.length && isAsciiWs(bytes[i] ?? 0)) i += 1;
-  return bytes[i] === ch ? bytes.subarray(i + 1) : null;
-}
+/// The character a `%XX` escape names.
+const percentChar = (code: string): string => String.fromCharCode(Number.parseInt(code.slice(1), 16));
 
-function indexOf(haystack: Uint8Array, needle: Uint8Array, from = 0): number {
-  return Buffer.from(haystack.buffer, haystack.byteOffset, haystack.byteLength).indexOf(needle, from);
-}
-
-/// multer's `ContentDispositionAttr::extract_from` for `name` or `filename`.
-function dispositionAttr(prefixText: "name" | "filename", value: Uint8Array): string | null {
-  const prefix = Buffer.from(prefixText, "latin1");
-  let header = value;
-  for (;;) {
-    const i = indexOf(header, prefix);
-    if (i === -1) return null;
-    const suffix = header.subarray(i + prefix.length);
-    if (i > 0 && !(isAsciiWs(header[i - 1] ?? 0) || header[i - 1] === 0x3b)) {
-      header = suffix;
-      continue;
-    }
-    const rest = trimWsThen(suffix, 0x3d);
-    if (rest === null) return null;
-    let bytes: Uint8Array;
-    let escaped = false;
-    const quoted = trimWsThen(rest, 0x22);
-    if (quoted !== null) {
-      let k = quoted.indexOf(0x22);
-      if (k === -1) return null;
-      while (k > 0 && quoted[k - 1] === 0x5c) {
-        escaped = true;
-        const next = quoted.subarray(k + 1).indexOf(0x22);
-        if (next === -1) return null;
-        k = k + 1 + next;
-      }
-      bytes = quoted.subarray(0, k);
-    } else {
-      let j = 0;
-      while (j < rest.length && isAsciiWs(rest[j] ?? 0)) j += 1;
-      const trimmed = rest.subarray(j);
-      let end = 0;
-      while (end < trimmed.length && trimmed[end] !== 0x3b && trimmed[end] !== 0x20) end += 1;
-      bytes = trimmed.subarray(0, end);
-    }
-    let text: string;
-    try {
-      text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
-    } catch {
-      return null;
-    }
-    return escaped ? text.replaceAll('\\"', '"') : text;
-  }
-}
-
-type Stage =
-  | "FindingFirstBoundary"
-  | "ReadingBoundary"
-  | "DeterminingBoundaryType"
-  | "ReadingTransportPadding"
-  | "ReadingFieldHeaders"
-  | "ReadingFieldData"
-  | "Eof";
-
-const CRLF = Buffer.from("\r\n", "latin1");
-const CRLF_CRLF = Buffer.from("\r\n\r\n", "latin1");
-const PENDING = Symbol("pending");
-
-/// The part of a body stream reader `Multipart` uses.
-interface BodyReader {
-  read(): Promise<{ done: boolean; value?: Uint8Array | undefined }>;
-  cancel(): Promise<void>;
-}
-
-/// One part of a multipart body (axum's `Field`). Read its data with [`bytes`], [`text`] or [`chunk`] before
-/// asking for the next field; a field left unread is skipped.
+/// One part of a multipart body, as axum's `Field`.
+/// The parser yields a part after all its data arrives. Unread fields are skipped.
 export class Field {
-  constructor(
-    private readonly form: Multipart,
-    readonly index: number,
-    /// The `name` of its Content-Disposition, `null` without one.
-    readonly name: string | null,
-    /// The `filename` of its Content-Disposition.
-    readonly fileName: string | null,
-    /// Its Content-Type as `mime` displays it (lower-cased type), `null` when absent or not a valid mime type.
-    readonly contentType: string | null,
-    /// Its headers, names lower-cased (the last of a repeated header).
-    readonly headers: Map<string, string>,
-  ) {}
+  /// The `name` of its Content-Disposition, `null` without one.
+  readonly name: string | null;
+  /// The file name of its Content-Disposition: a decodable `filename*` (RFC 8187), else the plain `filename`.
+  readonly fileName: string | null;
+  /// Its Content-Type as `mime` displays it (lower-cased type), `null` when absent or not a valid mime type.
+  readonly contentType: string | null;
+  readonly #part: MultipartPart;
 
-  /// The next piece of data, `null` at the end of the field (`Field::chunk`).
-  chunk(): Promise<Uint8Array | null> {
-    return this.form.fieldChunk(this.index);
+  constructor(part: MultipartPart) {
+    this.#part = part;
+    this.name = part.name ?? null;
+    const disposition = part.headers["content-disposition"];
+    // KEEP(H2: same bytes, same stored name; evidence server/src/core/multipart.test.ts, 66 corpus cases differ
+    // without it) The library reads `\x` in a quoted value as `x`, so `C:\x\y.png` would become `C:xy.png`.
+    // v0.2.5 (multer) unescaped only `\"` and kept the Windows path. Backslashes that escape no quote are doubled.
+    const header = disposition?.replace(/\\(?!")/g, "\\\\");
+    const name = header === undefined ? undefined : ContentDisposition.from(header).preferredFilename;
+    // Browsers write `"`, LF and CR in a file name as `%22`, `%0A` and `%0D`, as the HTML multipart encoding says.
+    // Bun's and undici's formData() decode them. v0.2.5 kept them literally, a bug fixed in the release notes.
+    this.fileName = name?.replace(/%(22|0a|0d)/gi, percentChar) ?? null;
+    const type = headerStr(part.headers["content-type"]);
+    this.contentType = type === null ? null : (parseMime(type)?.source ?? null);
   }
 
   /// All of the field's data (`Field::bytes`).
   async bytes(): Promise<Uint8Array> {
-    const parts: Uint8Array[] = [];
-    for (;;) {
-      const part = await this.chunk();
-      if (part === null) return Buffer.concat(parts);
-      parts.push(part);
-    }
+    return this.#part.bytes;
   }
 
   /// The data as text, in the `charset` of its Content-Type or UTF-8, malformed bytes replaced (`Field::text`).
   async text(): Promise<string> {
-    const charset = this.contentType === null ? undefined : parseMime(this.contentType)?.params.find(([n]) => n === "charset")?.[1];
+    const params = this.contentType === null ? [] : (parseMime(this.contentType)?.params ?? []);
+    const charset = params.find(([name]) => name === "charset")?.[1];
     let decoder: TextDecoder;
     try {
       decoder = new TextDecoder((charset ?? "utf-8") as "utf-8");
     } catch {
       decoder = new TextDecoder("utf-8");
     }
-    return decoder.decode(await this.bytes());
+    return decoder.decode(this.#part.bytes);
   }
 }
 
 /// The `multipart/form-data` body of a request, read field by field (axum's `Multipart`).
 export class Multipart {
-  #buf: Buffer = Buffer.alloc(0);
-  #eof = false;
-  #stage: Stage = "FindingFirstBoundary";
-  #nextIndex = 0;
-  #fieldName: string | null = null;
-  #pulled = 0;
-  #reader: BodyReader | null;
-  readonly #limit: number | null;
-  readonly #boundary: string;
-  readonly #dashBoundary: Buffer;
+  readonly #parts: AsyncGenerator<MultipartPart, void, unknown>;
 
-  private constructor(body: ReadableStream<Uint8Array> | null, boundary: string, limit: number | null) {
-    this.#reader = body === null ? null : (body.getReader() as unknown as BodyReader);
-    this.#eof = body === null;
-    this.#boundary = boundary;
-    this.#dashBoundary = Buffer.from(`--${boundary}`, "utf8");
-    this.#limit = limit;
+  private constructor(parts: AsyncGenerator<MultipartPart, void, unknown>) {
+    this.#parts = parts;
   }
 
-  /// The extractor: 400 `Invalid `boundary` for `multipart/form-data` request` unless the Content-Type is
-  /// `multipart/form-data` with a boundary.
+  /// Axum's extractor returns 400 unless the Content-Type is `multipart/form-data` with a boundary.
   static from(c: Context<OmzEnv>): Multipart {
     const text = headerStr(c.req.raw.headers.get("content-type"));
     const boundary = text === null ? null : parseBoundary(text);
     if (boundary === null) throw new Rejection(400, "Invalid `boundary` for `multipart/form-data` request");
     const limit = c.get("bodyLimit") === undefined ? DEFAULT_BODY_LIMIT : c.get("bodyLimit");
-    return new Multipart(c.req.raw.body, boundary, limit);
+    // The route's body limit is the only size limit, as in axum: none per part, on all parts or on their count.
+    const options = { boundary, maxFileSize: Infinity, maxTotalSize: Infinity, maxParts: Infinity };
+    return new Multipart(parseMultipartStream(limited(c.req.raw.body, limit), options));
   }
 
-  /// Pulls one more piece of the body; past the limit it is axum's 413 `Request payload is too large`.
-  async #pull(): Promise<void> {
-    if (this.#eof || this.#reader === null) {
-      this.#eof = true;
-      return;
-    }
-    let result: { done: boolean; value?: Uint8Array | undefined };
-    try {
-      result = await this.#reader.read();
-    } catch {
-      throw new MultipartError(500, "failed to read stream");
-    }
-    if (result.done || result.value === undefined) {
-      this.#eof = true;
-      return;
-    }
-    this.#pulled += result.value.byteLength;
-    if (this.#limit !== null && this.#pulled > this.#limit) {
-      void this.#reader.cancel().catch(() => undefined);
-      throw new MultipartError(413, "failed to read stream");
-    }
-    this.#buf = this.#buf.length === 0 ? Buffer.from(result.value) : Buffer.concat([this.#buf, result.value]);
-  }
-
-  #take(n: number): Buffer {
-    const out = this.#buf.subarray(0, n);
-    this.#buf = this.#buf.subarray(n);
-    return out;
-  }
-
-  /// `StreamBuffer::read_field_data`: `PENDING`, or whether the field ended and the bytes read.
-  #readFieldData(): typeof PENDING | [boolean, Uint8Array] {
-    if (this.#buf.length === 0) {
-      if (this.#eof) throw incompleteFieldData(this.#fieldName);
-      return PENDING;
-    }
-    const deriv = Buffer.from(`\r\n--${this.#boundary}`, "utf8");
-    const idx = this.#buf.indexOf(deriv);
-    if (idx !== -1) {
-      const bytes = this.#take(idx);
-      this.#take(CRLF.length);
-      return [true, bytes];
-    }
-    if (this.#eof) throw incompleteFieldData(this.#fieldName);
-    const remIdx = Math.max(0, this.#buf.length - (deriv.length - 1));
-    const cr = this.#buf.subarray(remIdx).lastIndexOf(0x0d);
-    if (cr !== -1) {
-      const at = remIdx + cr;
-      if (deriv.indexOf(this.#buf.subarray(at)) !== -1) {
-        const bytes = this.#take(at);
-        return bytes.length === 0 ? PENDING : [false, bytes];
-      }
-    }
-    return [false, this.#take(this.#buf.length)];
-  }
-
-  /// One `poll_next_field` over what has arrived.
-  #poll(): typeof PENDING | Field | null {
-    if (this.#stage === "Eof") return null;
-    if (this.#stage === "FindingFirstBoundary") {
-      const idx = this.#buf.indexOf(this.#dashBoundary);
-      if (idx !== -1) {
-        this.#take(idx);
-        this.#stage = "ReadingBoundary";
-      } else {
-        if (this.#eof) throw incompleteStream();
-        return PENDING;
-      }
-    }
-    if (this.#stage === "ReadingFieldData") {
-      const read = this.#readFieldData();
-      if (read === PENDING) return PENDING;
-      if (!read[0]) return PENDING;
-      this.#stage = "ReadingBoundary";
-    }
-    if (this.#stage === "ReadingBoundary") {
-      if (this.#buf.length < this.#dashBoundary.length) {
-        if (this.#eof) throw incompleteStream();
-        return PENDING;
-      }
-      if (!this.#take(this.#dashBoundary.length).equals(this.#dashBoundary)) throw incompleteStream();
-      this.#stage = "DeterminingBoundaryType";
-    }
-    if (this.#stage === "DeterminingBoundaryType") {
-      if (this.#buf.length < 2) {
-        if (this.#eof) throw incompleteStream();
-        return PENDING;
-      }
-      if (this.#buf[0] === 0x2d && this.#buf[1] === 0x2d) {
-        this.#stage = "Eof";
-        return null;
-      }
-      this.#stage = "ReadingTransportPadding";
-    }
-    if (this.#stage === "ReadingTransportPadding") {
-      let pos = 0;
-      while (pos < this.#buf.length && (this.#buf[pos] === 0x20 || this.#buf[pos] === 0x09)) pos += 1;
-      this.#take(pos);
-      if (this.#buf.length === 0) {
-        if (this.#eof) throw incompleteStream();
-        return PENDING;
-      }
-      if (this.#buf.length < 2) {
-        if (this.#eof) throw incompleteStream();
-        return PENDING;
-      }
-      if (!this.#take(2).equals(CRLF)) throw incompleteStream();
-      this.#stage = "ReadingFieldHeaders";
-    }
-    if (this.#stage === "ReadingFieldHeaders") {
-      const end = this.#buf.indexOf(CRLF_CRLF);
-      if (end === -1) {
-        if (this.#eof) throw incompleteStream();
-        return PENDING;
-      }
-      const raw = parseHeaders(this.#take(end + 4));
-      if (raw === null) throw incompleteHeaders();
-      const headers = new Map<string, Uint8Array>();
-      for (const [name, value] of raw) headers.set(name.toLowerCase(), value);
-      this.#stage = "ReadingFieldData";
-      const index = this.#nextIndex;
-      this.#nextIndex += 1;
-      const cd = headers.get("content-disposition");
-      const name = cd === undefined ? null : dispositionAttr("name", cd);
-      const fileName = cd === undefined ? null : dispositionAttr("filename", cd);
-      this.#fieldName = name;
-      const typeBytes = headers.get("content-type");
-      const typeText = typeBytes === undefined ? null : headerStr(Buffer.from(typeBytes).toString("latin1"));
-      const contentType = typeText === null ? null : (parseMime(typeText)?.source ?? null);
-      const textHeaders = new Map<string, string>();
-      for (const [k, v] of headers) textHeaders.set(k, Buffer.from(v).toString("latin1"));
-      return new Field(this, index, name, fileName, contentType, textHeaders);
-    }
-    return PENDING;
-  }
-
-  /// The next field, or `null` after the closing boundary. Errors are [`MultipartError`]s.
+  /// The next field, or `null` after the closing boundary. Errors are [`MultipartError`]s: 413 past the route's
+  /// body limit, 500 when the body fails to arrive, 400 with the parser's text for a body it refuses.
   async nextField(): Promise<Field | null> {
-    for (;;) {
-      const result = this.#poll();
-      if (result !== PENDING) return result;
-      await this.#pull();
-    }
-  }
-
-  /// `Field::poll_next` for the field with `index`.
-  async fieldChunk(index: number): Promise<Uint8Array | null> {
-    for (;;) {
-      if (this.#stage !== "ReadingFieldData" || this.#nextIndex - 1 !== index) return null;
-      const read = this.#readFieldData();
-      if (read !== PENDING) {
-        if (read[0]) this.#stage = "ReadingBoundary";
-        return read[1];
-      }
-      await this.#pull();
+    try {
+      const next = await this.#parts.next();
+      return next.done === true ? null : new Field(next.value);
+    } catch (error) {
+      if (error instanceof BodyStop) throw new MultipartError(error.status, error.message);
+      throw new MultipartError(400, error instanceof Error ? error.message : String(error));
     }
   }
 }
@@ -609,13 +326,14 @@ export interface MultipartField {
   data: Uint8Array;
 }
 
-/// Every part of the body, in order (a handler that reads each field's bytes in turn, as most Rust handlers did).
+/// Every part of the body in order. Rust handlers usually read each field's bytes in turn.
 export async function multipart(c: Context<OmzEnv>): Promise<MultipartField[]> {
   const form = Multipart.from(c);
   const fields: MultipartField[] = [];
   for (;;) {
     const field = await form.nextField();
     if (field === null) return fields;
-    fields.push({ name: field.name ?? "", filename: field.fileName, contentType: field.contentType, data: await field.bytes() });
+    const data = await field.bytes();
+    fields.push({ name: field.name ?? "", filename: field.fileName, contentType: field.contentType, data });
   }
 }

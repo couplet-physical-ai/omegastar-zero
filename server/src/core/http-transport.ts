@@ -1,8 +1,10 @@
-//! One HTTP/1.1 exchange as hyper 1.x (under reqwest 0.13.5) sent it: header names lower-case in the order they
-//! were added, `host` after them, then `content-length` for a body of known size (none for an empty one) or
-//! `transfer-encoding: chunked` for a stream, and no `connection` header. Connections are kept per origin and
-//! reused, as hyper's pool does. Built on `node:http`, which writes header names as given; Bun's `fetch` adds
-//! `User-Agent`, `Accept-Encoding` and `Connection` and title-cases names.
+//! Core's [`HttpClient`](./http.ts) connections use `node:http` and `node:https`.
+//! The Agents provide keep-alive pools and proxy tunnels through `proxyEnv`.
+//! The implementation adds reqwest behaviors absent from Node: a combined connection timeout, abort handling
+//! that closes an opening connection, leaf pinning, and webpki certificate checks.
+//! The timeout includes name lookup, TCP, the proxy tunnel, and the TLS handshake.
+//! Certificate checks run after the handshake and before any request bytes are sent.
+//! [`webpki.ts`](./webpki.ts) implements the additional certificate checks.
 
 import { createHash, X509Certificate } from "node:crypto";
 import http from "node:http";
@@ -12,25 +14,20 @@ import type { Duplex } from "node:stream";
 import tls from "node:tls";
 
 import { markConnectError } from "./error.ts";
-import type { Intercept } from "./http-proxy.ts";
+import { Proxies } from "./http-proxy.ts";
+import { ANY_SIGALGS, peerChain, WEBPKI_SIGALGS, webpkiChainRefusal, webpkiLeafKeyRefusal } from "./webpki.ts";
 
 /// How long an idle pooled connection stays open, as hyper's `pool_idle_timeout` (90 s).
 export const POOL_IDLE_TIMEOUT_MS = 90_000;
+/// Time the core client gives a connection to open, as its `connect_timeout(10s)`.
+export const CONNECT_TIMEOUT_MS = 10_000;
 /// TCP keepalive idle time of new connections, as reqwest's `tcp_keepalive` (15 s).
 const TCP_KEEPALIVE_MS = 15_000;
-/// Largest response head hyper reads: its default read buffer (`8192 + 4096 * 100` bytes).
-const MAX_HEADER_BYTES = 8192 + 4096 * 100;
 
-/// Request headers in sending order: each lower-case name once, with its values (`http::HeaderMap`).
-export type HeaderGroups = Map<string, string[]>;
+/// The request option carries the abort signal to the connection being opened.
+export const SIGNAL = Symbol("omz.http.signal");
 
-/// A request body: none, bytes of known length, or a stream of unknown length.
-export type SendBody =
-  | { kind: "none" }
-  | { kind: "bytes"; data: Uint8Array }
-  | { kind: "stream"; stream: ReadableStream<Uint8Array> };
-
-/// A connection that did not open within the connect timeout, as reqwest's connect error.
+/// Connect-timeout error matching reqwest's connect error.
 export class ConnectTimeout extends Error {
   readonly code = "ConnectionTimeout";
 
@@ -38,30 +35,6 @@ export class ConnectTimeout extends Error {
     super(`connection to ${origin} timed out`);
     this.name = "ConnectTimeout";
   }
-}
-
-/// A verified server certificate webpki (rustls' verifier in v0.2.5) refused although BoringSSL accepts it: a CA
-/// certificate used as the server's own, or a leaf without subjectAltName (webpki never falls back to the CN).
-export class CertificateRefused extends Error {
-  constructor(
-    message: string,
-    readonly code: "ERR_TLS_CERT_CA_USED_AS_END_ENTITY" | "ERR_TLS_CERT_NO_SUBJECT_ALT_NAME",
-  ) {
-    super(message);
-    this.name = "CertificateRefused";
-  }
-}
-
-/// The refusal webpki adds to BoringSSL's verdict for `socket`'s leaf, checked before any request byte is written.
-function webpkiRefusal(socket: tls.TLSSocket): CertificateRefused | undefined {
-  const raw = socket.getPeerCertificate().raw;
-  if (raw === undefined) return undefined;
-  const leaf = new X509Certificate(raw);
-  if (leaf.ca) return new CertificateRefused("invalid peer certificate: CA certificate used as end entity", "ERR_TLS_CERT_CA_USED_AS_END_ENTITY");
-  if (leaf.subjectAltName === undefined) {
-    return new CertificateRefused("invalid peer certificate: no subjectAltName", "ERR_TLS_CERT_NO_SUBJECT_ALT_NAME");
-  }
-  return undefined;
 }
 
 /// A server certificate whose SHA-256 is not the pinned one.
@@ -74,511 +47,259 @@ export class PinMismatch extends Error {
   }
 }
 
-/// A proxy that would not open a tunnel, as hyper-util's `TunnelError`. Its code is the one Bun gives a socket
-/// that cannot open, so callers count it as a connect failure, as reqwest's `is_connect` does.
-export class ProxyTunnelError extends Error {
-  readonly code = "FailedToOpenSocket";
+/// Identifies certificates accepted by the TLS library but rejected by webpki's v0.2.5 verifier.
+/// Reasons include a CA used as the server leaf, a leaf without subjectAltName, unsupported signatures or issuer keys,
+/// and distrusted keys. [`webpkiChainRefusal`](./webpki.ts) checks the chain.
+export class CertificateRefused extends Error {
+  constructor(
+    message: string,
+    readonly code:
+      | "ERR_TLS_CERT_CA_USED_AS_END_ENTITY"
+      | "ERR_TLS_CERT_NO_SUBJECT_ALT_NAME"
+      | "ERR_TLS_CERT_UNSUPPORTED_SIGNATURE_ALGORITHM"
+      | "ERR_TLS_CERT_UNSUPPORTED_KEY"
+      | "ERR_TLS_CERT_DISTRUSTED",
+  ) {
+    super(message);
+    this.name = "CertificateRefused";
+  }
+}
 
-  constructor(reason: string) {
-    super(`tunnel error: ${reason}`);
+/// Represents a refused CONNECT tunnel or an unsupported proxy scheme.
+/// A refused tunnel matches hyper-util's `TunnelError`.
+export class ProxyTunnelError extends Error {
+  readonly code = "ERR_PROXY_TUNNEL";
+
+  constructor(message: string, cause?: unknown) {
+    super(message, cause === undefined ? undefined : { cause });
     this.name = "ProxyTunnelError";
   }
 }
 
-/// How connections open: the connect timeout (DNS, TCP and TLS together), the trusted roots and the pin.
-export interface TransportOptions {
+/// How one Agent opens connections.
+export interface ConnectOptions {
+  /// Name lookup, TCP, the proxy tunnel and the TLS handshake together.
   connectTimeoutMs?: number | undefined;
   /// Extra trusted roots (PEM or DER), added to the platform's.
   ca?: (string | Buffer)[] | undefined;
-  /// Lower-case hex SHA-256 of the one leaf certificate to accept, whatever its name or issuer.
+  /// Lower-case hex SHA-256 of the one leaf certificate to accept, whatever its name, issuer or dates.
   pinned?: string | undefined;
   acceptInvalidCerts?: boolean | undefined;
   /// Idle connections kept per origin; 0 closes each connection after its exchange.
   poolMaxIdlePerHost?: number | undefined;
-  /// Name resolution for the connection, as `net.connect`'s `lookup`.
+  /// Name resolution for direct connections, as `net.connect`'s `lookup`.
   lookup?: net.LookupFunction | undefined;
-  /// The User-Agent a proxy's CONNECT request carries, as reqwest's connector sends it.
-  userAgent?: string | undefined;
+  /// The `http://` or `https://` proxy every connection goes through.
+  proxy?: string | undefined;
 }
 
-let platformRoots: string[] | undefined;
-
-/// The platform's trusted roots, as reqwest's platform verifier uses them; the bundled roots when the platform
-/// has none Bun can read.
-function roots(): string[] {
-  if (platformRoots === undefined) {
-    let system: string[] = [];
-    try {
-      system = tls.getCACertificates("system");
-    } catch {
-      system = [];
-    }
-    platformRoots = system.length > 0 ? system : [...tls.rootCertificates];
+function listOf(read: () => string[]): string[] {
+  try {
+    return read();
+  } catch {
+    return [];
   }
-  return platformRoots;
 }
 
 /// A root as PEM: `ca` takes PEM text, so a DER certificate is converted.
-function pemOf(cert: string | Buffer): string | Buffer {
-  if (typeof cert === "string" || cert.subarray(0, 10).toString("latin1").startsWith("-----")) return cert;
-  return new X509Certificate(cert).toString();
+function pem(cert: string | Buffer): string | Buffer {
+  return typeof cert === "string" || cert.subarray(0, 10).toString("latin1").startsWith("-----") ? cert : new X509Certificate(cert).toString();
 }
 
+let platformRoots: string[] | undefined;
 let platformContext: tls.SecureContext | undefined;
 
-/// The TLS settings trusting the platform's roots and `extra`; one shared context when there is nothing extra.
-function trustContext(extra: (string | Buffer)[]): tls.SecureContext {
-  if (extra.length > 0) return tls.createSecureContext({ ca: [...roots(), ...extra.map(pemOf)] });
-  platformContext ??= tls.createSecureContext({ ca: roots() });
+/// The trusted roots: the system store (else the bundled roots) and `NODE_EXTRA_CA_CERTS`, then `extra`.
+function trust(extra: (string | Buffer)[]): tls.SecureContext {
+  if (platformRoots === undefined) {
+    const system = listOf(() => tls.getCACertificates("system"));
+    platformRoots = [...(system.length > 0 ? system : tls.rootCertificates), ...listOf(() => tls.getCACertificates("extra"))];
+  }
+  if (extra.length > 0) return tls.createSecureContext({ ca: [...platformRoots, ...extra.map(pem)], sigalgs: WEBPKI_SIGALGS });
+  platformContext ??= tls.createSecureContext({ ca: platformRoots, sigalgs: WEBPKI_SIGALGS });
   return platformContext;
 }
 
-type Callback = (error: Error | null, stream: Duplex) => void;
-
-/// Request options with the proxy a https destination tunnels through.
-type ConnectArgs = http.ClientRequestArgs & { tunnel?: Intercept };
-
-/// A TCP connection, or TLS when `secure`: SNI for names only, ALPN `http/1.1`, the client's trust settings.
-function open(
-  options: TransportOptions,
-  target: { host: string; port: number; secure: boolean; socket?: net.Socket },
-  context: () => tls.SecureContext | undefined,
-): net.Socket {
-  if (!target.secure) {
-    const settings: net.TcpSocketConnectOpts = { host: target.host, port: target.port };
-    if (options.lookup !== undefined) settings.lookup = options.lookup;
-    const socket = net.connect(settings);
-    socket.setNoDelay(true);
-    socket.setKeepAlive(true, TCP_KEEPALIVE_MS);
-    return socket;
+/// Returns a pin or webpki rejection for the socket's leaf.
+/// Returns `undefined` when the TLS library's verdict is sufficient.
+function refusal(socket: tls.TLSSocket, o: ConnectOptions): Error | undefined {
+  const raw = socket.getPeerCertificate().raw;
+  if (o.pinned !== undefined) {
+    if (raw === undefined || createHash("sha256").update(raw).digest("hex") !== o.pinned) return new PinMismatch();
+    // As v0.2.5's pinned verifiers: the pin alone for the certificate, ring's algorithms for the handshake signature.
+    return webpkiLeafKeyRefusal(raw);
   }
-  const insecure = options.pinned !== undefined || options.acceptInvalidCerts === true;
-  const settings: tls.ConnectionOptions & net.TcpSocketConnectOpts = {
-    host: target.host,
-    port: target.port,
-    ALPNProtocols: ["http/1.1"],
-    rejectUnauthorized: !insecure,
-  };
-  if (target.socket !== undefined) settings.socket = target.socket;
-  if (net.isIP(target.host) === 0) settings.servername = target.host;
-  const secureContext = context();
-  if (secureContext !== undefined) settings.secureContext = secureContext;
-  if (options.lookup !== undefined) settings.lookup = options.lookup;
-  const socket = tls.connect(settings);
-  if (target.socket === undefined) {
-    socket.setNoDelay(true);
-    socket.setKeepAlive(true, TCP_KEEPALIVE_MS);
-  }
-  return socket;
+  if (o.acceptInvalidCerts === true || raw === undefined) return undefined;
+  return webpkiLeafRefusal(raw) ?? webpkiChainRefusal(peerChain(socket));
 }
 
-/// hyper-util's `Tunnel`: `CONNECT host:port` with `Host`, the User-Agent and the proxy's credentials, then
-/// waits for the proxy's answer head; 200 opens the tunnel.
-function tunnel(socket: net.Socket, host: string, port: number, proxy: Intercept, userAgent: string | undefined): Promise<void> {
-  let head = `CONNECT ${host}:${port} HTTP/1.1\r\nHost: ${host}:${port}\r\n`;
-  if (userAgent !== undefined) {
-    head += `user-agent: ${userAgent}\r\n`;
-    if (proxy.basicAuth !== undefined) head += `proxy-authorization: ${proxy.basicAuth}\r\n`;
-  } else if (proxy.basicAuth !== undefined) {
-    head += `Proxy-Authorization: ${proxy.basicAuth}\r\n`;
-  }
-  head += "\r\n";
-  return new Promise<void>((resolve, reject) => {
-    let answer = Buffer.alloc(0);
-    const done = (error?: Error): void => {
-      socket.off("data", onData);
-      socket.off("end", onEnd);
-      if (error === undefined) resolve();
-      else reject(error);
-    };
-    const onEnd = (): void => done(new ProxyTunnelError("unexpected end of file"));
-    const onData = (chunk: Buffer): void => {
-      answer = Buffer.concat([answer, chunk]);
-      const end = answer.indexOf("\r\n\r\n");
-      if (end < 0) {
-        if (answer.length >= 8192) done(new ProxyTunnelError("proxy headers too long"));
-        return;
-      }
-      if (end + 4 < answer.length) socket.unshift(answer.subarray(end + 4));
-      const status = /^HTTP\/1\.[01] (\d{3})/.exec(answer.toString("latin1"))?.[1];
-      if (status === "200") done();
-      else done(new ProxyTunnelError(status === "407" ? "proxy authorization required" : "unsuccessful"));
-    };
-    socket.on("data", onData);
-    socket.once("end", onEnd);
-    socket.write(head);
-  });
+/// Identifies a server leaf accepted by the TLS library but rejected by webpki.
+/// A CA leaf and a leaf without subjectAltName are rejected.
+/// Setup's ACME client uses this check because another library validates its certificates.
+export function webpkiLeafRefusal(raw: Uint8Array): CertificateRefused | undefined {
+  const leaf = new X509Certificate(raw);
+  if (leaf.ca) return new CertificateRefused("invalid peer certificate: CA certificate used as end entity", "ERR_TLS_CERT_CA_USED_AS_END_ENTITY");
+  if (leaf.subjectAltName === undefined) return new CertificateRefused("invalid peer certificate: no subjectAltName", "ERR_TLS_CERT_NO_SUBJECT_ALT_NAME");
+  return undefined;
 }
 
-/// Opens sockets for one agent: the connect timeout runs from the start of name resolution to the end of the
-/// TLS handshake (through a proxy tunnel when there is one), and a pinned certificate is checked before the
-/// socket carries a request.
-function connector(options: TransportOptions, secure: boolean, context: () => tls.SecureContext | undefined) {
-  return (args: ConnectArgs, done: Callback): void => {
-    const host = String(args.host ?? "localhost");
-    const port = Number(args.port);
-    const proxy = args.tunnel;
-    let socket: net.Socket | undefined;
-    let settled = false;
-    const finish = (error: Error | null): void => {
-      if (settled) return;
-      settled = true;
-      if (timer !== undefined) clearTimeout(timer);
-      if (error !== null) {
-        socket?.destroy();
-        done(markConnectError(error), socket ?? new net.Socket());
-      } else if (socket !== undefined) {
-        socket.off("error", finish);
-        done(null, socket);
-      }
-    };
-    const timer =
-      options.connectTimeoutMs === undefined
-        ? undefined
-        : setTimeout(() => finish(new ConnectTimeout(`${host}:${port}`)), options.connectTimeoutMs);
-    const secured = (tlsSocket: net.Socket): void => {
-      if (options.pinned !== undefined) {
-        const raw = (tlsSocket as tls.TLSSocket).getPeerCertificate().raw;
-        const seen = raw === undefined ? "" : createHash("sha256").update(raw).digest("hex");
-        if (seen !== options.pinned) {
-          finish(new PinMismatch());
-          return;
-        }
-      } else if (options.acceptInvalidCerts !== true) {
-        // Verified by BoringSSL; add webpki's stricter refusals (security parity with v0.2.5).
-        const refused = webpkiRefusal(tlsSocket as tls.TLSSocket);
-        if (refused !== undefined) {
-          finish(refused);
-          return;
-        }
-      }
-      finish(null);
-    };
-    if (proxy === undefined) {
-      socket = open(options, { host, port, secure }, context);
-      socket.once("error", finish);
-      socket.once(secure ? "secureConnect" : "connect", () => (secure ? secured(socket as net.Socket) : finish(null)));
+type Args = http.ClientRequestArgs & tls.ConnectionOptions & { [SIGNAL]?: AbortSignal | undefined };
+type Done = (error: Error | null, socket: Duplex) => void;
+/// The Agent's own `createConnection`: a direct socket, or the proxy tunnel when the Agent has a proxy.
+type Base = (args: Args, done?: Done) => Duplex | null | undefined;
+
+/// Opens a connection within the configured timeout and abort signal.
+/// The Agent receives it only after connection and certificate checks succeed.
+/// Opening failures become connect errors with status `503 service_starting`.
+function connect(o: ConnectOptions, secure: boolean, base: Base, args: Args, done: Done): void {
+  const sockets: Duplex[] = [];
+  const signal = args[SIGNAL];
+  let settled = false;
+  const finish = (failure: Error | null, socket?: Duplex): void => {
+    if (settled) return;
+    settled = true;
+    clearTimeout(timer);
+    signal?.removeEventListener("abort", onAbort);
+    let error = failure;
+    if (error === null && socket !== undefined && secure) {
+      error = refusal(socket as tls.TLSSocket, o) ?? null;
+      // An https proxy's own certificate gets webpki's refusals too, before the tunnel carries a request byte.
+      const toProxy = sockets[0];
+      if (error === null && o.pinned === undefined && toProxy instanceof tls.TLSSocket) error = refusal(toProxy, { acceptInvalidCerts: o.acceptInvalidCerts }) ?? null;
+    }
+    if (error === null && socket !== undefined) {
+      done(null, socket);
       return;
     }
-    const toProxy = proxy.protocol === "https:";
-    const raw = open(options, { host: proxy.host, port: proxy.port, secure: toProxy }, context);
-    socket = raw;
-    raw.once("error", finish);
-    raw.once(toProxy ? "secureConnect" : "connect", () => {
-      if (toProxy && options.pinned === undefined && options.acceptInvalidCerts !== true) {
-        const refused = webpkiRefusal(raw as tls.TLSSocket);
-        if (refused !== undefined) {
-          finish(refused);
-          return;
-        }
-      }
-      const named = net.isIP(host) === 6 ? `[${host}]` : host;
-      tunnel(raw, named, port, proxy, options.userAgent).then(
-        () => {
-          if (settled) return;
-          const inner = open(options, { host, port, secure: true, socket: raw }, context);
-          socket = inner;
-          inner.once("error", finish);
-          inner.once("secureConnect", () => secured(inner));
-        },
-        (error: unknown) => finish(error instanceof Error ? error : new Error(String(error))),
-      );
-    });
+    for (const opened of [...sockets, socket]) opened?.destroy();
+    const code = (error as { code?: unknown } | null)?.code;
+    if (code === "ERR_PROXY_TUNNEL" && !(error instanceof ProxyTunnelError)) error = new ProxyTunnelError(String(error?.message), error);
+    done(markConnectError(error ?? new Error("connection closed")), socket ?? new net.Socket());
   };
+  const onAbort = (): void => finish(signal?.reason instanceof Error ? signal.reason : new Error(String(signal?.reason)));
+  const host = String(args.host ?? "localhost");
+  const limit = o.connectTimeoutMs;
+  const timer = limit === undefined ? undefined : setTimeout(() => finish(new ConnectTimeout(`${host}:${args.port}`)), limit);
+  if (signal?.aborted === true) {
+    onAbort();
+    return;
+  }
+  signal?.addEventListener("abort", onAbort, { once: true });
+  if (!secure) {
+    // The Agent's own TCP connection, to the host or to its proxy.
+    const socket = base(args);
+    if (socket === null || socket === undefined) return finish(new Error("no connection"));
+    sockets.push(socket);
+    socket.once("error", finish);
+    socket.once("connect", () => finish(null, socket));
+    return;
+  }
+  if (o.proxy !== undefined) {
+    // The Agent's CONNECT tunnel through the proxy, then TLS to the destination inside it.
+    const socket = base(args, (error, tunneled) => finish(error, tunneled));
+    if (socket !== null && socket !== undefined) sockets.push(socket);
+    return;
+  }
+  // TLS uses a dedicated socket, so closing it during the handshake closes the TCP connection too.
+  const raw = net.connect({ host, port: Number(args.port), ...(o.lookup === undefined ? {} : { lookup: o.lookup }) });
+  raw.setNoDelay(true);
+  raw.setKeepAlive(true, TCP_KEEPALIVE_MS);
+  sockets.push(raw);
+  raw.once("error", finish);
+  const servername = net.isIP(host) === 0 ? host : undefined;
+  const socket = tls.connect({ ...args, socket: raw, servername });
+  socket.once("error", finish);
+  socket.once("secureConnect", () => finish(null, socket));
 }
 
-class PlainAgent extends http.Agent {
-  readonly #open: (args: ConnectArgs, done: Callback) => void;
-
-  readonly #keep: boolean;
-
-  constructor(options: TransportOptions) {
-    super(agentOptions(options));
-    this.#keep = options.poolMaxIdlePerHost !== 0;
-    this.#open = connector(options, false, () => undefined);
-  }
-
-  override keepSocketAlive(socket: Duplex): boolean {
-    if (!this.#keep) return false;
-    super.keepSocketAlive(socket);
-    return true;
-  }
-
-  override createConnection(args: http.ClientRequestArgs, done?: Callback): Duplex | null | undefined {
-    if (done !== undefined) this.#open(args, done);
-    return undefined;
-  }
-}
-
-class SecureAgent extends https.Agent {
-  readonly #open: (args: ConnectArgs, done: Callback) => void;
-  readonly #keep: boolean;
-
-  constructor(options: TransportOptions) {
-    super(agentOptions(options));
-    let context: tls.SecureContext | undefined;
-    const secureContext = (): tls.SecureContext => {
-      context ??= trustContext(options.ca ?? []);
-      return context;
-    };
-    this.#keep = options.poolMaxIdlePerHost !== 0;
-    this.#open = connector(options, true, secureContext);
-  }
-
-  override keepSocketAlive(socket: Duplex): boolean {
-    if (!this.#keep) return false;
-    super.keepSocketAlive(socket);
-    return true;
-  }
-
-  override createConnection(args: http.ClientRequestArgs, done?: Callback): Duplex | null | undefined {
-    if (done !== undefined) this.#open(args, done);
-    return undefined;
-  }
-}
-
-function agentOptions(options: TransportOptions): http.AgentOptions {
+function agentOptions(o: ConnectOptions): http.AgentOptions & { proxyEnv?: Record<string, string> } {
   return {
-    keepAlive: true,
+    keepAlive: o.poolMaxIdlePerHost !== 0,
     keepAliveMsecs: TCP_KEEPALIVE_MS,
     timeout: POOL_IDLE_TIMEOUT_MS,
-    // Node reads 0 as its default of 256; `keepSocketAlive` handles 0.
-    maxFreeSockets: options.poolMaxIdlePerHost || Number.POSITIVE_INFINITY,
+    maxFreeSockets: o.poolMaxIdlePerHost || Number.POSITIVE_INFINITY,
     scheduling: "lifo",
+    ...(o.proxy === undefined ? {} : { proxyEnv: { HTTP_PROXY: o.proxy, HTTPS_PROXY: o.proxy } }),
   };
 }
 
-/// Response bodies nobody read before dropping the response: their connection closes, as hyper's does.
-const unread = new FinalizationRegistry<http.IncomingMessage>((response) => {
-  if (!response.complete) response.destroy();
-});
+/// The pool of plain HTTP connections of one client and proxy.
+export class PlainAgent extends http.Agent {
+  readonly #o: ConnectOptions;
 
-/// Statuses whose response has no body.
-function bodiless(method: string, status: number): boolean {
-  return method === "HEAD" || status === 204 || status === 304 || (status >= 100 && status < 200);
+  constructor(o: ConnectOptions) {
+    super({ ...agentOptions(o), ...(o.lookup === undefined ? {} : { lookup: o.lookup }) });
+    this.#o = o;
+  }
+
+  override createConnection(args: Args, done?: Done): Duplex | null | undefined {
+    const base: Base = (a, d) => super.createConnection(a, d);
+    if (done !== undefined) connect(this.#o, false, base, args, done);
+    return undefined;
+  }
 }
 
-/// The pool and sockets of one client.
-export class Transport {
-  readonly #plain: PlainAgent;
-  readonly #secure: SecureAgent;
+/// The pool of HTTPS connections of one client and proxy.
+export class SecureAgent extends https.Agent {
+  readonly #o: ConnectOptions;
 
-  constructor(options: TransportOptions) {
-    this.#plain = new PlainAgent(options);
-    this.#secure = new SecureAgent(options);
+  constructor(o: ConnectOptions) {
+    const insecure = o.pinned !== undefined || o.acceptInvalidCerts === true;
+    super({
+      ...agentOptions(o),
+      ALPNProtocols: ["http/1.1"],
+      // v0.2.5 reqwest disabled built-in verification only for a pin or `danger_accept_invalid_certs`.
+      // Otherwise, trust uses the platform roots and webpki's additional refusals.
+      rejectUnauthorized: !insecure,
+      ...(insecure ? {} : { secureContext: trust(o.ca ?? []) }),
+      // The handshake signature schemes rustls offered: ring's when it verified (the platform's secure context carries
+      // them too), reqwest's `NoVerifier` list for `danger_accept_invalid_certs`.
+      ...(o.pinned !== undefined ? { sigalgs: WEBPKI_SIGALGS } : o.acceptInvalidCerts === true ? { sigalgs: ANY_SIGALGS } : {}),
+    });
+    this.#o = o;
   }
 
-  /// Closes every pooled connection.
-  close(): void {
-    this.#plain.destroy();
-    this.#secure.destroy();
+  override createConnection(args: Args, done?: Done): Duplex | null | undefined {
+    const base: Base = (a, d) => super.createConnection(a, d);
+    if (done !== undefined) connect(this.#o, true, base, args, done);
+    return undefined;
   }
+}
 
-  /// Sends one request and resolves with the response once its head arrived; the body streams after.
-  /// `signal` aborts the exchange, body included, and the promise or body rejects with its reason.
-  /// `proxy` is where the request goes instead: an `http` destination is asked of the proxy in absolute form, an
-  /// `https` one through a CONNECT tunnel.
-  send(
-    url: URL,
-    method: string,
-    groups: HeaderGroups,
-    body: SendBody,
-    signal: AbortSignal,
-    proxy?: Intercept,
-  ): Promise<Response> {
-    const headers = wireHeaders(url, groups, body);
-    return new Promise<Response>((resolve, reject) => {
-      if (signal.aborted) {
-        reject(signal.reason);
-        return;
-      }
-      if (proxy !== undefined && proxy.protocol !== "http:" && proxy.protocol !== "https:") {
-        reject(new ProxyTunnelError(`${proxy.protocol.slice(0, -1)} proxies are not supported`));
-        return;
-      }
-      const secure = url.protocol === "https:";
-      const host = url.hostname.startsWith("[") ? url.hostname.slice(1, -1) : url.hostname;
-      const port = Number(url.port || (secure ? 443 : 80));
-      const options: http.RequestOptions & { tunnel?: Intercept } = {
-        host,
-        port,
-        path: `${url.pathname}${url.search}`,
-        method,
-        headers: Object.fromEntries([...headers].map(([name, values]) => [name, values.length === 1 ? values[0] : values])),
-        agent: secure ? this.#secure : this.#plain,
-        setHost: false,
-        maxHeaderSize: MAX_HEADER_BYTES,
-      };
-      if (proxy !== undefined && secure) options.tunnel = proxy;
-      if (proxy !== undefined && !secure) {
-        options.host = proxy.host;
-        options.port = proxy.port;
-        options.path = `${url.protocol}//${url.host}${url.pathname}${url.search}`;
-        options.agent = proxy.protocol === "https:" ? this.#secure : this.#plain;
-      }
-      const request = (options.agent === this.#secure ? https : http).request(options);
-      request.removeHeader("connection");
-      if (!headers.has("content-length") && !headers.has("transfer-encoding")) {
-        request.removeHeader("content-length");
-        request.removeHeader("transfer-encoding");
-      }
-      let settled = false;
-      let incoming: http.IncomingMessage | undefined;
-      const onAbort = (): void => {
-        const reason: unknown = signal.reason;
-        if (incoming !== undefined) incoming.destroy(reason instanceof Error ? reason : new Error(String(reason)));
-        request.destroy();
-        if (!settled) {
-          settled = true;
-          reject(reason);
-        }
-      };
-      signal.addEventListener("abort", onAbort, { once: true });
-      const release = (): void => signal.removeEventListener("abort", onAbort);
-      request.on("error", (error) => {
-        if (settled) return;
-        settled = true;
-        release();
+/// Returns the server's leaf certificate as DER.
+/// The TLS handshake accepts any certificate and uses the environment's proxy.
+/// The connection closes after the handshake, before any request bytes are sent.
+/// Returns `undefined` for a non-HTTPS URL or a server that presents no certificate.
+export function captureLeafCertificate(
+  url: string | URL,
+  options: { timeoutMs?: number; connectTimeoutMs?: number; signal?: AbortSignal } = {},
+): Promise<Uint8Array | undefined> {
+  const target = new URL(url);
+  if (target.protocol !== "https:") return Promise.resolve(undefined);
+  const host = target.hostname.startsWith("[") ? target.hostname.slice(1, -1) : target.hostname;
+  const agent = new SecureAgent({
+    acceptInvalidCerts: true,
+    poolMaxIdlePerHost: 0,
+    connectTimeoutMs: options.connectTimeoutMs ?? CONNECT_TIMEOUT_MS,
+    proxy: new Proxies().intercept(target),
+  });
+  const signals = [options.signal, options.timeoutMs === undefined ? undefined : AbortSignal.timeout(options.timeoutMs)];
+  const signal = AbortSignal.any(signals.filter((s): s is AbortSignal => s !== undefined));
+  return new Promise((resolve, reject) => {
+    // The v0.2.5 capture read the leaf without trusting it.
+    // The pin is checked before any request byte is sent.
+    // ring's handshake signature schemes, as v0.2.5's capturing verifier offered them.
+    const args: Args = { host, port: Number(target.port || 443), rejectUnauthorized: false, ALPNProtocols: ["http/1.1"], sigalgs: WEBPKI_SIGALGS, [SIGNAL]: signal };
+    if (net.isIP(host) === 0) args.servername = host;
+    agent.createConnection(args, (error, socket) => {
+      agent.destroy();
+      if (error !== null) {
         reject(error);
-      });
-      request.on("response", (response) => {
-        incoming = response;
-        if (settled) {
-          response.destroy();
-          return;
-        }
-        settled = true;
-        try {
-          resolve(toResponse(url, method, response, release));
-        } catch (error) {
-          response.destroy();
-          release();
-          reject(error);
-        }
-      });
-      writeBody(request, body);
-    });
-  }
-}
-
-/// The headers on the wire: the request's, `host` unless given, then the length or chunked framing hyper adds.
-function wireHeaders(url: URL, groups: HeaderGroups, body: SendBody): HeaderGroups {
-  const headers: HeaderGroups = new Map(groups);
-  if (!headers.has("host")) headers.set("host", [url.host]);
-  if (!headers.has("content-length") && !headers.has("transfer-encoding")) {
-    if (body.kind === "bytes" && body.data.byteLength > 0) headers.set("content-length", [String(body.data.byteLength)]);
-    else if (body.kind === "stream") headers.set("transfer-encoding", ["chunked"]);
-  }
-  return headers;
-}
-
-function writeBody(request: http.ClientRequest, body: SendBody): void {
-  if (body.kind === "none") {
-    request.end();
-    return;
-  }
-  if (body.kind === "bytes") {
-    request.end(body.data.byteLength === 0 ? undefined : body.data);
-    return;
-  }
-  void pump(request, body.stream);
-}
-
-/// Writes a stream body chunk by chunk, waiting for the socket to drain.
-async function pump(request: http.ClientRequest, stream: ReadableStream<Uint8Array>): Promise<void> {
-  const reader = stream.getReader();
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      if (request.destroyed) return;
-      if (value.byteLength > 0 && !request.write(value)) {
-        await new Promise<void>((resolve) => {
-          const go = (): void => {
-            request.off("drain", go);
-            request.off("close", go);
-            resolve();
-          };
-          request.on("drain", go);
-          request.on("close", go);
-        });
+        return;
       }
-    }
-    request.end();
-  } catch (error) {
-    request.destroy(error instanceof Error ? error : new Error(String(error)));
-  } finally {
-    reader.releaseLock();
-  }
-}
-
-/// A WHATWG response over the incoming message: headers in the order received, the body streamed as it
-/// arrives, undecoded (no content-encoding is undone), and an error on the body when the connection ends early.
-function toResponse(url: URL, method: string, incoming: http.IncomingMessage, release: () => void): Response {
-  const status = incoming.statusCode ?? 0;
-  const headers = new Headers();
-  const raw = incoming.rawHeaders;
-  for (let i = 0; i + 1 < raw.length; i += 2) headers.append(raw[i] ?? "", raw[i + 1] ?? "");
-  let body: ReadableStream<Uint8Array> | null = null;
-  if (bodiless(method, status)) {
-    incoming.resume();
-    incoming.once("end", release);
-    incoming.once("close", release);
-  } else if (incoming.headers["content-length"] === "0") {
-    incoming.resume();
-    incoming.once("end", release);
-    incoming.once("close", release);
-    body = new ReadableStream<Uint8Array>({
-      start(controller) {
-        controller.close();
-      },
+      const raw = (socket as tls.TLSSocket).getPeerCertificate().raw;
+      socket.destroy();
+      resolve(raw === undefined ? undefined : new Uint8Array(raw));
     });
-  } else {
-    body = streamOf(incoming, release);
-  }
-  const response = new Response(body, { status, statusText: incoming.statusMessage ?? "", headers });
-  Object.defineProperty(response, "url", { value: url.href });
-  if (body !== null && !incoming.complete) unread.register(response, incoming);
-  return response;
-}
-
-function streamOf(incoming: http.IncomingMessage, release: () => void): ReadableStream<Uint8Array> {
-  let finished = false;
-  return new ReadableStream<Uint8Array>({
-    start(controller) {
-      const fail = (error: Error): void => {
-        if (finished) return;
-        finished = true;
-        release();
-        controller.error(error);
-      };
-      incoming.on("data", (chunk: Buffer) => {
-        if (finished) return;
-        controller.enqueue(new Uint8Array(chunk.buffer, chunk.byteOffset, chunk.byteLength));
-        if ((controller.desiredSize ?? 0) <= 0) incoming.pause();
-      });
-      incoming.on("end", () => {
-        if (finished) return;
-        if (!incoming.complete) {
-          fail(new Error("aborted"));
-          return;
-        }
-        finished = true;
-        release();
-        controller.close();
-      });
-      incoming.on("error", fail);
-      incoming.on("close", () => {
-        if (!incoming.complete) fail(Object.assign(new Error("aborted"), { code: "ECONNRESET" }));
-      });
-    },
-    pull() {
-      incoming.resume();
-    },
-    cancel() {
-      finished = true;
-      release();
-      incoming.destroy();
-    },
   });
 }

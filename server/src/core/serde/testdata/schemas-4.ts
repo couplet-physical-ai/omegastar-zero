@@ -1,20 +1,21 @@
-// The zod twins of the fourth probe set's Rust types (testdata/oracle-4.json): omz-platform's `Field`, whose
-// `#[serde(flatten)] kind: FieldKind` is an internally tagged enum holding itself, and recursion through
-// untagged, adjacently, externally and internally tagged enums, maps, sequences and options, each also reached
-// through a flattened copy first.
+// The zod twins of the fourth probe set's Rust types (testdata/oracle-4.json).
+// The first is omz-platform's `Field`.
+// Its `#[serde(flatten)] kind: FieldKind` is an internally tagged enum holding itself.
+// The others recurse through untagged, adjacently, externally and internally tagged enums, maps, sequences and options.
+// Each is also reached through a flattened copy first.
 
 import { z } from "zod";
 
 import { f64Num, i64Exact, serde, u8, u32, value } from "../index.ts";
-import { serdeTypeOf } from "../schema.ts";
+import { conv } from "../schema.ts";
 
 const named = <S extends z.ZodType>(name: string, schema: S): S => serde(schema, { name });
 /// `#[serde(default)] Option<T>`.
 const dflt = <S extends z.ZodType>(schema: S) => serde(schema.nullish(), { default: true });
 const opt = <S extends z.ZodType>(schema: S) => schema.nullish();
 
-/// A fresh copy of the platform types (each test type gets its own, so the order its types are first built in is
-/// the one under test).
+/// A fresh copy of the platform types.
+/// Each test type gets its own, so the order its types are first built in is the one under test.
 function platform() {
   const Sequence = named(
     "PSequence",
@@ -61,7 +62,7 @@ function platform() {
 /// `PFB` with `FieldKind` itself built before the flattened copy.
 function kindFirst(): z.ZodType {
   const p = platform();
-  serdeTypeOf(p.FieldKind);
+  conv(p.FieldKind, "text");
   return p.FB;
 }
 

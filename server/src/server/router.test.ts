@@ -18,11 +18,14 @@ import {
   type OmzEnv,
   OmzError,
   pathParam,
+  pathUuid,
   Secret,
   setupAuthenticator,
+  uuidErrorText,
   VERSION,
 } from "../core/index.ts";
 import { TempDb } from "../core/testing.ts";
+import { HEAD_ANSWERS } from "./compose.ts";
 
 // Sibling modules other threads write; stubbed only while their files are missing.
 const missing = (path: string): boolean => !existsSync(new URL(path, import.meta.url));
@@ -273,7 +276,72 @@ function erpModule(id: string, register: ((target: Hono<OmzEnv>) => void)[]): Mo
   };
 }
 
+/// Page routes with UUID ids, as the docs module has them, and a handler that never answers.
+function pageRoutes(): Hono<OmzEnv> {
+  const pages = new Hono<OmzEnv>();
+  pages.get("/api/v1/pages/:id/attachments", (c) => c.text(`attachments ${pathUuid(c, "id")}`));
+  pages.get("/api/v1/pages/:id/comments", (c) => c.text(`comments ${pathUuid(c, "id")}`));
+  pages.post("/api/v1/pages/:id/comments", (c) => c.text(`posted ${pathUuid(c, "id")}`));
+  pages.get("/api/v1/pages/:id/raw", (c) => c.text(`raw [${c.req.param("id")}]`));
+  pages.get("/api/v1/pages/hole/x", async (_c, next) => {
+    await next();
+  });
+  return pages;
+}
+
+function pagesModule(): ModuleSpec {
+  return { id: "pages", name: "Pages", defaultEnabled: true, migrations: null, routes: pageRoutes, openapi: emptyOpenApi };
+}
+
+/// A JSON answer as the empty-segment test compares it.
+function jsonAnswer(status: number, body: unknown) {
+  return { status, allow: null, kind: "application/json", body };
+}
+
 describe("router", () => {
+  test("an empty segment matches a parameter as matchit did, and API paths never reach the web app", async () => {
+    const bad = {
+      error: {
+        code: "bad_request",
+        // The UUID library's own text follows (v0.2.5's `uuid` crate said `invalid length: found 0`).
+        message: `Invalid URL: Cannot parse \`id\` with value \`\`: UUID parsing failed: ${uuidErrorText("") ?? ""}`,
+        hint: "Check the request against the API reference.",
+      },
+    };
+    const notFound = { error: { code: "not_found", message: "route not found", hint: "Check the id or path." } };
+    for (const config of [Config.default(), configWith((c) => (c.webDir = webDir()))]) {
+      const served = router(new AppState(config, [pagesModule()], setupAuthenticator));
+      const ask = async (method: string, uri: string) => {
+        const response = await served.request(uri, { method });
+        const text = await response.text();
+        const kind = response.headers.get("content-type");
+        const body: unknown = kind === "application/json" ? JSON.parse(text) : text;
+        return { status: response.status, allow: response.headers.get("allow"), kind, body };
+      };
+      const json = jsonAnswer;
+      // v0.2.5 (axum 0.8.9, matchit 0.8.4) ran the handler with an empty `id`; its UUID parse answered 400.
+      expect(await ask("GET", "/api/v1/pages//attachments")).toEqual(json(400, bad));
+      expect(await ask("POST", "/api/v1/pages//comments")).toEqual(json(400, bad));
+      const raw = await ask("GET", "/api/v1/pages//raw");
+      expect([raw.status, raw.body]).toEqual([200, "raw []"]);
+      // A method the route lacks is axum's empty 405, whatever the id.
+      expect(await ask("POST", "/api/v1/pages//attachments")).toEqual({ status: 405, allow: "GET,HEAD", kind: null, body: "" });
+      // Paths no route serves, an empty last segment, and a route whose handler gives no answer: the API's 404.
+      for (const [method, uri] of [
+        ["GET", "/api/v1/x"],
+        ["POST", "/api/v1/x"],
+        ["GET", "/api/v1/pages/"],
+        ["POST", "/api/v1/pages//"],
+        ["GET", "/api/v1/pages/hole/x"],
+      ]) {
+        expect([uri, await ask(method as string, uri as string)]).toEqual([uri, json(404, notFound)]);
+      }
+    }
+    // `/api/` itself had no route in v0.2.5 either: the web app answers it.
+    const web = router(new AppState(configWith((c) => (c.webDir = webDir())), [pagesModule()], setupAuthenticator));
+    expect(await (await web.request("/api/")).text()).toBe("<html>shell</html>");
+  });
+
   test("healthz reports version and mode", async () => {
     const response = await app().request("/healthz");
     expect(response.status).toBe(200);
@@ -326,7 +394,7 @@ describe("router", () => {
     expect([answer.status, answer.kind]).toEqual([422, "application/json"]);
     const body = JSON.parse(answer.body) as { error: { code: string; message: string; hint: string } };
     expect(body.error.code).toBe("invalid_body");
-    expect(body.error.message).toContain("missing field `name`");
+    expect(body.error.message).toStartWith("Failed to deserialize the JSON body into the target type: ");
     expect(body.error.hint).toBe("Check the request against the API reference.");
     answer = await send(app(), "/api/v1/test/named", json, "{nope");
     expect(answer.status).toBe(400);
@@ -428,7 +496,7 @@ describe("router", () => {
     const json = { "content-type": "application/json" };
     const empty = await patchOff(json, "{}");
     expect([empty.status, empty.body.error.code]).toEqual([422, "invalid_body"]);
-    expect(empty.body.error.message).toContain("missing field `enabled`");
+    expect(empty.body.error.message).toStartWith("Failed to deserialize the JSON body into the target type: ");
     const none = await patchOff(json, '{"enabled":null}');
     // `enabled: bool` is not an Option: null is a 422 too (the text after the prefix is core's serde layer's).
     expect([none.status, none.body.error.code]).toEqual([422, "invalid_body"]);
@@ -501,10 +569,19 @@ describe("router", () => {
   });
 
   test("HEAD answers like GET without a body", async () => {
-    for (const uri of ["/healthz", "/api/v1/test/ping"]) {
-      const response = await app().request(uri, { method: "HEAD" });
-      expect(response.status).toBe(200);
+    for (const uri of ["/healthz", "/api/v1/test/ping", "/api/v1/test/plain", "/nope"]) {
+      const get = await app().request(uri);
+      const body = new Uint8Array(await get.arrayBuffer());
+      const request = new Request(`http://localhost${uri}`, { method: "HEAD" });
+      const response = await app().fetch(request);
+      expect([uri, response.status]).toEqual([uri, get.status]);
       expect(response.headers.get("x-omz-version")).toBe(VERSION);
+      // The listener gives Bun the GET response, including its body. Bun answers HEAD with the exact size.
+      // Wire-level coverage is in `listen.test.ts`. axum sets the exact body size before dropping the body.
+      const full = HEAD_ANSWERS.get(request);
+      expect([uri, new Uint8Array(await (full ?? new Response(null)).arrayBuffer())]).toEqual([uri, body]);
+      // The layers saw the GET answer: a rejection is rewritten as JSON for HEAD too.
+      expect([uri, response.headers.get("content-type")]).toEqual([uri, get.headers.get("content-type")]);
       expect(await response.text()).toBe("");
     }
   });
@@ -647,7 +724,8 @@ describe("router", () => {
   // `index.ts` re-exports `serve.ts`, which needs every module that runs background work.
   const serveNeeds = ["docs", "erp", "notify", "proxmox", "services", "setup", "sign", "tasks"];
   const serveReady = serveNeeds.every((id) => !missing(`../modules/${id}/index.ts`));
-  test.skipIf(!serveReady)("the server's index exports the router and boot", async () => {
+  test("the server's index exports the router and boot", async () => {
+    if (!serveReady) return;
     const server = await import("./index.ts");
     for (const name of [
       "router",

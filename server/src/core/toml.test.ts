@@ -7,27 +7,29 @@ import { z } from "zod";
 
 import { Config } from "./config.ts";
 import { parseIpAddr } from "./net.ts";
-import { camel, decodeToml, fromString, isTable, parseToml, struct, TomlStruct, toTomlString, u16, unitEnum } from "./toml.ts";
+import { camel, decodeToml, fromString, isTable, parseToml, struct, TomlDataError, TomlStruct, toTomlString, u16, unitEnum } from "./toml.ts";
 
-// `testdata/toml/cases.json` holds what the Rust crates (toml 1.2.3, toml_parser 1.1.7, serde 1.0.230)
-// printed for each input: `[input, table, config, req, profiles]`. Only accept/reject and the values are compared;
-// the error texts are the crate's and do not carry over.
+// `testdata/toml/cases.json` contains rows printed by toml 1.2.3, toml_parser 1.1.7, and serde 1.0.230.
+// Each row stores `[input, table, config, req, profiles]`.
+// Tests compare acceptance and parsed values, not the crate's error messages.
 //
-// - `table`: `toml::from_str::<toml::Table>`, an error text or the values, typed (`i:1`, `f:1.5`, `s:x`, `b:true`,
-//   `d:1979-05-27`).
-// - `config`: `toml::from_str::<Config>` with omz-core's `Config`; `OK` when it loads.
-// - `req`: a struct with required fields (`a: u16`, `b: String`, `c: Option<Inner>`, where `Inner` is
-//   `#[serde(deny_unknown_fields)] { x: bool, #[serde(default)] y: Option<IpAddr> }`), `Debug` on success.
-// - `profiles`: the profile file's shape (`current: Option<String>`, `profiles: BTreeMap<String, Profile>`,
-//   `Profile { url: String, fingerprint: Option<String> }` with blank strings as `None`); `OK` for the default.
+// - `table`: `toml::from_str::<toml::Table>` returns a typed value or an error.
+//   Values use forms such as `i:1`, `f:1.5`, `s:x`, `b:true`, and `d:1979-05-27`.
+// - `config`: `toml::from_str::<Config>` uses omz-core's `Config`; `OK` means it loads.
+// - `req`: a struct with required fields `a: u16`, `b: String`, and `c: Option<Inner>`.
+//   `Inner` uses `#[serde(deny_unknown_fields)]` and contains `x: bool` plus `y: Option<IpAddr>`.
+//   `#[serde(default)]` applies to `y`. Successful values use `Debug` formatting.
+// - `profiles`: the profile file uses `current: Option<String>` and `profiles: BTreeMap<String, Profile>`.
+//   `Profile` has `url: String` and `fingerprint: Option<String>`.
+//   Blank strings become `None`; `OK` marks the default.
 //
-// `=table` means the same text as the `table` column.
+// `=table` uses the same text as the `table` column.
 type Case = [input: string, table: unknown, config: string, req: string, profiles: string];
 
 const cases = JSON.parse(readFileSync(join(import.meta.dir, "testdata/toml/cases.json"), "utf8")) as Case[];
 
-/// Inputs read differently from the crate (release notes): a leap second becomes `:59`, more than nine fraction
-/// digits are refused where Rust truncated them, and a dotted key of 81 parts is accepted where Rust refused it.
+/// Release-note differences: leap seconds parse as `:59`; fractions over nine digits are rejected instead of truncated;
+/// dotted keys with 81 parts are accepted instead of rejected.
 const KNOWN = new Set([
   "a = 1979-05-27T07:32:60",
   "a = 1979-05-27T07:32:00.123456789123",
@@ -183,19 +185,24 @@ describe("values", () => {
   });
 });
 
-// ---- Writing ------------------------------------------------------------------------------------------------
+// Writing.
 //
-// `testdata/toml/writer.json` holds `[case, expected]` pairs printed by the Rust crate (toml 1.2.3, toml_writer
-// 1.2.0, serde 1.0.230). `expected` is `[to_string, to_string_pretty]`, an error as `ERR:<Display>`. A case is
+// Rust output fixtures use toml 1.2.3, toml_writer 1.2.0, and serde 1.0.230.
+// `testdata/toml/writer.json` contains `[case, expected]` rows printed by those crates.
+// `expected` stores `[to_string, to_string_pretty]`; errors use `ERR:<Display>`.
 //
-// - `{ w: W }`: a serde value: `["s", text]`, `["i", decimal]`, `["f", f64 bits in hex]`, `["b", bool]`,
-//   `["d", datetime]`, `["a", [W…]]`, `["m", [[key, W]…]]` (a `BTreeMap`), `["o", [[key, W]…]]` (a struct, fields
-//   in that order), `["n"]` (`None`), `["u", name]` (a unit enum variant);
-// - `{ t: W }`: the same value converted to `toml::Value` first;
-// - `{ profiles: … }`: the profile file's `Profiles` struct of omz-profile, `current` and `profiles` rows.
+// A `{ w: W }` case stores a serde value with tagged forms:
+// - `["s", text]` stores text; `["i", decimal]` stores an integer.
+// - `["f", hex]` stores f64 bits; `["b", bool]` stores a boolean.
+// - `["d", datetime]` stores a datetime; `["a", [W…]]` stores an array.
+// - `["m", [[key, W]…]]` stores a `BTreeMap` of key-value pairs.
+// - `["o", [[key, W]…]]` stores a struct in field order.
+// - `["n"]` stores `None`; `["u", name]` stores a unit enum variant.
+// - `{ t: W }` converts the same value to `toml::Value` first.
+// - `{ profiles: … }` stores omz-profile's `Profiles` struct with `current` and `profiles` rows.
 //
-// The bytes differ in quoting and number layout (release notes); what is compared is that the text written here
-// and the text Rust wrote read back to the same values, and that both refuse the same values.
+// Release notes document differences in quoting and number layout.
+// The test parses both outputs and checks that they produce the same values or both reject the input.
 
 type W = [string, unknown?];
 type WriterCase = [{ w?: W; t?: W; profiles?: { current?: string; profiles: [string, Record<string, string>][] } }, (string | null)[]];
@@ -244,8 +251,9 @@ function profilesValue(file: NonNullable<WriterCase[0]["profiles"]>): TomlStruct
   ]);
 }
 
-/// Cases the two writers treat differently (release notes): a bare datetime as the document (5) and an i128 inside an
-/// array of tables (7), which the crate refused or wrapped, and `-0.0`, which prints as `0.0` (20).
+/// Release-note differences include a bare datetime document in case 5, an i128 in an array of tables in case 7,
+/// and `-0.0` written as `0.0` in case 20.
+/// The crate refused or wrapped the first two cases.
 const KNOWN_WRITER = new Set([5, 7, 20]);
 
 /// What a written text reads back as; Rust wrote integers past i64 inside its values, so the struct range applies.
@@ -301,4 +309,36 @@ describe("writing", () => {
     expect(() => toTomlString(7n)).toThrow();
     expect(() => toTomlString({ t: [1n, undefined] })).toThrow();
   });
+});
+
+describe("decode errors", () => {
+  test("read as zod's prettified issues, not its raw issue array", () => {
+    const schema = struct({ listen: fromString((text) => (text.includes(":") ? text : null), "socket address") }, true);
+    let caught: unknown;
+    try {
+      decodeToml('listen = "nope"', schema);
+    } catch (error) {
+      caught = error;
+    }
+    expect(caught).toBeInstanceOf(TomlDataError);
+    expect((caught as Error).message).toBe("✖ invalid socket address syntax\n  → at listen");
+    expect(() => decodeToml('listen = "a:1"\nother = 1', schema)).toThrow(/other/);
+  });
+
+  test("a nested key and an array index make the path", () => {
+    const schema = z.object({ a: z.object({ b: z.array(z.string()) }) });
+    expect(() => decodeToml("a = { b = ['x', 1] }", schema)).toThrow(/→ at a\.b\[1\]/);
+  });
+});
+
+test("a decode error has no cause, so a printed cause chain ends at the readable text", () => {
+  let caught: unknown;
+  try {
+    decodeToml("a = 1", z.object({ a: z.string() }));
+  } catch (error) {
+    caught = error;
+  }
+  expect(caught).toBeInstanceOf(TomlDataError);
+  expect((caught as Error).cause).toBeUndefined();
+  expect((caught as TomlDataError).issues[0]?.path).toEqual(["a"]);
 });

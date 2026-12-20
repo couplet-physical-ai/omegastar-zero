@@ -1,8 +1,9 @@
-//! Strict base64 decoding on the built-in `Uint8Array.fromBase64`, as the Rust code decoded: the `base64` 0.22
-//! engines `STANDARD` (padded, canonical) and `URL_SAFE_NO_PAD`, and PEM bodies as rustls-pki-types read them.
-//! The glue only covers what the built-in does differently: it skips ASCII whitespace and needs `=` padding.
-//! Every decoder throws `Base64Error` (the runtime's message) on input the Rust engine refused.
-//! Encoding needs no helper: `Buffer.from(bytes).toString("base64" | "base64url")` is already canonical.
+//! Strict decoding follows Rust's `base64` 0.22 `STANDARD` and `URL_SAFE_NO_PAD` engines.
+//! `STANDARD` requires padding and canonical bits; `URL_SAFE_NO_PAD` forbids padding and noncanonical bits.
+//! PEM bodies follow rustls-pki-types decoding.
+//! The glue handles built-in differences in ASCII whitespace skipping and required `=` padding.
+//! Refused input throws `Base64Error` with the runtime's message.
+//! `Buffer.from(bytes).toString("base64" | "base64url")` already produces canonical encoding.
 
 /// Input the Rust engine refused. The message is the runtime's.
 export class Base64Error extends Error {

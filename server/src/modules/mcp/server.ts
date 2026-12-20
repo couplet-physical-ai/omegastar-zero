@@ -1,21 +1,35 @@
-//! The MCP server at `/mcp`: the tool catalog, the tool calls and the streamable HTTP transport.
+//! The MCP server at `/mcp` provides a tool catalog, tool calls and the streamable HTTP transport.
 //!
-//! The transport answers exactly as rmcp 3.13's `StreamableHttpService` did with `with_json_response(true)`,
-//! `with_legacy_session_mode(false)` and `disable_allowed_hosts()`: stateless, one JSON-RPC message per POST,
-//! the same checks in the same order, status codes, headers and texts. It is written out here rather than
-//! taken from the MCP SDK, whose transport answers differently on the wire (status codes, error texts, the
-//! fields it adds and its own protocol version list).
+//! The transport matches rmcp 3.13 with `with_json_response(true)` and `with_legacy_session_mode(false)`.
+//! The rmcp service also had `disable_allowed_hosts()` enabled.
+//!
+//! Requests are stateless. Each POST carries one JSON-RPC message. Checks run in the same order as rmcp.
+//!
+//! Status codes, headers and text match rmcp. The MCP SDK transport differs on the wire.
+//! It changes status codes, error text, fields and its protocol version list.
 
+import { isTokenValid, parse as parseContentType } from "content-type";
 import type { Hono } from "hono";
+import Negotiator from "negotiator";
 
-import { type AppState, F64, type OmzEnv, openapi as oas, parseJson, VERSION } from "../../core/index.ts";
-import { openapi } from "./merge.ts";
+import {
+  type AppState,
+  Base64Error,
+  decodeBase64,
+  F64,
+  headerStr,
+  type OmzEnv,
+  openapi as oas,
+  VERSION,
+} from "../../core/index.ts";
+import { JsonError, parseJsonBytes } from "../../core/json.ts";
+import { type Described, describe } from "./merge.ts";
 import {
   type ApiRequest,
   decodeFiles,
   FILES,
   filesSchema,
-  multipart,
+  formData,
   type Operation,
   operations,
   OpsError,
@@ -56,7 +70,7 @@ const META_SERVER_INFO = "io.modelcontextprotocol/serverInfo";
 const JSON_MIME = "application/json";
 const SSE_MIME = "text/event-stream";
 
-// --- the catalog ---
+// Catalog
 
 /// The MCP hints of a tool.
 export interface ToolAnnotations {
@@ -81,21 +95,25 @@ export interface Catalog {
   tools: Tool[];
   /// The `tools` array as rmcp writes it.
   toolsText: string;
+  /// The first operation of each tool name, as a search of `ops` finds it.
+  byName: Map<string, Operation>;
 }
 
 /// The last catalog built, shared by every request to one `/mcp` route.
 export class Cache {
   catalog: Catalog | null = null;
+  /// The description `catalog` was last checked against.
+  source: Described | null = null;
 }
 
-/// The cached catalog when `spec` (the API description as a JSON value) is unchanged since it was built,
-/// else a new one.
+/// An unchanged API description reuses the cached catalog.
+/// A changed description triggers a rebuild.
 export function refresh(cache: Cache, spec: unknown): Catalog {
   return refreshText(cache, oas.serializeValue(spec), () => spec);
 }
 
-/// [`refresh`] keyed by `text`, any text that changes whenever the description does; `spec` gives the
-/// description as a JSON value when the catalog has to be built.
+/// Uses `text` as the catalog cache key. The text must change whenever the API description changes.
+/// `spec` returns the JSON description when a catalog rebuild is needed.
 function refreshText(cache: Cache, text: string, spec: () => unknown): Catalog {
   const hash = Bun.hash(text);
   const cached = cache.catalog;
@@ -110,7 +128,12 @@ function refreshText(cache: Cache, text: string, spec: () => unknown): Catalog {
       tools.push(opTool(op));
     }
   }
-  const catalog: Catalog = { hash, ops, tools, toolsText: `[${tools.map(toolText).join(",")}]` };
+  const byName = new Map<string, Operation>();
+  for (const op of ops) {
+    const name = op.toolName();
+    if (!byName.has(name)) byName.set(name, op);
+  }
+  const catalog: Catalog = { hash, ops, tools, toolsText: `[${tools.map(toolText).join(",")}]`, byName };
   cache.catalog = catalog;
   return catalog;
 }
@@ -195,7 +218,7 @@ export function toolText(tool: Tool): string {
   return `${text}}`;
 }
 
-// --- tool calls ---
+// Tool calls
 
 /// What a tool call sends, or why it cannot.
 export type Call = { kind: "Fixed"; request: ApiRequest } | { kind: "Invalid"; message: string };
@@ -233,7 +256,9 @@ export function rawRequest(args: Record<string, unknown>): Call {
     return { kind: "Invalid", message: "`path` must start with /" };
   }
   try {
-    return { kind: "Fixed", request: { method: asciiUppercase(method), uri: path, body: rawBody(args) } };
+    // `to_ascii_uppercase`: only a-z change, so a non-ASCII letter still fails the token check in `send`.
+    const upper = method.replace(/[a-z]+/g, (letters) => letters.toUpperCase());
+    return { kind: "Fixed", request: { method: upper, uri: path, body: rawBody(args) } };
   } catch (error) {
     if (error instanceof OpsError) {
       return { kind: "Invalid", message: error.message };
@@ -265,8 +290,7 @@ export function rawBody(args: Record<string, unknown>): Payload | null {
   return { kind: "Form", parts };
 }
 
-/// A tool's answer as rmcp's `CallToolResult`: one text block, the answer when it is a JSON object, and
-/// whether it failed.
+/// An rmcp `CallToolResult` has one text block, optional structured content for objects, and an error flag.
 export interface ToolResult {
   text: string;
   /// `structuredContent`; `undefined` leaves the field out.
@@ -316,11 +340,11 @@ export function toolResultText(result: ToolResult, complete: boolean): string {
 /// The answer of one in-process API call: its status and its body as a JSON value.
 export type Sent = { status: number; value: unknown } | { error: string };
 
-/// Sends `request` to `api` as the caller, forwarding only the caller's `Authorization` and `Cookie`. Answers
-/// the status and the body as serde_json reads it (`null` when empty, the text when not JSON), or the error
-/// text when the request cannot be built or the answer is too large.
+/// Sends `request` to `api` as the caller, forwarding only `Authorization` and `Cookie`.
+/// Returns status and the body as serde_json reads it: `null` when empty, the parsed value for JSON, or text otherwise.
+/// Build failures and oversized answers return error text.
 export async function send(api: Hono<OmzEnv>, headers: Headers | null, request: ApiRequest): Promise<Sent> {
-  if (!isToken(request.method)) {
+  if (!isTokenValid(request.method)) {
     return { error: "invalid HTTP method" };
   }
   const uriError = checkUri(request.uri);
@@ -336,14 +360,13 @@ export async function send(api: Hono<OmzEnv>, headers: Headers | null, request: 
       outgoing.set(name, value);
     }
   }
-  let body: string | Uint8Array<ArrayBuffer> | null = null;
+  let body: string | Uint8Array<ArrayBuffer> | FormData | null = null;
   if (request.body?.kind === "Json") {
     outgoing.set("content-type", JSON_MIME);
     body = oas.serializeValue(request.body.value);
   } else if (request.body?.kind === "Form") {
-    const [kind, bytes] = multipart(request.body.parts);
-    outgoing.set("content-type", kind);
-    body = new Uint8Array(bytes);
+    // `new Request` adds the form's `multipart/form-data; boundary=…` Content-Type.
+    body = formData(request.body.parts);
   }
   const url = `http://localhost${target}`;
   const built = new Request(url, { method: request.method, headers: outgoing, body });
@@ -355,8 +378,8 @@ export async function send(api: Hono<OmzEnv>, headers: Headers | null, request: 
   return { status: response.status, value: answerValue(bytes) };
 }
 
-/// `request` with the method and URL as given: Bun turns unknown methods into `GET` and resolves `..` and
-/// `\` in paths, where the Rust router saw the request as sent.
+/// Preserves the given method and URL in `request`. Bun converts unknown methods to `GET`.
+/// Bun also resolves `..` and `\` in paths, unlike the Rust router, which saw the request as sent.
 function exact(request: Request, method: string, url: string): Request {
   if (request.method === method && request.url === url) {
     return request;
@@ -371,31 +394,19 @@ function exact(request: Request, method: string, url: string): Request {
   });
 }
 
-/// The whole body, or `null` when it holds more than `limit` bytes.
+/// The whole body, or `null` when it holds more than `limit` bytes (leaving the loop cancels the stream).
 async function readLimited(body: ReadableStream<Uint8Array> | null, limit: number): Promise<Uint8Array | null> {
   if (body === null) {
     return new Uint8Array();
   }
   const chunks: Uint8Array[] = [];
   let total = 0;
-  const reader = body.getReader();
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.length;
-    if (total > limit) {
-      await reader.cancel();
-      return null;
-    }
-    chunks.push(value);
+  for await (const chunk of body) {
+    total += chunk.length;
+    if (total > limit) return null;
+    chunks.push(chunk);
   }
-  const out = new Uint8Array(total);
-  let offset = 0;
-  for (const chunk of chunks) {
-    out.set(chunk, offset);
-    offset += chunk.length;
-  }
-  return out;
+  return Buffer.concat(chunks);
 }
 
 /// An answer body as `serde_json::from_slice::<Value>`, falling back to the text (invalid UTF-8 replaced).
@@ -403,75 +414,30 @@ function answerValue(bytes: Uint8Array): unknown {
   if (bytes.length === 0) {
     return null;
   }
-  if (jsonError(bytes) === null) {
-    try {
-      return parseJson(decodeUtf8(bytes));
-    } catch {
-      // Not JSON after all: answered as text below.
-    }
+  try {
+    return parseJsonBytes(bytes);
+  } catch (error) {
+    if (!(error instanceof JsonError)) throw error;
+    return decodeUtf8(bytes);
   }
-  return decodeUtf8(bytes);
 }
 
 function decodeUtf8(bytes: Uint8Array): string {
   return new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
 }
 
-/// RFC 9110 token characters, which `http::Method` takes.
-function isToken(text: string): boolean {
-  return /^[!#$%&'*+\-.^_`|~0-9A-Za-z]+$/.test(text);
-}
+/// The accepted origin-form target follows `http::Uri`: path bytes use `PATH_MAP` up to `?`.
+/// Query bytes use `QUERY_MAP` up to `#`; bytes after `#` are accepted. Non-ASCII keeps its UTF-8 bytes.
+/// `URL` and `Request` percent-encode rejected characters, so they cannot validate the raw target.
+const ORIGIN_FORM = /^[!"$-;=@-_a-~\u{80}-\u{10ffff}]*(?:\?[!$-;=?-~\u{80}-\u{10ffff}]*)?(?:#.*)?$/su;
 
 /// Why `http::Uri` refuses `uri`, or `null`. Only origin-form targets (`/…`) reach here.
 function checkUri(uri: string): string | null {
-  const bytes = new TextEncoder().encode(uri);
-  if (bytes.length > 65_534) return "uri too long";
-  if (bytes.length === 1) return null;
-  let i = 0;
-  let query = false;
-  for (; i < bytes.length; i += 1) {
-    const b = bytes[i] as number;
-    if (b === 0x3f) {
-      query = true;
-      i += 1;
-      break;
-    }
-    if (b === 0x23) return null;
-    if (b < 0x80 && PATH_CHARS[b] !== true) return "invalid uri character";
-  }
-  if (query) {
-    for (; i < bytes.length; i += 1) {
-      const b = bytes[i] as number;
-      if (b === 0x23) return null;
-      if (b < 0x80 && QUERY_CHARS[b] !== true) return "invalid uri character";
-    }
-  }
-  return null;
+  if (Buffer.byteLength(uri) > 65_534) return "uri too long";
+  return ORIGIN_FORM.test(uri) ? null : "invalid uri character";
 }
 
-function charTable(valid: (b: number) => boolean): boolean[] {
-  return Array.from({ length: 128 }, (_, b) => valid(b));
-}
-
-/// http's `PATH_MAP`: the ASCII bytes valid in a path besides `?` and `#`.
-const PATH_CHARS = charTable(
-  (b) =>
-    b === 0x21 ||
-    (b >= 0x24 && b <= 0x3b) ||
-    b === 0x3d ||
-    (b >= 0x40 && b <= 0x5f) ||
-    (b >= 0x61 && b <= 0x7a) ||
-    b === 0x7c ||
-    b === 0x7e ||
-    b === 0x22 ||
-    b === 0x7b ||
-    b === 0x7d,
-);
-
-/// http's `QUERY_MAP`: the ASCII bytes valid in a query besides `#`.
-const QUERY_CHARS = charTable((b) => b === 0x21 || (b >= 0x24 && b <= 0x3b) || b === 0x3d || (b >= 0x3f && b <= 0x7e));
-
-// --- the MCP handler ---
+// MCP handler
 
 /// A JSON-RPC error answer, as rmcp's `ErrorData`.
 export class RpcError {
@@ -492,9 +458,16 @@ export class Mcp {
   ) {}
 
   /// The catalog for the API as it is now.
+  /// The same shared description reuses the catalog without hashing its text again.
   async catalog(): Promise<Catalog> {
-    const doc = await openapi(this.state);
-    return refreshText(this.cache, oas.serializeOpenApi(doc), () => oas.openApiValue(doc));
+    const described = await describe(this.state);
+    const cached = this.cache.catalog;
+    if (cached !== null && this.cache.source === described) {
+      return cached;
+    }
+    const catalog = refreshText(this.cache, described.text, () => oas.openApiValue(described.doc));
+    this.cache.source = described;
+    return catalog;
   }
 
   /// `tools/call`: a fixed tool, else an operation's tool; an unknown name is an invalid-params error.
@@ -505,7 +478,7 @@ export class Mcp {
     let call = fixedCall(name, args);
     if (call === null) {
       const catalog = await this.catalog();
-      const op = catalog.ops.find((o) => o.toolName() === name);
+      const op = catalog.byName.get(name);
       if (op === undefined) {
         return new RpcError(-32602, `unknown tool ${name}`);
       }
@@ -552,11 +525,13 @@ export class Mcp {
     if (bytes === null) {
       return plain(413, `Payload Too Large: request body exceeds ${MAX_REQUEST_BODY_BYTES} bytes`);
     }
-    const syntax = jsonError(bytes);
-    if (syntax !== null) {
-      return rpcResponse(400, errorMessage(undefined, new RpcError(-32700, `Parse error: ${syntax}`)));
+    let value: unknown;
+    try {
+      value = parseJsonBytes(bytes);
+    } catch (error) {
+      if (!(error instanceof JsonError)) throw error;
+      return rpcResponse(400, errorMessage(undefined, new RpcError(-32700, `Parse error: ${error.message}`)));
     }
-    const value = parseJson(decodeUtf8(bytes));
     const message = classify(value);
     if (message === null) {
       const id = isObject(value) ? requestId(own(value, "id")) : undefined;
@@ -598,7 +573,7 @@ export class Mcp {
     const initialize = message.typed === "initialize";
     const peerVersion = initialize
       ? (message.params?.["protocolVersion"] as string)
-      : (headerStr(headers.get("mcp-protocol-version")) ?? V_2025_03_26);
+      : (headerStr(headers, "mcp-protocol-version") ?? V_2025_03_26);
     const requested = metaVersion(message.meta);
     const version = requested ?? peerVersion;
     let requiresMeta = false;
@@ -638,8 +613,8 @@ export class Mcp {
   }
 }
 
-/// The version an `initialize` answers with: the client's when it has `initialize` and is known, else the
-/// newest one that has `initialize`.
+/// If the client's version is known and includes `initialize`, the answer uses it.
+/// Otherwise, the answer uses the newest version that still supports `initialize`.
 export function negotiate(requested: string): string {
   if (requested < V_2026_07_28 && (KNOWN_VERSIONS as readonly string[]).includes(requested)) {
     return requested;
@@ -684,7 +659,7 @@ function toolsCallParamsError(params: Record<string, unknown> | null): RpcError 
   return new RpcError(-32602, "invalid parameters for tools/call", detail === null ? undefined : { detail });
 }
 
-/// serde's error for `params` read as `CallToolRequestParams`, or `null` when they read.
+/// Why `params` do not read as `CallToolRequestParams` (the first bad field in key order), or `null` when they read.
 function callParamsError(params: Record<string, unknown>): string | null {
   for (const key of Object.keys(params).toSorted(oas.compareKeys)) {
     const value = params[key];
@@ -692,55 +667,20 @@ function callParamsError(params: Record<string, unknown>): string | null {
       key === "arguments" || key === "inputResponses"
         ? isObject(value)
           ? null
-          : "a map"
+          : "an object"
         : key === "name" || key === "requestState"
           ? typeof value === "string"
             ? null
             : "a string"
           : null;
     if (expected !== null) {
-      return `invalid type: ${unexpected(value)}, expected ${expected}`;
+      return `\`${key}\` must be ${expected}`;
     }
   }
-  return own(params, "name") === undefined ? "missing field `name`" : null;
+  return own(params, "name") === undefined ? "`name` is required" : null;
 }
 
-/// A JSON value as serde_json names it in an `invalid type` error.
-function unexpected(value: unknown): string {
-  if (value === null || value === undefined) return "null";
-  if (typeof value === "boolean") return `boolean \`${value}\``;
-  if (typeof value === "string") return `string ${rustDebug(value)}`;
-  if (Array.isArray(value)) return "sequence";
-  if (typeof value === "number") {
-    return Number.isInteger(value) ? `integer \`${value}\`` : `floating point \`${formatFloat(value)}\``;
-  }
-  if (value instanceof F64) return `floating point \`${formatFloat(value.value)}\``;
-  if (JSON.isRawJSON(value)) return `integer \`${(value as { rawJSON: string }).rawJSON}\``;
-  return "map";
-}
-
-function formatFloat(n: number): string {
-  return new F64(n).toString();
-}
-
-/// A string as Rust's `{:?}` writes it.
-function rustDebug(text: string): string {
-  let out = '"';
-  for (const ch of text) {
-    const code = ch.codePointAt(0) as number;
-    if (ch === '"') out += '\\"';
-    else if (ch === "\\") out += "\\\\";
-    else if (ch === "\n") out += "\\n";
-    else if (ch === "\r") out += "\\r";
-    else if (ch === "\t") out += "\\t";
-    else if (code === 0) out += "\\0";
-    else if (code < 0x20 || (code >= 0x7f && code < 0xa0)) out += `\\u{${code.toString(16)}}`;
-    else out += ch;
-  }
-  return `${out}"`;
-}
-
-// --- JSON-RPC messages ---
+// JSON-RPC messages
 
 /// The typed request rmcp read a message as, or `null` for its catch-all `CustomRequest`.
 type Typed = "initialize" | "server/discover" | "ping" | "tools/list" | "tools/call" | "other" | null;
@@ -793,12 +733,17 @@ function classify(value: unknown): Message | null {
     if (rid !== undefined && rid !== null && requestId(rid) === undefined) return null;
     const data = value["error"];
     if (!isObject(data) || typeof data["message"] !== "string") return null;
-    const code = data["code"];
-    return typeof code === "number" && Number.isInteger(code) && code >= -(2 ** 31) && code < 2 ** 31
-      ? { kind: "response" }
-      : null;
+    return isI32(data["code"]) ? { kind: "response" } : null;
   }
   return null;
+}
+
+/// A serde `i32` requires an in-range integer from a [`parseJsonBytes`] value.
+/// A float such as `1.0` arrives as `F64`; `1.5` arrives as a number. Both are refused.
+/// Big integers are refused too, whether represented as `bigint` or out-of-range `JSON.rawJSON` text.
+function isI32(value: unknown): boolean {
+  if (typeof value === "bigint" || value instanceof F64 || JSON.isRawJSON(value)) return false;
+  return typeof value === "number" && Number.isInteger(value) && value >= -(2 ** 31) && value < 2 ** 31;
 }
 
 function withoutMeta(params: Record<string, unknown>): Record<string, unknown> {
@@ -924,7 +869,7 @@ function errorStatus(code: number, malformed: boolean): number {
   return 200;
 }
 
-// --- HTTP checks ---
+// HTTP checks
 
 function rpcResponse(status: number, text: string): Response {
   return new Response(text, { status, headers: { "content-type": JSON_MIME } });
@@ -939,131 +884,31 @@ function badRequest(text: string): Response {
   return new Response(text, { status: 400, headers: { "content-type": "text/plain; charset=utf-8" } });
 }
 
-/// A header value as `HeaderValue::to_str` reads it: `null` when missing or not visible ASCII.
-function headerStr(value: string | null): string | null {
-  return value !== null && /^[\t\x20-\x7e]*$/.test(value) ? value : null;
-}
-
-/// rmcp's Host check: any host passes, but the header must read as an authority.
+/// rmcp accepts any Host value with authority syntax.
+/// The value parses as `http://<host>/` and has no path, query or fragment after the authority.
 function hostError(headers: Headers): Response | null {
-  const host = headers.get("host");
-  if (host === null) return badRequest("Bad Request: missing Host header");
-  if (headerStr(host) === null) return badRequest("Bad Request: Invalid Host header encoding");
-  if (!isAuthority(host)) return badRequest("Bad Request: Invalid Host header");
+  if (headers.get("host") === null) return badRequest("Bad Request: missing Host header");
+  const host = headerStr(headers, "host");
+  if (host === undefined) return badRequest("Bad Request: Invalid Host header encoding");
+  const url = URL.parse(`http://${host}/`);
+  if (url === null || url.pathname !== "/" || url.search !== "" || url.hash !== "") {
+    return badRequest("Bad Request: Invalid Host header");
+  }
   return null;
 }
 
-/// The bytes http's `URI_CHARS` allows, as http's `AUTHORITY_MAP` sorts them.
-const AUTHORITY_CHARS = charTable(
-  (b) =>
-    b === 0x21 ||
-    b === 0x23 ||
-    b === 0x24 ||
-    (b >= 0x26 && b <= 0x3b) ||
-    b === 0x3d ||
-    (b >= 0x3f && b <= 0x5b) ||
-    b === 0x5d ||
-    b === 0x5f ||
-    (b >= 0x61 && b <= 0x7a) ||
-    b === 0x7e,
-);
-
-/// Whether `text` parses as `http::uri::Authority`.
-function isAuthority(text: string): boolean {
-  if (text.length === 0) return false;
-  let colons = 0;
-  let open = false;
-  let close = false;
-  let percent = false;
-  let at = text.length;
-  for (let i = 0; i < text.length; i += 1) {
-    const b = text.charCodeAt(i);
-    const ch = text[i];
-    if (b >= 0x80 || !AUTHORITY_CHARS[b]) {
-      if (ch !== "%") return false;
-      percent = true;
-    } else if (ch === "/" || ch === "?" || ch === "#") {
-      return false;
-    } else if (ch === ":") {
-      if (colons >= 8) return false;
-      colons += 1;
-    } else if (ch === "[") {
-      if (percent || open) return false;
-      open = true;
-    } else if (ch === "]") {
-      if (!open || close) return false;
-      close = true;
-      colons = 0;
-      percent = false;
-    } else if (ch === "@") {
-      at = i;
-      colons = 0;
-      percent = false;
-    }
-  }
-  return open === close && colons <= 1 && at !== text.length - 1 && !percent;
-}
-
-/// `s.split(delimiter)` that leaves delimiters inside double quotes alone.
-function splitUnquoted(value: string, delimiter: string): string[] {
-  const out: string[] = [];
-  let quoted = false;
-  let escaped = false;
-  let start = 0;
-  for (let i = 0; i < value.length; i += 1) {
-    const ch = value[i];
-    if (escaped) {
-      escaped = false;
-    } else if (quoted && ch === "\\") {
-      escaped = true;
-    } else if (ch === '"') {
-      quoted = !quoted;
-    } else if (!quoted && ch === delimiter) {
-      out.push(value.slice(start, i));
-      start = i + 1;
-    }
-  }
-  out.push(value.slice(start));
-  return out;
-}
-
-/// A weight that excludes its media range: zero, written with at most three fraction digits.
-function qualityAcceptable(quality: string): boolean {
-  const dot = quality.indexOf(".");
-  const whole = dot < 0 ? quality : quality.slice(0, dot);
-  const fraction = dot < 0 ? "" : quality.slice(dot + 1);
-  if (fraction.length > 3 || !/^[0-9]*$/.test(fraction)) {
-    return true;
-  }
-  return whole !== "0" || /[1-9]/.test(fraction);
-}
-
-/// Whether `Accept` names both `application/json` and `text/event-stream` with a weight above zero.
+/// Whether `Accept` includes both media types at a weight above zero.
+/// Wildcards do not count; names compare without case, matching rmcp.
 function acceptsJsonAndSse(headers: Headers): boolean {
-  const accept = headerStr(headers.get("accept"));
-  let json = false;
-  let sse = false;
-  for (const entry of accept === null ? [] : splitUnquoted(accept, ",")) {
-    const [first, ...parameters] = splitUnquoted(entry, ";");
-    const essence = (first ?? "").trim().toLowerCase();
-    const weighted = parameters.every((parameter) => {
-      const eq = parameter.indexOf("=");
-      if (eq < 0) return true;
-      return parameter.slice(0, eq).trim().toLowerCase() !== "q" || qualityAcceptable(parameter.slice(eq + 1).trim());
-    });
-    if (weighted) {
-      json ||= essence === JSON_MIME;
-      sse ||= essence === SSE_MIME;
-    }
-  }
-  return json && sse;
+  const accept = headerStr(headers, "accept");
+  if (accept === undefined) return false;
+  const types = new Negotiator({ headers: { accept } }).mediaTypes().map((type) => type.toLowerCase());
+  return types.includes(JSON_MIME) && types.includes(SSE_MIME);
 }
 
 function hasJsonContentType(headers: Headers): boolean {
-  const value = headerStr(headers.get("content-type"));
-  if (value === null) return false;
-  const semi = value.indexOf(";");
-  return (semi < 0 ? value : value.slice(0, semi)).trim().toLowerCase() === JSON_MIME;
+  const value = headerStr(headers, "content-type");
+  return value !== undefined && parseContentType(value, { parameters: false }).type === JSON_MIME;
 }
 
 function jsonRpcError(status: number, id: string | undefined, code: number, message: string): Response {
@@ -1072,10 +917,9 @@ function jsonRpcError(status: number, id: string | undefined, code: number, mess
 
 /// The `MCP-Protocol-Version` header, when present, must name a known version unless `_meta` names one.
 function protocolVersionHeader(headers: Headers, allowUnknown: boolean): Response | null {
-  const raw = headers.get("mcp-protocol-version");
-  if (raw === null) return null;
-  const version = headerStr(raw);
-  if (version === null) return plain(400, "Bad Request: Invalid MCP-Protocol-Version header encoding");
+  if (headers.get("mcp-protocol-version") === null) return null;
+  const version = headerStr(headers, "mcp-protocol-version");
+  if (version === undefined) return plain(400, "Bad Request: Invalid MCP-Protocol-Version header encoding");
   if (!allowUnknown && !(KNOWN_VERSIONS as readonly string[]).includes(version)) {
     return plain(400, `Bad Request: Unsupported MCP-Protocol-Version: ${version}`);
   }
@@ -1084,10 +928,9 @@ function protocolVersionHeader(headers: Headers, allowUnknown: boolean): Respons
 
 /// On `initialize`, the `MCP-Protocol-Version` header, when present, must match `params.protocolVersion`.
 function headerMatchesInit(headers: Headers, body: string, id: string): Response | null {
-  const raw = headers.get("mcp-protocol-version");
-  if (raw === null) return null;
-  const version = headerStr(raw);
-  if (version === null) {
+  if (headers.get("mcp-protocol-version") === null) return null;
+  const version = headerStr(headers, "mcp-protocol-version");
+  if (version === undefined) {
     return jsonRpcError(400, id, -32600, "Invalid Request: MCP-Protocol-Version header is not valid UTF-8");
   }
   if (version !== body) {
@@ -1104,10 +947,10 @@ function headerMatchesInit(headers: Headers, body: string, id: string): Response
 /// A request's `_meta` protocol version must match the header; a 2026-07-28 header needs `_meta`.
 function requestMetaVersion(headers: Headers, message: Message): Response | null {
   if (message.kind !== "request" || message.typed === "initialize") return null;
-  const header = headerStr(headers.get("mcp-protocol-version"));
+  const header = headerStr(headers, "mcp-protocol-version");
   const version = metaVersion(message.meta);
   if (version === undefined) {
-    if (message.typed === "server/discover" || (header !== null && header >= V_2026_07_28)) {
+    if (message.typed === "server/discover" || (header !== undefined && header >= V_2026_07_28)) {
       const missing = missingKeys(message.meta).join(", ");
       return jsonRpcError(
         400,
@@ -1118,7 +961,7 @@ function requestMetaVersion(headers: Headers, message: Message): Response | null
     }
     return null;
   }
-  if (header === null) {
+  if (header === undefined) {
     return jsonRpcError(400, message.id, -32020, "request _meta protocolVersion requires MCP-Protocol-Version header");
   }
   if (header !== version) {
@@ -1134,8 +977,8 @@ function requestMetaVersion(headers: Headers, message: Message): Response | null
 
 /// The SEP-2243 headers (`Mcp-Method`, `Mcp-Name`) that a 2026-07-28 header asks for.
 function standardHeaders(headers: Headers, message: Message): Response | null {
-  const version = headerStr(headers.get("mcp-protocol-version"));
-  if (version === null || version < V_2026_07_28 || message.kind === "response") return null;
+  const version = headerStr(headers, "mcp-protocol-version");
+  if (version === undefined || version < V_2026_07_28 || message.kind === "response") return null;
   const id = message.kind === "request" ? message.id : undefined;
   const method = headers.get("mcp-method");
   if (message.kind === "request" && message.typed === "initialize") {
@@ -1147,10 +990,9 @@ function standardHeaders(headers: Headers, message: Message): Response | null {
 }
 
 function standardHeaderError(headers: Headers, method: string, params: Record<string, unknown> | null): string | null {
-  const raw = headers.get("mcp-method");
-  if (raw === null) return "missing required Mcp-Method header";
-  const value = headerStr(raw);
-  if (value === null) return "Mcp-Method header contains invalid characters";
+  if (headers.get("mcp-method") === null) return "missing required Mcp-Method header";
+  const value = headerStr(headers, "mcp-method");
+  if (value === undefined) return "Mcp-Method header contains invalid characters";
   if (value !== method) return `Mcp-Method header \`${value}\` does not match body method \`${method}\``;
   const key = ["tools/call", "prompts/get"].includes(method)
     ? "name"
@@ -1161,296 +1003,28 @@ function standardHeaderError(headers: Headers, method: string, params: Record<st
         : null;
   const expected = key === null || params === null ? undefined : own(params, key);
   if (typeof expected !== "string") return null;
-  const nameRaw = headers.get("mcp-name");
-  if (nameRaw === null) return `missing required Mcp-Name header for \`${method}\``;
-  const name = headerStr(nameRaw);
-  if (name === null) return "Mcp-Name header contains invalid characters";
+  if (headers.get("mcp-name") === null) return `missing required Mcp-Name header for \`${method}\``;
+  const name = headerStr(headers, "mcp-name");
+  if (name === undefined) return "Mcp-Name header contains invalid characters";
   const decoded = decodeHeaderValue(name);
   if (decoded === null) return "Mcp-Name header is not valid Base64";
   if (decoded !== expected) return `Mcp-Name header \`${decoded}\` does not match body value \`${expected}\``;
   return null;
 }
 
-/// A header value, unwrapped from `=?base64?…?=`; `null` when the wrapped text is not Base64 of UTF-8.
+/// A header value, unwrapped from `=?base64?…?=`; `null` when the wrapped text is not canonical padded Base64
+/// (base64's `STANDARD` engine) of UTF-8.
 function decodeHeaderValue(value: string): string | null {
   if (!value.startsWith("=?base64?") || !value.endsWith("?=") || value.length < 11) return value;
-  const inner = value.slice(9, -2);
-  if (!/^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(inner)) return null;
   try {
-    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(Buffer.from(inner, "base64"));
-  } catch {
-    return null;
-  }
-}
-
-// --- serde_json's syntax errors ---
-
-class SerdeSyntax {
-  constructor(readonly text: string) {}
-}
-
-const EOF_LIST = "EOF while parsing a list";
-const EOF_OBJECT = "EOF while parsing an object";
-const EOF_STRING = "EOF while parsing a string";
-const EOF_VALUE = "EOF while parsing a value";
-
-/// serde_json's error for `bytes` read as one JSON value (`from_slice`), position included, or `null` when
-/// they read: its syntax, number range, string escapes, UTF-8 and nesting limit.
-export function jsonError(bytes: Uint8Array): string | null {
-  try {
-    new SerdeReader(bytes).document();
-    return null;
+    return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(decodeBase64(value.slice(9, -2)));
   } catch (error) {
-    if (error instanceof SerdeSyntax) return error.text;
+    if (error instanceof Base64Error || error instanceof TypeError) return null;
     throw error;
   }
 }
 
-class SerdeReader {
-  private i = 0;
-  private depth = 128;
-
-  constructor(private readonly b: Uint8Array) {}
-
-  document(): void {
-    this.value();
-    if (this.whitespace() !== undefined) this.peekError("trailing characters");
-  }
-
-  private fail(index: number, message: string): never {
-    const before = this.b.subarray(0, index);
-    const start = before.lastIndexOf(0x0a) + 1;
-    let line = 1;
-    for (let k = 0; k < start; k += 1) if (this.b[k] === 0x0a) line += 1;
-    throw new SerdeSyntax(`${message} at line ${line} column ${index - start}`);
-  }
-
-  private error(message: string): never {
-    this.fail(this.i, message);
-  }
-
-  private peekError(message: string): never {
-    this.fail(Math.min(this.b.length, this.i + 1), message);
-  }
-
-  private whitespace(): number | undefined {
-    for (;;) {
-      const c = this.b[this.i];
-      if (c === 0x20 || c === 0x0a || c === 0x09 || c === 0x0d) this.i += 1;
-      else return c;
-    }
-  }
-
-  private isDigit(c: number | undefined): boolean {
-    return c !== undefined && c >= 0x30 && c <= 0x39;
-  }
-
-  private value(): void {
-    const c = this.whitespace();
-    if (c === undefined) this.peekError(EOF_VALUE);
-    if (c === 0x6e) {
-      this.i += 1;
-      this.ident("ull");
-    } else if (c === 0x74) {
-      this.i += 1;
-      this.ident("rue");
-    } else if (c === 0x66) {
-      this.i += 1;
-      this.ident("alse");
-    } else if (c === 0x2d) {
-      this.i += 1;
-      this.number(this.i - 1);
-    } else if (this.isDigit(c)) {
-      this.number(this.i);
-    } else if (c === 0x22) {
-      this.i += 1;
-      this.string();
-    } else if (c === 0x5b || c === 0x7b) {
-      this.depth -= 1;
-      if (this.depth === 0) this.peekError("recursion limit exceeded");
-      this.i += 1;
-      if (c === 0x5b) this.seq();
-      else this.map();
-      this.depth += 1;
-    } else {
-      this.peekError("expected value");
-    }
-  }
-
-  private ident(rest: string): void {
-    for (let k = 0; k < rest.length; k += 1) {
-      if (this.i >= this.b.length) this.error(EOF_VALUE);
-      const c = this.b[this.i] as number;
-      this.i += 1;
-      if (c !== rest.charCodeAt(k)) this.error("expected ident");
-    }
-  }
-
-  private number(start: number): void {
-    if (this.i >= this.b.length) this.error(EOF_VALUE);
-    const first = this.b[this.i] as number;
-    this.i += 1;
-    if (first === 0x30) {
-      if (this.isDigit(this.b[this.i])) this.peekError("invalid number");
-    } else if (this.isDigit(first)) {
-      while (this.isDigit(this.b[this.i])) this.i += 1;
-    } else {
-      this.error("invalid number");
-    }
-    if (this.b[this.i] === 0x2e) {
-      this.i += 1;
-      const digits = this.i;
-      while (this.isDigit(this.b[this.i])) this.i += 1;
-      if (this.i === digits) this.peekError(this.i < this.b.length ? "invalid number" : EOF_VALUE);
-    }
-    if (this.b[this.i] === 0x65 || this.b[this.i] === 0x45) {
-      this.i += 1;
-      if (this.b[this.i] === 0x2b || this.b[this.i] === 0x2d) this.i += 1;
-      if (this.i >= this.b.length) this.error(EOF_VALUE);
-      const digit = this.b[this.i];
-      this.i += 1;
-      if (!this.isDigit(digit)) this.error("invalid number");
-      while (this.isDigit(this.b[this.i])) this.i += 1;
-    }
-    const text = new TextDecoder().decode(this.b.subarray(start, this.i));
-    if (!Number.isFinite(Number(text))) this.error("number out of range");
-  }
-
-  private string(): void {
-    const start = this.i;
-    for (;;) {
-      while (this.i < this.b.length) {
-        const c = this.b[this.i] as number;
-        if (c === 0x22 || c === 0x5c || c < 0x20) break;
-        this.i += 1;
-      }
-      if (this.i === this.b.length) this.error(EOF_STRING);
-      const c = this.b[this.i];
-      this.i += 1;
-      if (c === 0x22) {
-        const bad = invalidUtf8At(this.b, start, this.i - 1);
-        if (bad >= 0) {
-          const back = this.i - 1 - bad;
-          this.fail(Math.max(this.i - back, lineStart(this.b, this.i)), "invalid unicode code point");
-        }
-        return;
-      }
-      if (c === 0x5c) this.escape();
-      else this.error("control character (\\u0000-\\u001F) found while parsing a string");
-    }
-  }
-
-  private escape(): void {
-    if (this.i >= this.b.length) this.error(EOF_STRING);
-    const c = this.b[this.i] as number;
-    this.i += 1;
-    if ([0x22, 0x5c, 0x2f, 0x62, 0x66, 0x6e, 0x72, 0x74].includes(c)) return;
-    if (c !== 0x75) this.error("invalid escape");
-    const n = this.hex4();
-    if (n >= 0xdc00 && n <= 0xdfff) this.error("lone leading surrogate in hex escape");
-    if (n < 0xd800 || n > 0xdbff) return;
-    for (const expected of [0x5c, 0x75]) {
-      if (this.i >= this.b.length) this.error(EOF_STRING);
-      const next = this.b[this.i];
-      this.i += 1;
-      if (next !== expected) this.error("unexpected end of hex escape");
-    }
-    const n2 = this.hex4();
-    if (n2 < 0xdc00 || n2 > 0xdfff) this.error("lone leading surrogate in hex escape");
-  }
-
-  private hex4(): number {
-    if (this.b.length - this.i < 4) {
-      this.i = this.b.length;
-      this.error(EOF_STRING);
-    }
-    const text = String.fromCharCode(...this.b.subarray(this.i, this.i + 4));
-    this.i += 4;
-    if (!/^[0-9a-fA-F]{4}$/.test(text)) this.error("invalid escape");
-    return Number.parseInt(text, 16);
-  }
-
-  private seq(): void {
-    let first = true;
-    for (;;) {
-      const c = this.whitespace();
-      if (c === undefined) this.peekError(EOF_LIST);
-      if (c === 0x5d) break;
-      if (first) {
-        first = false;
-      } else if (c === 0x2c) {
-        this.i += 1;
-        const next = this.whitespace();
-        if (next === 0x5d) this.peekError("trailing comma");
-        if (next === undefined) this.peekError(EOF_VALUE);
-      } else {
-        this.peekError("expected `,` or `]`");
-      }
-      this.value();
-    }
-    this.i += 1;
-  }
-
-  private map(): void {
-    let first = true;
-    for (;;) {
-      let c = this.whitespace();
-      if (c === undefined) this.peekError(EOF_OBJECT);
-      if (c === 0x7d) break;
-      if (first) {
-        first = false;
-      } else if (c === 0x2c) {
-        this.i += 1;
-        c = this.whitespace();
-        if (c === 0x7d) this.peekError("trailing comma");
-        if (c === undefined) this.peekError(EOF_VALUE);
-      } else {
-        this.peekError("expected `,` or `}`");
-      }
-      if (c !== 0x22) this.peekError("key must be a string");
-      this.i += 1;
-      this.string();
-      const colon = this.whitespace();
-      if (colon === undefined) this.peekError(EOF_OBJECT);
-      if (colon !== 0x3a) this.peekError("expected `:`");
-      this.i += 1;
-      this.value();
-    }
-    this.i += 1;
-  }
-}
-
-function lineStart(b: Uint8Array, index: number): number {
-  return b.subarray(0, index).lastIndexOf(0x0a) + 1;
-}
-
-/// The offset of the first byte of `b[start..end]` that is not valid UTF-8 (as Rust's `from_utf8`), or -1.
-function invalidUtf8At(b: Uint8Array, start: number, end: number): number {
-  let i = start;
-  const cont = (k: number) => k < end && ((b[k] as number) & 0xc0) === 0x80;
-  while (i < end) {
-    const c = b[i] as number;
-    if (c < 0x80) {
-      i += 1;
-      continue;
-    }
-    const need = c >= 0xc2 && c <= 0xdf ? 1 : c >= 0xe0 && c <= 0xef ? 2 : c >= 0xf0 && c <= 0xf4 ? 3 : 0;
-    if (need === 0 || i + 1 >= end) return i;
-    const c1 = b[i + 1] as number;
-    const [low, high] =
-      c === 0xe0 ? [0xa0, 0xbf] : c === 0xed ? [0x80, 0x9f] : c === 0xf0 ? [0x90, 0xbf] : c === 0xf4 ? [0x80, 0x8f] : [0x80, 0xbf];
-    if (c1 < low || c1 > high) return i;
-    for (let k = 2; k <= need; k += 1) if (!cont(i + k)) return i;
-    i += need + 1;
-  }
-  return -1;
-}
-
-// --- helpers ---
-
-function asciiUppercase(text: string): string {
-  return text.replace(/[a-z]+/g, (s) => s.toUpperCase());
-}
+// Helpers
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return (

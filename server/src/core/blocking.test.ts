@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { availableParallelism } from "node:os";
+import { availableParallelism, cpus } from "node:os";
 import { threadId as mainThread } from "node:worker_threads";
 
 import { TASKS } from "../blocking-tasks.ts";
@@ -41,6 +41,18 @@ describe("pool", () => {
     expect(blockingPoolSize()).toBe(Math.max(2, availableParallelism() - 1));
   });
 
+  test("size still counts the cores when a library replaced navigator", () => {
+    const saved = Object.getOwnPropertyDescriptor(globalThis, "navigator");
+    Object.defineProperty(globalThis, "navigator", { value: { language: "en-US" }, configurable: true, writable: true });
+    try {
+      expect(blockingPoolSize()).toBe(Math.max(2, cpus().length - 1));
+    } finally {
+      if (saved === undefined) Reflect.deleteProperty(globalThis, "navigator");
+      else Object.defineProperty(globalThis, "navigator", saved);
+    }
+    expect(blockingPoolSize()).toBe(Math.max(2, availableParallelism() - 1));
+  });
+
   test("a busy task does not block a timer on the main thread", async () => {
     let ticks = 0;
     const timer = setInterval(() => (ticks += 1), 10);
@@ -56,12 +68,24 @@ describe("pool", () => {
 
   test("tasks run in parallel on separate workers", async () => {
     await shutdownBlocking();
-    const started = performance.now();
-    const results = await Promise.all([runBlocking<{ threadId: number }>("core.spin", { ms: 400 }), runBlocking<{ threadId: number }>("core.spin", { ms: 400 })]);
-    const elapsed = performance.now() - started;
-    expect(new Set(results.map((r) => r.threadId)).size).toBe(2);
-    expect(elapsed).toBeLessThan(750);
-  });
+    // Start two workers first. Loading each module's task list can take a second on a busy host.
+    // The echo call waits for worker two while the spin keeps worker one busy.
+    await Promise.all([runBlocking("core.spin", { ms: 1000 }), runBlocking("core.echo", 0)]);
+    // The counter records the greatest number of concurrent spins, independent of elapsed time.
+    // A busy host may start the second spin after the first ends, so each attempt doubles duration until both overlap.
+    // A sequential pool never records two active spins.
+    let most = 0;
+    for (let ms = 400; most < 2 && ms <= 6400; ms *= 2) {
+      const counter = new Int32Array(new SharedArrayBuffer(8));
+      const spin = () => runBlocking<{ threadId: number }>("core.spin", { ms, counter });
+      const results = await Promise.all([spin(), spin()]);
+      expect(new Set(results.map((r) => r.threadId)).size).toBe(2);
+      expect(Atomics.load(counter, 0)).toBe(0);
+      most = Atomics.load(counter, 1);
+    }
+    // Both ran at the same time.
+    expect(most).toBe(2);
+  }, 30_000);
 
   test("results come back", async () => {
     const args = { text: "héllo", list: [1, null, { deep: true }], map: new Map([["a", 1]]), when: new Date(0), big: 12n };
@@ -74,7 +98,7 @@ describe("pool", () => {
     const bytes = new Uint8Array(1 << 20).map((_, i) => i % 251);
     const want = bytes.toReversed();
     const back = await runBlocking<Uint8Array>("core.reverse", { bytes }, { transfer: [bytes.buffer] });
-    // Moved, not copied: the caller's buffer is detached.
+    // The transfer detaches the caller's buffer.
     expect(bytes.byteLength).toBe(0);
     expect(back).toBeInstanceOf(Uint8Array);
     expect(back).toEqual(want);
@@ -113,9 +137,11 @@ describe("pool", () => {
   test("arguments or results that cannot be cloned fail", async () => {
     const error = await caught(runBlocking("core.echo", { f: () => 1 }));
     expect((error as Error).name).toBe("DataCloneError");
+    // tinypool cannot post the result: that worker ends and the call fails with the DataCloneError.
     const back = await caught(runBlocking("core.uncloneable", {}));
-    expect((back as Error).message).toStartWith('the result of blocking task "core.uncloneable" cannot be cloned');
-    // The worker is still fine.
+    expect((back as Error).name).toBe("DataCloneError");
+    expect(blockingCause(back)?.blockingTask).toBe("core.uncloneable");
+    // The pool is still fine.
     expect(await runBlocking<{ args: number }>("core.echo", 7)).toMatchObject({ args: 7 });
   });
 
@@ -137,9 +163,10 @@ describe("pool", () => {
     for (const how of ["exit", "throw"] as const) {
       await shutdownBlocking();
       const error = await caught(runBlocking("core.crash", { how }));
-      expect((error as Error).message).toStartWith('blocking task "core.crash" ended its worker');
+      expect((error as Error).message).toBe(how === "exit" ? "Worker exited unexpectedly (exit code 3)" : "crashed on purpose");
       expect(blockingCause(error)?.blockingTask).toBe("core.crash");
-      expect(blockingStats().workers).toBe(0);
+      // The dead worker is gone; tinypool keeps one worker up.
+      expect(blockingStats()).toEqual({ workers: 1, busy: 0, queued: 0 });
       expect(await runBlocking<{ args: string }>("core.echo", how)).toMatchObject({ args: how });
     }
   });
@@ -186,7 +213,7 @@ describe("pool", () => {
     const started = performance.now();
     await shutdownBlocking();
     expect(performance.now() - started).toBeLessThan(2000);
-    for (const error of await Promise.all(runs)) expect((error as Error).message).toBe("the blocking pool shut down");
+    for (const error of await Promise.all(runs)) expect((error as Error).message).toBe("Terminating worker thread");
     expect(blockingStats()).toEqual({ workers: 0, busy: 0, queued: 0 });
     expect(await runBlocking<{ args: number }>("core.echo", 3)).toMatchObject({ args: 3 });
     await shutdownBlocking();
@@ -223,7 +250,7 @@ describe("inline", () => {
     expect(blockingCause(error)?.blockingTask).toBe("core.fail");
     expect(await caught(runBlocking("core.fail", { code: "c", message: "m" }))).toBeInstanceOf(OmzError);
     expect(((await caught(runBlocking("core.nope", {}))) as Error).message).toBe('unknown blocking task "core.nope"');
-    expect(((await caught(runBlocking("core.uncloneable", {}))) as Error).message).toStartWith("the result of blocking task");
+    expect(((await caught(runBlocking("core.uncloneable", {}))) as Error).name).toBe("DataCloneError");
 
     const bytes = Uint8Array.of(1, 2, 3);
     expect(await runBlocking<Uint8Array>("core.reverse", { bytes }, { transfer: [bytes.buffer] })).toEqual(Uint8Array.of(3, 2, 1));
@@ -239,6 +266,7 @@ describe("registry", () => {
 
   test("the worker url points at the worker from source and in a compiled executable", () => {
     expect(workerUrl().href).toBe(new URL("./blocking-worker.ts", import.meta.url).href);
-    expect(workerUrl("file:///$bunfs/root/omzero").pathname).toBe("/$bunfs/root/core/blocking-worker.ts");
+    // tinypool's worker entry, src/entry/worker.ts, which re-exports blocking-worker.ts.
+    expect(workerUrl("file:///$bunfs/root/omzero").pathname).toBe("/$bunfs/root/entry/worker.js");
   });
 });

@@ -25,8 +25,8 @@ export const INTERNAL_PORT = 7480;
 /// The name pods resolve to the daemon's address, through a host alias.
 export const DAEMON_HOST = "host.containers.internal";
 
-/// How the daemon reaches the services in the K3s namespace: `cluster_ip`, the Services' cluster IPs (the
-/// default), or `node_port`, node ports on `node_address` for a daemon outside the cluster.
+/// How the daemon reaches services in the K3s namespace: `cluster_ip` uses Services' cluster IPs by default.
+/// `node_port` uses node ports on `node_address` when the daemon runs outside the cluster.
 export type Access = "cluster_ip" | "node_port";
 
 const HIDDEN = "Secret(***)";

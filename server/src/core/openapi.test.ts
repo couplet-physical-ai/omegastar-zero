@@ -435,9 +435,11 @@ describe("types", () => {
   });
 });
 
-// The built-in modules' fragments (`spec().openapi`) and the merged `/api/openapi.json` of v0.2.5 with every
-// module enabled, as utoipa wrote them (pretty, version replaced with `<version>`). The server merges the
-// fragments in module order into `OpenApi::new(..)`; the first module to name a schema keeps it.
+// Fixtures record each built-in module's `spec().openapi` fragment.
+// Fixtures also record v0.2.5's merged `/api/openapi.json` with every module enabled, as utoipa wrote it.
+// Pretty-printed output replaces the version with `<version>`.
+// The server merges fragments in module order into `OpenApi::new(..)`.
+// The first module naming a schema supplies its definition.
 describe("the v0.2.5 documents", () => {
   const dir = new URL("testdata/openapi/", import.meta.url);
   const read = (name: string) => readFileSync(new URL(name, dir), "utf8");

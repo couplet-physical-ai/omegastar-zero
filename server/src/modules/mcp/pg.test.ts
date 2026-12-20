@@ -93,6 +93,9 @@ describe("mcp against PostgreSQL", () => {
     try {
       await state.attachDb(await db.connect());
       const app = behindAuth(state, platform.spec().routes(state));
+      // The description built before the config API exists must not hide it afterwards.
+      const before = oas.openApiValue(await mcp.openapi(state)) as Json;
+      expect(before.paths["/api/v1/x/tickets"]).toBeUndefined();
       const spec = { title: "Tickets", fields: { title: { type: "string", required: true } } };
       const saved = await rpc(app, "tools/call", {
         name: "api_request",

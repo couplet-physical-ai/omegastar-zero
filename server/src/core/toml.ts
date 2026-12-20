@@ -41,7 +41,30 @@ function read(text: string, [min, max]: readonly [bigint, bigint]): Table {
 export const parseToml = (text: string): Table => read(text, I64);
 
 /// `toml::from_str::<T>`: reads `text` (integers up to u128) and decodes the table with `schema`.
-export const decodeToml = <T extends z.ZodType>(text: string, schema: T): z.output<T> => schema.parse(read(text, I128));
+export function decodeToml<T extends z.ZodType>(text: string, schema: T): z.output<T> {
+  const table = read(text, I128);
+  try {
+    const result = schema.safeParse(table);
+    if (result.success) return result.data;
+    throw result.error;
+  } catch (error) {
+    throw error instanceof z.ZodError ? new TomlDataError(error) : error;
+  }
+}
+
+/// A table that does not fit the decoded type. The message is zod's readable form of its issues
+/// (`z.prettifyError`), such as `✖ invalid socket address syntax` then `→ at listen`, not the raw issue array.
+/// A ZodError thrown by a nested parse inside the schema becomes one too.
+export class TomlDataError extends Error {
+  readonly issues: z.core.$ZodIssue[];
+
+  constructor(error: z.ZodError) {
+    // No `cause`: the CLI prints a cause chain, and `issues` already keeps the data.
+    super(z.prettifyError(error));
+    this.name = "TomlDataError";
+    this.issues = error.issues;
+  }
+}
 
 /// A serde struct: a table, or an array filled field by field. Fields are required unless the shape makes them
 /// optional (`#[serde(default)]`); `denyUnknown` refuses other keys, else they are dropped.

@@ -4,7 +4,7 @@ import { dirname, join, relative } from "node:path";
 
 // The CLI and lib/profile import these core files directly, so they must not pull in the server side
 // (hono, postgres, the database layer, state) through any chain of imports.
-const CLI_ENTRIES = ["serde/index.ts", "json.ts", "uuid.ts", "net.ts", "toml.ts", "time.ts"];
+const CLI_ENTRIES = ["serde/index.ts", "json.ts", "uuid.ts", "net.ts", "toml.ts", "time.ts", "http.ts", "version.ts", "worker.ts"];
 const SERVER_ONLY = new Set(["hono", "postgres"]);
 const SERVER_FILES = new Set(["db.ts", "state.ts", "hono.ts", "settings.ts", "page.ts", "audit.ts", "testing.ts", "migrate.ts"]);
 

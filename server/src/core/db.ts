@@ -1,5 +1,4 @@
 import { readFileSync } from "node:fs";
-import crypto from "node:crypto";
 import net from "node:net";
 import tls from "node:tls";
 
@@ -11,7 +10,6 @@ import {
   type CertificateInput,
   type PgConnectOptions,
   parsePgUrl,
-  showCertificate,
   socketPath,
   strippedHost,
 } from "./pgurl.ts";
@@ -50,11 +48,11 @@ const JSONB = 3802;
 /// [`jsonParam`] uses it for `null`; postgres.js alone would send SQL NULL.
 export const JSON_NULL: unique symbol = Symbol.for("omz.jsonNull");
 
-/// The postgres.js options every pool uses: the session settings sqlx sends at startup, `search_path = omz`,
-/// and value parsing that matches what the Rust types serialized to:
-/// `timestamptz` → chrono's `DateTime<Utc>` text, `timestamp` → `NaiveDateTime` text, `date` → `NaiveDate` text
-/// (`2026-12-19`), `int8` → [`int8`], `json`/`jsonb` → a `serde_json::Value`-like value (keys sorted, integers
-/// beyond 2^53 exact; see `parseJsonLossless`). Arrays of these parse element-wise.
+/// Pool options include sqlx's startup settings and `search_path = omz`.
+/// Parsers match Rust values: `timestamptz` uses chrono's `DateTime<Utc>` text.
+/// `timestamp` uses `NaiveDateTime` text; `date` uses `NaiveDate` text such as `2026-12-19`.
+/// `int8` uses [`int8`]. JSON and JSONB use serde_json-like values with sorted keys and exact integers above 2^53.
+/// `parseJsonLossless` handles those JSON values. Arrays parse element by element.
 function keep(value: unknown): unknown {
   return value instanceof Date ? value.toISOString() : value;
 }
@@ -253,9 +251,9 @@ function elementParser(element: number): ((raw: string) => unknown) | undefined 
   return undefined;
 }
 
-/// Serializers and parsers for the common array types, registered up front so they hold from the first query
-/// of a fresh connection (postgres.js only learns array types after its first round trip) and are never
-/// replaced by postgres.js's own, which sent `bool[]` as `bool`, mangled `bytea[]` and read `NULL` as `"NULL"`.
+/// Common array serializers and parsers register before the first query on each connection.
+/// postgres.js otherwise learns array types after a round trip.
+/// Its default handlers misidentify `bool[]`, mishandle `bytea[]`, and parse SQL NULL as text.
 function arrayTypes(): Record<string, unknown> {
   const types: Record<string, unknown> = {};
   for (const [name, [element, array]] of Object.entries(ELEMENTS)) {
@@ -270,9 +268,9 @@ function arrayTypes(): Record<string, unknown> {
   return types;
 }
 
-/// The array oid a plain JS array binds as: from its first non-null element when that says the type
-/// (`boolean` → `bool[]`, `bigint` → `int8[]`, `Date` → `timestamptz[]`, `Uint8Array` → `bytea[]`), else 0 so
-/// the server infers it from the query (`$1::uuid[]`, `= ANY($1)`, a column).
+/// A plain JS array's first non-null element selects its array OID when its type is known.
+/// Booleans use `bool[]`, bigints use `int8[]`, dates use `timestamptz[]`, and byte arrays use `bytea[]`.
+/// Unknown element types return 0, letting the server infer the type from a cast, `ANY`, or a column.
 function inferArrayOid(values: readonly unknown[]): number {
   for (const value of values) {
     if (value === null || value === undefined) continue;
@@ -436,9 +434,9 @@ export class Db {
   }
 }
 
-/// `sql.begin(fn)`, except that when `fn` throws, the transaction rolls back and the call rejects with what `fn`
-/// threw. postgres.js alone may reject with a statement error `fn` had caught (and turned into, say, a domain
-/// error), where Rust's `?` returned the handler's own error.
+/// Runs `fn` in a transaction and rolls back if `fn` throws.
+/// The rejected call preserves the error thrown by `fn`.
+/// postgres.js may otherwise surface a caught statement error instead of the handler's domain error.
 export async function transaction<T>(sql: Sql, fn: (tx: Tx) => Promise<T>): Promise<T> {
   let failure: { error: unknown } | undefined;
   try {
@@ -456,9 +454,19 @@ export async function transaction<T>(sql: Sql, fn: (tx: Tx) => Promise<T>): Prom
   }
 }
 
-/// The postgres.js options for `options`: the parsed fields (never the raw URL, whose query postgres.js would send
-/// as session settings), the startup parameters sqlx sent, and a socket that negotiates TLS as sqlx did.
-export function clientOptions(options: PgConnectOptions): postgres.Options<Record<string, never>> {
+/// Builds postgres.js options from parsed URL fields, sqlx startup parameters, and TLS negotiation.
+/// The raw URL query is excluded because postgres.js treats it as session settings.
+/// TLS comes from `sslOption`. Unreadable or unusable certificates and keys cause an error.
+///
+/// Aborting `signal` drops the client connection, as a dropped Rust connect future does.
+/// The socket closes immediately during TCP, SSLRequest, TLS, startup, or a running query; no replacement opens.
+/// `sql.end({ timeout: 0 })` rejects waiting operations.
+/// A handshaking socket remains open until postgres.js's connect timer expires.
+/// Give each client its own signal.
+export function clientOptions(
+  options: PgConnectOptions,
+  signal?: AbortSignal,
+): postgres.Options<Record<string, never>> {
   const base = poolOptions();
   // `PgConnectOptions::from_str(url)?.options([("search_path", SCHEMA)])`.
   const startup = addOptions({ ...options }, [["search_path", SCHEMA]]).options;
@@ -477,123 +485,76 @@ export function clientOptions(options: PgConnectOptions): postgres.Options<Recor
     user: options.username,
     pass: () => options.password ?? "",
     database: options.database ?? options.username,
-    ssl: false,
+    ssl: sslOption(options),
+    // Always the `SSLRequest` sqlx sent, whatever `PGSSLNEGOTIATION` says.
+    sslnegotiation: null,
     connection,
-    socket: () => openSocket(options),
+    socket: () => dial(options, signal),
   } as unknown as postgres.Options<Record<string, never>>;
 }
 
-const SSL_REQUEST = Buffer.from([0, 0, 0, 8, 0x04, 0xd2, 0x16, 0x2f]);
-
-/// `sqlx::Error::Tls`, displayed as sqlx displays it.
-class TlsError extends Error {
-  constructor(message: string) {
-    super(`error occurred while attempting to establish a TLS connection: ${message}`);
-    this.name = "TlsError";
+/// Maps sqlx's `sslmode` to postgres.js's `ssl`. `disable` and `allow` skip TLS.
+/// `prefer` and `require` accept any server certificate.
+/// `prefer` falls back to plaintext when TLS is declined; `require` fails.
+/// `verify-ca` checks bundled Mozilla roots and `sslrootcert`, not Bun's OS trust directory.
+/// `verify-full` also checks the URL hostname, including when `hostaddr` is dialed.
+/// TLS modes use any supplied client certificate.
+function sslOption(options: PgConnectOptions): postgres.Options<Record<string, never>>["ssl"] {
+  const mode = options.sslMode;
+  if (mode === "disable" || mode === "allow") return false;
+  const client: tls.ConnectionOptions = {};
+  if (options.sslClientCert !== undefined) client.cert = pemText(options.sslClientCert);
+  if (options.sslClientKey !== undefined) client.key = pemText(options.sslClientKey);
+  // sqlx refused a certificate without its key and the reverse; Bun would quietly drop the lone half.
+  if ((client.cert === undefined) !== (client.key === undefined)) {
+    throw new Error("user auth key and certs must be given together");
   }
+  let ssl: tls.ConnectionOptions;
+  if (mode === "prefer" || mode === "require") {
+    if (client.cert === undefined) return mode;
+    // postgres.js `prefer` cannot send a client certificate.
+    // A supplied certificate requires TLS except over a Unix socket.
+    // PostgreSQL does not offer TLS on Unix sockets, so `prefer` uses plaintext as sqlx did.
+    if (mode === "prefer" && socketPath(options) !== undefined) return false;
+    // v0.2.5 (sqlx sslmode require/prefer) encrypted without verifying the server certificate; same here.
+    ssl = { ...client, rejectUnauthorized: false };
+  } else {
+    const name = strippedHost(options);
+    const roots = options.sslRootCert === undefined ? [] : [pemText(options.sslRootCert)];
+    ssl = {
+      ...client,
+      ca: [...tls.rootCertificates, ...roots],
+      rejectUnauthorized: true,
+      checkServerIdentity:
+        mode === "verify-ca" ? () => undefined : (_dialed, cert) => tls.checkServerIdentity(name, cert),
+    };
+  }
+  // postgres.js lets certificate and key errors from `tls.connect` escape its handshake as unhandled errors.
+  // Bun's `tls.createSecureContext` check makes failures part of this call.
+  tls.createSecureContext(ssl);
+  return ssl;
 }
 
-/// Opens one connection's socket as sqlx's `PgStream::connect` did: the Unix socket or TCP to `hostaddr` (else
-/// the host), then for every mode but `disable`/`allow` an `SSLRequest`. `prefer` stays in plain text when the
-/// server answers `N`; `require` and the `verify-*` modes fail then. `prefer`/`require` accept any certificate,
-/// `verify-ca` checks the chain (Mozilla roots plus `sslrootcert`) but not the name, `verify-full` checks both.
-export async function openSocket(options: PgConnectOptions): Promise<net.Socket> {
-  const path = socketPath(options);
-  const socket = path
-    ? net.connect(path)
-    : net.connect({ host: options.hostaddr ?? strippedHost(options), port: options.port });
-  const timer = setTimeout(
-    () => socket.destroy(new Error("pool timed out while waiting for an open connection")),
-    CONNECT_TIMEOUT_SECONDS * 1000,
-  );
-  try {
-    await settle<void>(socket, { connect: () => undefined });
-    if (options.sslMode === "disable" || options.sslMode === "allow") return socket;
-    socket.write(SSL_REQUEST);
-    const answer = await settle<number | undefined>(socket, {
-      data: (chunk) => (chunk as Buffer)[0],
-      end: () => undefined,
-    });
-    if (answer === undefined) throw new Error("error communicating with database: unexpected end of file");
-    if (answer === 0x4e) {
-      if (options.sslMode === "prefer") return socket;
-      throw new TlsError("server does not support TLS");
-    }
-    if (answer !== 0x53) {
-      throw new Error(
-        `encountered unexpected or invalid data: unexpected response from SSLRequest: 0x${answer.toString(16).padStart(2, "0")}`,
-      );
-    }
-    return await upgrade(socket, options);
-  } catch (error) {
-    socket.destroy();
-    throw error;
-  } finally {
-    clearTimeout(timer);
-  }
-}
-
-function certificateBytes(input: CertificateInput): string {
+/// A certificate or key of the URL: the PEM given inline, or the file read now.
+function pemText(input: CertificateInput): string {
   return input.kind === "inline" ? input.pem : readFileSync(input.path, "utf8");
 }
 
-/// The TLS handshake over `socket`, with sqlx's verification rules for `options.sslMode`.
-async function upgrade(socket: net.Socket, options: PgConnectOptions): Promise<net.Socket> {
+/// A connection uses a Unix socket when configured, or TCP to `hostaddr` when provided and otherwise to the host.
+/// postgres.js sends `SSLRequest` and performs the TLS handshake on the socket.
+/// SNI uses `socket.host`, the URL's host. Aborting `signal` destroys the socket.
+function dial(options: PgConnectOptions, signal: AbortSignal | undefined): net.Socket {
+  signal?.throwIfAborted();
+  const path = socketPath(options);
   const host = strippedHost(options);
-  const settings: tls.ConnectionOptions = { socket, host, minVersion: "TLSv1.2" };
-  if (net.isIP(host) === 0) settings.servername = host;
-  const cert = options.sslClientCert;
-  const key = options.sslClientKey;
-  if ((cert === undefined) !== (key === undefined)) {
-    throw new Error("error with configuration: user auth key and certs must be given together");
+  const socket = path ? net.connect(path) : net.connect({ host: options.hostaddr ?? host, port: options.port });
+  if (path === undefined) Object.assign(socket, { host, port: options.port });
+  if (signal !== undefined) {
+    const drop = () => socket.destroy();
+    signal.addEventListener("abort", drop, { once: true });
+    socket.once("close", () => signal.removeEventListener("abort", drop));
   }
-  if (cert !== undefined && key !== undefined) {
-    settings.cert = certificateBytes(cert);
-    settings.key = certificateBytes(key);
-  }
-  if (options.sslMode === "prefer" || options.sslMode === "require") {
-    settings.rejectUnauthorized = false;
-  } else {
-    const ca = [...tls.rootCertificates];
-    if (options.sslRootCert !== undefined) {
-      const pem = certificateBytes(options.sslRootCert);
-      const blocks = pem.match(/-----BEGIN CERTIFICATE-----[\s\S]*?-----END CERTIFICATE-----/g) ?? [];
-      for (const block of blocks) {
-        try {
-          void new crypto.X509Certificate(block);
-        } catch {
-          throw new TlsError(`Invalid certificate ${showCertificate(options.sslRootCert)}`);
-        }
-      }
-      ca.push(...blocks);
-    }
-    settings.ca = ca;
-    settings.rejectUnauthorized = true;
-    if (options.sslMode === "verify-ca") settings.checkServerIdentity = () => undefined;
-  }
-  const secure = tls.connect(settings);
-  try {
-    await settle<void>(secure, { secureConnect: () => undefined });
-  } catch (error) {
-    secure.destroy();
-    throw new TlsError((error as Error).message);
-  }
-  return secure;
-}
-
-/// Waits for the first of `events` (or `error`) on `socket`, then removes every listener it added.
-function settle<T>(socket: net.Socket, events: Record<string, (value: unknown) => T>): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    const handlers: [string, (value: unknown) => void][] = [];
-    const done = () => {
-      for (const [event, handler] of handlers) socket.off(event, handler);
-    };
-    for (const [event, map] of Object.entries(events)) {
-      handlers.push([event, (value) => (done(), resolve(map(value)))]);
-    }
-    handlers.push(["error", (error) => (done(), reject(error as Error))]);
-    for (const [event, handler] of handlers) socket.on(event, handler);
-  });
+  return socket;
 }
 
 /// The first row, or [`RowNotFound`] (`fetch_one` in sqlx), which answers 404 `not_found`.

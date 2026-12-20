@@ -91,9 +91,10 @@ export function replaceResponse(c: Context, response: Response): void {
   c.res = response;
 }
 
-/// The body of a client error whose size is known up front (`content-length`, as axum's exact `size_hint`) and at
-/// most `MAX_TEXT` bytes; `null` otherwise. A body of unknown size (a stream, a proxied answer) is never read,
-/// as axum's `json_rejections` never buffered one.
+/// Returns a known-size client-error body of at most `MAX_TEXT` bytes.
+/// The `content-length` must be exact, as in axum's `size_hint`. Otherwise, the result is `null`.
+/// Unknown-size bodies, such as streams and proxied answers, are never read.
+/// axum's `json_rejections` never buffered unknown-size bodies.
 async function smallBody(response: Response): Promise<{ bytes: Uint8Array | null; response: Response }> {
   if (response.status < 400 || response.status >= 500) return { bytes: null, response };
   const declared = response.headers.get("content-length");

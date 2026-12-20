@@ -1,12 +1,21 @@
-//! How the server composes routers as axum 0.8 did: paths matched as matchit 0.8 matched them, whatever order the
-//! routes came in (a static segment beats a parameter, which beats a catch-all, with backtracking); a path that
-//! matches a route but not its method answers 405 with axum's `Allow` header, even when a less specific route has
-//! that method. Each matched path runs only its own handlers (and its owner's layers), in a copy of its owner's
-//! Hono router, so a module's middleware never runs for another module's paths. Used by the server's router and
-//! by `moduleApp` in core's test helpers, so module tests run on production routing.
+//! Router composition follows axum 0.8 and matchit 0.8. Route matching is independent of registration order.
+//! Static segments beat parameters, which beat catch-alls, with backtracking.
+//! A matching route with a wrong method answers 405 with axum's `Allow` header.
+//! A less specific route with the requested method cannot override a 405.
+//!
+//! Each matched path runs only its owner's handlers and layers in a copy of its Hono router. Module middleware
+//! therefore stays within the module's paths.
+//!
+//! The server router and Core's `moduleApp` test helper both use the compositor.
+//! Module tests therefore exercise production routing.
 
 import type { Context, MiddlewareHandler } from "hono";
+import FindMyWay from "find-my-way";
 import { Hono } from "hono";
+import type { Result, Router } from "hono/router";
+import { RegExpRouter } from "hono/router/reg-exp-router";
+import { SmartRouter } from "hono/router/smart-router";
+import { TrieRouter } from "hono/router/trie-router";
 
 import { type Actor, errorResponse, type OmzEnv, Rejection } from "../core/index.ts";
 import { uriPath } from "./rejections.ts";
@@ -31,20 +40,43 @@ export function renderError(error: unknown, c: Context): Response {
     : errorResponse(error, uriPath(c.req.url), c.req.raw.signal);
 }
 
-// ---------------------------------------------------------------------------------------------
 // The composed app.
 
 /// The routes of `root` behind `layers` (outermost first); paths no route matches go to `fallback`.
 export function compose(root: Node, fallback: Fallback, layers: MiddlewareHandler<OmzEnv>[]): Hono<OmzEnv> {
   const app = new Hono<OmzEnv>();
   app.onError(renderError);
+  app.use("*", sizeHead);
   for (const layer of layers) app.use("*", layer);
   app.all("*", async (c) => {
-    const route = root.find(uriPath(c.req.url).slice(1).split("/"), 0);
+    const route = root.match(uriPath(c.req.url));
     return route === undefined ? fallback(c) : answer(route, c, fallback);
   });
   return app;
 }
+
+/// The GET answer, including its body, is stored for each HEAD request. The listener gives it to Bun.
+/// Bun answers HEAD like hyper. Known-size strings, bytes, JSON, blobs and files get exact `content-length` values.
+///
+/// Streams have no length. Bun cancels them after at most the requested chunk.
+/// Generated bodies such as exports do not run to completion. The compositor never reads a body.
+export const HEAD_ANSWERS = new WeakMap<Request, Response>();
+
+/// axum's top-level route gives layers the GET answer, including its body, for a HEAD request.
+/// [`HEAD_ANSWERS`] keeps the body for the listener. In-process callers receive the answer without a body.
+/// An existing `content-length` remains. 1xx, 204 and 304 answers carry no size.
+const sizeHead: MiddlewareHandler<OmzEnv> = async (c, next) => {
+  await next();
+  if (c.req.method !== "HEAD") return;
+  const response = c.res;
+  HEAD_ANSWERS.set(c.req.raw, response);
+  const status = response.status;
+  if (status < 200 || status === 204 || status === 304) return;
+  const headers = new Headers(response.headers);
+  if (!headers.has("content-length") && response.body === null) headers.set("content-length", "0");
+  c.res = undefined;
+  c.res = new Response(null, { status, statusText: response.statusText, headers });
+};
 
 /// One path of the composed router and what answers it, as one axum `MethodRouter`.
 export interface Route {
@@ -97,7 +129,6 @@ function allowHeader(methods: string[]): string {
   return allow;
 }
 
-// ---------------------------------------------------------------------------------------------
 // Owners: the core routes, each module, the service proxy and MCP, each with its own Hono router.
 
 export interface Owner {
@@ -112,12 +143,14 @@ const CARRIED = Symbol("omz.server.carried");
 interface Carried {
   actor: Actor | undefined;
   peer: Peer | undefined;
+  /// The answer to a HEAD request before Hono drops its body.
+  full?: Response;
 }
 
-/// The routes of `owner`, one per path. Each hands its requests to a copy of the owner's router without the
-/// handlers of the owner's other paths, so the path matchit picked is the one that answers: Hono alone would run
-/// every match, method and path together, in registration order. Of the other paths' entries only those that may
-/// be layers stay: `use` (or `all`) entries that take `next`.
+/// Returns one route entry per path in `owner`. Each entry forwards requests to a copy of the owner's router.
+/// The copy excludes handlers from other paths, so it answers only the path selected by matchit.
+/// Hono alone executes matching methods and paths in registration order.
+/// Other paths remain only when their `use` or `all` handlers call `next`.
 export function routesOf(owner: Owner): [Segment[], Route][] {
   const { groups, entryGroups } = groupsOf(owner.app);
   const entries = owner.app.routes;
@@ -128,8 +161,10 @@ export function routesOf(owner: Owner): [Segment[], Route][] {
       return entries[entry]?.method.toUpperCase() === "ALL" && arity(handler) >= 2;
     });
     const forward = async (c: Context<OmzEnv>): Promise<Response | null> => {
-      const response = await sub.fetch(c.req.raw, carrier(c));
-      return response.headers.has(UNROUTED) ? null : response;
+      const env = carrier(c);
+      const response = await sub.fetch(c.req.raw, env);
+      // A HEAD request gets the GET answer with its body, as axum's layers saw it; the top strips it.
+      return response.headers.has(UNROUTED) ? null : (env[CARRIED].full ?? response);
     };
     const allow = allowHeader(group.methods);
     return [group.segments, { methods: group.methods, any: group.any, allow, gate: owner.gate, forward }];
@@ -159,7 +194,7 @@ function wrap(app: Hono<OmzEnv>, keep: (entry: number, handler: unknown) => bool
   for (const [index, entry] of app.routes.entries()) {
     if (keep(index, entry.handler)) kept.on(entry.method, entry.path, entry.handler as MiddlewareHandler<OmzEnv>);
   }
-  const sub = new Hono<OmzEnv>();
+  const sub = new Hono<OmzEnv>({ router: new EmptySegments() });
   sub.onError(renderError);
   sub.use("*", async (c, next) => {
     const carried = (c.env as Record<symbol, Carried | undefined> | undefined)?.[CARRIED];
@@ -169,17 +204,68 @@ function wrap(app: Hono<OmzEnv>, keep: (entry: number, handler: unknown) => bool
     }
     sizeTextAnswers(c);
     await next();
+    if (carried !== undefined && c.req.method === "HEAD") carried.full = c.res;
   });
   sub.route("/", kept);
   sub.notFound(() => new Response(null, { status: 404, headers: { [UNROUTED]: "1" } }));
   return sub;
 }
 
+/// Takes the place of an empty path segment while Hono matches.
+/// A decoded path never holds a lone surrogate, so the stand-in cannot clash with a real segment.
+const EMPTY_SEGMENT = "\uD800";
+
+/// Hono's default router, except that a parameter also matches an empty segment before the last one.
+/// matchit 0.8 matched `/pages/{id}/comments` against `/pages//comments` with an empty `id`.
+/// Hono's own parameters need at least one character.
+export class EmptySegments<T> implements Router<T> {
+  name = "EmptySegments";
+  readonly #inner: Router<T> = new SmartRouter<T>({ routers: [new RegExpRouter<T>(), new TrieRouter<T>()] });
+
+  add(method: string, path: string, handler: T): void {
+    this.#inner.add(method, path, handler);
+  }
+
+  match(method: string, path: string): Result<T> {
+    const filled = fillEmptySegments(path);
+    const result = this.#inner.match(method, filled);
+    return filled === path ? result : emptyParams(result);
+  }
+}
+
+/// `path` with [`EMPTY_SEGMENT`] in each empty segment but the last.
+/// matchit never matched a parameter against an empty last segment.
+export function fillEmptySegments(path: string): string {
+  if (!path.includes("//")) return path;
+  const parts = path.split("/");
+  for (let i = 1; i < parts.length - 1; i++) if (parts[i] === "") parts[i] = EMPTY_SEGMENT;
+  return parts.join("/");
+}
+
+/// A parameter value with each [`EMPTY_SEGMENT`] removed again; a group that matched nothing stays `undefined`.
+function unfilled(value: string | undefined): string {
+  return typeof value === "string" ? value.replaceAll(EMPTY_SEGMENT, "") : (value as unknown as string);
+}
+
+/// The match with the empty segments back in every parameter value.
+function emptyParams<T>(result: Result<T>): Result<T> {
+  if (result.length === 2) return [result[0], result[1].map(unfilled)];
+  return [
+    result[0].map(([handler, params]): [T, Record<string, string>] => {
+      const cleaned: Record<string, string> = {};
+      for (const [key, value] of Object.entries(params)) cleaned[key] = unfilled(value);
+      return [handler, cleaned];
+    }),
+  ];
+}
+
 /// The fetch environment for an owner's router: the listener's (its Bun server for WebSockets, an agent call
 /// marker) plus the actor and peer of this request.
-function carrier(c: Context<OmzEnv>): object {
+function carrier(c: Context<OmzEnv>): Record<symbol, Carried> & { [CARRIED]: Carried } {
   const base = c.env as object | undefined;
-  const env = Object.create(typeof base === "object" && base !== null ? base : null) as Record<symbol, Carried>;
+  const env = Object.create(typeof base === "object" && base !== null ? base : null) as Record<symbol, Carried> & {
+    [CARRIED]: Carried;
+  };
   env[CARRIED] = { actor: c.get("actor"), peer: c.get("peer") };
   return env;
 }
@@ -221,7 +307,6 @@ function groupsOf(app: Hono<OmzEnv>): { groups: Group[]; entryGroups: number[][]
   return { groups, entryGroups };
 }
 
-// ---------------------------------------------------------------------------------------------
 // Path matching, as matchit 0.8.
 
 export type Segment =
@@ -230,8 +315,9 @@ export type Segment =
   /// The rest of the path, at least one byte (axum's `{*rest}`).
   | { kind: "catch_all"; re: RegExp | null };
 
-/// The segments of a Hono path: `:name` is a parameter, `:name{regex}` one with a pattern (a catch-all when it
-/// can span segments at the end), a trailing `*` the rest of the path, and an optional `:name?` gives two paths.
+/// Hono's `:name` syntax marks a parameter. `:name{regex}` adds a pattern.
+/// A final pattern that spans segments becomes a catch-all.
+/// A trailing `*` captures the rest of the path. An optional `:name?` expands to two paths.
 function patterns(path: string): Segment[][] {
   let out: Segment[][] = [[]];
   const parts = path.replace(/^\//, "").split("/");
@@ -254,60 +340,63 @@ function patterns(path: string): Segment[][] {
   return out;
 }
 
-/// A node of the route tree: static children first, then parameters, then catch-alls.
-export class Node {
-  readonly statics = new Map<string, Node>();
-  readonly params: { key: string; re: RegExp | null; node: Node }[] = [];
-  readonly catchAlls: { key: string; re: RegExp | null; route: Route }[] = [];
-  route: Route | undefined;
+/// The tail of a parameter or catch-all route stores its segment count and catch-all pattern.
+interface Tail {
+  count: number;
+  re: RegExp | null;
+}
 
-  /// Adds `route` at `segments` from `depth` on; a path that already has a route keeps the first.
-  insert(segments: Segment[], route: Route, depth = 0): void {
-    const segment = segments[depth];
-    if (segment === undefined) {
-      this.route ??= route;
-      return;
-    }
-    if (segment.kind === "catch_all") {
-      const key = segment.re?.source ?? "";
-      if (!this.catchAlls.some((entry) => entry.key === key)) this.catchAlls.push({ key, re: segment.re, route });
-      return;
-    }
-    let next: Node | undefined;
-    if (segment.kind === "static") {
-      next = this.statics.get(segment.text);
-      if (next === undefined) {
-        next = new Node();
-        this.statics.set(segment.text, next);
-      }
-    } else {
-      const key = segment.re?.source ?? "";
-      next = this.params.find((entry) => entry.key === key)?.node;
-      if (next === undefined) {
-        next = new Node();
-        this.params.push({ key, re: segment.re, node: next });
-      }
-    }
-    next.insert(segments, route, depth + 1);
+/// matchit rejects an empty final parameter segment and requires a non-empty catch-all rest.
+/// A raw-path constraint enforces matchit's empty-parameter and non-empty catch-all rules in find-my-way.
+/// find-my-way then backtracks when a route fails.
+/// The constraint's `get` method also reads values stored by `set`.
+const tail = {
+  name: "tail",
+  deriveConstraint: () => "",
+  storage() {
+    const stored = new Map<Tail, number>();
+    const fits = (t: Tail, path: string): boolean => {
+      const rest = path.split("/").slice(t.count).join("/");
+      return rest !== "" && (t.re === null || t.re.test(rest));
+    };
+    return {
+      get: (value: Tail | string): number | null => {
+        if (typeof value !== "string") return stored.get(value) ?? null;
+        let handlers = 0;
+        for (const [t, bits] of stored) if (fits(t, value)) handlers |= bits;
+        return handlers;
+      },
+      set: (value: Tail, bits: number): void => void stored.set(value, bits),
+    };
+  },
+} as unknown as FindMyWay.ConstraintStrategy<FindMyWay.HTTPVersion.V1>;
+
+/// A segment in find-my-way's syntax.
+function pathPart(segment: Segment, index: number): string {
+  if (segment.kind === "static") return segment.text.replaceAll(":", "::");
+  return segment.kind === "catch_all" ? "*" : `:p${index}${segment.re === null ? "" : `(${segment.re.source})`}`;
+}
+
+/// find-my-way matches as matchit 0.8 did: static segments beat parameters, which beat catch-alls.
+/// Matching backtracks and uses the raw path. Escaped `%` preserves bytes through find-my-way decoding.
+export class Node {
+  readonly #router = FindMyWay({ maxParamLength: Infinity, allowUnsafeRegex: true, constraints: { tail } });
+  readonly #paths = new Set<string>();
+
+  /// Adds `route` at `segments`; a path that already has a route keeps the first.
+  insert(segments: Segment[], route: Route): void {
+    const path = `/${segments.map(pathPart).join("/")}`;
+    if (this.#paths.has(path)) return;
+    this.#paths.add(path);
+    const last = segments.at(-1);
+    const re = last?.kind === "catch_all" ? last.re : null;
+    const constraints = last === undefined || last.kind === "static" ? {} : { tail: { count: segments.length, re } };
+    this.#router.on("GET", path, { constraints }, () => undefined, route);
   }
 
-  /// The route for the path `segments` from `depth` on. A parameter takes an empty segment only before
-  /// another one, and a catch-all needs a non-empty rest, as in matchit.
-  find(segments: string[], depth: number): Route | undefined {
-    if (depth === segments.length) return this.route;
-    const segment = segments[depth] as string;
-    const exact = this.statics.get(segment)?.find(segments, depth + 1);
-    if (exact !== undefined) return exact;
-    if (segment !== "" || depth + 1 < segments.length) {
-      for (const param of this.params) {
-        if (param.re !== null && !param.re.test(segment)) continue;
-        const found = param.node.find(segments, depth + 1);
-        if (found !== undefined) return found;
-      }
-    }
-    const rest = segments.slice(depth).join("/");
-    if (rest === "") return undefined;
-    return this.catchAlls.find((entry) => entry.re === null || entry.re.test(rest))?.route;
+  /// The route for the raw path `path`.
+  match(path: string): Route | undefined {
+    return (this.#router.find("GET", path.replaceAll("%", "%25"), { tail: path })?.store as Route | null) ?? undefined;
   }
 }
 
@@ -329,8 +418,9 @@ function sized(response: Response, data: unknown): Response {
   return response;
 }
 
-/// A text answer (`c.text`, or `c.body` with a string or bytes) carries its exact `content-length`, as axum sent a
-/// `String`/`&str`/`Bytes` body with its size known up front; the JSON rejections layer reads only such bodies.
+/// Text answers from `c.text` or `c.body` with strings or bytes carry an exact `content-length`.
+/// axum knew the size of `String`, `&str` and `Bytes` bodies up front.
+/// The JSON rejections layer reads only bodies with a known size.
 function sizeTextAnswers(c: Context<OmzEnv>): void {
   const text = c.text.bind(c);
   const body = c.body.bind(c);

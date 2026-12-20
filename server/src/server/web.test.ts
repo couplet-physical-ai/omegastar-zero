@@ -201,7 +201,6 @@ describe("web app", () => {
   });
 });
 
-// ---------------------------------------------------------------------------------------------
 // The percent decoders (web.ts and core/hono.ts) against the v0.2.5 port they replace.
 
 /// v0.2.5's `percent_decode(..).decode_utf8()`, as web.ts and core/hono.ts implemented it by hand.

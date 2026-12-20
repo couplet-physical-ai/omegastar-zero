@@ -19,11 +19,11 @@ export class ListQuery {
     this.cursor = init.cursor;
   }
 
-  /// Reads `limit` and `cursor` as axum's `Query<ListQuery>` (serde_urlencoded): 400 `bad_request`
-  /// `Failed to deserialize query string: …` for a `limit` that is not a u32 (`limit: invalid digit found in
-  /// string`, `limit: cannot parse integer from empty string`, `limit: number too large to fit in target type`)
-  /// or a repeated key (`duplicate field `limit``). Pass the raw query string (or `URLSearchParams`) so repeated
-  /// keys are seen; a `Record` (e.g. `c.req.query()`) has one value per key.
+  /// Mirrors axum's `Query<ListQuery>`.
+  /// A value that fails u32 parsing or a repeated query key returns status 400 with error code `bad_request`.
+  /// Valid limits use decimal digits, allow a leading `+`, and cannot exceed 4294967295.
+  /// Raw query strings and `URLSearchParams` preserve repeated keys.
+  /// A `Record`, such as `c.req.query()`, holds one value per key.
   static fromQuery(query: Record<string, string | undefined> | URLSearchParams | string): ListQuery {
     const pairs: [string, string][] =
       typeof query === "string"
@@ -37,11 +37,11 @@ export class ListQuery {
     let seenCursor = false;
     for (const [key, value] of pairs) {
       if (key === "limit") {
-        if (seenLimit) throw queryRejection("duplicate field `limit`");
+        if (seenLimit) throw queryRejection("`limit` is given more than once");
         seenLimit = true;
         limit = parseU32(value);
       } else if (key === "cursor") {
-        if (seenCursor) throw queryRejection("duplicate field `cursor`");
+        if (seenCursor) throw queryRejection("`cursor` is given more than once");
         seenCursor = true;
         cursor = value;
       }
@@ -69,16 +69,11 @@ export class ListQuery {
   }
 }
 
-/// `u32::from_str` with `ParseIntError`'s texts, as the `limit` field.
+/// The `limit` field as `u32::from_str` accepts it: digits with an optional leading `+`, at most 4294967295.
 function parseU32(raw: string): number {
-  if (raw === "") throw queryRejection("limit: cannot parse integer from empty string");
-  const digits = raw.startsWith("+") ? raw.slice(1) : raw;
-  let value = 0;
-  if (digits === "") throw queryRejection("limit: invalid digit found in string");
-  for (const ch of digits) {
-    if (ch < "0" || ch > "9") throw queryRejection("limit: invalid digit found in string");
-    value = value * 10 + (ch.charCodeAt(0) - 0x30);
-    if (value > 4_294_967_295) throw queryRejection("limit: number too large to fit in target type");
+  const value = /^\+?[0-9]+$/.test(raw) ? Number(raw.replace(/^\+/, "")) : Number.NaN;
+  if (!(value <= 4_294_967_295)) {
+    throw queryRejection(`limit: ${JSON.stringify(raw)} is not a whole number from 0 to 4294967295`);
   }
   return value;
 }

@@ -1,4 +1,5 @@
 import type { Membership, MembershipLookup } from "./actor.ts";
+import { realign } from "./audit.ts";
 import type { Authenticator } from "./auth.ts";
 import type { Config } from "./config.ts";
 import type { Db } from "./db.ts";
@@ -64,6 +65,7 @@ export class AppState {
     } catch (error) {
       throw OmzError.from(error);
     }
+    await realign(db.sql);
     const complete = await get<unknown>(db.sql, SETUP_COMPLETE);
     this.setDb(db);
     await syncStates(this);

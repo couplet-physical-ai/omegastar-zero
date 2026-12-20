@@ -1,20 +1,24 @@
 import { describe, expect, test } from "bun:test";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { homedir, tmpdir } from "node:os";
-import { join } from "node:path";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import postgres from "postgres";
 import type { Sql } from "postgres";
 
 import { MigrateError, Migrator, lockId, runMigrations } from "./migrate.ts";
 import { MIGRATOR } from "./migrations/index.ts";
+import { TempDb } from "./testing.ts";
 
 const CORE_FILE = join(import.meta.dir, "migrations", "1000_core.sql");
+const XACT_FILE = join(import.meta.dir, "migrations", "1001_audit_xact.sql");
+/** Core's first migration alone: the runner's statements below are those of one migration. */
+const CORE = Migrator.fromFiles({ "1000_core.sql": readFileSync(CORE_FILE, "utf8") });
 const TABLE = "omz._sqlx_migrations";
 
-/// The statements sqlx-postgres 0.9 runs, copied by hand from its source; checked against that source below
-/// when a cargo registry holds it.
+/// The statements are copied by hand from sqlx-postgres 0.9's source.
+/// Tests compare them with source literals in `testdata/migrate/sqlx-postgres-0.9.1-literals.json`.
 const CREATE_TABLE = `
 CREATE TABLE IF NOT EXISTS ${TABLE} (
     version BIGINT PRIMARY KEY,
@@ -55,50 +59,6 @@ function thrown(fn: () => unknown): unknown {
   throw new Error("expected an error");
 }
 
-/// A database of its own for one test, created next to `OMZ_TEST_DATABASE_URL`.
-interface TempDb {
-  admin: Sql;
-  name: string;
-  url: string;
-}
-
-async function createDb(): Promise<TempDb | null> {
-  const base = process.env["OMZ_TEST_DATABASE_URL"];
-  if (!base) {
-    console.error("skipped: OMZ_TEST_DATABASE_URL is not set");
-    return null;
-  }
-  const admin = postgres(base, { max: 1, onnotice: () => {} });
-  const name = `omz_t_${randomBytes(16).toString("hex")}`;
-  await admin.unsafe(`CREATE DATABASE ${name}`);
-  const url = new URL(base);
-  url.pathname = `/${name}`;
-  return { admin, name, url: url.toString() };
-}
-
-/// As core's `TempDb.drop`: end the test role's own sessions, then a plain drop (FORCE cannot end an
-/// autovacuum worker without superuser or `pg_signal_backend`).
-async function dropDb(temp: TempDb): Promise<void> {
-  try {
-    for (let attempt = 0; ; attempt += 1) {
-      try {
-        await temp.admin.unsafe(
-          "SELECT pg_terminate_backend(pid, 5000) FROM pg_stat_activity " +
-            "WHERE datname = $1 AND pid <> pg_backend_pid() AND pg_has_role(current_user, usesysid, 'USAGE')",
-          [temp.name],
-        );
-        await temp.admin.unsafe(`DROP DATABASE IF EXISTS ${temp.name}`);
-        return;
-      } catch (error) {
-        if (attempt >= 50) throw error;
-        await Bun.sleep(100);
-      }
-    }
-  } finally {
-    await temp.admin.end();
-  }
-}
-
 type Statement = { conn: number; text: string; params: unknown[] };
 
 /// A pool like `Db`'s (`search_path = omz`), optionally recording every statement it sends.
@@ -122,7 +82,7 @@ function connect(url: string, log?: Statement[]): Sql {
 
 /// Runs `body` against a fresh database, then drops it.
 async function withDb(body: (sql: Sql, temp: TempDb) => Promise<void>): Promise<void> {
-  const temp = await createDb();
+  const temp = await TempDb.create();
   if (temp === null) {
     return;
   }
@@ -131,7 +91,7 @@ async function withDb(body: (sql: Sql, temp: TempDb) => Promise<void>): Promise<
     await body(sql, temp);
   } finally {
     await sql.end();
-    await dropDb(temp);
+    await temp.drop();
   }
 }
 
@@ -153,20 +113,11 @@ async function tempDir(files: Record<string, string>): Promise<string> {
   return dir;
 }
 
-/// The sqlx-postgres 0.9.1 migration source, when a cargo registry on this machine holds it.
-function sqlxPostgresSource(): string | null {
-  const registry = join(process.env["CARGO_HOME"] ?? join(homedir(), ".cargo"), "registry", "src");
-  if (!existsSync(registry)) {
-    return null;
-  }
-  for (const index of readdirSync(registry)) {
-    const file = join(registry, index, "sqlx-postgres-0.9.1", "src", "migrate.rs");
-    if (existsSync(file)) {
-      return readFileSync(file, "utf8");
-    }
-  }
-  return null;
-}
+/// The `SQLX` fixture contains every string literal from sqlx-postgres 0.9.1 `src/migrate.rs` and its lock-id lines.
+/// The fixture was extracted from the crate source.
+const SQLX = JSON.parse(
+  readFileSync(join(import.meta.dir, "testdata", "migrate", "sqlx-postgres-0.9.1-literals.json"), "utf8"),
+) as { literals: string[]; lockLines: string[] };
 
 /// Bitwise CRC-32 (ISO-HDLC), independent of the zlib one the runner uses.
 function crc32(bytes: Uint8Array): number {
@@ -260,15 +211,19 @@ describe("resolving migrations", () => {
     }
   });
 
-  test("core's embedded migration is the file, byte for byte", () => {
-    const bytes = readFileSync(CORE_FILE);
-    expect(MIGRATOR.migrations).toHaveLength(1);
-    const [core] = MIGRATOR.migrations;
-    expect(core?.version).toBe(1000);
-    expect(core?.description).toBe("core");
-    expect(core?.noTx).toBe(false);
-    expect(Buffer.from(core?.sql ?? "", "utf8").equals(bytes)).toBe(true);
-    expect(core?.checksum).toEqual(sha384(bytes));
+  test("core's embedded migrations are the files, byte for byte", () => {
+    expect(MIGRATOR.migrations.map((m) => [m.version, m.description, m.noTx])).toEqual([
+      [1000, "core", false],
+      [1001, "audit xact", false],
+    ]);
+    for (const [file, made] of [
+      [CORE_FILE, MIGRATOR.migrations[0]],
+      [XACT_FILE, MIGRATOR.migrations[1]],
+    ] as const) {
+      const bytes = readFileSync(file);
+      expect(Buffer.from(made?.sql ?? "", "utf8").equals(bytes)).toBe(true);
+      expect(made?.checksum).toEqual(sha384(bytes));
+    }
   });
 
   test("the lock id is sqlx-postgres's: CRC-32 of the database name times 0x3d32ad9e", () => {
@@ -279,18 +234,7 @@ describe("resolving migrations", () => {
   });
 
   test("the statements are sqlx-postgres's, byte for byte", () => {
-    const source = sqlxPostgresSource();
-    if (source === null) {
-      console.error("skipped: sqlx-postgres 0.9.1 source not found");
-      return;
-    }
-    const literals = new Set<string>();
-    for (const match of source.matchAll(/r#"([\s\S]*?)"#/g)) {
-      literals.add(match[1] ?? "");
-    }
-    for (const match of source.matchAll(/"((?:[^"\\\n]|\\.)*)"/g)) {
-      literals.add(match[1] ?? "");
-    }
+    const literals = new Set(SQLX.literals);
     const statements = new Set(
       [...literals].map((s) => s.replaceAll("{table_name}", TABLE).replaceAll("{schema_name}", "omz")),
     );
@@ -307,8 +251,9 @@ describe("resolving migrations", () => {
     ]) {
       expect(statements.has(statement)).toBe(true);
     }
-    expect(source).toContain("0x3d32ad9e * (CRC_IEEE.checksum(database_name.as_bytes()) as i64)");
-    expect(source).toContain("crc::Crc::<u32>::new(&crc::CRC_32_ISO_HDLC)");
+    const lock = SQLX.lockLines.join("\n");
+    expect(lock).toContain("0x3d32ad9e * (CRC_IEEE.checksum(database_name.as_bytes()) as i64)");
+    expect(lock).toContain("crc::Crc::<u32>::new(&crc::CRC_32_ISO_HDLC)");
   });
 });
 
@@ -318,9 +263,9 @@ describe("running migrations", () => {
       const dir = await tempDir({ "99000_extra.sql": "CREATE TABLE omz.extra (id int)" });
       try {
         const extra = await Migrator.fromDir(dir);
-        await runMigrations(sql, [MIGRATOR, extra]);
+        await runMigrations(sql, [CORE, extra]);
         expect(await versions(sql)).toEqual(["1000", "99000"]);
-        await runMigrations(sql, [MIGRATOR]);
+        await runMigrations(sql, [CORE]);
         const [row] = await sql.unsafe("SHOW search_path");
         expect(row?.["search_path"]).toBe("omz");
         await sql.unsafe("INSERT INTO extra VALUES (1)");
@@ -332,7 +277,7 @@ describe("running migrations", () => {
 
   test("the tracking table and its rows are what sqlx writes", async () => {
     await withDb(async (sql) => {
-      await runMigrations(sql, [MIGRATOR]);
+      await runMigrations(sql, [CORE]);
       const columns = await sql.unsafe(
         `SELECT column_name, data_type, is_nullable, column_default FROM information_schema.columns
          WHERE table_schema = 'omz' AND table_name = '_sqlx_migrations' ORDER BY ordinal_position`,
@@ -369,7 +314,7 @@ describe("running migrations", () => {
   });
 
   test("statements run in sqlx's order on one connection", async () => {
-    const temp = await createDb();
+    const temp = await TempDb.create();
     if (temp === null) {
       return;
     }
@@ -377,8 +322,9 @@ describe("running migrations", () => {
     const sql = connect(temp.url, log);
     try {
       const lock = lockId(temp.name);
-      const [core] = MIGRATOR.migrations;
-      await runMigrations(sql, [MIGRATOR]);
+      const [core] = CORE.migrations;
+      await runMigrations(sql, [CORE]);
+      // sqlx asks for the database name again before it unlocks; the name does not change, so the runner asks once.
       expect(log.map((s) => s.text)).toEqual([
         "SELECT current_database()",
         "SELECT pg_advisory_lock($1)",
@@ -391,18 +337,17 @@ describe("running migrations", () => {
         INSERT,
         "COMMIT",
         UPDATE,
-        "SELECT current_database()",
         "SELECT pg_advisory_unlock($1)",
       ]);
       expect(log[1]?.params).toEqual([lock]);
       expect(log[8]?.params).toEqual([1000n, "core", core?.checksum]);
       expect(log[10]?.params[1]).toBe(1000n);
       expect(log[10]?.params[0] as bigint).toBeGreaterThan(0n);
-      expect(log[12]?.params).toEqual([lock]);
+      expect(log[11]?.params).toEqual([lock]);
       expect(new Set(log.map((s) => s.conn)).size).toBe(1);
 
       log.length = 0;
-      await runMigrations(sql, [MIGRATOR]);
+      await runMigrations(sql, [CORE]);
       expect(log.map((s) => s.text)).toEqual([
         "SELECT current_database()",
         "SELECT pg_advisory_lock($1)",
@@ -410,31 +355,30 @@ describe("running migrations", () => {
         CREATE_TABLE,
         DIRTY,
         APPLIED,
-        "SELECT current_database()",
         "SELECT pg_advisory_unlock($1)",
       ]);
     } finally {
       await sql.end();
-      await dropDb(temp);
+      await temp.drop();
     }
   });
 
   test("running again is a no-op", async () => {
     await withDb(async (sql) => {
-      await runMigrations(sql, [MIGRATOR]);
+      await runMigrations(sql, [CORE]);
       const snapshot = `SELECT version, description, installed_on::text AS installed_on, success, checksum, execution_time
                         FROM ${TABLE} ORDER BY version`;
       const before = await sql.unsafe(snapshot);
-      await runMigrations(sql, [MIGRATOR]);
-      await runMigrations(sql, [MIGRATOR]);
+      await runMigrations(sql, [CORE]);
+      await runMigrations(sql, [CORE]);
       expect(await sql.unsafe(snapshot)).toEqual(before);
     });
   });
 
   test("a changed migration that was applied fails with version_mismatch", async () => {
     await withDb(async (sql) => {
-      await runMigrations(sql, [MIGRATOR]);
-      const [core] = MIGRATOR.migrations;
+      await runMigrations(sql, [CORE]);
+      const [core] = CORE.migrations;
       const changed = Migrator.fromFiles({ "1000_core.sql": `${core?.sql ?? ""}\n-- changed` });
       const error = migrationError(await runMigrations(sql, [changed]).catch((e: unknown) => e));
       expect(error.kind).toBe("version_mismatch");
@@ -446,9 +390,9 @@ describe("running migrations", () => {
 
   test("a dirty migration row fails the run", async () => {
     await withDb(async (sql) => {
-      await runMigrations(sql, [MIGRATOR]);
+      await runMigrations(sql, [CORE]);
       await sql.unsafe(`UPDATE ${TABLE} SET success = false WHERE version = 1000`);
-      const error = migrationError(await runMigrations(sql, [MIGRATOR]).catch((e: unknown) => e));
+      const error = migrationError(await runMigrations(sql, [CORE]).catch((e: unknown) => e));
       expect(error.kind).toBe("dirty");
       expect(error.version).toBe(1000);
       expect(error.message).toBe(
@@ -463,20 +407,58 @@ describe("running migrations", () => {
       const broken = Migrator.fromFiles({
         "99000_broken.sql": "CREATE TABLE omz.half (id int);\nSELECT * FROM omz.missing;",
       });
-      const error = migrationError(await runMigrations(sql, [MIGRATOR, broken]).catch((e: unknown) => e));
+      const error = migrationError(await runMigrations(sql, [CORE, broken]).catch((e: unknown) => e));
       expect(error.kind).toBe("execute");
       expect(error.version).toBe(99000);
-      expect(error.message).toStartWith(
-        'while executing migration 99000: error returned from database: relation "omz.missing" does not exist at line ',
+      // umzug's text.
+      expect(error.message).toBe(
+        'Migration 99000 (up) failed: Original error: relation "omz.missing" does not exist',
       );
+      expect((error.cause as Error).name).toBe("PostgresError");
       expect(await versions(sql)).toEqual(["1000"]);
       const [half] = await sql.unsafe("SELECT to_regclass('omz.half') AS t");
       expect(half?.["t"]).toBeNull();
       expect(await advisoryLocks(sql)).toBe(0);
 
       const fixed = Migrator.fromFiles({ "99000_broken.sql": "CREATE TABLE omz.half (id int);" });
-      await runMigrations(sql, [MIGRATOR, fixed]);
+      await runMigrations(sql, [CORE, fixed]);
       expect(await versions(sql)).toEqual(["1000", "99000"]);
+    });
+  });
+
+  test("a migration whose row cannot be written rolls back with it", async () => {
+    await withDb(async (sql) => {
+      await runMigrations(sql, [CORE]);
+      // The file writes its own row first, so the runner's insert of the row fails after the file ran.
+      const clash = Migrator.fromFiles({
+        "99000_clash.sql":
+          "CREATE TABLE omz.clash (id int);\n" +
+          `INSERT INTO ${TABLE} (version, description, success, checksum, execution_time) VALUES (99000, 'x', true, '\\x00', 0);`,
+      });
+      const error = migrationError(await runMigrations(sql, [CORE, clash]).catch((e: unknown) => e));
+      expect(error.kind).toBe("execute");
+      expect(error.version).toBeUndefined();
+      expect(error.message).toContain("_sqlx_migrations_pkey");
+      expect(await versions(sql)).toEqual(["1000"]);
+      const [clashTable] = await sql.unsafe("SELECT to_regclass('omz.clash') AS t");
+      expect(clashTable?.["t"]).toBeNull();
+      expect(await advisoryLocks(sql)).toBe(0);
+    });
+  });
+
+  test("a table that cannot be read fails the run as a MigrateError and releases the lock", async () => {
+    await withDb(async (sql) => {
+      await runMigrations(sql, [CORE]);
+      await sql.unsafe(`ALTER TABLE ${TABLE} DROP COLUMN checksum`);
+      const extra = Migrator.fromFiles({ "99000_extra.sql": "CREATE TABLE omz.extra (id int)" });
+      const error = migrationError(await runMigrations(sql, [CORE, extra]).catch((e: unknown) => e));
+      expect(error.kind).toBe("execute");
+      expect(error.version).toBeUndefined();
+      expect(error.message).toBe('column "checksum" does not exist');
+      expect(await versions(sql)).toEqual(["1000"]);
+      const [extraTable] = await sql.unsafe("SELECT to_regclass('omz.extra') AS t");
+      expect(extraTable?.["t"]).toBeNull();
+      expect(await advisoryLocks(sql)).toBe(0);
     });
   });
 
@@ -507,7 +489,7 @@ describe("running migrations", () => {
       const other = connect(temp.url);
       try {
         const slow = Migrator.fromFiles({ "99000_slow.sql": "SELECT pg_sleep(0.3); CREATE TABLE omz.slow (id int);" });
-        await Promise.all([runMigrations(sql, [MIGRATOR, slow]), runMigrations(other, [MIGRATOR, slow])]);
+        await Promise.all([runMigrations(sql, [CORE, slow]), runMigrations(other, [CORE, slow])]);
         expect(await versions(sql)).toEqual(["1000", "99000"]);
       } finally {
         await other.end();
@@ -518,14 +500,14 @@ describe("running migrations", () => {
   test("a database sqlx migrated upgrades in place", async () => {
     await withDb(async (sql) => {
       // The state sqlx leaves: schema, table, the core migration and its row.
-      const [core] = MIGRATOR.migrations;
+      const [core] = CORE.migrations;
       await sql.unsafe("CREATE SCHEMA IF NOT EXISTS omz;");
       await sql.unsafe(CREATE_TABLE);
       await sql.unsafe(core?.sql ?? "");
       await sql.unsafe(INSERT, [sql.typed(1000n, 20), "core", sha384(readFileSync(CORE_FILE))]);
       await sql.unsafe(UPDATE, [sql.typed(123456n, 20), sql.typed(1000n, 20)]);
       const extra = Migrator.fromFiles({ "99000_extra.sql": "CREATE TABLE omz.extra (id int)" });
-      await runMigrations(sql, [MIGRATOR, extra]);
+      await runMigrations(sql, [CORE, extra]);
       const rows = await sql.unsafe(`SELECT version, execution_time FROM ${TABLE} ORDER BY version`);
       expect(rows.map((r) => [r["version"], r["execution_time"]])).toEqual([
         ["1000", "123456"],
@@ -535,14 +517,56 @@ describe("running migrations", () => {
   });
 });
 
+/// The migrations directories of the source tree, with the crate each belongs to (as the parity checker names them).
+function migrationDirs(): { crate: string; dir: string }[] {
+  const src = dirname(import.meta.dir);
+  const dirs = [{ crate: "omz-core", dir: join(src, "core", "migrations") }];
+  for (const module of readdirSync(join(src, "modules")).toSorted()) {
+    const dir = join(src, "modules", module, "migrations");
+    if (existsSync(dir)) {
+      dirs.push({ crate: `omz-${module}`, dir });
+    }
+  }
+  return dirs;
+}
+
+/** Migrations added after v0.2.5 on purpose, so the golden does not list them. */
+const ADDED_SINCE_025 = new Set(["omz-core 1001", "omz-services 11001"]);
+
 describe("parity golden", () => {
+  test("every migrations directory of the tree resolves to the v0.2.5 golden", async () => {
+    const golden = (await Bun.file(new URL("../../../tests/parity/golden/migrations.json", import.meta.url)).json()) as {
+      migrations: { crate: string; version: number; description: string; sha384: string; no_tx: boolean }[];
+    };
+    const dirs = migrationDirs();
+    const crates = new Set(dirs.map((d) => d.crate));
+    const expected = golden.migrations
+      .filter((m) => crates.has(m.crate))
+      .map((m) => [m.crate, m.version, m.description, m.sha384, m.no_tx])
+      .toSorted((a, b) => Number(a[1]) - Number(b[1]));
+    const found: (string | number | boolean)[][] = [];
+    const added: string[] = [];
+    for (const { crate, dir } of dirs) {
+      for (const m of (await Migrator.fromDir(dir)).migrations) {
+        if (ADDED_SINCE_025.has(`${crate} ${m.version}`)) {
+          added.push(`${crate} ${m.version}`);
+          continue;
+        }
+        found.push([crate, m.version, m.description, Buffer.from(m.checksum).toString("hex"), m.noTx]);
+      }
+    }
+    expect(added.filter((m) => m.startsWith("omz-core "))).toEqual(["omz-core 1001"]);
+    expect(found.toSorted((a, b) => Number(a[1]) - Number(b[1]))).toEqual(expected);
+    console.error(`migrations golden: ${found.length} of ${golden.migrations.length} in this tree, all identical`);
+  });
+
   test("core's migration matches the v0.2.5 golden (version, description, SHA-384)", async () => {
     const golden = (await Bun.file(new URL("../../../tests/parity/golden/migrations.json", import.meta.url)).json()) as {
       migrations: { crate: string; version: number; description: string; sha384: string; no_tx: boolean }[];
     };
     const core = golden.migrations.filter((m) => m.crate === "omz-core");
     expect(
-      MIGRATOR.migrations.map((m) => ({
+      MIGRATOR.migrations.filter((m) => m.version === 1000).map((m) => ({
         version: m.version,
         description: m.description,
         sha384: Buffer.from(m.checksum).toString("hex"),

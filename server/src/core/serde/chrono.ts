@@ -1,287 +1,94 @@
-//! chrono 0.4.45's text parsing for `DateTime<Utc>` (`FromStr`: relaxed RFC 3339) and `NaiveDate`, with its
-//! `ParseError` texts.
+//! chrono 0.4.45's text forms on `Temporal`.
+//! `DateTime<Utc>` (`FromStr`, relaxed RFC 3339) and `NaiveDate` (`FromStr`) come in, chrono's serde text goes out.
+//! A shape gate keeps chrono's grammar and rewrites it to the RFC 9557 text `Temporal` reads.
+//! That grammar has 1-digit fields, white space around separators, `UTC`, `±HHMM` and U+2212.
+//! It also has more than 9 fraction digits, `:60` and years up to ±262,143.
+//! Error texts are `Temporal`'s, or the gate's own.
 
-const OUT_OF_RANGE = "input is out of range";
-const IMPOSSIBLE = "no possible date and time matching input";
-const INVALID = "input contains invalid characters";
-const TOO_SHORT = "premature end of input";
-const TOO_LONG = "trailing input";
+import { Temporal } from "temporal-polyfill";
 
-/// A chrono `ParseError`; its message is chrono's `Display`.
+const INVALID = "not a valid date or time";
+const OUT_OF_RANGE = "date or time out of range";
+
+/// A date or time text chrono would refuse; the message is `Temporal`'s or the gate's.
 export class ChronoError extends Error {}
 
-function fail(text: string): never {
-  throw new ChronoError(text);
-}
-
-const encoder = new TextEncoder();
-const WHITE_SPACE = new Set([
-  0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x20, 0x85, 0xa0, 0x1680, 0x2000, 0x2001, 0x2002, 0x2003, 0x2004, 0x2005, 0x2006,
-  0x2007, 0x2008, 0x2009, 0x200a, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000,
-]);
-
-/// A byte cursor over the UTF-8 text, as chrono slices `&str`.
-class Cursor {
-  i = 0;
-  constructor(readonly b: Uint8Array) {}
-  get len(): number {
-    return this.b.length - this.i;
-  }
-  at(k = 0): number | undefined {
-    return this.b[this.i + k];
-  }
-  /// The char at the cursor and its byte length.
-  char(): [number, number] | undefined {
-    const b0 = this.b[this.i];
-    if (b0 === undefined) return undefined;
-    if (b0 < 0x80) return [b0, 1];
-    const n = b0 >= 0xf0 ? 4 : b0 >= 0xe0 ? 3 : 2;
-    let cp = b0 & (0xff >> (n + 1));
-    for (let k = 1; k < n; k++) cp = (cp << 6) | ((this.b[this.i + k] ?? 0) & 0x3f);
-    return [cp, n];
-  }
-  /// `str::trim_start` (Unicode `White_Space`).
-  trimStart(also?: (cp: number) => boolean): void {
-    for (;;) {
-      const c = this.char();
-      if (c === undefined || !(WHITE_SPACE.has(c[0]) || (also?.(c[0]) ?? false))) return;
-      this.i += c[1];
-    }
-  }
-}
-
-/// `scan::number(s, min, max)`.
-function number(c: Cursor, min: number, max: number): bigint {
-  if (c.len < min) fail(TOO_SHORT);
-  let n = 0n;
-  let k = 0;
-  for (; k < max && k < c.len; k++) {
-    const b = c.at(k) as number;
-    if (b < 0x30 || b > 0x39) {
-      if (k < min) fail(INVALID);
-      c.i += k;
-      return n;
-    }
-    n = n * 10n + BigInt(b - 0x30);
-    if (n > 9_223_372_036_854_775_807n) fail(OUT_OF_RANGE);
-  }
-  c.i += k;
-  return n;
-}
-
-function literal(c: Cursor, ch: number): void {
-  if (c.len < 1) fail(TOO_SHORT);
-  if (c.at() !== ch) fail(INVALID);
-  c.i += 1;
-}
-
-interface Parsed {
-  year?: number;
-  month?: number;
-  day?: number;
-  hour?: number;
-  minute?: number;
-  second?: number;
-  nanosecond?: number;
-  offset?: number;
-}
-
-function inRange(v: bigint, min: number, max: number): number {
-  if (v < BigInt(min) || v > BigInt(max)) fail(OUT_OF_RANGE);
-  return Number(v);
-}
-
-function parseYear(c: Cursor, p: Parsed): void {
-  c.trimStart();
-  let v: bigint;
-  if (c.at() === 0x2d) {
-    c.i += 1;
-    v = -number(c, 1, Number.MAX_SAFE_INTEGER);
-  } else if (c.at() === 0x2b) {
-    c.i += 1;
-    v = number(c, 1, Number.MAX_SAFE_INTEGER);
-  } else {
-    v = number(c, 1, 4);
-  }
-  p.year = inRange(v, -2_147_483_648, 2_147_483_647);
-}
-
-function two(c: Cursor): bigint {
-  c.trimStart();
-  return number(c, 1, 2);
-}
-
-function parseDate(c: Cursor, p: Parsed): void {
-  parseYear(c, p);
-  c.trimStart();
-  literal(c, 0x2d);
-  p.month = inRange(two(c), 1, 12);
-  c.trimStart();
-  literal(c, 0x2d);
-  p.day = inRange(two(c), 1, 31);
-}
-
-function parseTime(c: Cursor, p: Parsed): void {
-  p.hour = inRange(two(c), 0, 23);
-  c.trimStart();
-  literal(c, 0x3a);
-  p.minute = inRange(two(c), 0, 59);
-  c.trimStart();
-  literal(c, 0x3a);
-  p.second = inRange(two(c), 0, 60);
-  if (c.at() === 0x2e) {
-    c.i += 1;
-    const start = c.i;
-    const v = number(c, 1, 9);
-    const consumed = c.i - start;
-    p.nanosecond = Number(v) * 10 ** (9 - consumed);
-    while (c.at() !== undefined && (c.at() as number) >= 0x30 && (c.at() as number) <= 0x39) c.i += 1;
-  }
-  c.trimStart();
-}
-
-/// `scan::timezone_offset(s, colon_or_space, allow_zulu, !allow_missing_minutes, allow_tz_minus_sign)`.
-function timezoneOffset(c: Cursor): number {
-  const first = c.at();
-  if (first === 0x5a || first === 0x7a) {
-    c.i += 1;
-    return 0;
-  }
-  const ch = c.char();
-  let negative: boolean;
-  if (ch === undefined) fail(TOO_SHORT);
-  else if (ch[0] === 0x2b) negative = false;
-  else if (ch[0] === 0x2d || ch[0] === 0x2212) negative = true;
-  else fail(INVALID);
-  c.i += ch[1];
-  if (c.len < 2) fail(TOO_SHORT);
-  const h1 = c.at(0) as number;
-  const h2 = c.at(1) as number;
-  if (h1 < 0x30 || h1 > 0x39 || h2 < 0x30 || h2 > 0x39) fail(INVALID);
-  const hours = (h1 - 0x30) * 10 + (h2 - 0x30);
-  c.i += 2;
-  c.trimStart((cp) => cp === 0x3a);
-  if (c.len < 2) fail(TOO_SHORT);
-  const m1 = c.at(0) as number;
-  const m2 = c.at(1) as number;
-  let minutes: number;
-  if (m1 >= 0x30 && m1 <= 0x35 && m2 >= 0x30 && m2 <= 0x39) minutes = (m1 - 0x30) * 10 + (m2 - 0x30);
-  else if (m1 >= 0x36 && m1 <= 0x39 && m2 >= 0x30 && m2 <= 0x39) fail(OUT_OF_RANGE);
-  else fail(INVALID);
-  c.i += 2;
-  const seconds = hours * 3600 + minutes * 60;
-  return negative ? -seconds : seconds;
-}
-
+const SECOND = 1_000_000_000n;
 const MIN_YEAR = -262_143;
 const MAX_YEAR = 262_142;
+/// Rust's `White_Space` (what `str::trim_start` skips); JS `\s` differs (it has U+FEFF, lacks U+0085).
+const WS = String.raw`\t\n\v\f\r \u0085\u00a0\u1680\u2000-\u200a\u2028\u2029\u202f\u205f\u3000`;
+const W = `[${WS}]*`;
+const DATE = String.raw`${W}([+-]?)(\d+)${W}-${W}(\d{1,2})${W}-${W}(\d{1,2})`;
+const DATE_TIME = new RegExp(
+  String.raw`^${DATE}[Tt ]${W}(\d{1,2})${W}:${W}(\d{1,2})${W}:${W}(\d{1,2})(?:\.(\d+))?${W}(?:[Zz]|[Uu][Tt][Cc]|([+\-\u2212])(\d{2})[${WS}:]*(\d{2}))${W}$`,
+);
+const NAIVE_DATE = new RegExp(String.raw`^${DATE}${W}$`);
+/// `%Y-%m-%d` of `parse_from_str`: white space only before each number.
+const YMD = new RegExp(String.raw`^${W}(?:([+-])(\d+)|(\d{1,4}))-${W}(\d{1,2})-${W}(\d{1,2})$`);
+/// `DateTime::parse_from_rfc3339`.
+const RFC3339 = /^(\d{4})-(\d{2})-(\d{2})[Tt ](\d{2}):(\d{2}):(\d{2})(?:\.(\d+))?(?:[Zz]|([+\-\u2212])(\d{2}):([0-5]\d))$/;
 
-function isLeap(y: number): boolean {
-  return (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+const pad = (text: string, width: number) => text.padStart(width, "0");
+
+/// A year as `Temporal` reads it: four digits, or a sign and six.
+export function isoYear(year: number): string {
+  return year >= 0 && year <= 9999 ? pad(String(year), 4) : `${year < 0 ? "-" : "+"}${pad(String(Math.abs(year)), 6)}`;
 }
 
-function daysInMonth(y: number, m: number): number {
-  return [31, isLeap(y) ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31][m - 1] as number;
+/// `Temporal`'s ±YYYYYY years as chrono writes them (`+10000`, `-0001`).
+const chronoYear = (text: string) => text.replace(/^([+-])0*(\d{4,})/, "$1$2");
+
+function signedYear(sign: string | undefined, digits: string): number {
+  const year = Number(digits) * (sign === "-" ? -1 : 1);
+  if (year < MIN_YEAR || year > MAX_YEAR) throw new ChronoError(OUT_OF_RANGE);
+  return year;
 }
 
-/// Days since 1970-01-01 of a proleptic Gregorian date.
-function daysFromCivil(y: number, m: number, d: number): number {
-  const yy = m <= 2 ? y - 1 : y;
-  const era = Math.floor(yy / 400);
-  const yoe = yy - era * 400;
-  const mp = (m + 9) % 12;
-  const doy = Math.floor((153 * mp + 2) / 5) + d - 1;
-  const doe = yoe * 365 + Math.floor(yoe / 4) - Math.floor(yoe / 100) + doy;
-  return era * 146_097 + doe - 719_468;
+function instant(iso: string): bigint {
+  try {
+    return Temporal.Instant.from(iso).epochNanoseconds;
+  } catch (error) {
+    throw new ChronoError((error as Error).message);
+  }
 }
 
-function civilFromDays(z: number): [number, number, number] {
-  const zz = z + 719_468;
-  const era = Math.floor(zz / 146_097);
-  const doe = zz - era * 146_097;
-  const yoe = Math.floor((doe - Math.floor(doe / 1460) + Math.floor(doe / 36_524) - Math.floor(doe / 146_096)) / 365);
-  const doy = doe - (365 * yoe + Math.floor(yoe / 4) - Math.floor(yoe / 100));
-  const mp = Math.floor((5 * doy + 2) / 153);
-  const d = doy - Math.floor((153 * mp + 2) / 5) + 1;
-  const m = mp < 10 ? mp + 3 : mp - 9;
-  return [yoe + era * 400 + (m <= 2 ? 1 : 0), m, d];
-}
-
-function naiveDate(p: Parsed): number {
-  const { year, month, day } = p as Required<Parsed>;
-  if (year < MIN_YEAR || year > MAX_YEAR || day > daysInMonth(year, month)) fail(OUT_OF_RANGE);
-  return daysFromCivil(year, month, day);
-}
-
-function yearText(y: number): string {
-  if (y >= 0 && y <= 9999) return String(y).padStart(4, "0");
-  return `${y < 0 ? "-" : "+"}${String(Math.abs(y)).padStart(4, "0")}`;
-}
-
-const pad2 = (n: number) => String(n).padStart(2, "0");
-
-/// An instant chrono parsed: nanoseconds since 1970 in UTC, with a leap second folded into the next second as
-/// arithmetic sees it (`23:59:60.5` is `00:00:00.5`), and whether it was a leap second (chrono keeps `:60`).
+/// An instant chrono parsed, as nanoseconds since 1970 in UTC.
+/// A leap second is folded into the next second as arithmetic sees it, so `23:59:60.5` is `00:00:00.5`.
+/// `leap` says whether it was a leap second, which chrono keeps as `:60`.
 export interface Instant {
   ns: bigint;
   leap: boolean;
 }
 
-/// chrono's `DateTime<FixedOffset>::from_str` (relaxed RFC 3339) converted to UTC. Throws [`ChronoError`] with
-/// chrono's text.
+const CHRONO_MIN = Temporal.Instant.from("-262143-01-01T00:00:00Z").epochNanoseconds;
+const CHRONO_MAX = Temporal.Instant.from("+262143-01-01T00:00:00Z").epochNanoseconds;
+
+/// chrono's `DateTime<FixedOffset>::from_str` (relaxed RFC 3339) converted to UTC. Throws [`ChronoError`].
 export function parseInstant(text: string): Instant {
-  const c = new Cursor(encoder.encode(text));
-  const p: Parsed = {};
-  parseDate(c, p);
-  const sep = c.at();
-  if (sep === undefined) fail(TOO_SHORT);
-  if (sep !== 0x74 && sep !== 0x54 && sep !== 0x20) fail(INVALID);
-  c.i += 1;
-  parseTime(c, p);
-  c.trimStart();
-  const a = c.at(0);
-  const b = c.at(1);
-  const d = c.at(2);
-  if (c.len >= 3 && ((a ?? 0) | 0x20) === 0x75 && ((b ?? 0) | 0x20) === 0x74 && ((d ?? 0) | 0x20) === 0x63) {
-    c.i += 3;
-    p.offset = 0;
-  } else {
-    p.offset = timezoneOffset(c);
-  }
-  c.trimStart();
-  if (c.len > 0) fail(TOO_LONG);
-  // `to_datetime`: the date, then the time, then the offset, then the instant.
-  const days = naiveDate(p);
-  let second = p.second as number;
-  let nano = p.nanosecond ?? 0;
-  const leap = second === 60;
-  if (leap) {
-    second = 59;
-    nano += 1_000_000_000;
-  }
-  if (Math.abs(p.offset) >= 86_400) fail(OUT_OF_RANGE);
-  const local =
-    BigInt(days) * DAY_NS +
-    BigInt(((p.hour as number) * 60 + (p.minute as number)) * 60 + second) * 1_000_000_000n +
-    BigInt(nano);
-  const utc = local - BigInt(p.offset) * 1_000_000_000n;
-  // The range check sees the leap second as second 59 (chrono's `NaiveTime` holds it there).
-  const held = leap ? utc - 1_000_000_000n : utc;
-  if (held < MIN_NS || held >= MAX_NS) fail(IMPOSSIBLE);
-  return { ns: utc, leap };
+  const m = DATE_TIME.exec(text);
+  if (m === null) throw new ChronoError(INVALID);
+  const [, sign, y, mo, d, h, mi, s, frac, offSign, offH, offM] = m as unknown as string[];
+  if (sign === "" && (y as string).length > 4) throw new ChronoError(INVALID);
+  const year = signedYear(sign, y as string);
+  const leap = s === "60";
+  const offset = offSign === undefined ? "Z" : `${offSign === "+" ? "+" : "-"}${offH}:${offM}`;
+  const fraction = frac === undefined ? "" : `.${frac.slice(0, 9)}`;
+  const held = instant(
+    `${isoYear(year)}-${pad(mo as string, 2)}-${pad(d as string, 2)}T${pad(h as string, 2)}:${pad(mi as string, 2)}:${leap ? "59" : pad(s as string, 2)}${fraction}${offset}`,
+  );
+  if (held < CHRONO_MIN || held >= CHRONO_MAX) throw new ChronoError(OUT_OF_RANGE);
+  return { ns: leap ? held + SECOND : held, leap };
 }
 
-const DAY_NS = 86_400_000_000_000n;
-const MIN_NS = BigInt(daysFromCivil(MIN_YEAR, 1, 1)) * DAY_NS;
-const MAX_NS = BigInt(daysFromCivil(MAX_YEAR, 12, 31) + 1) * DAY_NS;
-const PG_EPOCH_NS = BigInt(daysFromCivil(2000, 1, 1)) * DAY_NS;
-
 /// chrono's `DateTime<Utc>` from text (`FromStr`), written as serde writes it: UTC, every nanosecond kept
-/// (fraction of 0, 3, 6 or 9 digits), a leap second kept as `:60`. Throws [`ChronoError`] with chrono's text.
+/// (fraction of 0, 3, 6 or 9 digits), a leap second kept as `:60`. Throws [`ChronoError`].
 export function parseDateTime(text: string): string {
   const { ns, leap } = parseInstant(text);
   return formatUtc(ns, leap);
 }
+
+const PG_EPOCH_NS = 946_684_800n * SECOND;
 
 /// The instant as sqlx-postgres binds a `DateTime<Utc>`: microseconds since 2000-01-01 truncated toward zero
 /// (`(self - epoch).num_microseconds()`), a leap second already folded into the next second.
@@ -295,38 +102,58 @@ export function parseDateTimeDb(text: string): string {
   return formatUtc(toDbNanos(parseInstant(text).ns));
 }
 
-/// chrono's text of a UTC instant in nanoseconds since 1970 (fraction of 0, 3, 6 or 9 digits). With `leap`,
-/// `ns` is a folded leap second and is written as chrono writes it, `:60` (`23:59:60.500Z`).
+/// chrono's text of a UTC instant in nanoseconds since 1970 (`SecondsFormat::AutoSi`: 0, 3, 6 or 9 fraction
+/// digits). With `leap`, `ns` is a folded leap second and is written as chrono writes it, `:60`.
 export function formatUtc(ns: bigint, leap = false): string {
-  const at = leap ? ns - 1_000_000_000n : ns;
-  let days = at / DAY_NS;
-  let rest = at % DAY_NS;
-  if (rest < 0n) {
-    rest += DAY_NS;
-    days -= 1n;
+  const at = leap ? ns - SECOND : ns;
+  const frac = Number(((at % SECOND) + SECOND) % SECOND);
+  const digits = frac === 0 ? 0 : frac % 1_000_000 === 0 ? 3 : frac % 1000 === 0 ? 6 : 9;
+  const text = chronoYear(Temporal.Instant.fromEpochNanoseconds(at).toString({ fractionalSecondDigits: digits }));
+  return leap ? text.replace(/:59(?=[.Z])/, ":60") : text;
+}
+
+function plainDate(year: number, month: string, day: string): string {
+  try {
+    return chronoYear(Temporal.PlainDate.from({ year, month: Number(month), day: Number(day) }, { overflow: "reject" }).toString());
+  } catch (error) {
+    throw new ChronoError((error as Error).message);
   }
-  const [y, m, d] = civilFromDays(Number(days));
-  const secs = Number(rest / 1_000_000_000n);
-  const frac = Number(rest % 1_000_000_000n);
-  let fraction = "";
-  if (frac !== 0) {
-    if (frac % 1_000_000 === 0) fraction = `.${String(frac / 1_000_000).padStart(3, "0")}`;
-    else if (frac % 1000 === 0) fraction = `.${String(frac / 1000).padStart(6, "0")}`;
-    else fraction = `.${String(frac).padStart(9, "0")}`;
-  }
-  const hh = Math.floor(secs / 3600);
-  const mm = Math.floor((secs % 3600) / 60);
-  const ss = (secs % 60) + (leap ? 1 : 0);
-  return `${yearText(y)}-${pad2(m)}-${pad2(d)}T${pad2(hh)}:${pad2(mm)}:${pad2(ss)}${fraction}Z`;
 }
 
 /// chrono's `NaiveDate` from text (`FromStr`), written back as `YYYY-MM-DD`. Throws [`ChronoError`].
 export function parseNaiveDate(text: string): string {
-  const c = new Cursor(encoder.encode(text));
-  const p: Parsed = {};
-  parseDate(c, p);
-  c.trimStart();
-  if (c.len > 0) fail(TOO_LONG);
-  const [y, m, d] = civilFromDays(naiveDate(p));
-  return `${yearText(y)}-${pad2(m)}-${pad2(d)}`;
+  const m = NAIVE_DATE.exec(text);
+  if (m === null) throw new ChronoError(INVALID);
+  const [, sign, y, mo, d] = m as unknown as string[];
+  if (sign === "" && (y as string).length > 4) throw new ChronoError(INVALID);
+  return plainDate(signedYear(sign, y as string), mo as string, d as string);
+}
+
+/// `NaiveDate::parse_from_str(text, "%Y-%m-%d")`, written back as `YYYY-MM-DD`; `undefined` when chrono refuses
+/// it. Stricter than [`parseNaiveDate`]: no white space after the day.
+export function parseYmd(text: string): string | undefined {
+  const m = YMD.exec(text);
+  if (m === null) return undefined;
+  try {
+    return plainDate(signedYear(m[1], (m[2] ?? m[3]) as string), m[4] as string, m[5] as string);
+  } catch {
+    return undefined;
+  }
+}
+
+/// `DateTime::parse_from_rfc3339(text)` in UTC, as serde writes it (like [`parseDateTime`]).
+/// `undefined` when chrono refuses it.
+/// Stricter than [`parseDateTime`]: fixed-width fields, `±HH:MM` or `Z`, no white space.
+export function parseRfc3339Strict(text: string): string | undefined {
+  const m = RFC3339.exec(text);
+  if (m === null) return undefined;
+  const [, y, mo, d, h, mi, s, frac, offSign, offH, offM] = m as unknown as string[];
+  const leap = s === "60";
+  const offset = offSign === undefined ? "Z" : `${offSign === "+" ? "+" : "-"}${offH}:${offM}`;
+  try {
+    const held = instant(`${y}-${mo}-${d}T${h}:${mi}:${leap ? "59" : s}${frac === undefined ? "" : `.${frac.slice(0, 9)}`}${offset}`);
+    return formatUtc(leap ? held + SECOND : held, leap);
+  } catch {
+    return undefined;
+  }
 }

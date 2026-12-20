@@ -1,13 +1,17 @@
-//! WebSocket routes, as axum's `WebSocketUpgrade` (tungstenite) behaved:
-//! - no idle timeout and no pings of the server's own (`idleTimeout: 0`, `sendPings: false`); pings from the
-//!   peer are answered with pongs automatically, as tungstenite did;
-//! - messages up to 64 MiB (tungstenite's `max_message_size`); modules enforce smaller limits themselves, so
-//!   they can close with 1009 as the Rust handlers did;
-//! - ping and pong frames reach the route's events as `onPing(data)` / `onPong(data)` (liveness checks), and
-//!   Bun's `drain` (send buffer emptied after backpressure) as `onDrain()`.
+//! WebSocket routes follow axum's `WebSocketUpgrade` behavior from tungstenite.
+//! The server sends no pings and has no idle timeout, using `idleTimeout: 0` and `sendPings: false`.
+//! Peer pings receive automatic pongs, matching tungstenite.
+//! Messages reach 64 MiB, tungstenite's `max_message_size`.
+//! Modules may enforce smaller limits and close with 1009.
+//! Ping and pong frames reach `onPing(data)` and `onPong(data)` for liveness checks.
+//! Bun's `drain` event reaches `onDrain()` after the send buffer empties from backpressure.
 //!
-//! A route: `app.get(path, upgradeWebSocket((c) => ({ onOpen, onMessage, onClose, onPing, onPong })))`. Every
-//! `Bun.serve` that serves such routes passes [`websocket`] and `{ server, peer, … }` as the Hono env.
+//! Register routes with `upgradeWebSocket`:
+//!
+//! ```ts
+//! app.get(path, upgradeWebSocket((c) => ({ onOpen, onMessage, onClose, onPing, onPong })));
+//! ```
+//! Each `Bun.serve` that hosts these routes passes [`websocket`] and `{ server, peer, … }` in the Hono env.
 
 import type { Server, ServerWebSocket, WebSocketHandler } from "bun";
 import type { Context } from "hono";
@@ -51,9 +55,9 @@ export const websocket: WebSocketHandler<never> = {
   maxPayloadLength: MAX_MESSAGE_BYTES,
 };
 
-/// What a listener may add to the Hono env: the headers the layers around the router would put on the `101`
-/// (axum ran the upgrade response through every layer; Bun writes the `101` itself), and the request's HTTP
-/// version.
+/// Listener-provided fields for WebSocket responses.
+/// `upgradeHeaders` adds headers that axum layers put on the 101 response; Bun writes 101 itself.
+/// `httpVersion` carries the request's HTTP version.
 export interface UpgradeEnv {
   server?: Server<unknown>;
   upgradeHeaders?: () => Record<string, string>;
@@ -71,8 +75,9 @@ export function httpVersion(c: Context): HttpVersion {
   return env !== undefined && env !== null && env.httpVersion === HTTP_2 ? HTTP_2 : HTTP_1_1;
 }
 
-/// axum's `WebSocketUpgrade` rejection of an HTTP/2 request: 405 unless it is a `CONNECT`, else 400 for the
-/// missing `:protocol` (the server never enabled extended CONNECT, so no request carries one). Null over HTTP/1.1.
+/// Axum rejects HTTP/2 requests that are not `CONNECT` with 405.
+/// A `CONNECT` request returns 400 because extended CONNECT is disabled and lacks `:protocol`.
+/// HTTP/1.1 requests return `null`.
 export function http2Rejection(c: Context): Response | null {
   if (httpVersion(c) !== HTTP_2) return null;
   const [status, text] =
@@ -82,8 +87,8 @@ export function http2Rejection(c: Context): Response | null {
   return new Response(text, { status, headers: { "content-type": "text/plain; charset=utf-8" } });
 }
 
-/// The headers a `101 Switching Protocols` from the main router carries: the version stamp, plus whatever the
-/// listener's env adds (`x-omz-public-url` from the hostnames front).
+/// Headers for the main router's 101 response include the version stamp.
+/// Listener environments can add `x-omz-public-url` from the hostnames front.
 export function upgradeHeaders(c: Context): Record<string, string> {
   const env = (c.env ?? {}) as UpgradeEnv;
   return { "x-omz-version": VERSION, ...env.upgradeHeaders?.() };
@@ -95,9 +100,9 @@ function bunServer(c: Context): Server<unknown> | undefined {
   return "server" in env && env.server !== undefined ? env.server : (env as Server<unknown>);
 }
 
-/// Registers a WebSocket route: Hono's helper (same `ws.data` shape: `{ events, url, protocol }`), whose `101`
-/// also carries [`upgradeHeaders`]. The events may carry `onPing`/`onPong`. An HTTP/2 request gets axum's
-/// rejection ([`http2Rejection`]).
+/// Registers a WebSocket route with Hono's helper and `ws.data` shape `{ events, url, protocol }`.
+/// The 101 response also carries [`upgradeHeaders`]. Events may include `onPing` and `onPong`.
+/// HTTP/2 requests receive axum's rejection through [`http2Rejection`].
 export const upgradeWebSocket = defineWebSocketHelper((c, events) => {
   const rejected = http2Rejection(c);
   if (rejected !== null) return rejected;

@@ -15,10 +15,9 @@ import {
   OmzError,
   Page,
   pathParam,
-  serializeOpenApi,
   VERSION,
 } from "../core/index.ts";
-import { openapi as mergedOpenapi } from "../modules/mcp/index.ts";
+import { describe } from "../modules/mcp/index.ts";
 import {
   isService,
   type Listed,
@@ -144,7 +143,7 @@ export function setModule(state: AppState) {
 /// `GET /api/openapi.json`: the operations of every enabled module, merged.
 export function openapi(state: AppState) {
   return async (c: Context<OmzEnv>): Promise<Response> =>
-    c.body(serializeOpenApi(await mergedOpenapi(state)), 200, { "content-type": "application/json" });
+    c.body((await describe(state)).text, 200, { "content-type": "application/json" });
 }
 
 /// The answer for a path no route serves: 404 `not_found`, `route not found`.

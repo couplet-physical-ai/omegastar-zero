@@ -5,15 +5,17 @@ import { join } from "node:path";
 import tls from "node:tls";
 
 import { isConnectOrTimeout } from "./error.ts";
-import { HttpClient } from "./http.ts";
+import { HttpClient, webpkiLeafRefusal } from "./http.ts";
 
-// v0.2.5 verified server certificates with rustls' webpki, which refuses two things BoringSSL accepts under a
-// trusted root: a CA certificate presented as the server's own, and a leaf without subjectAltName (no CN
-// fallback). HttpClient adds both refusals in platform mode, before any request byte is written.
+// The v0.2.5 Rust client used rustls webpki to verify server certificates.
+// Under a trusted root, BoringSSL accepts a CA presented as the server certificate and a leaf without subjectAltName.
+// rustls webpki rejects both cases and does not fall back to CN.
+// Platform-mode HttpClient enforces both checks before writing request bytes.
 
 const dir = join(import.meta.dir, "testdata", "tls");
 const root = readFileSync(join(dir, "root.pem"), "utf8");
 const pem = (name: string): string => readFileSync(join(dir, `${name}.pem`), "utf8");
+const der = (name: string): Uint8Array => new X509Certificate(pem(name)).raw;
 
 interface Served {
   port: number;
@@ -95,8 +97,7 @@ describe("webpki's refusals on top of BoringSSL (platform mode)", () => {
 
   test("a pinned certificate is checked by its pin alone, as Rust's pinned verifier did", async () => {
     const server = await serve("caleaf");
-    const der = new X509Certificate(pem("caleaf")).raw;
-    const pin = createHash("sha256").update(der).digest("hex");
+    const pin = createHash("sha256").update(der("caleaf")).digest("hex");
     const result = await outcome(new HttpClient({ pinned: pin }), server.port);
     expect(result.error).toBeUndefined();
     expect(result.status).toBe(200);
@@ -108,5 +109,13 @@ describe("webpki's refusals on top of BoringSSL (platform mode)", () => {
       const result = await outcome(new HttpClient({ acceptInvalidCerts: true }), server.port);
       expect(result.status).toBe(200);
     }
+  });
+});
+
+describe("webpkiLeafRefusal (for clients verifying through another library)", () => {
+  test("refuses a CA certificate as the leaf and a leaf without subjectAltName; accepts a CA-issued leaf", () => {
+    expect(webpkiLeafRefusal(der("good"))).toBeUndefined();
+    expect(webpkiLeafRefusal(der("caleaf"))?.code).toBe("ERR_TLS_CERT_CA_USED_AS_END_ENTITY");
+    expect(webpkiLeafRefusal(der("nosan"))?.code).toBe("ERR_TLS_CERT_NO_SUBJECT_ALT_NAME");
   });
 });

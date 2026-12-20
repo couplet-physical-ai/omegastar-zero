@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { z } from "zod";
-import { datetime, deserializeJsonText, serde } from "./index.ts";
-const parse = (t: string) => { if (t === "bad") throw new Error("input contains invalid characters"); return `p:${t}`; };
+import { datetime, deserializeJsonText, SerdeError, serde } from "./index.ts";
+const parse = (t: string) => { if (t === "bad") throw new Error("bad text"); return `p:${t}`; };
 test("transforms inside an Option run only on present values", () => {
   const S = z.object({ a: z.string().transform(parse).nullish(), b: datetime().nullish(), c: serde(z.string().transform(parse).nullish(), { doubleOption: true }) });
   expect(deserializeJsonText('{"a":null,"b":null,"c":null}', S)).toEqual({ a: undefined, b: undefined, c: null });
@@ -17,7 +17,7 @@ const meetDateTime = z
   .meta({ serde: { type: "datetime" } })
   .transform((text, ctx) => {
     if (!/^\d{4}-\d{2}-\d{2}T/.test(text)) {
-      ctx.addIssue({ code: "custom", message: "input contains invalid characters" });
+      ctx.addIssue({ code: "custom", message: "not a datetime" });
       return z.NEVER;
     }
     return text;
@@ -50,9 +50,14 @@ test("meet: a present datetime still runs its transform", () => {
   expect(deserializeJsonText('{"title":"x","starts_at":"2026-12-19T10:00:00Z"}', RoomCreate).starts_at).toBe(
     "2026-12-19T10:00:00Z",
   );
-  expect(() => deserializeJsonText('{"title":"x","starts_at":"nope"}', RoomCreate)).toThrow(
-    "input contains invalid characters",
-  );
+  let refused: unknown;
+  try {
+    deserializeJsonText('{"title":"x","starts_at":"nope"}', RoomCreate);
+  } catch (e) {
+    refused = e;
+  }
+  expect(refused).toBeInstanceOf(SerdeError);
+  expect([(refused as SerdeError).kind, (refused as SerdeError).path]).toEqual(["data", "starts_at"]);
 });
 
 test("meet: update clears a time with null and leaves it with a missing key", () => {

@@ -1,17 +1,21 @@
 import { describe, expect, test } from "bun:test";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { Db } from "./db.ts";
 import {
   addOptions,
   type Env,
-  findNextField,
-  loadPasswordFromLine,
-  loadPasswordFromReader,
   newWithoutPgpass,
-  parseIpAddr,
   parsePgUrl,
+  type PgConnectOptions,
+  pgpassPassword,
   type PgSystem,
+  PgUrlError,
+  type SslMode,
   strippedHost,
+  SYSTEM,
   toUrlLossy,
 } from "./pgurl.ts";
 import { TempDb } from "./testing.ts";
@@ -29,12 +33,13 @@ function parse(url: string, env: Record<string, string> = {}, system: PgSystem =
   return parsePgUrl(url, (name) => env[name], system);
 }
 
-function error(url: string, env: Record<string, string> = {}): string | undefined {
+/// Whether the parse refuses `url` with a [`PgUrlError`].
+function refused(url: string, env: Record<string, string> = {}): boolean {
   try {
     parse(url, env);
-    return undefined;
+    return false;
   } catch (caught) {
-    return (caught as Error).message;
+    return caught instanceof PgUrlError;
   }
 }
 
@@ -42,14 +47,28 @@ function fresh() {
   return newWithoutPgpass(NO_ENV, BARE);
 }
 
-function testCase(input: string, result: string | Error, rest: string): void {
-  const cursor = { rest: input };
-  if (result instanceof Error) {
-    expect(() => findNextField(cursor)).toThrow(result.message);
-  } else {
-    expect(findNextField(cursor)).toBe(result);
+/// The password a one-line `.pgpass` gives for host `localhost`, port 5432, user `foo` and `database`.
+function fromLine(line: string, database: string | undefined = "bar", host = "localhost"): string | undefined {
+  return pgpassPassword(line, { host, port: 5432, username: "foo", database });
+}
+
+/// The password of a line whose host field is written `field`, looked up for `host`.
+function byHostField(field: string, host: string): string | undefined {
+  return fromLine(`${field}:5432:bar:foo:pw`, "bar", host);
+}
+
+/// The `hostaddr` the parse keeps for `text`.
+function hostaddrOf(text: string): string | undefined {
+  return parse(`postgres://h/x?hostaddr=${encodeURIComponent(text)}`).hostaddr;
+}
+
+/// `to_url_lossy`, or `PANIC <message>` where it threw, as the probe printed sqlx's panic.
+function lossyOrPanic(options: PgConnectOptions): string {
+  try {
+    return toUrlLossy(options);
+  } catch (error) {
+    return `PANIC ${(error as Error).message}`;
   }
-  expect(cursor.rest).toBe(rest);
 }
 
 async function withTemp(run: (temp: TempDb) => Promise<void>): Promise<void> {
@@ -204,51 +223,64 @@ describe("sqlx mod.rs", () => {
   });
 });
 
+// sqlx's pgpass.rs cases, read by the `pgpass` package. Where the package reads a line differently, the case
+// expects the package's value and says what sqlx gave (EDGE, in the release notes).
 describe("sqlx pgpass.rs", () => {
-  test("test_find_next_field", () => {
-    testCase("foo:bar:baz", "foo", "bar:baz");
-    testCase("foo\\\\:bar:baz", "foo\\", "bar:baz");
-    testCase("foo\\::bar:baz", "foo:", "bar:baz");
-    testCase("foo\\a:bar:baz", "fooa", "bar:baz");
-    testCase("foo\\\\a:bar:baz", "foo\\a", "bar:baz");
-    testCase("foo\\\\\\\\a:bar:baz", "foo\\\\a", "bar:baz");
-    testCase("🦀:bar:baz", "🦀", "bar:baz");
-    testCase("foo", new Error("Unexpected end of line"), "foo");
-    testCase("foo\\:", new Error("Unexpected end of line"), "foo\\:");
-    testCase("foo\\", new Error("Unexpected end of line"), "foo\\");
+  test("test_find_next_field, as the host field of a line", () => {
+    expect(byHostField("foo", "foo")).toBe("pw");
+    expect(byHostField("foo\\:", "foo:")).toBe("pw");
+    expect(byHostField("foo\\\\a", "foo\\a")).toBe("pw");
+    expect(byHostField("foo\\\\\\\\a", "foo\\\\a")).toBe("pw");
+    expect(byHostField("🦀", "🦀")).toBe("pw");
+    // EDGE: sqlx read `foo\\` as `foo\` ending at the `:`; the package takes `\:` as an escaped colon.
+    expect(byHostField("foo\\\\", "foo\\")).toBeUndefined();
+    // EDGE: sqlx dropped a backslash before an ordinary character (`fooa`); the package keeps it.
+    expect(byHostField("foo\\a", "fooa")).toBeUndefined();
+    expect(byHostField("foo\\a", "foo\\a")).toBe("pw");
+    // A line that ends inside a field has no password.
+    for (const field of ["foo", "foo\\:", "foo\\"]) expect(fromLine(`localhost:5432:bar:${field}`)).toBeUndefined();
   });
 
   test("test_load_password_from_line", () => {
-    expect(loadPasswordFromLine("localhost:5432:bar:foo:baz", "localhost", 5432, "foo", "bar")).toBe("baz");
-    expect(loadPasswordFromLine("*:5432:bar:foo:baz", "localhost", 5432, "foo", "bar")).toBe("baz");
-    expect(loadPasswordFromLine("localhost:5432:*:foo:baz", "localhost", 5432, "foo", undefined)).toBe("baz");
-    expect(loadPasswordFromLine("thishost:5432:bar:foo:baz", "thathost", 5432, "foo", "bar")).toBeUndefined();
-    expect(() => loadPasswordFromLine("localhost:5432:bar:foo", "localhost", 5432, "foo", "bar")).toThrow(
-      "Unexpected end of line",
-    );
-    expect(loadPasswordFromLine("*:*:*:*:baz ", "localhost", 5432, "foo", "bar")).toBe("baz ");
-    expect(loadPasswordFromLine("*:*:*:*:ba\\:z", "localhost", 5432, "foo", "bar")).toBe("ba:z");
-    expect(loadPasswordFromLine("*:*:*:*:ba\\\\z", "localhost", 5432, "foo", "bar")).toBe("ba\\z");
-    expect(loadPasswordFromLine("*:*:*:*:ba\\z", "localhost", 5432, "foo", "bar")).toBe("baz");
-    expect(loadPasswordFromLine("*:*:*:*:baz\\", "localhost", 5432, "foo", "bar")).toBe("baz");
+    expect(fromLine("localhost:5432:bar:foo:baz")).toBe("baz");
+    expect(fromLine("*:5432:bar:foo:baz")).toBe("baz");
+    expect(fromLine("localhost:5432:*:foo:baz", undefined)).toBe("baz");
+    expect(fromLine("thishost:5432:bar:foo:baz", "bar", "thathost")).toBeUndefined();
+    expect(fromLine("localhost:5432:bar:foo")).toBeUndefined();
+    expect(fromLine("*:*:*:*:baz ")).toBe("baz ");
+    expect(fromLine("*:*:*:*:ba\\:z")).toBe("ba:z");
+    expect(fromLine("*:*:*:*:ba\\\\z")).toBe("ba\\z");
+    // EDGE: sqlx gave `baz` for both (a stray backslash dropped); the package keeps the backslash.
+    expect(fromLine("*:*:*:*:ba\\z")).toBe("ba\\z");
+    expect(fromLine("*:*:*:*:baz\\")).toBe("baz\\");
   });
 
   test("test_load_password_from_reader", () => {
-    const file = new TextEncoder().encode(
+    const file =
       "localhost:5432:bar:foo:baz\n" +
-        "# mixed line endings (also a comment!)\n" +
-        "*:5432:bar:foo:baz\r\n" +
-        "# trailing space, comment with CRLF! \r\n" +
-        "thishost:5432:bar:foo:baz \n" +
-        "# malformed line \n" +
-        "thathost:5432:foobar:foo\n" +
-        "# missing trailing newline\n" +
-        "localhost:5432:*:foo:baz\n        ",
-    );
-    expect(loadPasswordFromReader(file, "localhost", 5432, "foo", "bar")).toBe("baz");
-    expect(loadPasswordFromReader(file, "localhost", 5432, "foo", "foobar")).toBe("baz");
-    expect(loadPasswordFromReader(file, "localhost", 5432, "foo", undefined)).toBe("baz");
-    expect(loadPasswordFromReader(file, "thathost", 5432, "foo", "foobar")).toBeUndefined();
+      "# mixed line endings (also a comment!)\n" +
+      "*:5432:bar:foo:baz\r\n" +
+      "# trailing space, comment with CRLF! \r\n" +
+      "thishost:5432:bar:foo:baz \n" +
+      "# malformed line \n" +
+      "thathost:5432:foobar:foo\n" +
+      "# missing trailing newline\n" +
+      "localhost:5432:*:foo:baz\n        ";
+    const lookup = (host: string, database: string | undefined) =>
+      pgpassPassword(file, { host, port: 5432, username: "foo", database });
+    expect(lookup("localhost", "bar")).toBe("baz");
+    expect(lookup("localhost", "foobar")).toBe("baz");
+    expect(lookup("localhost", undefined)).toBe("baz");
+    expect(lookup("thathost", "foobar")).toBeUndefined();
+  });
+
+  test("lines the package reads differently from sqlx (EDGE)", () => {
+    // Shorter than 11 characters: sqlx matched it, the package skips it.
+    expect(fromLine("*:*:*:*:pw")).toBeUndefined();
+    // An empty database field: sqlx matched it when the URL named no database, the package skips it.
+    expect(fromLine("localhost:5432::foo:baz", undefined)).toBeUndefined();
+    // The port compares as a number.
+    expect(fromLine("localhost:05432:bar:foo:baz")).toBe("baz");
   });
 });
 
@@ -290,14 +322,14 @@ describe("PG* environment and .pgpass", () => {
   test("bad PG variables fall back to the defaults", () => {
     const opts = parse("postgres://h/x", { PGPORT: "abc", PGSSLMODE: "nope", PGHOSTADDR: "bad" });
     expect([opts.port, opts.sslMode, opts.hostaddr]).toEqual([5432, "prefer", undefined]);
+    expect(parse("postgres://h/x", { PGPORT: "+7", PGHOSTADDR: "fe80::1%eth0" })).toMatchObject({ port: 7 });
+    expect(parse("postgres://h/x", { PGHOSTADDR: "fe80::1%eth0" }).hostaddr).toBeUndefined();
   });
 
   test("the first socket directory found is the default host", () => {
     const system = { ...BARE, exists: (path: string) => path === "/tmp/.s.PGSQL.5432" };
     expect(parse("postgres:///x", {}, system).host).toBe("/tmp");
-    expect(() => toUrlLossy(parse("postgres:///x", {}, system))).toThrow(
-      'BUG: generated un-parseable URL "postgres://tester@/tmp:5432"; error: empty host',
-    );
+    expect(() => toUrlLossy(parse("postgres:///x", {}, system))).toThrow("BUG: generated un-parseable URL");
   });
 
   test("the password comes from PGPASSFILE, then ~/.pgpass, only when none is given", () => {
@@ -305,11 +337,7 @@ describe("PG* environment and .pgpass", () => {
       "/custom": "h:5432:x:tester:custom\n",
       "/home/.pgpass": "*:*:*:tester:home\n",
     };
-    const system: PgSystem = {
-      ...BARE,
-      homeDir: () => "/home",
-      readPgpass: (path) => (files[path] === undefined ? undefined : new TextEncoder().encode(files[path])),
-    };
+    const system: PgSystem = { ...BARE, homeDir: () => "/home", readPgpass: (path) => files[path] };
     expect(parse("postgres://h/x", { PGPASSFILE: "/custom" }, system).password).toBe("custom");
     expect(parse("postgres://h/y", { PGPASSFILE: "/custom" }, system).password).toBe("home");
     expect(parse("postgres://h/x", {}, system).password).toBe("home");
@@ -317,38 +345,53 @@ describe("PG* environment and .pgpass", () => {
     expect(parse("postgres://tester:given@h/x", {}, system).password).toBe("given");
     expect(parse("postgres://h/x", { PGPASSWORD: "env" }, system).password).toBe("env");
   });
+
+  test("a .pgpass the group or others may read is not used", () => {
+    const dir = mkdtempSync(join(tmpdir(), "pgurl-"));
+    try {
+      const file = join(dir, ".pgpass");
+      writeFileSync(file, "*:*:*:*:secret\n");
+      chmodSync(file, 0o600);
+      expect(SYSTEM.readPgpass(file)).toBe("*:*:*:*:secret\n");
+      chmodSync(file, 0o640);
+      expect(SYSTEM.readPgpass(file)).toBeUndefined();
+      expect(SYSTEM.readPgpass(join(dir, "missing"))).toBeUndefined();
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("what sqlx accepted and rejected", () => {
-  test("errors carry sqlx's text", () => {
-    const cases: [string, string][] = [
-      ["postgres://:5432/x", "empty host"],
-      ["postgres://u@/db", "empty host"],
-      ["postgres://h:99999/x", "invalid port number"],
-      ["postgres://h:+5/x", "invalid port number"],
-      ["postgres://h:5432:1/x", "invalid port number"],
-      ["notaurl", "relative URL without a base"],
-      ["postgres://[::1/x", "invalid IPv6 address"],
-      ["postgres://h h/x", "invalid domain character"],
-      ["postgres://h<x/x", "invalid domain character"],
-      ["postgres://h/x?sslmode=bogus", 'error with configuration: unknown value "bogus" for `ssl_mode`'],
-      ["postgres://h/x?sslmode=", 'error with configuration: unknown value "" for `ssl_mode`'],
-      ["postgres://h/x?port=abc", "invalid digit found in string"],
-      ["postgres://h/x?port=", "cannot parse integer from empty string"],
-      ["postgres://h/x?port=+5", "invalid digit found in string"],
-      ["postgres://h/x?port=65536", "number too large to fit in target type"],
-      ["postgres://h/x?statement-cache-capacity=-1", "invalid digit found in string"],
-      ["postgres://h/x?hostaddr=nope", "invalid IP address syntax"],
-      ["postgres://h/x?hostaddr=01.2.3.4", "invalid IP address syntax"],
-      ["postgres://h/x?hostaddr=fe80::1%25eth0", "invalid IP address syntax"],
-      ["postgres://h/%FF", "invalid utf-8 sequence of 1 bytes from index 0"],
-      ["postgres://%FF@h/x", "invalid utf-8 sequence of 1 bytes from index 0"],
-      ["postgres://h/%E2%82", "incomplete utf-8 byte sequence from index 0"],
-      ["postgres://h/%C0%80", "invalid utf-8 sequence of 1 bytes from index 0"],
+  test("URLs sqlx refused are refused", () => {
+    const cases = [
+      "postgres://:5432/x",
+      "postgres://u@/db",
+      "postgres://h:99999/x",
+      "postgres://h:+5/x",
+      "postgres://h:5432:1/x",
+      "notaurl",
+      "postgres://[::1/x",
+      "postgres://h h/x",
+      "postgres://h<x/x",
+      "postgres://h/x?sslmode=bogus",
+      "postgres://h/x?sslmode=",
+      "postgres://h/x?port=abc",
+      "postgres://h/x?port=",
+      "postgres://h/x?port=+5",
+      "postgres://h/x?port=65536",
+      "postgres://h/x?statement-cache-capacity=-1",
+      "postgres://h/x?statement-cache-capacity=18446744073709551616",
+      "postgres://h/x?hostaddr=nope",
+      "postgres://h/x?hostaddr=01.2.3.4",
+      "postgres://h/x?hostaddr=fe80::1%25eth0",
+      "postgres://h/%FF",
+      "postgres://%FF@h/x",
+      "postgres://h/%E2%82",
+      "postgres://h/%C0%80",
+      "postgres://%2F%FF/x",
     ];
-    for (const [url, message] of cases) {
-      expect([url, error(url)]).toEqual([url, `error with configuration: ${message}`]);
-    }
+    expect(cases.filter((url) => !refused(url))).toEqual([]);
   });
 
   test("odd but valid URLs read as sqlx read them", () => {
@@ -360,7 +403,9 @@ describe("what sqlx accepted and rejected", () => {
       ["postgres://u:p:q@h/x", { password: "p:q" }, "postgres://u:p%3Aq@h:5432/x?sslmode=prefer&statement-cache-capacity=100"],
       ["postgres://Hést/x", { host: "H%C3%A9st" }, "postgres://tester@H%C3%A9st:5432/x?sslmode=prefer&statement-cache-capacity=100"],
       ["postgres://h%/x%zz", { host: "h%", database: "x%zz" }, "postgres://tester@h%:5432/x%zz?sslmode=prefer&statement-cache-capacity=100"],
+      ["postgres://%FF/x", { host: "%FF" }, "postgres://tester@%FF:5432/x?sslmode=prefer&statement-cache-capacity=100"],
       ["postgres://h:05/x#frag", { port: 5 }, "postgres://tester@h:5/x?sslmode=prefer&statement-cache-capacity=100"],
+      ["postgres://h/x?port=%2B7", { port: 7 }, "postgres://tester@h:7/x?sslmode=prefer&statement-cache-capacity=100"],
       [
         "postgres://h/db%20name?application_name=a+b&options[x]=y%20z&options=a&unknown=1",
         { database: "db name", applicationName: "a b", options: "-c x=y\\ z a" },
@@ -395,22 +440,142 @@ describe("what sqlx accepted and rejected", () => {
     }
   });
 
-  test("IP addresses print as Rust prints them", () => {
-    expect(parseIpAddr("::ffff:1.2.3.4")).toBe("::ffff:1.2.3.4");
-    expect(parseIpAddr("::1.2.3.4")).toBe("::102:304");
-    expect(parseIpAddr("1:0:0:2:0:0:0:3")).toBe("1:0:0:2::3");
-    expect(parseIpAddr("1:0:0:2:2:0:0:3")).toBe("1::2:2:0:0:3");
-    expect(parseIpAddr("ABCD::")).toBe("abcd::");
-    expect(parseIpAddr("::")).toBe("::");
-    expect(parseIpAddr("1:2:3:4:5:6:7::")).toBe("1:2:3:4:5:6:7:0");
-    expect(parseIpAddr("1:2:3:4:5:6:7:8:9")).toBeUndefined();
-    expect(parseIpAddr("1::2::3")).toBeUndefined();
+  test("hostaddr takes what IpAddr took, IPv6 in canonical form", () => {
+    expect(hostaddrOf("::1.2.3.4")).toBe("::102:304");
+    expect(hostaddrOf("1:0:0:2:0:0:0:3")).toBe("1:0:0:2::3");
+    expect(hostaddrOf("1:0:0:2:2:0:0:3")).toBe("1::2:2:0:0:3");
+    expect(hostaddrOf("ABCD::")).toBe("abcd::");
+    expect(hostaddrOf("::")).toBe("::");
+    expect(hostaddrOf("1:2:3:4:5:6:7::")).toBe("1:2:3:4:5:6:7:0");
+    expect(hostaddrOf("0.0.0.0")).toBe("0.0.0.0");
+    // EDGE: Rust wrote an IPv4-mapped address dotted (`::ffff:1.2.3.4`); the same address, in hex groups.
+    expect(hostaddrOf("::ffff:1.2.3.4")).toBe("::ffff:102:304");
+    for (const bad of ["1:2:3:4:5:6:7:8:9", "1::2::3", "::ffff:01.2.3.4", "1.2.3", "1.2.3.4 ", "[::1]"]) {
+      expect([bad, refused(`postgres://h/x?hostaddr=${encodeURIComponent(bad)}`)]).toEqual([bad, true]);
+    }
+  });
+
+  test("an empty user info before an empty host is refused (EDGE: sqlx read it as none)", () => {
+    for (const url of ["postgres://@", "postgres://:@/db", "postgres://:@?x"]) expect([url, refused(url)]).toEqual([url, true]);
   });
 
   test("a host the URL cannot hold makes to_url_lossy fail as sqlx panicked", () => {
     expect(() => toUrlLossy(parse("postgres://h/x?host=other%3A1"))).toThrow(
-      'BUG: generated un-parseable URL "postgres://tester@other:1:5432"; error: invalid port number',
+      'BUG: generated un-parseable URL "postgres://tester@other:1:5432"',
     );
+  });
+});
+
+// The sqlx-postgres library comparison uses a corpus of 713 cases.
+// Cases cover sqlx tests, server URL literals, 400 seeded combinations, `PG*` environments, and `.pgpass` lookups.
+// Another 122 cases cover URL syntax accepted or refused by the `url` crate.
+// The real sqlx-postgres 0.9.1 `PgConnectOptions::from_str` and `to_url_lossy` produced every answer.
+// The fixtures use user `localuser`, renamed in the files.
+// `HOME` contains `home.pgpass` for the `pgpass` group and an empty home for other cases.
+// `@PGPASS2` identifies `pgpass2`.
+describe("the sqlx 0.9.1 corpus", () => {
+  interface Case {
+    id: number;
+    group: string;
+    url: string;
+    env: Record<string, string>;
+  }
+  interface Answer {
+    id: number;
+    ok: boolean;
+    lossy?: string;
+    o?: Record<string, unknown>;
+  }
+  const dir = join(import.meta.dir, "testdata", "pgurl");
+  const lines = <T,>(name: string): T[] =>
+    readFileSync(join(dir, name), "utf8")
+      .trim()
+      .split("\n")
+      .map((line) => JSON.parse(line) as T);
+  const files: Record<string, string> = {
+    "/pgurl-home/.pgpass": readFileSync(join(dir, "home.pgpass"), "utf8"),
+    "/pgurl-pgpass2": readFileSync(join(dir, "pgpass2"), "utf8"),
+  };
+  const RUST_MODES: Record<SslMode, string> = {
+    disable: "Disable",
+    allow: "Allow",
+    prefer: "Prefer",
+    require: "Require",
+    "verify-ca": "VerifyCa",
+    "verify-full": "VerifyFull",
+  };
+
+  /// `options` in the shape the probe printed `PgConnectOptions`.
+  function asRust(options: PgConnectOptions): Record<string, unknown> {
+    const root = options.sslRootCert;
+    return {
+      host: options.host,
+      port: options.port,
+      hostaddr: options.hostaddr ?? null,
+      socket: options.socket ?? null,
+      username: options.username,
+      password: options.password ?? null,
+      database: options.database ?? null,
+      sslMode: RUST_MODES[options.sslMode],
+      sslRootCert: root === undefined ? null : root.kind === "file" ? { file: root.path } : { inline: true },
+      applicationName: options.applicationName ?? null,
+      options: options.options ?? null,
+    };
+  }
+
+  /// Every case whose answer differs from sqlx's, with the fields that differ.
+  function mismatches(casesFile: string, answersFile: string): [string, string[]][] {
+    const answers = new Map(lines<Answer>(answersFile).map((answer) => [answer.id, answer]));
+    const out: [string, string[]][] = [];
+    for (const c of lines<Case>(casesFile)) {
+      const want = answers.get(c.id);
+      if (want === undefined) throw new Error(`no answer for case ${c.id}`);
+      const env = Object.fromEntries(
+        Object.entries(c.env).map(([key, value]) => [key, value === "@PGPASS2" ? "/pgurl-pgpass2" : value]),
+      );
+      const system: PgSystem = {
+        username: () => "localuser",
+        homeDir: () => (c.group === "pgpass" ? "/pgurl-home" : "/pgurl-nohome"),
+        exists: () => false,
+        readPgpass: (path) => files[path],
+      };
+      let got: PgConnectOptions | undefined;
+      try {
+        got = parsePgUrl(c.url, (name) => env[name], system);
+      } catch (error) {
+        if (!(error instanceof PgUrlError)) out.push([c.url, [`threw ${String(error)}`]]);
+        else if (want.ok) out.push([c.url, ["refused"]]);
+        continue;
+      }
+      if (!want.ok) {
+        out.push([c.url, ["accepted"]]);
+        continue;
+      }
+      const rust = asRust(got);
+      const differ = Object.keys(want.o ?? {}).filter((key) => JSON.stringify(rust[key]) !== JSON.stringify(want.o?.[key]));
+      // A panic compares up to the URL sqlx could not read back (the url crate's error text is wording).
+      const mine = lossyOrPanic(got);
+      if (want.lossy?.startsWith("PANIC ") ? !want.lossy.startsWith(mine) : mine !== want.lossy) differ.push("lossy");
+      if (differ.length > 0) out.push([c.url, differ]);
+    }
+    return out;
+  }
+
+  test("712 of 713 cases read as sqlx read them; the miss is the IPv4-mapped hostaddr (EDGE)", () => {
+    expect(mismatches("cases.jsonl", "oracle.jsonl")).toEqual([
+      ["postgres://h/x?hostaddr=::ffff:1.2.3.4", ["hostaddr", "lossy"]],
+    ]);
+  });
+
+  test("URL syntax: taken and refused as sqlx took and refused it, but an empty user info before an empty host", () => {
+    expect(mismatches("url-cases.jsonl", "url-oracle.jsonl")).toEqual([
+      ["postgres://@", ["refused"]],
+      ["postgres://:@/db", ["refused"]],
+      ["postgres://:@", ["refused"]],
+      ["postgres://:@?x", ["refused"]],
+      ["postgres://:@#x", ["refused"]],
+      ["POSTGRES://@", ["refused"]],
+    ]);
   });
 });
 

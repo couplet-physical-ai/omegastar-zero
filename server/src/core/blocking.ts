@@ -1,27 +1,35 @@
-//! Runs CPU-heavy work off the event loop, the TypeScript stand-in for tokio's `spawn_blocking`.
+//! Runs CPU-heavy work off the event loop, like Tokio's `spawn_blocking`.
 //!
-//! Markdown/HTML <-> ProseMirror conversion, Yjs state rebuilds of bodies up to 8 MiB and imports take long enough
-//! to stall live editing, SSE and WebSockets when they run on the main thread. `runBlocking` runs them on a pool of
-//! Bun Workers instead. A Worker cannot receive a closure, and inside a `bun build --compile` executable it can only
-//! load an entrypoint of the build, so the work is a named task: every module lists its tasks in a `blocking.ts`
-//! of its own, `src/blocking-tasks.ts` registers each module's list under the module id, and the one worker file
-//! (`blocking-worker.ts`, an extra entrypoint of `build/compile.ts`) imports that registry statically.
+//! Markdown/HTML-to-ProseMirror conversion, Yjs rebuilds of bodies up to 8 MiB, and imports can stall the main thread.
+//! Live editing, SSE, and WebSockets can stall when those operations run there.
+//! `runBlocking` uses tinypool's worker-thread pool for CPU-heavy tasks.
 //!
-//! Arguments and results are structured clones (plain data, `Uint8Array`, `Map`, ...; no functions or class
-//! instances). Pass `transfer` to move buffers to the worker instead of copying them, and return
-//! `withTransfer(value, buffers)` from a task to move them back. An error the task throws is thrown again in the
-//! caller with the same `name` and `message` (an `OmzError` comes back as an `OmzError`), and
-//! `blockingCause(error)` reads the `cause` marker (task name and the worker's stack). An unknown task name, a
-//! worker that dies (`process.exit`, an uncaught error) and an aborted `signal` fail the call; a dead or aborted
-//! worker is replaced by a fresh one on demand.
+//! Workers cannot receive closures. Compiled Bun executables load worker code only from build entrypoints.
+//! Named tasks solve both constraints. Each module declares tasks in its own `blocking.ts`.
+//! `src/blocking-tasks.ts` registers module task maps by module id.
+//! `blocking-worker.ts` statically imports the registry.
 //!
-//! The pool holds `blockingPoolSize()` workers, `max(2, availableParallelism() - 1)`, started lazily, one task per
-//! worker at a time, the rest wait in FIFO order. `OMZ_BLOCKING_INLINE=1` (or `setBlockingInline(true)`) runs
-//! tasks on the main thread with the same cloning and errors, for tests and hosts without workers.
-//! `shutdownBlocking()` stops every worker and fails what is queued or running (tests and server drain).
+//! Arguments and results use structured cloning. Supported values include plain data, `Uint8Array`, and `Map`.
 //!
-//! A module, for example docs, writes `src/modules/docs/blocking.ts`. It must import only what the work needs
-//! (pure conversion code, never server state or the database), since every worker loads it anew:
+//! Functions and class instances cannot cross the worker boundary.
+//! Pass `transfer` to send buffers into a worker without copying.
+//! Return `withTransfer(value, buffers)` to transfer buffers back.
+//!
+//! Worker errors retain their `name` and `message`; `OmzError` instances retain their type.
+//! `blockingCause(error)` returns the task name and worker stack.
+//!
+//! Unknown tasks, uncloneable results, worker failures, load failures, and aborted signals reject the call.
+//! Tinypool replaces workers that die or abort.
+//!
+//! The pool starts workers on demand, up to `blockingPoolSize()` = `max(2, availableParallelism() - 1)`.
+//! Each worker runs one task. Other tasks wait in FIFO order.
+//! `OMZ_BLOCKING_INLINE=1` or `setBlockingInline(true)` runs tasks on the main thread.
+//! Inline mode preserves cloning and error behavior for tests and hosts without workers.
+//! `shutdownBlocking()` stops workers and rejects queued or running tasks. Tests and server shutdown drain the pool.
+//!
+//! Each module declares work in its own `blocking.ts`, such as `src/modules/docs/blocking.ts`.
+//! Worker tasks should import only pure work dependencies, not server state or the database.
+//! Every worker loads the task modules independently.
 //!
 //! ```ts
 //! import { withTransfer } from "../../core/blocking.ts";
@@ -37,7 +45,7 @@
 //! };
 //! ```
 //!
-//! registers it with two lines in `src/blocking-tasks.ts`:
+//! Register the module with an import and registry entry in `src/blocking-tasks.ts`:
 //!
 //! ```ts
 //! import { tasks as docsTasks } from "./modules/docs/blocking.ts";
@@ -45,7 +53,7 @@
 //!   docs: docsTasks,
 //! ```
 //!
-//! and calls the tasks by `<module>.<name>` from its handlers:
+//! Handlers call tasks by `<module>.<name>` with `runBlocking`:
 //!
 //! ```ts
 //! import { runBlocking } from "../../core/blocking.ts";
@@ -54,8 +62,11 @@
 //! const state = await runBlocking<Uint8Array>("docs.rebuild", { state: body }, { transfer: [body.buffer] });
 //! ```
 
-import { availableParallelism } from "node:os";
+import { availableParallelism, cpus } from "node:os";
+import { setTimeout as sleep } from "node:timers/promises";
 import { threadId } from "node:worker_threads";
+
+import Tinypool, { kTransferable, kValue } from "tinypool";
 
 import { type ErrorKind, OmzError } from "./error.ts";
 
@@ -67,7 +78,7 @@ export type BlockingTask = (args: any) => unknown | Promise<unknown>;
 export type BlockingTasks = Record<string, BlockingTask>;
 
 export interface RunOptions {
-  /// Buffers moved to the worker instead of copied; they are detached in the caller afterwards.
+  /// Buffers transferred to the worker instead of copied; the caller's buffers become detached.
   transfer?: Bun.Transferable[];
   /// Aborting fails the call with `signal.reason`; a running task's worker is stopped.
   signal?: AbortSignal;
@@ -84,8 +95,13 @@ export interface BlockingCause {
 export const INLINE_ENV = "OMZ_BLOCKING_INLINE";
 
 /// The pool's size: one worker per core but one (the event loop's), at least two.
+/// Bun answers `availableParallelism()` from `navigator.hardwareConcurrency`.
+/// A library that replaces `globalThis.navigator` (pdfjs-dist's legacy build does) makes it `undefined`.
+/// The core count then comes from `cpus()`.
 export function blockingPoolSize(): number {
-  return Math.max(2, availableParallelism() - 1);
+  const parallel = availableParallelism();
+  const cores = Number.isInteger(parallel) && parallel > 0 ? parallel : cpus().length;
+  return Math.max(2, cores - 1);
 }
 
 let inlineOverride: boolean | undefined;
@@ -120,11 +136,8 @@ export function withTransfer<T>(value: T, transfer: Bun.Transferable[]): T {
   return new Transferred(value, transfer) as unknown as T;
 }
 
-// ---- Wire format between the pool and its workers (internal; exported for blocking-worker.ts).
-
-/// A task to run, as posted to a worker.
+/// A task to run, as handed to a worker.
 export interface Request {
-  id: number;
   task: string;
   args: unknown;
 }
@@ -150,10 +163,15 @@ interface OmzFields {
 }
 
 /// A worker's answer to a `Request`.
-export type Reply = { id: number; ok: true; value: unknown } | { id: number; ok: false; error: Failure };
+export type Reply = { ok: true; value: unknown } | { ok: false; error: Failure };
 
 /// What running a task gave: the value with the buffers to transfer, or the failure.
 export type Outcome = { ok: true; value: unknown; transfer: Bun.Transferable[] } | { ok: false; error: Failure };
+
+/// `value` as tinypool posts it with the `transfer` buffers moved instead of copied.
+export function moving(value: object, transfer: Bun.Transferable[]): unknown {
+  return transfer.length === 0 ? value : Tinypool.move({ [kTransferable]: transfer, [kValue]: value });
+}
 
 /// The thrown value as it crosses the thread boundary.
 export function toFailure(error: unknown): Failure {
@@ -207,12 +225,6 @@ export async function execute(tasks: BlockingTasks, task: string, args: unknown)
   }
 }
 
-/// The failure for a result that cannot be cloned back to the caller.
-export function uncloneable(task: string, error: unknown): Failure {
-  const why = error instanceof Error ? error.message : String(error);
-  return toFailure(new TypeError(`the result of blocking task "${task}" cannot be cloned: ${why}`));
-}
-
 /// Joins each module's tasks into one registry, named `<module>.<task>`.
 export function registry(modules: Record<string, BlockingTasks>): BlockingTasks {
   const all: BlockingTasks = {};
@@ -222,12 +234,10 @@ export function registry(modules: Record<string, BlockingTasks>): BlockingTasks 
   return all;
 }
 
-// ---- Tasks of core itself (the tests and the compiled-binary check use them).
-
 function spin(ms: number): void {
   const until = performance.now() + ms;
   while (performance.now() < until) {
-    // Busy on purpose: this is the CPU-bound work the pool exists for.
+    // CPU-bound work gives the pool a measurable workload.
   }
 }
 
@@ -235,8 +245,8 @@ function spin(ms: number): void {
 export const tasks = {
   /// Returns its argument and the thread that ran it.
   echo: (args: unknown) => ({ args, threadId }),
-  /// Busy-loops `ms` milliseconds; with `counter` (an `Int32Array` on a `SharedArrayBuffer`) it counts the
-  /// tasks running at once in `[0]` and the most seen in `[1]`.
+  /// Busy-loops for `ms` milliseconds. `counter` is a shared `Int32Array`.
+  /// Slot 0 records concurrent tasks; slot 1 stores the highest count.
   spin: (args: { ms: number; counter?: Int32Array }) => {
     const { counter } = args;
     if (counter) {
@@ -277,41 +287,81 @@ export const tasks = {
   },
 };
 
-// ---- The pool.
+/// Idle workers stay up: the longest delay a timer takes (a longer one would fire at once).
+const KEEP_IDLE_MS = 2 ** 31 - 1;
 
-interface Job {
-  task: string;
-  args: unknown;
-  transfer: Bun.Transferable[];
-  signal: AbortSignal | undefined;
-  resolve: (value: unknown) => void;
-  reject: (error: unknown) => void;
-  onAbort: (() => void) | undefined;
-}
+/// How long `shutdownBlocking` waits for the workers to stop.
+const SHUTDOWN_WAIT_MS = 5000;
 
-interface Slot {
-  worker: Worker;
-  job: Job | undefined;
-  id: number;
-  dead: boolean;
-  closed: Promise<void>;
-}
+let pool: Tinypool | undefined;
+/// Calls handed to the pool and not settled yet.
+let pending = 0;
+/// The error of a pool whose workers fail to load, for the calls it had queued.
+const loadErrors = new WeakMap<Tinypool, unknown>();
+const watched = new WeakSet<object>();
 
-const slots: Slot[] = [];
-const queue: Job[] = [];
-let nextId = 1;
-
-/// The worker entrypoint. From source it sits next to this file. In a compiled executable every bundled module
-/// shares the entry's `import.meta.url` (`/$bunfs/root/omzero`), and the worker is the build's entrypoint
-/// `core/blocking-worker.ts` (compile.ts builds with `--root src`, Bun names it `core/blocking-worker.js` and
-/// resolves the `.ts` name to it).
+/// Tinypool loads tasks from `blocking-worker.ts` in source builds. Its worker entry lives in `node_modules`.
+/// Compiled modules share `import.meta.url` at `/$bunfs/root/omzero`.
+/// Tinypool then loads `/$bunfs/root/entry/worker.js`, built from `src/entry/worker.ts`.
+/// The build entry exports tinypool's worker and re-exports `blocking-worker.ts`.
+/// The worker loads tasks from the re-exported task module.
 export function workerUrl(base: string = import.meta.url): URL {
-  return base.includes("/$bunfs/") ? new URL("./core/blocking-worker.ts", base) : new URL("./blocking-worker.ts", base);
+  return base.includes("/$bunfs/") ? new URL("./entry/worker.js", base) : new URL("./blocking-worker.ts", base);
 }
 
-/// The pool right now, for tests and diagnostics.
+/// The pool right now, for tests and diagnostics. `busy` counts the calls a worker has taken or is starting for.
 export function blockingStats(): { workers: number; busy: number; queued: number } {
-  return { workers: slots.length, busy: slots.filter((s) => s.job !== undefined).length, queued: queue.length };
+  const queued = pool?.queueSize ?? 0;
+  return { workers: pool?.threads.length ?? 0, busy: Math.max(0, pending - queued), queued };
+}
+
+function currentPool(): Tinypool {
+  if (pool) return pool;
+  const created = new Tinypool({
+    filename: workerUrl().href,
+    // tinypool refills a crashed worker only up to `minThreads`; with one, calls queued behind crashes still run.
+    minThreads: 1,
+    maxThreads: blockingPoolSize(),
+    idleTimeout: KEEP_IDLE_MS,
+  });
+  created.on("error", (error: unknown) => failedIdle(created, error));
+  pool = created;
+  return created;
+}
+
+/// A worker failed while it ran no task, which means its file did not load. Once no worker is left the queued
+/// calls would wait forever, so they fail with that error and the next call starts a new pool.
+function failedIdle(failed: Tinypool, error: unknown): void {
+  if (failed.threads.length > 0) return;
+  loadErrors.set(failed, error);
+  failed.cancelPendingTasks();
+  if (pool === failed) {
+    pool = undefined;
+    void failed.destroy().catch(() => undefined);
+  }
+}
+
+/// Tinypool's thread runtime reports task failures on an `error` event.
+/// A worker exiting through `process.exit` would otherwise leave its task pending.
+/// The process runtime reports exits as errors, and this listener does the same.
+function watch(current: Tinypool): void {
+  for (const worker of current.threads) {
+    if (watched.has(worker)) continue;
+    watched.add(worker);
+    // tinypool's own listener runs first and may start a replacement.
+    worker.on("error", () => watch(current));
+    worker.once("exit", (code: number) => {
+      if (current.threads.includes(worker)) worker.emit("error", new Error(`Worker exited unexpectedly (exit code ${code})`));
+      watch(current);
+    });
+  }
+}
+
+/// Marks pool failures, including dead or unloaded workers and uncloneable values.
+/// The marker replaces the cause supplied by the runtime.
+function marked(task: string, error: unknown): unknown {
+  if (error instanceof Error) error.cause = { blockingTask: task, stack: error.stack } satisfies BlockingCause;
+  return error;
 }
 
 /// Runs the blocking task `task` with `args` off the event loop and returns its result.
@@ -319,15 +369,27 @@ export function runBlocking<T>(task: string, args: unknown, options: RunOptions 
   const { transfer = [], signal } = options;
   if (signal?.aborted) return Promise.reject(signal.reason);
   if (blockingInline()) return runInline<T>(task, args, transfer, signal);
-  return new Promise<T>((resolve, reject) => {
-    const job: Job = { task, args, transfer, signal, resolve: resolve as (value: unknown) => void, reject, onAbort: undefined };
-    if (signal) {
-      job.onAbort = () => abort(job);
-      signal.addEventListener("abort", job.onAbort, { once: true });
-    }
-    queue.push(job);
-    dispatch();
-  });
+  return runPooled<T>(task, args, transfer, signal);
+}
+
+async function runPooled<T>(task: string, args: unknown, transfer: Bun.Transferable[], signal: AbortSignal | undefined): Promise<T> {
+  const current = currentPool();
+  const request: Request = { task, args };
+  const running = current.run(moving(request, transfer), { signal: signal ?? null });
+  watch(current);
+  pending += 1;
+  let reply: Reply;
+  try {
+    reply = (await running) as Reply;
+  } catch (error) {
+    if (signal?.aborted) throw signal.reason;
+    const cancelled = (error as Error | undefined)?.name === "CancelError";
+    throw marked(task, (cancelled ? loadErrors.get(current) : undefined) ?? error);
+  } finally {
+    pending -= 1;
+  }
+  if (!reply.ok) throw fromFailure(task, reply.error);
+  return reply.value as T;
 }
 
 async function runInline<T>(task: string, args: unknown, transfer: Bun.Transferable[], signal: AbortSignal | undefined): Promise<T> {
@@ -339,123 +401,16 @@ async function runInline<T>(task: string, args: unknown, transfer: Bun.Transfera
   try {
     return structuredClone(outcome.value, { transfer: outcome.transfer }) as T;
   } catch (error) {
-    throw fromFailure(task, uncloneable(task, error));
+    throw marked(task, error);
   }
-}
-
-function settle(job: Job, outcome: { value: unknown } | { error: unknown }): void {
-  if (job.onAbort) job.signal?.removeEventListener("abort", job.onAbort);
-  if ("error" in outcome) job.reject(outcome.error);
-  else job.resolve(outcome.value);
-}
-
-function dispatch(): void {
-  while (queue.length > 0) {
-    let slot = slots.find((s) => s.job === undefined);
-    if (!slot) {
-      if (slots.length >= blockingPoolSize()) return;
-      slot = spawn();
-    }
-    const job = queue.shift() as Job;
-    start(slot, job);
-  }
-}
-
-function start(slot: Slot, job: Job): void {
-  const request: Request = { id: nextId++, task: job.task, args: job.args };
-  try {
-    slot.worker.postMessage(request, job.transfer);
-  } catch (error) {
-    settle(job, { error });
-    return;
-  }
-  slot.id = request.id;
-  slot.job = job;
-  slot.worker.ref();
-}
-
-function spawn(): Slot {
-  const worker = new Worker(workerUrl());
-  let closed!: () => void;
-  const slot: Slot = { worker, job: undefined, id: 0, dead: false, closed: new Promise((resolve) => (closed = resolve)) };
-  worker.unref();
-  worker.addEventListener("message", (event: MessageEvent<Reply>) => {
-    const reply = event.data;
-    const job = slot.job;
-    if (slot.dead || !job || reply.id !== slot.id) return;
-    slot.job = undefined;
-    worker.unref();
-    settle(job, reply.ok ? { value: reply.value } : { error: fromFailure(job.task, reply.error) });
-    dispatch();
-  });
-  worker.addEventListener("error", (event) => {
-    crashed(slot, event instanceof ErrorEvent ? event.message : "error");
-  });
-  worker.addEventListener("close", (event) => {
-    closed();
-    crashed(slot, `exit code ${(event as CloseEvent).code}`);
-  });
-  slots.push(slot);
-  return slot;
-}
-
-/// Drops a worker that died on its own; its task fails and the queue moves on (a new worker starts when needed).
-function crashed(slot: Slot, detail: string): void {
-  if (slot.dead) return;
-  const job = retire(slot);
-  if (job) {
-    const why = detail.trim().split("\n").findLast((line) => line.trim() !== "") ?? detail;
-    const error = new Error(`blocking task "${job.task}" ended its worker (${why.trim()})`, {
-      cause: { blockingTask: job.task, stack: detail } satisfies BlockingCause,
-    });
-    settle(job, { error });
-  }
-  dispatch();
-}
-
-/// Takes a worker out of the pool and stops it; returns the task it was running.
-function retire(slot: Slot): Job | undefined {
-  slot.dead = true;
-  const index = slots.indexOf(slot);
-  if (index !== -1) slots.splice(index, 1);
-  slot.worker.terminate();
-  const job = slot.job;
-  slot.job = undefined;
-  return job;
-}
-
-function abort(job: Job): void {
-  const reason = job.signal?.reason;
-  const queued = queue.indexOf(job);
-  if (queued !== -1) {
-    queue.splice(queued, 1);
-    settle(job, { error: reason });
-    return;
-  }
-  const slot = slots.find((s) => s.job === job);
-  if (!slot) return;
-  retire(slot);
-  settle(job, { error: reason });
-  dispatch();
-}
-
-function shutDown(): Error {
-  return new Error("the blocking pool shut down");
 }
 
 /// Stops every worker and fails the tasks queued or running. The pool starts again on the next `runBlocking`.
 export async function shutdownBlocking(): Promise<void> {
-  for (const job of queue.splice(0)) settle(job, { error: shutDown() });
-  const stopping = [...slots];
-  for (const slot of stopping) {
-    const job = retire(slot);
-    if (job) settle(job, { error: shutDown() });
-  }
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<void>((resolve) => {
-    timer = setTimeout(resolve, 5000);
-    timer.unref();
-  });
-  await Promise.race([Promise.all(stopping.map((slot) => slot.closed)), late]);
-  clearTimeout(timer);
+  const current = pool;
+  pool = undefined;
+  if (!current) return;
+  // A worker that fails while it stops is stopped all the same.
+  const stopped = current.destroy().catch(() => undefined);
+  await Promise.race([stopped, sleep(SHUTDOWN_WAIT_MS, undefined, { ref: false })]);
 }

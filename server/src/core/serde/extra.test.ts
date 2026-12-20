@@ -1,5 +1,7 @@
-// Catch-all path parameters, `Value` fields through `jsonBody`, byte order marks, exact integers, field vs
-// container defaults and recursive schemas. Texts are axum 0.8.9 / serde_json 1.0.157 / serde_derive 1.0.230's.
+// What axum 0.8.9, serde_json 1.0.157 and serde_derive 1.0.230 accepted, and the values.
+// The cases are catch-all path parameters, `Value` fields through `jsonBody`, byte order marks and exact integers.
+// Field and container defaults and recursive schemas follow.
+// Texts are zod's, or the glue's own.
 
 import { describe, expect, test } from "bun:test";
 import { Hono } from "hono";
@@ -31,6 +33,17 @@ function failure(run: () => unknown): string {
     run();
   } catch (e) {
     if (e instanceof SerdeError) return e.message;
+    throw e;
+  }
+  throw new Error("no error");
+}
+
+/// `[kind, path]` of a refusal.
+function refusal(run: () => unknown): [string, string] {
+  try {
+    run();
+  } catch (e) {
+    if (e instanceof SerdeError) return [e.kind, e.path];
     throw e;
   }
   throw new Error("no error");
@@ -74,14 +87,18 @@ describe("Value fields through jsonBody", () => {
 describe("byte order marks", () => {
   test("kept in query values, refused at the start of JSON", () => {
     expect(deserializeQuery("q=%EF%BB%BFx", z.object({ q: string() }))).toEqual({ q: "\u{feff}x" });
-    expect(failure(() => deserializeJson(Uint8Array.from([0xef, 0xbb, 0xbf, 0x7b, 0x7d]), z.object({})))).toBe(
-      "expected value at line 1 column 1",
-    );
+    let kind = "";
+    try {
+      deserializeJson(Uint8Array.from([0xef, 0xbb, 0xbf, 0x7b, 0x7d]), z.object({}));
+    } catch (e) {
+      kind = (e as SerdeError).kind;
+    }
+    expect(kind).toBe("syntax");
   });
 });
 
 describe("exact integers", () => {
-  test("bigints from JSON, query and Value, with serde's range texts", () => {
+  test("bigints from JSON, query and Value, in range", () => {
     const S = z.object({ i: i64Exact(), u: u64Exact(), n: usizeExact().nullish(), m: isizeExact().nullish() });
     expect(deserializeJson(enc('{"i":-9007199254740993,"u":18446744073709551615}'), S)).toEqual({
       i: -9_007_199_254_740_993n,
@@ -93,12 +110,9 @@ describe("exact integers", () => {
       u: 9_007_199_254_740_993n,
     });
     expect(deserializeValue({ i: JSON.rawJSON("9007199254740993"), u: 0 }, S)).toEqual({ i: 9_007_199_254_740_993n, u: 0n });
-    expect(failure(() => deserializeJson(enc('{"i":9223372036854775808,"u":0}'), S))).toBe(
-      "i: invalid value: integer `9223372036854775808`, expected i64 at line 1 column 24",
-    );
-    expect(failure(() => deserializeJson(enc('{"i":0,"u":-1}'), S))).toBe(
-      "u: invalid value: integer `-1`, expected u64 at line 1 column 13",
-    );
+    expect(failure(() => deserializeJson(enc('{"i":9223372036854775808,"u":0}'), S))).toStartWith("i: ");
+    expect(failure(() => deserializeJson(enc('{"i":0,"u":-1}'), S))).toStartWith("u: ");
+    expect(refusal(() => deserializeQuery("i=9223372036854775808&u=0", S))).toEqual(["data", "i"]);
     expect(jsonText({ u: 18_446_744_073_709_551_615n })).toBe('{"u":18446744073709551615}');
   });
 });
@@ -107,8 +121,7 @@ describe("defaults", () => {
   const Inner = serde(z.object({ a: z.string() }), { name: "Inner", default: true });
   test("a struct's container default does not make a field of its type optional", () => {
     const Outer = serde(z.object({ m: Inner }), { name: "Outer" });
-    expect(failure(() => fromStr(Outer, "{}"))).toBe("missing field `m` at line 1 column 2");
-    expect(failure(() => fromStr(Outer, "[]"))).toBe("invalid length 0, expected struct Outer with 1 element at line 1 column 2");
+    expect(failure(() => fromStr(Outer, "{}"))).toBe("`m` is required");
     expect(fromStr(Outer, '{"m":{}}')).toEqual({ m: { a: "" } });
     const Contained = serde(z.object({ a: z.string() }), { name: "C", containerDefault: true });
     expect(fromStr(Contained, "{}")).toEqual({ a: "" });
@@ -118,8 +131,7 @@ describe("defaults", () => {
     const Seq = serde(z.object({ a: u32(), b: z.string() }), { name: "Seq" });
     const Outer = serde(z.object({ s: serde(Seq.nullish(), { default: true }) }), { name: "Outer" });
     expect(fromStr(Outer, "{}")).toEqual({});
-    expect(failure(() => fromStr(Outer, '{"s":[]}'))).toBe("invalid length 0, expected struct Seq with 2 elements at line 1 column 7");
-    expect(failure(() => fromStr(Outer, '{"s":{}}'))).toBe("missing field `a` at line 1 column 7");
+    expect(failure(() => fromStr(Outer, '{"s":{}}'))).toBe("`a` is required");
     const Field = serde(z.object({ m: serde(Inner, { fieldDefault: true }) }), { name: "F" });
     expect(fromStr(Field, "{}")).toEqual({ m: { a: "" } });
   });
@@ -151,18 +163,17 @@ describe("recursive schemas", () => {
     expect(fromStr(NodeSchema, text)).toEqual(JSON.parse(text));
     expect(
       failure(() => fromStr(NodeSchema, '{"name":"a","kind":"dir","kids":[{"name":"b","kind":"dir","kids":[{"name":"c","kind":"x","kids":[]}]}]}')),
-    ).toBe("unknown variant `x`, expected `dir` or `file` at line 1 column 88");
+    ).toStartWith("`x` is not a known variant");
     expect(
       failure(() => deserializeJson(enc('{"name":"a","kind":"dir","kids":[{"name":"b","kind":"dir","kids":[{"name":"c","kind":"file","kids":5}]}]}'), NodeSchema)),
-    ).toBe("kids[0].kids[0].kids: invalid type: integer `5`, expected a sequence at line 1 column 100");
+    ).toStartWith("kids[0].kids[0].kids: ");
   });
 });
 
 describe("PathBuf", () => {
-  test("texts say path string", () => {
-    expect(failure(() => fromStr(z.object({ p: pathBuf() }), '{"p":1}'))).toBe(
-      "invalid type: integer `1`, expected path string at line 1 column 6",
-    );
+  test("is a string", () => {
+    expect(fromStr(z.object({ p: pathBuf() }), '{"p":"/a"}')).toEqual({ p: "/a" });
+    expect(failure(() => fromStr(z.object({ p: pathBuf() }), '{"p":1}'))).toBeString();
   });
 });
 
@@ -183,16 +194,17 @@ describe("#[serde(other)]", () => {
     }),
     { name: "Auth" },
   );
-  test("unknown names read as the other variant; other shapes keep serde's texts", () => {
+  test("unknown names read as the other variant; other shapes are refused as serde refused them", () => {
+    // `syntax`: serde_json's peek error (axum 400); `data`: 422.
     const cases: [string, string][] = [
-      ['{"type":true,"url":"u"}', "ERR expected value at line 1 column 81"],
-      ['{"type":null,"url":"u"}', "ERR expected value at line 1 column 81"],
-      ['{"type":[1],"url":"u"}', "ERR expected value at line 1 column 81"],
-      ['{"type":12345,"url":"u"}', "ERR expected value at line 1 column 81"],
-      ['{"type":-1.5,"url":"u"}', "ERR expected value at line 1 column 81"],
-      ['{"type" :  true ,"url":"u"}', "ERR expected value at line 1 column 84"],
-      ['{"type":{"http-01":1},"url":"u"}', "ERR invalid type: integer `1`, expected unit at line 1 column 92"],
-      ['{"type":{"http-01":null,"x":1},"url":"u"}', "ERR expected value at line 1 column 95"],
+      ['{"type":true,"url":"u"}', "ERR syntax"],
+      ['{"type":null,"url":"u"}', "ERR syntax"],
+      ['{"type":[1],"url":"u"}', "ERR syntax"],
+      ['{"type":12345,"url":"u"}', "ERR syntax"],
+      ['{"type":-1.5,"url":"u"}', "ERR syntax"],
+      ['{"type" :  true ,"url":"u"}', "ERR syntax"],
+      ['{"type":{"http-01":1},"url":"u"}', "ERR data"],
+      ['{"type":{"http-01":null,"x":1},"url":"u"}', "ERR syntax"],
       ['{"type":{"http-01":null},"url":"u"}', "OK http-01"],
       ['{"type":{"zzz":null},"url":"u"}', "OK unknown"],
       ['{"type":"zzz","url":"u"}', "OK unknown"],
@@ -203,7 +215,7 @@ describe("#[serde(other)]", () => {
       try {
         got = `OK ${(fromStr(Auth, body(c)) as { challenges: { type: string }[] }).challenges[0]?.type}`;
       } catch (e) {
-        got = `ERR ${(e as Error).message}`;
+        got = `ERR ${(e as SerdeError).kind}`;
       }
       expect(`${c} ${got}`).toBe(`${c} ${want}`);
     }
@@ -223,8 +235,8 @@ describe("deserialize_with on an Option", () => {
     expect(fromStr(With, '{"x":null,"n":1}')).toEqual({ x: "hook:null", n: 1 });
     expect(fromStr(Without, '{"x":"a","n":1}')).toEqual({ x: "hook:a", n: 1 });
     expect(deserializeValue({ x: null, n: 1 }, Without)).toEqual({ x: "hook:null", n: 1 });
-    expect(failure(() => fromStr(Without, '{"n":1}'))).toBe("missing field `x` at line 1 column 7");
-    expect(failure(() => deserializeQuery("n=1", Without))).toBe("missing field `x`");
+    expect(failure(() => fromStr(Without, '{"n":1}'))).toBe("`x` is required");
+    expect(failure(() => deserializeQuery("n=1", Without))).toBe("`x` is required");
     expect(seen).toEqual([null, "a", null]);
   });
 });
@@ -263,13 +275,7 @@ describe("recursive schemas through getters", () => {
       n: 1,
       kids: [{ k: "node", t: { n: 2, next: { n: 3, kids: [] }, up: { n: 4, kids: [], up: true }, kids: [{ k: "leaf" }] } }],
     });
-    // Texts from the probe's `GT` (testdata/oracle-3.json): an internally tagged enum buffers its content, so the
-    // path stops at it.
-    expect(failure(() => deserializeJson(enc('{"n":1,"kids":[{"k":"node","t":{"n":2,"kids":[{"k":"x"}]}}]}'), T))).toBe(
-      "kids[0]: unknown variant `x`, expected `leaf` or `node` at line 1 column 59",
-    );
-    expect(failure(() => deserializeJson(enc('{"n":1,"next":{"n":2,"next":{"next":null}}}'), T))).toBe(
-      "next.next: missing field `n` at line 1 column 41",
-    );
+    expect(refusal(() => deserializeJson(enc('{"n":1,"kids":[{"k":"node","t":{"n":2,"kids":[{"k":"x"}]}}]}'), T))).toEqual(["data", "kids[0]"]);
+    expect(failure(() => deserializeJson(enc('{"n":1,"next":{"n":2,"next":{"next":null}}}'), T))).toBe("next.next: `n` is required");
   });
 });

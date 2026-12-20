@@ -19,6 +19,8 @@ export interface ModuleSpec {
   routes: (state: AppState) => Hono<OmzEnv>;
   /// Every operation the module serves, exactly as the Rust module's utoipa document.
   /// The MCP server and the CLI generate their tools and commands from it.
+  /// Like the Rust `fn() -> OpenApi`, it answers the same document on every call,
+  /// so the server merges the fragments again only when a module is switched on or off.
   openapi: () => OpenApi;
 }
 

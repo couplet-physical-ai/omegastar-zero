@@ -9,7 +9,7 @@ import {
   guessType,
   type Location,
   MAX_FILES_BYTES,
-  multipart,
+  formData,
   type Operation,
   operations,
   OpsError,
@@ -428,17 +428,16 @@ test("content types come from the extension", () => {
   }
 });
 
-test("multipart bodies quote names and avoid their boundary", () => {
+test("multipart bodies are a FormData: text fields and files", async () => {
   const parts = [Part.text('ti"tle', "a\r\nb"), Part.file("file", "x\ny.png", null, bytes("omz-form-0"))];
-  const [kind, body] = multipart(parts);
-  expect(kind).toBe("multipart/form-data; boundary=omz-form-1");
-  expect(new TextDecoder().decode(body)).toBe(
-    '--omz-form-1\r\nContent-Disposition: form-data; name="ti%22tle"\r\n\r\na\r\nb\r\n' +
-      '--omz-form-1\r\nContent-Disposition: form-data; name="file"; filename="x y.png"\r\n' +
-      "Content-Type: image/png\r\n\r\nomz-form-0\r\n--omz-form-1--\r\n",
-  );
-  expect(multipart([])[1]).toEqual(bytes("--omz-form-0--\r\n"));
+  const form = formData(parts);
+  expect([...form.keys()]).toEqual(['ti"tle', "file"]);
+  expect(form.get('ti"tle')).toBe("a\r\nb");
+  const upload = form.get("file") as File;
+  expect([upload.name, upload.type, await upload.text()]).toEqual(["x\ny.png", "image/png", "omz-form-0"]);
+  expect([...formData([]).keys()]).toEqual([]);
 });
+
 
 test("text fields named like a parameter stay parameters", () => {
   const card = Part.file("file", "c.png", null, bytes("c"));
@@ -472,6 +471,10 @@ test("numbers that write their own JSON stay as they are", () => {
   );
   expect(found?.request({ n: f64(2) }).uri).toBe("/a?n=2.0");
   expect(found?.request({ n: JSON.rawJSON("18446744073709551615") }).uri).toBe("/a?n=18446744073709551615");
+  expect(found?.request({ n: 18446744073709551615n }).uri).toBe("/a?n=18446744073709551615");
+  expect(found?.request({ n: [18446744073709551615n, JSON.rawJSON("-9223372036854775809")] }).uri).toBe(
+    `/a?n=${encodeURIComponent("[18446744073709551615,-9223372036854775809]")}`,
+  );
   expect(found?.request({ n: [f64(0.5), { b: 1, a: true }] }).uri).toBe(
     `/a?n=${encodeURIComponent('[0.5,{"a":true,"b":1}]')}`,
   );

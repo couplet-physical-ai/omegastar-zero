@@ -1,7 +1,10 @@
 //! A value that tasks wait on (the stand-in for `tokio::sync::watch`), and the waits the listeners use:
 //! until a domain is as wanted, until the server drains, until a listener has ended.
+//! A [`Watch`] keeps its value in an rxjs `BehaviorSubject`.
 
-import { logger } from "../core/index.ts";
+import { BehaviorSubject, filter, firstValueFrom, fromEvent, map, Observable, skip, takeUntil } from "rxjs";
+
+import { logger } from "./log.ts";
 
 const log = logger("omz_server");
 
@@ -17,48 +20,42 @@ export interface Watchable<T> {
 /// `tokio::sync::watch`, sender and receivers in one. `send` replaces the value and wakes every waiter;
 /// `close` drops the sender, so waits that are not satisfied yet give up.
 export class Watch<T> implements Watchable<T> {
-  #value: T;
+  readonly #subject: BehaviorSubject<T>;
   #closed = false;
-  readonly #listeners = new Set<(value: T) => void>();
-  readonly #onClose = new Set<() => void>();
 
   constructor(value: T) {
-    this.#value = value;
+    this.#subject = new BehaviorSubject(value);
   }
 
   /// The current value (`borrow().clone()`).
   get(): T {
-    return this.#value;
+    return this.#subject.getValue();
   }
 
   /// Replaces the value and tells every subscriber (`send_replace`); answers the value it replaced.
+  /// Once the sender is gone the value still changes, but nobody hears of it.
   send(value: T): T {
-    const old = this.#value;
-    this.#value = value;
-    for (const listener of Array.from(this.#listeners)) {
+    const old = this.#subject.getValue();
+    this.#subject.next(value);
+    return old;
+  }
+
+  /// Calls `listener` with every later value. A listener that throws is logged and the others still run.
+  subscribe(listener: (value: T) => void): Unsubscribe {
+    const subscription = this.#subject.pipe(skip(1)).subscribe((value) => {
       try {
         listener(value);
       } catch (error) {
         log.warn("a watch listener failed", { error: describe(error) });
       }
-    }
-    return old;
-  }
-
-  /// Calls `listener` with every later value.
-  subscribe(listener: (value: T) => void): Unsubscribe {
-    this.#listeners.add(listener);
-    return () => {
-      this.#listeners.delete(listener);
-    };
+    });
+    return () => subscription.unsubscribe();
   }
 
   /// Drops the sender: waits that are not satisfied yet resolve false, later ones too.
   close(): void {
-    if (this.#closed) return;
     this.#closed = true;
-    for (const wake of Array.from(this.#onClose)) wake();
-    this.#onClose.clear();
+    this.#subject.complete();
   }
 
   /// Whether the sender is gone.
@@ -72,16 +69,10 @@ export class Watch<T> implements Watchable<T> {
     return waitFor(this, wanted, signal);
   }
 
-  /// Runs `wake` when the sender goes; answers how to stop that.
+  /// Runs `wake` when the sender goes, at once when it is gone already; answers how to stop that.
   onClose(wake: () => void): Unsubscribe {
-    if (this.#closed) {
-      wake();
-      return () => {};
-    }
-    this.#onClose.add(wake);
-    return () => {
-      this.#onClose.delete(wake);
-    };
+    const subscription = this.#subject.subscribe({ complete: wake });
+    return () => subscription.unsubscribe();
   }
 }
 
@@ -91,22 +82,9 @@ export function waitFor<T>(watch: Watchable<T>, wanted: (value: T) => boolean, s
   if (wanted(watch.get())) return Promise.resolve(true);
   if (watch instanceof Watch && watch.isClosed()) return Promise.resolve(false);
   if (signal?.aborted === true) return Promise.resolve(false);
-  return new Promise((resolve) => {
-    const stops: Unsubscribe[] = [];
-    const finish = (reached: boolean): void => {
-      for (const stop of stops) stop();
-      signal?.removeEventListener("abort", onAbort);
-      resolve(reached);
-    };
-    const onAbort = (): void => finish(false);
-    stops.push(
-      watch.subscribe((value) => {
-        if (wanted(value)) finish(true);
-      }),
-    );
-    if (watch instanceof Watch) stops.push(watch.onClose(() => finish(false)));
-    signal?.addEventListener("abort", onAbort, { once: true });
-  });
+  let reached = changes(watch).pipe(filter(wanted));
+  if (signal !== undefined) reached = reached.pipe(takeUntil(fromEvent(signal, "abort")));
+  return firstValueFrom(reached.pipe(map(() => true)), { defaultValue: false });
 }
 
 /// Waits until the domain is as `wanted`; false when the domain's sender is gone.
@@ -156,6 +134,18 @@ export function isSome<T>(value: T | undefined | null): boolean {
 /// Whether an optional value is unset (`Option::is_none`).
 export function isNone<T>(value: T | undefined | null): boolean {
   return value === undefined || value === null;
+}
+
+/// The later values of `watch`. The stream ends when a [`Watch`]'s sender goes.
+function changes<T>(watch: Watchable<T>): Observable<T> {
+  return new Observable<T>((subscriber) => {
+    const unsubscribe = watch.subscribe((value) => subscriber.next(value));
+    const unwatch = watch instanceof Watch ? watch.onClose(() => subscriber.complete()) : () => {};
+    return () => {
+      unsubscribe();
+      unwatch();
+    };
+  });
 }
 
 /// Resolves when `signal` aborts.

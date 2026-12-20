@@ -9,6 +9,7 @@ import tls from "node:tls";
 
 import { Hono, type MiddlewareHandler } from "hono";
 import { getConnInfo } from "hono/bun";
+import type { WSContext } from "hono/ws";
 
 import { type OmzEnv, SocketAddr, upgradeWebSocket } from "../core/index.ts";
 import {
@@ -22,7 +23,6 @@ import {
   Handle,
   type HostEntry,
   ILLEGAL_PARAMETER_ALERT,
-  ioErrorText,
   layered,
   type Listeners,
   NO_APPLICATION_PROTOCOL_ALERT,
@@ -35,8 +35,9 @@ import {
   syncPorts,
   type Tls,
 } from "./listen.ts";
+import { compose, routeTree } from "./compose.ts";
 import { bounded, goaway, h2Connect, h2Events, h2Request, makeCert, parseClientHello } from "./listen-testing.ts";
-import { Watch } from "./watch.ts";
+import { Watch } from "../core/watch.ts";
 
 let dir = "";
 const certs: Record<string, PemPair> = {};
@@ -71,9 +72,10 @@ function covers(pattern: string, name: string): boolean {
   return dot > 0 && name.slice(dot + 1) === pattern.slice(2);
 }
 
-/// A resolver with setup's API and rules: the uploaded certificate when it covers the name, else the one
-/// issued for it, else the pinned one; a TLS-ALPN-01 hello gets its name's challenge certificate or a fatal
-/// alert, and every such hello is taken.
+/// Mirrors setup's certificate rules. An uploaded certificate wins when it covers the name.
+/// Otherwise, the resolver uses the issued certificate or falls back to the pinned certificate.
+/// A TLS-ALPN-01 hello receives its name's challenge certificate or a fatal alert.
+/// The fake resolver handles every TLS-ALPN-01 hello.
 class FakeResolver implements CertResolver {
   issued: Map<string, PemPair>;
   custom: { names: string[]; pair: PemPair } | undefined;
@@ -615,7 +617,7 @@ describe("plain listener", () => {
     await serveOn(SocketAddr.of("127.0.0.1", 0), peerApp(), { handle });
   });
 
-  test("a taken port is an error that reads like Rust's", async () => {
+  test("a taken port is an error", async () => {
     const { port, handle, served } = await start(peerApp());
     try {
       let failure: unknown;
@@ -624,14 +626,14 @@ describe("plain listener", () => {
       } catch (error) {
         failure = error;
       }
-      expect(ioErrorText(failure)).toMatch(/^Address already in use \(os error \d+\)$/);
+      expect((failure as { code?: unknown }).code).toBe("EADDRINUSE");
       let tlsFailure: unknown;
       try {
         await serveOn(SocketAddr.of("127.0.0.1", port), peerApp(), { tls: tlsOf(tableOf([])) });
       } catch (error) {
         tlsFailure = error;
       }
-      expect(ioErrorText(tlsFailure)).toMatch(/^Address already in use \(os error \d+\)$/);
+      expect((tlsFailure as { code?: unknown }).code).toBe("EADDRINUSE");
     } finally {
       handle.gracefulShutdown(1000);
       await served;
@@ -676,8 +678,8 @@ function stampedRouter(): Hono<OmzEnv> {
   return app;
 }
 
-/// A front as setup's: requests for a service host are answered by the service; the rest go on to the
-/// router and get the public URL.
+/// Setup's front sends service-host requests to their service app.
+/// Other requests pass to the router and receive the public URL.
 const front: MiddlewareHandler<OmzEnv> = async (c, next) => {
   if (c.req.header("host")?.startsWith("wiki.") === true) return new Response("from the service");
   await next();
@@ -855,7 +857,7 @@ describe("domain and service host ports", () => {
     const entries = new Watch<readonly HostEntry[]>([{ service: "wiki", port: first }]);
     const stopping = new Watch(false);
     const resolver = tableOf([]);
-    const running = serveHostnames(entries, portApp, tlsOf(resolver), stopping, "127.0.0.1");
+    const running = serveHostnames(entries, portApp, tlsOf(resolver), stopping, { host: "127.0.0.1" });
     expect(await eventually(() => accepts(first))).toBe(true);
     expect((await httpsGet(first, "/")).body).toBe("wiki");
     entries.send([{ service: "wiki", port: second }]);
@@ -931,6 +933,301 @@ describe("drain", () => {
     await served;
     expect(stopping.get()).toBe(true);
     expect(await accepts(addr.port)).toBe(false);
+  });
+});
+
+/// [`peerApp`] plus a WebSocket and an event stream that start 200 ms after their request.
+function drainApp(): Hono<OmzEnv> {
+  const app = peerApp();
+  app.get("/late-ws", async (c, next) => {
+    await Bun.sleep(200);
+    return upgradeWebSocket(() => ({}))(c, next);
+  });
+  app.get("/late-events", async (c) => {
+    await Bun.sleep(200);
+    return c.newResponse(new ReadableStream<Uint8Array>({ start: (controller) => controller.enqueue(new TextEncoder().encode("data: late\n\n")) }), {
+      headers: { "content-type": "text/event-stream" },
+    });
+  });
+  return app;
+}
+
+/// [`drainApp`] that keeps its `/held` WebSockets in `held`.
+/// Its `/slower` request takes 300 ms and notes in `seen` when it answers.
+function heldApp(held: Set<WSContext>, seen: string[]): Hono<OmzEnv> {
+  const app = drainApp();
+  app.get(
+    "/held",
+    upgradeWebSocket(() => ({
+      onOpen(_event, ws) {
+        held.add(ws);
+      },
+    })),
+  );
+  app.get("/slower", async (c) => {
+    await Bun.sleep(300);
+    seen.push("request answered");
+    return c.text("done");
+  });
+  return app;
+}
+
+/// How a client saw its WebSocket end, and when.
+interface Closed {
+  code: number;
+  reason: string;
+  wasClean: boolean;
+}
+
+/// A WebSocket to `path` on the listener at `port`, once open, with its close to come.
+/// `messages` collects what the server sends. `closedAt` is the `performance.now()` of the close.
+async function openSocket(
+  port: number,
+  path: string,
+  secure: boolean,
+): Promise<{ closed: Promise<Closed>; messages: string[]; closedAt: () => number }> {
+  const url = `${secure ? "wss" : "ws"}://127.0.0.1:${port}${path}`;
+  const ws = new WebSocket(url, { tls: { rejectUnauthorized: false } } as unknown as string[]);
+  const messages: string[] = [];
+  let closedAt = Number.NaN;
+  ws.addEventListener("message", (event) => messages.push(String(event.data)));
+  const closed = new Promise<Closed>((resolve) => {
+    ws.addEventListener("close", (event) => {
+      closedAt = performance.now();
+      resolve({ code: event.code, reason: event.reason, wasClean: event.wasClean });
+    });
+  });
+  await bounded(
+    new Promise<void>((resolve, reject) => {
+      ws.addEventListener("open", () => resolve());
+      ws.addEventListener("error", () => reject(new Error("websocket failed")));
+    }),
+    `the WebSocket ${path}`,
+  );
+  return { closed, messages, closedAt: () => closedAt };
+}
+
+/// An HTTP/1.1 event stream from the listener at `port`, over TLS when `secure`, once its first event has arrived.
+/// `ended` resolves with whether the answer ended cleanly by [`whole`], not cut.
+async function h1Events(port: number, path: string, secure: boolean): Promise<{ ended: Promise<boolean> }> {
+  let text = "";
+  const request = `GET ${path} HTTP/1.1\r\nHost: 127.0.0.1\r\n\r\n`;
+  const socket = secure
+    ? tls.connect({ host: "127.0.0.1", port, rejectUnauthorized: false, ALPNProtocols: ["http/1.1"] }, () => socket.write(request))
+    : net.connect({ host: "127.0.0.1", port }, () => socket.write(request));
+  socket.setEncoding("utf8");
+  socket.on("error", () => socket.destroy());
+  const first = new Promise<void>((resolve) => {
+    socket.on("data", (chunk: string) => {
+      text += chunk;
+      if (text.includes("\r\n\r\n")) resolve();
+    });
+  });
+  const ended = new Promise<boolean>((resolve) => socket.once("close", () => resolve(whole(text))));
+  await bounded(first, `the first event of ${path}`);
+  return { ended };
+}
+
+/// Whether the HTTP/1.1 answer `text` arrived whole: up to its last chunk, or with as many bytes as its length says.
+function whole(text: string): boolean {
+  const split = text.indexOf("\r\n\r\n");
+  const head = text.slice(0, split);
+  const length = /^content-length: *(\d+)$/im.exec(head)?.[1];
+  if (length !== undefined) return Buffer.byteLength(text.slice(split + 4)) === Number(length);
+  return /^transfer-encoding: chunked$/im.test(head) && text.endsWith("\r\n0\r\n\r\n");
+}
+
+describe("the server's drain", () => {
+  test("ends event streams at once, lets an open request finish, runs the hooks, then closes WebSockets with 1001", async () => {
+    const held = new Set<WSContext>();
+    const seen: string[] = [];
+    let hookEnded = Number.NaN;
+    const { promise: trigger, resolve: fire } = Promise.withResolvers<void>();
+    const { handle } = drainOn(trigger);
+    handle.beforeSocketsClose(async () => {
+      seen.push("hook");
+      for (const ws of held) ws.send("final count");
+      await Bun.sleep(100);
+      hookEnded = performance.now();
+    });
+    const served = serveOn(SocketAddr.of("127.0.0.1", 0), heldApp(held, seen), { handle, tls: tlsOf(tableOf([])) });
+    const { port } = await handle.listening();
+    const socket = await openSocket(port, "/held", true);
+    const h1 = await h1Events(port, "/events", true);
+    const session = await h2Connect(port);
+    const h2 = await h2Events(session);
+    const h2Ended = new Promise<boolean>((resolve) => {
+      h2.resume();
+      h2.once("close", () => resolve(h2.rstCode === http2.constants.NGHTTP2_NO_ERROR));
+    });
+    const slow = httpsGet(port, "/slower");
+    await Bun.sleep(50);
+    const started = performance.now();
+    const took = (work: Promise<unknown>): Promise<number> => work.then(() => performance.now() - started);
+    const streamsEnded = took(Promise.all([h1.ended, h2Ended]));
+    fire();
+    expect(await bounded(h1.ended, "the HTTP/1.1 event stream's end")).toBe(true);
+    expect(await bounded(h2Ended, "the HTTP/2 event stream's end")).toBe(true);
+    expect(await streamsEnded).toBeLessThan(150);
+    expect((await bounded(slow, "the slow request")).body).toBe("done");
+    expect(await bounded(socket.closed, "the WebSocket's close")).toEqual({ code: 1001, reason: "server shutting down", wasClean: true });
+    // The socket stayed open through the request and the hook, and carried what the hook sent.
+    expect(seen).toEqual(["request answered", "hook"]);
+    expect(socket.messages).toEqual(["final count"]);
+    expect(socket.closedAt()).toBeGreaterThanOrEqual(hookEnded);
+    await bounded(served, "the drain");
+    // The slow request takes 300 ms and was 50 ms in when the drain began. The hook takes 100 ms.
+    expect(performance.now() - started).toBeLessThan(1000);
+    expect(await accepts(port)).toBe(false);
+    session.destroy();
+  });
+
+  test("hooks share what is left of the grace: one that fails does not stop the next, one that never ends is cut", async () => {
+    const ran: string[] = [];
+    const handle = new Handle();
+    handle.beforeSocketsClose(() => {
+      ran.push("fails");
+      return Promise.reject(new Error("a hook failed"));
+    });
+    handle.beforeSocketsClose(() => {
+      ran.push("never ends");
+      return Promise.withResolvers<void>().promise;
+    });
+    handle.beforeSocketsClose(async () => {
+      ran.push("last");
+    });
+    const served = serveOn(SocketAddr.of("127.0.0.1", 0), drainApp(), { handle });
+    const { port } = await handle.listening();
+    const socket = await openSocket(port, "/ws", false);
+    const started = performance.now();
+    handle.drain(300);
+    expect((await bounded(socket.closed, "the WebSocket's close")).code).toBe(1001);
+    expect(socket.closedAt() - started).toBeGreaterThanOrEqual(250);
+    expect(ran).toEqual(["fails", "never ends", "last"]);
+    await bounded(served, "the drain");
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  test("a listener started after the drain began drains at once", async () => {
+    const handle = new Handle();
+    handle.drain(3000);
+    const started = performance.now();
+    await bounded(serveOn(SocketAddr.of("127.0.0.1", 0), peerApp(), { handle }), "the late listener");
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  test("when the server's handle shuts down without a drain, a port that follows it closes its WebSockets at once", async () => {
+    const main = new Handle();
+    const follower = new Handle(main);
+    const served = serveOn(SocketAddr.of("127.0.0.1", 0), drainApp(), { handle: follower });
+    const { port } = await follower.listening();
+    const socket = await openSocket(port, "/ws", false);
+    const started = performance.now();
+    follower.drain(3000);
+    main.shutdown();
+    expect((await bounded(socket.closed, "the WebSocket's close")).code).toBe(1001);
+    await bounded(served, "the drain");
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  test("the domain's port and the service host ports follow the server's handle", async () => {
+    const [domainPort, servicePort] = [await freePort(), await freePort()];
+    const domain = new Watch<string | undefined>("work.test");
+    const entries = new Watch<readonly HostEntry[]>([{ service: "wiki", port: servicePort }]);
+    const resolver = tableOf(["work.test"]);
+    const held = new Set<WSContext>();
+    const seen: string[] = [];
+    let hookEnded = Number.NaN;
+    const { promise: trigger, resolve: fire } = Promise.withResolvers<void>();
+    const { handle, stopping } = drainOn(trigger);
+    handle.beforeSocketsClose(async () => {
+      seen.push("hook");
+      for (const ws of held) ws.send("final count");
+      await Bun.sleep(50);
+      hookEnded = performance.now();
+    });
+    const app = heldApp(held, seen);
+    const served = serveOn(SocketAddr.of("127.0.0.1", 0), drainApp(), { handle });
+    const onDomain = serveDomain(domain, app, tlsOf(resolver), stopping, { addr: SocketAddr.of("127.0.0.1", domainPort), main: handle });
+    const onPorts = serveHostnames(entries, () => app, tlsOf(resolver), stopping, { host: "127.0.0.1", main: handle });
+    await handle.listening();
+    expect(await eventually(() => accepts(domainPort))).toBe(true);
+    expect(await eventually(() => accepts(servicePort))).toBe(true);
+    const sockets = await Promise.all([openSocket(domainPort, "/held", true), openSocket(servicePort, "/held", true)]);
+    const slow = httpsGet(servicePort, "/slower");
+    await Bun.sleep(50);
+    const started = performance.now();
+    fire();
+    // The server's hook waits for the request on the service port. Then both ports' sockets get its message and close.
+    expect((await bounded(slow, "the slow request")).body).toBe("done");
+    for (const socket of sockets) {
+      expect((await bounded(socket.closed, "a WebSocket's close")).code).toBe(1001);
+      expect(socket.messages).toEqual(["final count"]);
+      expect(socket.closedAt()).toBeGreaterThanOrEqual(hookEnded);
+    }
+    expect(seen).toEqual(["request answered", "hook"]);
+    await bounded(Promise.all([served, onDomain, onPorts]), "the drain");
+    expect(await eventually(async () => !(await accepts(domainPort)) && !(await accepts(servicePort)), 1000)).toBe(true);
+    expect(performance.now() - started).toBeLessThan(1500);
+  });
+
+  test("with no request in flight it ends in well under a second, over TLS and plain HTTP", async () => {
+    for (const secure of [true, false]) {
+      const { promise: trigger, resolve: fire } = Promise.withResolvers<void>();
+      const { handle } = drainOn(trigger);
+      const served = serveOn(SocketAddr.of("127.0.0.1", 0), drainApp(), { handle, tls: secure ? tlsOf(tableOf([])) : undefined });
+      const { port } = await handle.listening();
+      const sockets = await Promise.all([openSocket(port, "/ws", secure), openSocket(port, "/ws", secure)]);
+      const streams = await Promise.all([h1Events(port, "/events", secure), h1Events(port, "/events", secure)]);
+      const started = performance.now();
+      fire();
+      await bounded(served, "the drain");
+      const took = performance.now() - started;
+      for (const { closed } of sockets) expect((await bounded(closed, "a WebSocket's close")).code).toBe(1001);
+      expect(await bounded(Promise.all(streams.map((stream) => stream.ended)), "the event streams' end")).toEqual([true, true]);
+      expect(took).toBeLessThan(500);
+    }
+  });
+
+  test("a WebSocket or an event stream whose request was in flight when the drain began ends as it starts", async () => {
+    const { promise: trigger, resolve: fire } = Promise.withResolvers<void>();
+    const { handle } = drainOn(trigger);
+    const served = serveOn(SocketAddr.of("127.0.0.1", 0), drainApp(), { handle, tls: tlsOf(tableOf([])) });
+    const { port } = await handle.listening();
+    const ws = new WebSocket(`wss://127.0.0.1:${port}/late-ws`, { tls: { rejectUnauthorized: false } } as unknown as string[]);
+    let opened = false;
+    ws.addEventListener("open", () => {
+      opened = true;
+    });
+    const closed = new Promise<number>((resolve) => ws.addEventListener("close", (event) => resolve(event.code)));
+    const late = h1Events(port, "/late-events", true);
+    await Bun.sleep(50);
+    const started = performance.now();
+    fire();
+    expect(await bounded(closed, "the late WebSocket's close")).toBe(1001);
+    expect(opened).toBe(true);
+    expect(await bounded((await late).ended, "the late event stream's end")).toBe(true);
+    await bounded(served, "the drain");
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  test("reaches the domain's port and the service host ports, through the flag", async () => {
+    const [domainPort, servicePort] = [await freePort(), await freePort()];
+    const domain = new Watch<string | undefined>("work.test");
+    const entries = new Watch<readonly HostEntry[]>([{ service: "wiki", port: servicePort }]);
+    const stopping = new Watch(false);
+    const resolver = tableOf(["work.test"]);
+    const onDomain = serveDomain(domain, drainApp(), tlsOf(resolver), stopping, { addr: SocketAddr.of("127.0.0.1", domainPort) });
+    const onPorts = serveHostnames(entries, () => drainApp(), tlsOf(resolver), stopping, { host: "127.0.0.1" });
+    expect(await eventually(() => accepts(domainPort))).toBe(true);
+    expect(await eventually(() => accepts(servicePort))).toBe(true);
+    const sockets = await Promise.all([openSocket(domainPort, "/ws", true), openSocket(servicePort, "/ws", true)]);
+    const started = performance.now();
+    stopping.send(true);
+    for (const { closed } of sockets) expect((await bounded(closed, "a WebSocket's close")).code).toBe(1001);
+    await bounded(Promise.all([onDomain, onPorts]), "the drain");
+    expect(await eventually(async () => !(await accepts(domainPort)) && !(await accepts(servicePort)), 1000)).toBe(true);
+    expect(performance.now() - started).toBeLessThan(1500);
   });
 });
 
@@ -1219,6 +1516,190 @@ describe("HTTP/2 on the TLS listeners", () => {
       for (const [, serviceHandle] of listening.values()) serviceHandle.gracefulShutdown(1000);
       main.handle.gracefulShutdown(1000);
       await bounded(main.served, "shutdown");
+    }
+  });
+});
+
+/// The raw answer to `HEAD path` over HTTP/1.1: the status line and headers, and anything after them.
+function rawHead(port: number, path: string): Promise<{ head: string; rest: string }> {
+  const answer = new Promise<{ head: string; rest: string }>((resolve, reject) => {
+    const socket = net.connect(port, "127.0.0.1");
+    let text = "";
+    socket.setEncoding("latin1");
+    socket.on("data", (chunk: string) => {
+      text += chunk;
+    });
+    socket.on("error", reject);
+    socket.on("close", () => {
+      const end = text.indexOf("\r\n\r\n");
+      resolve(end === -1 ? { head: text, rest: "" } : { head: text.slice(0, end), rest: text.slice(end + 4) });
+    });
+    socket.write(`HEAD ${path} HTTP/1.1\r\nhost: a.test\r\nconnection: close\r\n\r\n`);
+  });
+  return bounded(answer, `HEAD ${path}`);
+}
+
+/// A header of a raw answer's head, lowercased name; `undefined` when absent.
+function rawHeader(head: string, name: string): string | undefined {
+  for (const line of head.split("\r\n").slice(1)) {
+    const colon = line.indexOf(":");
+    if (line.slice(0, colon).toLowerCase() === name) return line.slice(colon + 1).trim();
+  }
+  return undefined;
+}
+
+describe("HEAD answers", () => {
+  const cancelled = { events: 0, exports: 0 };
+  /// Chunks the generated export pulled: a HEAD must not run it past the first one.
+  const pulled = { exports: 0 };
+  /// The composed router over one owner with a body of every kind.
+  function headRouter(): Hono<OmzEnv> {
+    const app = new Hono<OmzEnv>();
+    app.get("/json", (c) => c.json({ ok: true, version: "0.2.5", mode: "ready" }));
+    app.get("/text", (c) => c.text("pong"));
+    app.get("/raw", () => new Response("h\u00e9llo", { headers: { "content-type": "text/plain" } }));
+    app.get("/blob", () => new Response(new Blob(["abcd"])));
+    app.get("/empty", (c) => c.body(null));
+    app.get("/none", (c) => c.body(null, 204));
+    app.get("/events", () => {
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          controller.enqueue(new TextEncoder().encode("data: hello\n\n"));
+        },
+        cancel() {
+          cancelled.events += 1;
+        },
+      });
+      return new Response(body, { headers: { "content-type": "text/event-stream" } });
+    });
+    app.get("/stream", () => {
+      let sent = false;
+      const body = new ReadableStream<Uint8Array>({
+        async pull(controller) {
+          await Bun.sleep(1);
+          if (sent) controller.close();
+          else controller.enqueue(new TextEncoder().encode("chunk"));
+          sent = true;
+        },
+      });
+      return new Response(body, { headers: { "content-type": "application/octet-stream" } });
+    });
+    app.get("/export", () => {
+      // A generated body of no known size that never ends on its own, as an export built while it is sent.
+      const body = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          pulled.exports += 1;
+          controller.enqueue(new Uint8Array(64 * 1024));
+        },
+        cancel() {
+          cancelled.exports += 1;
+        },
+      });
+      return new Response(body, { headers: { "content-type": "application/zip" } });
+    });
+    return compose(routeTree([{ app, gate: undefined }]), () => new Response(null, { status: 404 }), []);
+  }
+
+  test("a HEAD on a generated body never runs it: at most its first chunk is pulled, then it is cancelled", async () => {
+    const { port, handle, served } = await start(headRouter());
+    try {
+      pulled.exports = 0;
+      cancelled.exports = 0;
+      const started = Date.now();
+      const head = await rawHead(port, "/export");
+      expect([head.head.split("\r\n")[0], rawHeader(head.head, "content-length"), head.rest]).toEqual([
+        "HTTP/1.1 200 OK",
+        undefined,
+        "",
+      ]);
+      expect(Date.now() - started).toBeLessThan(2000);
+      expect(await eventually(() => Promise.resolve(cancelled.exports > 0))).toBe(true);
+      await Bun.sleep(100);
+      expect(pulled.exports).toBeLessThanOrEqual(1);
+    } finally {
+      handle.gracefulShutdown(1000);
+      await bounded(served, "shutdown");
+    }
+  });
+
+  test("carry the size of a GET body known up front and no body; a stream has none", async () => {
+    const app = headRouter();
+    const { port, handle, served } = await start(app);
+    try {
+      for (const [path, size] of [
+        ["/json", undefined],
+        ["/text", "4"],
+        ["/raw", "6"],
+        ["/blob", "4"],
+        ["/empty", "0"],
+      ] as const) {
+        const get = await fetch(`http://127.0.0.1:${port}${path}`);
+        const body = new Uint8Array(await get.arrayBuffer());
+        const { head, rest } = await rawHead(port, path);
+        expect([path, head.split("\r\n")[0], rest]).toEqual([path, "HTTP/1.1 200 OK", ""]);
+        expect([path, rawHeader(head, "content-length")]).toEqual([path, size ?? String(body.byteLength)]);
+        expect([path, rawHeader(head, "content-length")]).toEqual([path, get.headers.get("content-length") ?? undefined]);
+        // Bun adds a type of its own on the wire to a GET body that has none; the answers that set one keep it.
+        if (path === "/json" || path === "/raw") {
+          expect([path, rawHeader(head, "content-type")]).toEqual([path, get.headers.get("content-type") ?? undefined]);
+        }
+      }
+      // 204 has no size at all.
+      const none = await rawHead(port, "/none");
+      expect([none.head.split("\r\n")[0], rawHeader(none.head, "content-length"), none.rest]).toEqual([
+        "HTTP/1.1 204 No Content",
+        undefined,
+        "",
+      ]);
+      // An event stream answers at once, without a size, and is cancelled, not read.
+      const sse = await rawHead(port, "/events");
+      expect([sse.head.split("\r\n")[0], rawHeader(sse.head, "content-length"), sse.rest]).toEqual([
+        "HTTP/1.1 200 OK",
+        undefined,
+        "",
+      ]);
+      expect(rawHeader(sse.head, "content-type")).toBe("text/event-stream");
+      expect(await eventually(() => Promise.resolve(cancelled.events > 0))).toBe(true);
+      // A stream of unknown size has none either.
+      const stream = await rawHead(port, "/stream");
+      expect([stream.head.split("\r\n")[0], rawHeader(stream.head, "content-length"), stream.rest]).toEqual([
+        "HTTP/1.1 200 OK",
+        undefined,
+        "",
+      ]);
+      // In process (no Bun server in between): no body, and the size only when the answer said it; nothing is read.
+      const text = await app.request("/text", { method: "HEAD" });
+      expect([text.status, text.headers.get("content-length"), await text.text()]).toEqual([200, "4", ""]);
+      const json = await app.request("/json", { method: "HEAD" });
+      expect([json.status, json.headers.get("content-length"), await json.text()]).toEqual([200, null, ""]);
+      const unsized = await app.request("/events", { method: "HEAD" });
+      expect([unsized.status, unsized.headers.get("content-length"), await unsized.text()]).toEqual([200, null, ""]);
+    } finally {
+      handle.gracefulShutdown(1000);
+      await bounded(served, "shutdown");
+    }
+  });
+
+  test("over HTTP/2 as over HTTP/1.1", async () => {
+    const { port, handle, served } = await start(headRouter(), tlsOf(tableOf([])));
+    const session = await h2Connect(port);
+    try {
+      const get = await h2Request(session, "/json");
+      const head = await h2Request(session, "/json", { method: "HEAD" });
+      expect([head.status, head.headers["content-length"], head.body]).toEqual([200, String(get.body.length), ""]);
+      const sse = await h2Request(session, "/events", { method: "HEAD" });
+      expect([sse.status, sse.headers["content-length"], sse.body]).toEqual([200, undefined, ""]);
+      pulled.exports = 0;
+      cancelled.exports = 0;
+      const exported = await h2Request(session, "/export", { method: "HEAD" });
+      expect([exported.status, exported.headers["content-length"], exported.body]).toEqual([200, undefined, ""]);
+      expect(await eventually(() => Promise.resolve(cancelled.exports > 0))).toBe(true);
+      await Bun.sleep(100);
+      expect(pulled.exports).toBeLessThanOrEqual(1);
+    } finally {
+      session.close();
+      handle.gracefulShutdown(1000);
+      await bounded(served, "shutdown");
     }
   });
 });

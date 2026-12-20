@@ -1,8 +1,12 @@
-//! The web app: the files of the web directory, and its `index.html` for every other path.
-//! v0.2.5 ran tower-http 0.6's `ServeDir::new(dir).fallback(ServeFile::new(dir.join("index.html")))`; this is the
-//! same on libraries: `Bun.file` for the bytes, mime-types for the content type and fresh for `If-Modified-Since`
-//! and `If-Unmodified-Since`. GET and HEAD only, `Last-Modified`, single byte ranges, and a redirect to the trailing
-//! slash for directories. Like ServeDir there is no ETag, no Cache-Control and no precompressed variant.
+//! The web app serves files from the web directory. Other paths fall back to `index.html`.
+//!
+//! v0.2.5 used tower-http 0.6's `ServeDir::new(dir)`.
+//! The fallback used `ServeFile::new(dir.join("index.html"))`.
+//! Bun supplies file bytes. mime-types supplies content types.
+//! fresh handles `If-Modified-Since` and `If-Unmodified-Since`.
+//!
+//! The web app handles GET and HEAD, `Last-Modified`, single byte ranges and trailing-slash directory redirects.
+//! Like `ServeDir`, it omits ETag, Cache-Control and precompressed variants.
 
 import { constants } from "node:fs";
 import { access } from "node:fs/promises";
@@ -133,9 +137,9 @@ async function serve(path: string, request: Request): Promise<Response | null> {
   return new Response(head ? null : file.slice(start, end + 1), { status: 206, headers });
 }
 
-/// The first and last byte of a `Range: bytes=…` header with one range, clamped to the file (range-parser);
-/// `null` when the header is malformed, cannot be satisfied or names several ranges, which ServeDir all answered
-/// with 416. (Bun.serve's own Range handling answers 200 to several of those and only runs behind a listener.)
+/// The first and last byte of a single-range `Range: bytes=…` request, clamped to the file size by range-parser.
+/// Returns `null` for malformed, unsatisfiable or multi-range requests. `ServeDir` answers all three with 416.
+/// Bun.serve's range handling returns 200 for several multi-range cases and applies only behind a listener.
 function byteRange(header: string, size: number): [number, number] | null {
   const parsed = parseRange(size, header);
   const only = parsed.ranges[0];

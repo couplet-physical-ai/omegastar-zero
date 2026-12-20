@@ -1,5 +1,6 @@
-//! IP and socket addresses, accepted and printed as Rust's `std::net` does. `node:net` decides what is an
-//! address and ipaddr.js prints IPv6 in RFC 5952 form; the glue below only bridges the two.
+//! IP and socket addresses follow Rust's `std::net` parsing and formatting.
+//! `node:net` validates address text; `ipaddr.js` formats IPv6 using RFC 5952.
+//! The adapter reconciles their behavior.
 
 import ipaddr from "ipaddr.js";
 import { isIPv4, isIPv6 } from "node:net";

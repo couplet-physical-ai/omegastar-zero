@@ -22,10 +22,13 @@ describe("the test runner", () => {
       file("modules/mcp/h.test.ts");
       file("main.test.ts");
       const repo = join(src, "repo");
-      expect(discoverGroups(src, repo).map((group) => group.name)).toEqual(["core", "lib/update", "docs", "mcp", "main"]);
+      const build = join(src, "build");
+      expect(discoverGroups(src, repo, build).map((group) => group.name)).toEqual(["core", "lib/update", "docs", "mcp", "main"]);
+      file("build/i.test.ts");
+      expect(discoverGroups(src, repo, build).map((group) => group.name)).toEqual(["core", "build", "lib/update", "docs", "mcp", "main"]);
       mkdirSync(join(repo, "tests", "parity"), { recursive: true });
       writeFileSync(join(repo, "tests", "parity", "check.test.ts"), "");
-      const groups = discoverGroups(src, repo);
+      const groups = discoverGroups(src, repo, build);
       expect(groups.at(-1)).toEqual({ name: "parity", path: "tests/parity", cwd: repo });
     } finally {
       rmSync(src, { recursive: true, force: true });

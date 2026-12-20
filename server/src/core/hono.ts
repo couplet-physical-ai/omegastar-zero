@@ -1,30 +1,35 @@
-//! Hono glue every module uses: the request context (`OmzEnv`), the actor, and request extractors that
-//! reproduce axum 0.8's extractors and their rejections (crates/omz-server/src/rejections.rs turned them into
-//! JSON errors under `/api/`; elsewhere they stay plain text with axum's status).
+//! Hono glue shared by modules: `OmzEnv`, actor resolution, and axum 0.8-compatible extractors.
+//! The Rust server's `crates/omz-server/src/rejections.rs` layer turns extractor failures into JSON under `/api/`.
+//! Other routes return axum's plain-text response and status.
 //!
 //! Extractors (axum type → call):
-//! - `Json<T>` → `await jsonBody(c, schema)`: 415 `Expected request with `Content-Type: application/json``
-//!   unless the Content-Type parses as `application/json` or `application/*+json`; 400
-//!   `Failed to parse the request body as JSON: …` for bad JSON; 422
-//!   `Failed to deserialize the JSON body into the target type: …` when it does not fit. The texts after the
-//!   prefix come from the serde layer (`./serde/index.ts`), which reads the Rust type from the zod schema; use its
-//!   `serde(schema, { type: "u32" })` / `.meta({ serde: … })` where zod cannot tell (integer width, struct name,
-//!   `deny_unknown_fields`, `#[serde(default)]`). Fields Rust typed `serde_json::Value`: read them from
-//!   [`jsonValue`] (serde_json's view: sorted keys, `7.0` kept), not from the zod output.
-//! - `Query<T>` → `queryParams(c, schema)`: 400 `Failed to deserialize query string: …` (serde_urlencoded: a
-//!   repeated scalar key is `duplicate field`, unknown keys ignored unless the schema is strict).
-//!   `Query<ListQuery>` → [`listQuery`].
-//! - `Form<T>` → `await formBody(c, schema)`: 415 `Form requests must have `Content-Type: application/x-www-form-urlencoded``,
-//!   422 `Failed to deserialize form body: …` (400 `Failed to deserialize form: …` on GET/HEAD).
-//! - `Bytes` → `await bodyBytes(c)`, `String` → `await bodyText(c)`: 413
-//!   `Failed to buffer the request body: length limit exceeded` past the route's limit ([`bodyLimit`], 2 MiB by
-//!   default), 400 `Request body didn't contain valid UTF-8: …` for a `String`.
-//! - `Path<String>` → [`pathParam`], `Path<Uuid>` → [`pathUuid`], `Path<i64>` → [`pathI64`] (any single
-//!   primitive: [`pathValue`]), `Path<(A, B, …)>` → [`pathTuple`] / [`pathUuids`], `Path<Struct>` →
-//!   [`pathStruct`]. Values are percent-decoded from the raw URL as axum does; invalid UTF-8 in any parameter of
-//!   the route is 400 `Invalid URL: Invalid UTF-8 in `key``.
-//! - `Multipart` → `Multipart.from(c)` then `await mp.nextField()` (streaming, multer's errors), or
-//!   `await multipart(c)` for every part at once.
+//!
+//! - `Json<T>` → `await jsonBody(c, schema)`. Non-JSON content types return 415.
+//!   Malformed JSON returns 400. Values that fail schema deserialization return 422.
+//!
+//!   The serde layer (`./serde/index.ts`) reads Rust types from zod schemas.
+//!   Add `serde(schema, { type: "u32" })` or `.meta({ serde: … })` when zod cannot infer integer width,
+//!   struct name, `deny_unknown_fields`, or `#[serde(default)]`.
+//!
+//!   Read fields typed as `serde_json::Value` through [`jsonValue`]. It preserves sorted keys and `7.0`.
+//!
+//! - `Query<T>` → `queryParams(c, schema)`. `serde_urlencoded` failures return 400.
+//!   A repeated scalar key is a duplicate field. Unknown keys are ignored unless the schema is strict.
+//!   `Query<ListQuery>` uses [`listQuery`].
+//!
+//! - `Form<T>` → `await formBody(c, schema)`. A wrong content type returns 415.
+//!   Invalid body values return 422. GET and HEAD decode form data from the query and return 400 on failure.
+//!
+//! - `Bytes` → `await bodyBytes(c)` and `String` → `await bodyText(c)`. Oversized bodies return 413.
+//!   Invalid UTF-8 in a `String` body returns 400. [`bodyLimit`] defaults to 2 MiB.
+//!
+//! - `Path<String>` → [`pathParam`], `Path<Uuid>` → [`pathUuid`], and `Path<i64>` → [`pathI64`].
+//!   Use [`pathValue`] for another primitive and [`pathTuple`] or [`pathUuids`] for tuples.
+//!   Use [`pathStruct`] for structs.
+//!   Values are percent-decoded from the raw URL, as axum does. Invalid UTF-8 in any route parameter returns 400.
+//!
+//! - `Multipart` → `Multipart.from(c)` followed by `await mp.nextField()` for streaming fields.
+//!   Multer supplies parser errors. Use `await multipart(c)` to read every part at once.
 
 import type { Context, ErrorHandler, MiddlewareHandler } from "hono";
 import { HTTPException } from "hono/http-exception";
@@ -76,8 +81,8 @@ export class Rejection extends OmzError {
     this.name = "Rejection";
   }
 
-  /// The plain-text answer axum gives outside `/api/`, with its exact `content-length` as axum sent it (the
-  /// JSON rejections layer reads only bodies whose size is known up front).
+  /// Plain-text response for routes outside `/api/`, preserving axum's `content-length`.
+  /// The JSON rejection layer reads only bodies with a known size.
   toPlainResponse(): Response {
     return new Response(this.message, {
       status: this.rejectionStatus,
@@ -130,8 +135,8 @@ export function bodyLimit(bytes: number | null): MiddlewareHandler<OmzEnv> {
   };
 }
 
-/// The request body (`Bytes`), at most the route's body limit: 413 `Failed to buffer the request body: length
-/// limit exceeded`; a body that breaks off is 400 `Failed to buffer the request body: …`.
+/// Reads the request body as axum's `Bytes`, up to the route limit.
+/// Oversized bodies return 413; interrupted reads return 400.
 export async function bodyBytes(c: Context<OmzEnv>): Promise<Uint8Array> {
   const cached = c.get("bodyCache");
   if (cached !== undefined) return cached;
@@ -204,9 +209,9 @@ export function utf8Error(bytes: Uint8Array): string | undefined {
   return undefined;
 }
 
-/// Whether the request's Content-Type is JSON as axum's `Json` checks it: the header is visible ASCII, parses as
-/// a `mime::Mime`, its type is `application` and its subtype `json` or its suffix `+json` (any case,
-/// parameters allowed: `application/json; charset=utf-8`, `application/vnd.api+json`).
+/// Axum's `Json` accepts a visible-ASCII Content-Type that parses as `mime::Mime`.
+/// Its type must be `application`; its subtype must be `json` or have the `+json` suffix.
+/// Matching ignores case and allows parameters, including `charset`.
 export function hasJsonContentType(c: Context<OmzEnv>): boolean {
   const text = headerStr(c.req.raw.headers.get("content-type"));
   if (text === null) return false;
@@ -277,9 +282,9 @@ export function listQuery(c: Context<OmzEnv>): ListQuery {
   return ListQuery.fromQuery(rawQuery(c));
 }
 
-/// axum's `Form<T>`: a GET takes the query string, other methods a body with
-/// `Content-Type: application/x-www-form-urlencoded…` (415 otherwise). A failure is 422
-/// `Failed to deserialize form body: …`, or 400 `Failed to deserialize form: …` on GET and HEAD.
+/// Axum's `Form<T>` reads the query string for GET and a body for other methods.
+/// Bodies require `application/x-www-form-urlencoded`; wrong content types return 415.
+/// Invalid body values return 422. GET and HEAD query failures return 400.
 export async function formBody<S extends z.ZodType>(c: Context<OmzEnv>, schema: S): Promise<z.output<S>> {
   const method = c.req.method.toUpperCase();
   let bytes: Uint8Array;
@@ -305,7 +310,6 @@ export async function formBody<S extends z.ZodType>(c: Context<OmzEnv>, schema: 
   }
 }
 
-// ---------------------------------------------------------------------------------------------------------------
 // Path parameters.
 
 /// The route's parameters in order, percent-decoded as axum's `PercentDecodedStr` (`null` = invalid UTF-8).
@@ -482,9 +486,9 @@ export function pathI64(c: Context<OmzEnv>, name: string): number {
   return pathValue(c, name, "i64");
 }
 
-/// A tuple of path parameters (`Path<(A, B, …)>`), in the route's order: 500 `Wrong number of path arguments…`
-/// when the count differs; a bad UUID is 400 `Invalid URL: Cannot parse `key` with value `v`: UUID parsing
-/// failed: …`, any other bad value 400 `Invalid URL: Cannot parse value at index i with value `v` to a `T``.
+/// Axum's `Path<(A, B, …)>` maps tuple fields in route order. A count mismatch returns 500.
+/// A malformed UUID returns 400 with its parse detail.
+/// Other invalid values return 400 with their index, value, and Rust target type.
 export function pathTuple<const T extends readonly (readonly [string, PathKind])[]>(
   c: Context<OmzEnv>,
   specs: T,
@@ -517,9 +521,9 @@ export function pathUuids(c: Context<OmzEnv>, names: readonly string[]): string[
   ) as string[];
 }
 
-/// A struct of path parameters (`Path<Params>`): fields by name; a bad value is 400
-/// `Invalid URL: Cannot parse `key` with value `v` to a `T`` (UUIDs as [`pathUuid`]), a field the route lacks
-/// 400 `Invalid URL: missing field `x``.
+/// Axum's `Path<Params>` maps route parameters to fields by name.
+/// Invalid values return 400; UUIDs use [`pathUuid`] for parsing.
+/// A missing field returns 400 when the route lacks its parameter.
 export function pathStruct<const T extends Record<string, PathKind>>(
   c: Context<OmzEnv>,
   fields: T,
@@ -541,20 +545,19 @@ export function pathStruct<const T extends Record<string, PathKind>>(
     out[name] = parsed;
   }
   for (const name of Object.keys(fields)) {
-    if (!(name in out)) throw new Rejection(400, `Invalid URL: missing field \`${name}\``);
+    if (!(name in out)) throw new Rejection(400, `Invalid URL: no path parameter \`${name}\``);
   }
   return out as never;
 }
-
-// ---------------------------------------------------------------------------------------------------------------
 
 export { upgradeWebSocket, websocket } from "./ws.ts";
 
 const log = logger("omz_server");
 
-/// The response for anything a handler threw: an [`OmzError`] answers with its JSON body (5xx are logged),
-/// a [`Rejection`] outside `/api/` answers in plain text as axum did, and anything else is a 500 `internal_error`.
-/// A request its own client aborted (`signal`) logs nothing: axum dropped its future without an answer.
+/// An [`OmzError`] returns its JSON body; 5xx errors are logged unless the client aborted.
+/// A [`Rejection`] outside `/api/` returns axum-compatible plain text.
+/// Other errors return 500 as `internal_error`.
+/// Client-aborted requests produce no log or response, matching axum's dropped future.
 export function errorResponse(error: unknown, path: string, signal?: AbortSignal): Response {
   if (error instanceof Rejection && !path.startsWith("/api/")) return error.toPlainResponse();
   if (error instanceof HTTPException) return error.getResponse();

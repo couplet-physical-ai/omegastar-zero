@@ -57,8 +57,9 @@ function enabled(level: Level, target: string): boolean {
 
 const COLORS: Record<Level, string> = { error: "31", warn: "33", info: "32", debug: "34", trace: "35" };
 
-/// A field written as Rust's `Debug` does (`field = "text"` or `field = ?value` in tracing's macros): strings in
-/// quotes with `escape_debug` escapes. Plain strings are written as `%field` (Display), unquoted.
+/// A `Debug` field follows Rust formatting, such as `field = "text"` or `field = ?value` in tracing macros.
+/// Strings use quotes and `escape_debug` escapes.
+/// Plain `%field` values use `Display` and omit quotes.
 export class DebugField {
   constructor(readonly value: unknown) {}
 }

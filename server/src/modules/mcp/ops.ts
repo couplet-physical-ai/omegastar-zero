@@ -635,56 +635,20 @@ export function guessType(filename: string): string {
   }
 }
 
-/** The `Content-Type` with its boundary and the body of a `multipart/form-data` request. */
-export function multipart(parts: Part[]): [string, Uint8Array] {
-  const encoder = new TextEncoder();
-  let boundary = "";
-  for (let n = 0; n < 1024; n += 1) {
-    const candidate = `omz-form-${n}`;
-    const bytes = encoder.encode(candidate);
-    if (parts.every((p) => !contains(p.data, bytes))) {
-      boundary = candidate;
-      break;
-    }
-  }
-  const chunks: Uint8Array[] = [];
+/**
+ * The parts as a built-in `FormData`: a text field for a part without a file name or type, a `File` otherwise.
+ * `new Request`, `fetch` and core's `HttpClient` send it with its own `multipart/form-data; boundary=…` Content-Type.
+ */
+export function formData(parts: Part[]): FormData {
+  const form = new FormData();
   for (const part of parts) {
-    const filename = part.filename === null ? "" : `; filename="${quoted(part.filename)}"`;
-    const kind = part.contentType === null ? "" : `\r\nContent-Type: ${quoted(part.contentType)}`;
-    const head = `--${boundary}\r\nContent-Disposition: form-data; name="${quoted(part.name)}"${filename}${kind}\r\n\r\n`;
-    chunks.push(encoder.encode(head), part.data, encoder.encode("\r\n"));
-  }
-  chunks.push(encoder.encode(`--${boundary}--\r\n`));
-  const body = new Uint8Array(chunks.reduce((sum, chunk) => sum + chunk.length, 0));
-  let offset = 0;
-  for (const chunk of chunks) {
-    body.set(chunk, offset);
-    offset += chunk.length;
-  }
-  return [`multipart/form-data; boundary=${boundary}`, body];
-}
-
-/** Whether `needle` occurs in `data`, as `data.windows(needle.len()).any(..)`. */
-function contains(data: Uint8Array, needle: Uint8Array): boolean {
-  const first = needle[0];
-  if (first === undefined || data.length < needle.length) {
-    return false;
-  }
-  for (let at = data.indexOf(first); at >= 0 && at + needle.length <= data.length; at = data.indexOf(first, at + 1)) {
-    let i = 1;
-    while (i < needle.length && data[at + i] === needle[i]) {
-      i += 1;
-    }
-    if (i === needle.length) {
-      return true;
+    if (part.filename === null && part.contentType === null) {
+      form.append(part.name, new TextDecoder().decode(part.data));
+    } else {
+      form.append(part.name, new File([part.data], part.filename ?? "", { type: part.contentType ?? "" }));
     }
   }
-  return false;
-}
-
-/** `text` safe inside a quoted header parameter. */
-function quoted(text: string): string {
-  return text.replaceAll('"', "%22").replaceAll(/[\r\n]/g, " ");
+  return form;
 }
 
 /** A string as itself; anything else as serde_json writes it. */
@@ -709,9 +673,9 @@ function encode(text: string): string {
   return out;
 }
 
-// --- base64, as the `base64` crate's `STANDARD` engine decodes it: padding required, no trailing bits ---
+// The Rust `base64` crate's `STANDARD` engine requires padding and rejects trailing bits.
 
-// --- JSON helpers, as serde_json's `Value` (a `BTreeMap` without `preserve_order`) behaves ---
+// serde_json's `Value` uses a `BTreeMap` without `preserve_order`, so JSON object keys sort by default.
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value) && !isLeaf(value);
@@ -793,7 +757,10 @@ function sortedCopy(value: unknown): unknown {
   return value;
 }
 
-/** Compact JSON with sorted keys, as `serde_json::Value`'s `Display`. */
+/**
+ * Compact JSON with sorted keys, as `serde_json::Value`'s `Display`. Exact numbers stay exact: a `bigint` writes
+ * its digits, and leaves (an `F64`, a `JSON.rawJSON` big integer) write their own text through `JSON.stringify`.
+ */
 function jsonText(value: unknown): string {
   if (Array.isArray(value)) {
     return `[${value.map((item: unknown) => (item === undefined ? "null" : jsonText(item))).join(",")}]`;
@@ -802,6 +769,9 @@ function jsonText(value: unknown): string {
     return `{${sortedKeys(value)
       .map((key) => `${JSON.stringify(key)}:${jsonText(value[key])}`)
       .join(",")}}`;
+  }
+  if (typeof value === "bigint") {
+    return value.toString();
   }
   if (typeof value === "number") {
     return Number.isFinite(value) ? JSON.stringify(value) : "null";

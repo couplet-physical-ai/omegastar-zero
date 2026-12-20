@@ -1,43 +1,34 @@
-//! reqwest's `multipart::Form` and `multipart::Part` (reqwest 0.13.5): the same boundary shape, part headers,
-//! percent-encoding of field names, file name escaping and computed length, so a form sent by
-//! [`HttpClient`](./http.ts) has the bytes the Rust client sent.
+//! Outgoing `multipart/form-data` bodies follow reqwest's Rust `multipart::Form` and `Part` API.
+//! The built-in `FormData` chooses the boundary and writes part headers using HTML's WHATWG rules.
 
 import { parseMime } from "./multipart.ts";
 
-/// A MIME type `mimeStr` could not parse (reqwest's builder error).
+/// A MIME type `mimeStr` could not parse.
 export class MimeError extends Error {
   constructor(mime: string) {
-    super(`builder error: invalid mime ${JSON.stringify(mime)}`);
+    super(`not a MIME type: ${JSON.stringify(mime)}`);
     this.name = "MimeError";
   }
 }
 
-const ENCODER = new TextEncoder();
-
-function bytesOf(value: string | Uint8Array | ArrayBuffer): Uint8Array {
-  if (typeof value === "string") return ENCODER.encode(value);
-  return value instanceof Uint8Array ? value : new Uint8Array(value);
-}
-
-/// One field of a [`MultipartForm`]: its value, an optional file name and MIME type, and extra headers.
+/// One field of a [`MultipartForm`]: text or bytes, with an optional file name and MIME type.
 export class MultipartPart {
-  readonly value: Uint8Array;
+  readonly #value: string | Uint8Array;
   #fileName: string | undefined;
   #mime: string | undefined;
-  #headers: [string, string][] = [];
 
-  private constructor(value: Uint8Array) {
-    this.value = value;
+  private constructor(value: string | Uint8Array) {
+    this.#value = value;
   }
 
-  /// `Part::text`: a text value, sent as UTF-8 with no Content-Type.
+  /// `Part::text`: a text value, sent as UTF-8.
   static text(value: string): MultipartPart {
-    return new MultipartPart(ENCODER.encode(value));
+    return new MultipartPart(value);
   }
 
-  /// `Part::bytes`: a binary value with no Content-Type.
+  /// `Part::bytes`: a binary value.
   static bytes(value: Uint8Array | ArrayBuffer | string): MultipartPart {
-    return new MultipartPart(bytesOf(value));
+    return new MultipartPart(typeof value === "string" ? new TextEncoder().encode(value) : new Uint8Array(value));
   }
 
   /// `Part::file_name`.
@@ -46,8 +37,9 @@ export class MultipartPart {
     return this;
   }
 
-  /// `Part::mime_str`: the Content-Type as `mime` displays it (type, subtype and parameter names lower-cased);
-  /// throws [`MimeError`] when it does not parse.
+  /// `Part::mime_str`: throws [`MimeError`] when `mime` does not parse as the `mime` crate parses it. A text part
+  /// without a file name goes as a plain form field, which carries no Content-Type, so its type is checked but not
+  /// sent.
   mimeStr(mime: string): this {
     const parsed = parseMime(mime);
     if (parsed === null) throw new MimeError(mime);
@@ -55,54 +47,26 @@ export class MultipartPart {
     return this;
   }
 
-  /// `Part::headers`: more headers after Content-Disposition and Content-Type, names lower-cased.
-  headers(headers: [string, string][]): this {
-    this.#headers = headers.map(([name, value]) => [name.toLowerCase(), value]);
-    return this;
-  }
-
-  /// The part's header block (without the blank line), as reqwest's `encode_headers`.
-  encodeHeaders(name: string, encoding: PercentEncoding): Uint8Array {
-    let text = "Content-Disposition: form-data; ";
-    const encoded = percentEncode(name, encoding);
-    text += encoded === null ? `name="${name}"` : `name*=utf-8''${encoded}`;
-    if (this.#fileName !== undefined) {
-      const legal = this.#fileName
-        .replaceAll("\\", "\\\\")
-        .replaceAll('"', '\\"')
-        .replaceAll("\r", "\\\r")
-        .replaceAll("\n", "\\\n");
-      text += `; filename="${legal}"`;
-    }
-    if (this.#mime !== undefined) text += `\r\nContent-Type: ${this.#mime}`;
-    for (const [key, value] of this.#headers) text += `\r\n${key}: ${value}`;
-    return ENCODER.encode(text);
+  /// The `FormData` value: a string for a text part without a file name, else a `File` (file name `""` when unset).
+  entry(): string | File {
+    if (typeof this.#value === "string" && this.#fileName === undefined) return this.#value;
+    return new File([this.#value], this.#fileName ?? "", { type: this.#mime ?? "" });
   }
 }
 
-/// How field names are percent-encoded: `PathSegment` (reqwest's default), `AttrChar` or `NoOp`.
-export type PercentEncoding = "path-segment" | "attr-char" | "noop";
-
-/// reqwest's `gen_boundary`: four random 64-bit numbers in hex, joined by dashes.
-export function genBoundary(): string {
-  const words = crypto.getRandomValues(new BigUint64Array(4));
-  return [...words].map((word) => word.toString(16).padStart(16, "0")).join("-");
-}
-
-/// A `multipart/form-data` body, as reqwest's `multipart::Form`.
+/// A `multipart/form-data` body, as reqwest's `multipart::Form`: a built-in `FormData` underneath.
 export class MultipartForm {
-  readonly #boundary: string;
-  readonly #fields: [string, MultipartPart][] = [];
-  #encoding: PercentEncoding = "path-segment";
+  readonly #data: FormData;
 
-  /// A form with a random boundary; tests may pass one.
-  constructor(boundary: string = genBoundary()) {
-    this.#boundary = boundary;
+  constructor() {
+    this.#data = new FormData();
   }
 
-  /// `Form::boundary`.
-  boundary(): string {
-    return this.#boundary;
+  /// A browser-style `FormData` as a form, its entries as they are.
+  static fromFormData(data: FormData): MultipartForm {
+    const form = new MultipartForm();
+    data.forEach((value, name) => form.#data.append(name, value));
+    return form;
   }
 
   /// `Form::text`.
@@ -112,102 +76,27 @@ export class MultipartForm {
 
   /// `Form::part`.
   part(name: string, part: MultipartPart): this {
-    this.#fields.push([name, part]);
+    this.#data.append(name, part.entry());
     return this;
   }
 
-  /// `Form::percent_encode_path_segment`.
-  percentEncodePathSegment(): this {
-    this.#encoding = "path-segment";
-    return this;
-  }
-
-  /// `Form::percent_encode_attr_chars`.
-  percentEncodeAttrChars(): this {
-    this.#encoding = "attr-char";
-    return this;
-  }
-
-  /// `Form::percent_encode_noop`.
-  percentEncodeNoop(): this {
-    this.#encoding = "noop";
-    return this;
-  }
-
-  /// The Content-Type `RequestBuilder::multipart` sets.
-  contentType(): string {
-    return `multipart/form-data; boundary=${this.#boundary}`;
-  }
-
-  /// Whether the form has no fields (its body is empty).
+  /// Whether the form has no fields.
   isEmpty(): boolean {
-    return this.#fields.length === 0;
+    return this.#data.keys().next().done === true;
   }
 
-  /// The whole body: each part as `--boundary`, its headers, a blank line, the value and CRLF, then the closing
-  /// `--boundary--`. Empty for a form without fields.
-  bytes(): Uint8Array {
-    if (this.#fields.length === 0) return new Uint8Array(0);
-    const chunks: Uint8Array[] = [];
-    for (const [name, part] of this.#fields) {
-      chunks.push(ENCODER.encode(`--${this.#boundary}\r\n`));
-      chunks.push(part.encodeHeaders(name, this.#encoding));
-      chunks.push(ENCODER.encode("\r\n\r\n"));
-      chunks.push(part.value);
-      chunks.push(ENCODER.encode("\r\n"));
-    }
-    chunks.push(ENCODER.encode(`--${this.#boundary}--\r\n`));
-    return Buffer.concat(chunks);
+  /// The form as the built-in `FormData`, the way to send it: `fetch` and `new Request` add its own
+  /// `multipart/form-data; boundary=…` Content-Type and its length.
+  toFormData(): FormData {
+    return this.#data;
   }
 
-  /// A browser-style `FormData` as reqwest parts: a string is `Part::text`, a `File` or `Blob` is `Part::bytes`
-  /// with its name (`blob` for a bare `Blob`) as the file name and its type, when set, as the MIME type.
-  static async fromFormData(data: FormData, boundary?: string): Promise<MultipartForm> {
-    const form = new MultipartForm(boundary);
-    const entries: [string, string | Blob][] = [];
-    data.forEach((value, name) => entries.push([name, value]));
-    for (const [name, value] of entries) {
-      if (typeof value === "string") {
-        form.text(name, value);
-        continue;
-      }
-      const blob = value as Blob;
-      const part = MultipartPart.bytes(new Uint8Array(await blob.arrayBuffer()));
-      part.fileName(blob instanceof File ? blob.name : "blob");
-      if (blob.type !== "") part.mimeStr(blob.type);
-      form.part(name, part);
-    }
-    return form;
+  /// The encoded body and its Content-Type (`multipart/form-data; boundary=…`), as `new Response(formData)`
+  /// writes them; for a sender that needs the bytes and their length up front.
+  async encode(): Promise<{ body: Uint8Array; contentType: string }> {
+    const response = new Response(this.#data);
+    // Bun forgets the header once the body has been read: take it first.
+    const contentType = response.headers.get("content-type") ?? "";
+    return { body: await response.bytes(), contentType };
   }
-}
-
-/// Bytes `percent_encoding` leaves alone: the inverse of reqwest's encode sets (every byte above 0x7f and every
-/// control byte is always encoded).
-const FRAGMENT = ' "<>`';
-const PATH = `${FRAGMENT}#?{}`;
-const PATH_SEGMENT = `${PATH}/%`;
-const ATTR_KEEP = "!#$&+-.^_`|~";
-
-function encodes(byte: number, encoding: PercentEncoding): boolean {
-  if (byte < 0x20 || byte >= 0x7f) return true;
-  const char = String.fromCharCode(byte);
-  if (encoding === "path-segment") return PATH_SEGMENT.includes(char);
-  const alphanumeric = /[0-9A-Za-z]/.test(char);
-  return !alphanumeric && !ATTR_KEEP.includes(char);
-}
-
-/// `utf8_percent_encode(name, set)`; `null` when nothing needed encoding (reqwest's `Cow::Borrowed`).
-function percentEncode(name: string, encoding: PercentEncoding): string | null {
-  if (encoding === "noop") return null;
-  let out = "";
-  let changed = false;
-  for (const byte of ENCODER.encode(name)) {
-    if (encodes(byte, encoding)) {
-      out += `%${byte.toString(16).toUpperCase().padStart(2, "0")}`;
-      changed = true;
-    } else {
-      out += String.fromCharCode(byte);
-    }
-  }
-  return changed ? out : null;
 }
