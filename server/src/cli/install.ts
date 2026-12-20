@@ -98,7 +98,7 @@ export async function run(args: Args): Promise<void> {
   let changed = false;
   if (!args.watch) {
     checkPlatform(readToString("/etc/os-release") ?? "", ARCH);
-    confirm(args);
+    confirm(args, upgrade);
     changed = await install(args, configPath, upgrade);
   }
   const config: Config = await withContextAsync("reading the server config", async () =>
@@ -219,14 +219,29 @@ export function checkPlatform(osRelease: string, arch: string): void {
   );
 }
 
-function confirm(args: Args): void {
+/**
+ * The question `omzero install` asks before it changes the machine.
+ * It names the K3s restart when `installK3s` would turn off Traefik on a K3s this machine already has.
+ */
+export function confirmPrompt(system: System, upgrade: boolean): string {
+  const installed = succeeds(system, "k3s", ["--version"], 60);
+  if (!installed || (upgrade && succeeds(system, "systemctl", ["is-active", "--quiet", "k3s"], 30))) {
+    return "This installs K3s when it is missing and the omegastar-zero service on this machine, and starts them. Continue? [y/N] ";
+  }
+  return (
+    "K3s is installed on this machine. " +
+    "This turns off K3s's Traefik and service load balancer, which hold ports 80 and 443, " +
+    "and restarts K3s once if they were on. " +
+    "Then it installs the omegastar-zero service and starts it. Continue? [y/N] "
+  );
+}
+
+function confirm(args: Args, upgrade: boolean): void {
   if (args.yes) return;
   if (process.stdin.isTTY !== true) {
     throw new Error("pass --yes to install without a prompt");
   }
-  print(
-    "This installs K3s when it is missing and the omegastar-zero service on this machine, and starts them. Continue? [y/N] ",
-  );
+  print(confirmPrompt(MACHINE, upgrade));
   const answer = readLine();
   if (["y", "Y", "yes"].includes(answer.trim())) return;
   throw new Error("cancelled");

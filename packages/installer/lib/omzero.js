@@ -51,7 +51,37 @@ export function expectedSum(sums, name) {
   throw new Error(`SHA256SUMS has no entry for ${name}`);
 }
 
-export function fetchBytes(url, redirects = 5) {
+const MB = 1024 * 1024;
+
+function megabytes(bytes) {
+  return `${Math.round(bytes / MB)} MB`;
+}
+
+// A download's progress for the log: a line at every tenth of the file and at least every 2 seconds.
+// Without a known size, the lines name what arrived so far, every 2 seconds.
+export function progressLog(log, now = Date.now) {
+  const start = now();
+  let lastAt = start;
+  let lastTenth = 0;
+  return (received, total) => {
+    const at = now();
+    const tenth = total > 0 ? Math.floor((received * 10) / total) : 0;
+    if (tenth <= lastTenth && at - lastAt < 2_000) {
+      return;
+    }
+    if (total > 0 && received >= total) {
+      return;
+    }
+    lastTenth = Math.max(lastTenth, tenth);
+    lastAt = at;
+    const seconds = Math.max(1, Math.round((at - start) / 1_000));
+    log(total > 0
+      ? `omegastar-zero: downloaded ${megabytes(received)} of ${megabytes(total)} (${Math.floor((received * 100) / total)} %, ${seconds} s)`
+      : `omegastar-zero: downloaded ${megabytes(received)} (${seconds} s)`);
+  };
+}
+
+export function fetchBytes(url, redirects = 5, onProgress = undefined) {
   if (url.startsWith("file:")) {
     return Promise.resolve(readFileSync(fileURLToPath(url)));
   }
@@ -65,7 +95,7 @@ export function fetchBytes(url, redirects = 5) {
           reject(new Error(`too many redirects fetching ${url}`));
           return;
         }
-        resolve(fetchBytes(new URL(headers.location, url).toString(), redirects - 1));
+        resolve(fetchBytes(new URL(headers.location, url).toString(), redirects - 1, onProgress));
         return;
       }
       if (statusCode !== 200) {
@@ -74,7 +104,13 @@ export function fetchBytes(url, redirects = 5) {
         return;
       }
       const chunks = [];
-      res.on("data", (chunk) => chunks.push(chunk));
+      const total = Number(headers["content-length"] ?? 0);
+      let received = 0;
+      res.on("data", (chunk) => {
+        chunks.push(chunk);
+        received += chunk.length;
+        onProgress?.(received, Number.isFinite(total) ? total : 0);
+      });
       res.on("end", () => resolve(Buffer.concat(chunks)));
       res.on("error", reject);
     });
@@ -140,7 +176,7 @@ export async function ensureBinary({ version, platform, arch, env, refresh = fal
       : `omegastar-zero: the cached v${version} binary is not the published build; downloading it again`);
   }
   log(`omegastar-zero: downloading ${name} (v${version})`);
-  const archive = await fetchBytes(`${base}/${name}`);
+  const archive = await fetchBytes(`${base}/${name}`, 5, progressLog(log));
   const got = createHash("sha256").update(archive).digest("hex");
   if (got !== want) {
     throw new Error(`checksum mismatch for ${name}: expected ${want}, got ${got}`);

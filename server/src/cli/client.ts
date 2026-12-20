@@ -2,6 +2,7 @@
 
 import {
   Overrides,
+  PIN_MISMATCH,
   PUBLIC_URL_HEADER,
   type PinnedClient,
   type Profile,
@@ -13,7 +14,7 @@ import {
 } from "../lib/profile/index.ts";
 import { VERSION as CURRENT } from "./commands.ts";
 import type { ApiRequest } from "../modules/mcp/index.ts";
-import { ApiError, UsageError, displayError, usage, withContextAsync } from "./errors.ts";
+import { ApiError, UsageError, chain, displayError, usage, withContextAsync } from "./errors.ts";
 import { jsonText, sortKeys } from "../core/json.ts";
 import { type Json, asStr, parseJsonBytes, pointer } from "./json.ts";
 import * as local from "./local.ts";
@@ -226,7 +227,11 @@ export class Client {
     if (body !== undefined) {
       init.body = body;
     }
-    const response: Response = await withContextAsync(`cannot reach ${url}`, () => this.http.fetch(url, init));
+    const response: Response = await withContextAsync(`cannot reach ${url}`, () => this.http.fetch(url, init)).catch(
+      (error: unknown) => {
+        throw this.pinAdvice(error);
+      },
+    );
     const version = headerText(response.headers, VERSION_HEADER);
     if (version !== undefined) {
       await hintIfOlder(version);
@@ -242,6 +247,19 @@ export class Client {
       return answer;
     }
     throw upstreamHint(call.uri, apiError(response.status, answer.intoValue()));
+  }
+
+  /**
+   * `error` with advice when the server's certificate is not the one this profile pinned.
+   * A reinstalled server or a new certificate makes every profile that pinned the old one fail this way.
+   * Any other error comes back as it is.
+   */
+  private pinAdvice(error: unknown): unknown {
+    if (!pinMismatch(error)) {
+      return error;
+    }
+    // oxlint-disable-next-line preserve-caught-error -- the text already holds the whole chain; a cause would print it twice
+    return new Error(`${chain(error)}\n${pinMismatchHint(this.profile.url, this.savedAs)}`);
   }
 
   /**
@@ -290,6 +308,33 @@ export class Client {
     profiles.save();
     return name;
   }
+}
+
+/** Whether a cause of `error` is a server certificate that is not the pinned one. */
+function pinMismatch(error: unknown): boolean {
+  const seen = new Set<unknown>();
+  for (let current = error; typeof current === "object" && current !== null && !seen.has(current); ) {
+    seen.add(current);
+    if ((current as { code?: unknown }).code === PIN_MISMATCH) {
+      return true;
+    }
+    current = (current as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
+/**
+ * The `hint:` lines for a server whose certificate is not the one profile `name` pinned.
+ * They name the real commands that pin the new certificate, with the profile's URL and name.
+ */
+function pinMismatchHint(url: string, name: string | undefined): string {
+  const as = name === undefined ? "" : ` --profile ${name}`;
+  return (
+    "hint: the server's certificate is not the one this profile pinned; the server was reinstalled or its certificate changed\n" +
+    `hint: while the server is in setup, pair again with \`omzero setup pair <code>${as}\`; \`omzero pair\` on the server prints the code\n` +
+    `hint: otherwise log in again with \`omzero login ${url} --fingerprint <sha256> --email <you>${as}\`; ` +
+    "`omzero status` on the server prints the fingerprint"
+  );
 }
 
 /** A header as text, when it is visible ASCII (`HeaderValue::to_str`). */

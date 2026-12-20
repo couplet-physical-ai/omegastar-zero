@@ -3,7 +3,7 @@
 import { spawnSync } from "node:child_process";
 
 import { client as setupClient, pairing, tls as setupTls } from "../modules/setup/index.ts";
-import { withContext } from "./errors.ts";
+import { context } from "./errors.ts";
 import { type View, follow, requireRoot } from "./install.ts";
 import { compareUtf8 } from "../core/json.ts";
 import { loadServerConfig } from "./pair.ts";
@@ -54,7 +54,16 @@ export async function run(args: Args): Promise<void> {
   await show(loaded.listen.port, {
     serviceState,
     load: () => pairing.load(loaded.dataDir),
-    fingerprint: () => withContext(NOT_HERE, () => fingerprint(loaded)),
+    fingerprint: () => {
+      try {
+        return fingerprint(loaded);
+      } catch (error) {
+        // No certificate where the server keeps it: there is no server here, and the file name helps nobody.
+        // oxlint-disable-next-line preserve-caught-error -- a cause would print the ENOENT text after the advice
+        if (notThere(error)) throw new Error(NOT_HERE);
+        throw context(NOT_HERE, error);
+      }
+    },
     health: (base, pinned) => health(pinnedClient(pinned), base),
     fetchState: (base, pinned, token) => fetchState(pinnedClient(pinned), base, token),
   });

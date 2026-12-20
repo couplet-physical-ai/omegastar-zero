@@ -50,9 +50,9 @@ export default function Settings() {
       <div className="settings__panel" role="tabpanel">
         {denied ? (
           denied.id === "audit" ? (
-            <NoAccess bare title={denied.label} what="access to the audit log" permission="permission to read the audit log" />
+            <NoAccess bare title={denied.label} permission="permission to read the audit log" />
           ) : (
-            <NoAccess bare title={denied.label} what="access to these settings" permission="the admin role" />
+            <NoAccess bare title={denied.label} permission="the admin role" />
           )
         ) : tab === "keys" ? (
           <ApiKeys />

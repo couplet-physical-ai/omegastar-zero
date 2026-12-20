@@ -1,9 +1,10 @@
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 
 import { ApiError } from "../../api/client";
 import { useSession } from "../../shell/session";
 import { useLoad } from "../../shell/useLoad";
-import { Button, Dialog, Drawer, EmptyState, Field, IconButton, Input, Select, Skeleton, Textarea, holds, useToast } from "../../ui";
+import { lookupPerson, type PersonRef } from "../../shared/people";
+import { Avatar, Button, Dialog, Drawer, EmptyState, Field, IconButton, Input, PeoplePicker, Select, Skeleton, Textarea, holds, useToast } from "../../ui";
 import { formatDateTime } from "../erp/format";
 import { STAGES, STAGE_LABEL, crm, errorText, money, personName, type Company, type Deal, type Kind, type Note, type Person } from "./api";
 import { RecordPicker } from "./picker";
@@ -12,7 +13,7 @@ type Values = Record<string, string>;
 interface FieldDef {
   key: string;
   label: string;
-  type?: "text" | "email" | "tel" | "amount" | "date" | "stage" | "company" | "person";
+  type?: "text" | "email" | "tel" | "amount" | "date" | "stage" | "company" | "person" | "owner";
   required?: boolean;
 }
 
@@ -20,6 +21,7 @@ const FIELDS: Record<Kind, FieldDef[]> = {
   companies: [
     { key: "name", label: "Name", required: true },
     { key: "domain", label: "Domain" },
+    { key: "owner_id", label: "Owner", type: "owner" },
   ],
   people: [
     { key: "first_name", label: "First name", required: true },
@@ -37,6 +39,7 @@ const FIELDS: Record<Kind, FieldDef[]> = {
     { key: "close_date", label: "Close date", type: "date" },
     { key: "company_id", label: "Company", type: "company" },
     { key: "person_id", label: "Contact", type: "person" },
+    { key: "owner_id", label: "Owner", type: "owner" },
   ],
 };
 
@@ -52,13 +55,42 @@ export type AnyRecord = Company | Person | Deal;
 
 export const recordTitle = (kind: Kind, r: AnyRecord) => (kind === "people" ? personName(r as Person) || "Unnamed person" : (r as Company | Deal).name || `Unnamed ${NOUN[kind]}`);
 
-function valuesOf(kind: Kind, r: AnyRecord | null): Values {
+/** The form values of a record, or of a new one; a new record is owned by `me`, the person who adds it. */
+function valuesOf(kind: Kind, r: AnyRecord | null, me = ""): Values {
   const out: Values = {};
   for (const f of FIELDS[kind]) {
     const v = r ? (r as unknown as Record<string, unknown>)[f.key] : undefined;
-    out[f.key] = v === null || v === undefined ? (f.key === "stage" ? "new" : f.key === "currency" && !r ? "USD" : "") : String(v);
+    out[f.key] = v === null || v === undefined ? (f.key === "stage" ? "new" : f.key === "currency" && !r ? "USD" : f.type === "owner" && !r ? me : "") : String(v);
   }
   return out;
+}
+
+/** The owner of a record as a small avatar and name, looked up in People. Nothing shows until the name is known. */
+export function OwnerName({ id }: { id: string | null | undefined }) {
+  const [person, setPerson] = useState<PersonRef | null>(null);
+  useEffect(() => {
+    let live = true;
+    if (id) void lookupPerson(id).then((found) => live && setPerson(found));
+    return () => {
+      live = false;
+    };
+  }, [id]);
+  if (!id || person?.id !== id) return null;
+  return (
+    <span className="crm-owner" aria-label={`Owner: ${person.name}`}>
+      <Avatar name={person.name} src={person.photo_url} size={18} />
+      <span className="crm-owner__name">{person.name}</span>
+    </span>
+  );
+}
+
+/** The owner filter of a list or the board: the shared people picker, any owner when empty. */
+export function OwnerFilter({ value, onChange }: { value: string; onChange: (owner: string) => void }) {
+  return (
+    <div className="crm-owner-filter">
+      <PeoplePicker label="Filter by owner" multiple={false} placeholder="Any owner" value={value ? [value] : []} onChange={(next) => onChange(next.at(-1) ?? "")} />
+    </div>
+  );
 }
 
 const AMOUNT = /^\d+(\.\d+)?$/;
@@ -87,55 +119,86 @@ function bodyOf(kind: Kind, values: Values, was: Values | null): Record<string, 
   return out;
 }
 
-/** The server's refusal of one or more fields, shown on those fields; anything else is a toast. */
-function useFailure() {
+/** The field each kind keeps unique in the engine, and what to say on it when another record holds the value. */
+const UNIQUE: Partial<Record<Kind, [string, string]>> = {
+  companies: ["domain", "Another company has this domain."],
+  people: ["email", "Another person has this email."],
+};
+
+/**
+ * The server's refusal of one or more fields, shown on those fields.
+ * A conflict on a company or a person means another record holds its domain or email.
+ * That is shown on the field too. Anything else is a toast.
+ */
+function useFailure(kind: Kind) {
   const toast = useToast();
   const [errors, setErrors] = useState<Record<string, string>>({});
   const fail = (e: unknown) => {
+    const unique = UNIQUE[kind];
     if (e instanceof ApiError && Object.keys(e.fields).length > 0) setErrors(e.fields);
+    else if (e instanceof ApiError && e.status === 409 && unique) setErrors({ [unique[0]]: unique[1] });
     else toast({ message: "That did not work", hint: errorText(e), tone: "error" });
   };
   return { errors, fail, show: setErrors, clear: () => setErrors({}) };
 }
 
-function RecordFields({ kind, values, set, errors }: { kind: Kind; values: Values; set: (key: string, value: string) => void; errors: Record<string, string> }) {
+function RecordFields({ kind, values, set, errors, readOnly = false }: { kind: Kind; values: Values; set: (key: string, value: string) => void; errors: Record<string, string>; readOnly?: boolean }) {
   const fields = FIELDS[kind];
   return (
     <>
-      {fields.map((f) => (
-        <Field key={f.key} label={f.label} error={errors[f.key]} required={f.required === true}>
-          {f.type === "stage" ? (
-            <Select aria-label={f.label} value={values[f.key]} options={STAGES} onChange={(v) => set(f.key, v)} />
-          ) : f.type === "company" || f.type === "person" ? (
-            <RecordPicker kind={f.type === "company" ? "companies" : "people"} label={f.label} value={values[f.key] ?? ""} onChange={(v) => set(f.key, v)} />
-          ) : f.type === "date" ? (
-            <span className="crm-date">
-              <Input aria-label={f.label} type="date" data-empty={values[f.key] ? undefined : ""} value={values[f.key]} onChange={(e) => set(f.key, e.target.value)} />
-              {values[f.key] ? null : <span className="crm-date__empty">Not set</span>}
-            </span>
-          ) : (
-            <Input
-              aria-label={f.label}
-              // An amount is text with a decimal keypad (no spinner arrows, no locale guessing), as in Expenses.
-              type={f.type === "amount" ? "text" : (f.type ?? "text")}
-              inputMode={f.type === "amount" ? "decimal" : undefined}
-              placeholder={f.type === "amount" ? "0.00" : undefined}
-              required={f.required}
-              value={values[f.key]}
-              onChange={(e) => set(f.key, e.target.value)}
-            />
-          )}
-        </Field>
-      ))}
+      {fields.map((f) =>
+        f.type === "owner" ? (
+          // The label points at the picker's search field, so a click on it never reaches a chip's remove button.
+          <Field key={f.key} label={f.label} error={errors[f.key]} required={false}>
+            {(id) => (
+              <PeoplePicker
+                id={id}
+                label={f.label}
+                multiple={false}
+                placeholder="Nobody"
+                disabled={readOnly}
+                invalid={errors[f.key] !== undefined}
+                value={values[f.key] ? [values[f.key] as string] : []}
+                onChange={(next) => set(f.key, next.at(-1) ?? "")}
+              />
+            )}
+          </Field>
+        ) : (
+          <Field key={f.key} label={f.label} error={errors[f.key]} required={f.required === true}>
+            {f.type === "stage" ? (
+              <Select aria-label={f.label} value={values[f.key]} options={STAGES} onChange={(v) => set(f.key, v)} />
+            ) : f.type === "company" || f.type === "person" ? (
+              <RecordPicker kind={f.type === "company" ? "companies" : "people"} label={f.label} value={values[f.key] ?? ""} onChange={(v) => set(f.key, v)} />
+            ) : f.type === "date" ? (
+              <span className="crm-date">
+                <Input aria-label={f.label} type="date" data-empty={values[f.key] ? undefined : ""} value={values[f.key]} onChange={(e) => set(f.key, e.target.value)} />
+                {values[f.key] ? null : <span className="crm-date__empty">Not set</span>}
+              </span>
+            ) : (
+              <Input
+                aria-label={f.label}
+                // An amount is text with a decimal keypad (no spinner arrows, no locale guessing), as in Expenses.
+                type={f.type === "amount" ? "text" : (f.type ?? "text")}
+                inputMode={f.type === "amount" ? "decimal" : undefined}
+                placeholder={f.type === "amount" ? "0.00" : undefined}
+                required={f.required}
+                value={values[f.key]}
+                onChange={(e) => set(f.key, e.target.value)}
+              />
+            )}
+          </Field>
+        ),
+      )}
     </>
   );
 }
 
 /** The add form: a dialog that creates one record of `kind`. */
 export function CreateDialog({ kind, onClose, onSaved }: { kind: Kind; onClose: () => void; onSaved: (r: AnyRecord) => void }) {
-  const failure = useFailure();
+  const failure = useFailure(kind);
   const toast = useToast();
-  const [values, setValues] = useState<Values>(() => valuesOf(kind, null));
+  const { me } = useSession();
+  const [values, setValues] = useState<Values>(() => valuesOf(kind, null, me.id));
   const [busy, setBusy] = useState(false);
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -332,7 +395,7 @@ function Related({ kind, id }: { kind: Kind; id: string }) {
 export function RecordSheet({ kind, record, onClose, onChanged }: { kind: Kind; record: AnyRecord; onClose: () => void; onChanged: () => void }) {
   const toast = useToast();
   const canWrite = useCanWrite();
-  const failure = useFailure();
+  const failure = useFailure(kind);
   const [was, setWas] = useState<Values>(() => valuesOf(kind, record));
   const [values, setValues] = useState<Values>(was);
   const [busy, setBusy] = useState(false);
@@ -377,7 +440,7 @@ export function RecordSheet({ kind, record, onClose, onChanged }: { kind: Kind; 
         <form id={formId} className="crm-form" onSubmit={(e) => void save(e)}>
           <fieldset className="crm-fieldset" disabled={!canWrite}>
             <legend className="ui-visually-hidden">{canWrite ? `Edit this ${NOUN[kind]}` : `This ${NOUN[kind]}`}</legend>
-            <RecordFields kind={kind} values={values} errors={failure.errors} set={(key, value) => setValues((v) => ({ ...v, [key]: value }))} />
+            <RecordFields kind={kind} values={values} errors={failure.errors} readOnly={!canWrite} set={(key, value) => setValues((v) => ({ ...v, [key]: value }))} />
           </fieldset>
           {canWrite ? (
             <div className="crm-actions">

@@ -42,7 +42,7 @@ npx -y https://github.com/couplet-physical-ai/omegastar-zero/releases/latest/dow
 | `--k3s-config <path>` | `/etc/rancher/k3s/k3s.yaml` | The cluster's credentials file. |
 | `--namespace <name>` | `omz` | The namespace of the services. The server creates it. |
 
-The installer installs K3s when `k3s` does not run, writes the options given to `/etc/omegastar-zero/env` (`OMZ_K3S_CONFIG`, `OMZ_NAMESPACE`) and starts the daemon after `k3s.service`. Setup then goes on as in [Install](install.md#3-pair): pairing, the database, the domain, single sign-on and the first admin.
+The installer installs K3s only when `k3s --version` fails, so when the `k3s` command is missing. A stopped K3s is not installed again. Then the installer writes the options given to `/etc/omegastar-zero/env` (`OMZ_K3S_CONFIG`, `OMZ_NAMESPACE`) and starts the daemon after `k3s.service`. Setup then goes on as in [Install](install.md#3-pair): pairing, the database, the domain, single sign-on and the first admin.
 
 ## What the server creates
 
@@ -122,7 +122,7 @@ The claim takes `[runtime] storage_class`, else the cluster's default.
 
 ## How the daemon reaches the services
 
-After the database step, the daemon reads the Services and writes where they answer into `/etc/omegastar-zero/server.toml`: `[keycloak] url`, `[vault] url`, `[zulip] url` and `[runtime] keycloak_health_url`. Setup, the health checks and the proxies use those URLs. Delete one and restart the daemon to look it up again, for example after you deleted the namespace.
+After the database step, the daemon reads the Services and writes where they answer into `/etc/omegastar-zero/server.toml`: `[keycloak] url`, `[vault] url`, `[zulip] url` and `[runtime] keycloak_health_url`. Setup, the health checks and the proxies use those URLs. Each start reads those Services again. When one was made anew with another address, for example after you deleted the namespace, the daemon saves the new address in place of the old one. When K3s cannot be asked, the saved URLs stay.
 
 - With `access = "cluster_ip"`, the default, the daemon dials the Services' cluster IPs. K3s routes them on every node, so this suits a daemon on a node.
 - With `access = "node_port"`, for a daemon off the cluster, it dials node ports on `node_address`. Node ports listen on every address of every node, and the services speak plain HTTP. Restrict them: start K3s with `--kube-proxy-arg=nodeport-addresses=<the daemon's network>`, or let only the daemon's address through a firewall.
@@ -165,7 +165,7 @@ The `[runtime]` table of `server.toml`:
 | `pod_network` | `"10.42.0.0/16"` | The pod network, K3s's default. |
 | `storage_class` | the cluster's default | The storage class of the volume claims. |
 | `k3s` | `k3s` on the `PATH` | The `k3s` executable. |
-| `keycloak_health_url` | looked up once | Keycloak's readiness URL, on its management port 9180. |
+| `keycloak_health_url` | looked up at start | Keycloak's readiness URL, on its management port 9180. |
 
 The `[services]` table sets `internal_port`, the daemon's plain HTTP port for modules and engines (7480); see [Architecture](architecture.md).
 

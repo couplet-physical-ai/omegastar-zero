@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { api } from "../../api/client";
 import { useRouter } from "../../shell/router";
 import { useGate } from "../../shell/gate";
-import { Button, EmptyState, PageHeader, Skeleton, Tabs } from "../../ui";
+import { Button, EmptyState, NoAccess, PageHeader, Skeleton, Tabs } from "../../ui";
 import { useExpenseAccess } from "./access";
 import { PoliciesTab, SettingsTab } from "./admin";
 import { errorText, type Filters, type Policy } from "./api";
@@ -36,7 +36,7 @@ export default function ExpensesPage() {
       <Tabs label="Expenses sections" tabs={tabs} value={tab} onChange={(next) => navigate(tabPath(next))} />
       <div role="tabpanel" aria-label={tabs.find((t) => t.id === tab)?.label as string}>
         {policy.error && policy.error.status === 403 ? (
-          <EmptyState title="You have no Expenses access yet" body="Ask an admin to give you Expenses access in Access." />
+          <NoAccess bare title="Expenses" permission="Expenses access" />
         ) : policy.error ? (
           <EmptyState title="Could not load the expenses" body={errorText(policy.error)} action={<Button onClick={policy.reload}>Try again</Button>} />
         ) : tab === "expenses" ? (

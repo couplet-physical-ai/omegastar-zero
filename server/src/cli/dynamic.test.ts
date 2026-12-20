@@ -120,7 +120,7 @@ describe("dynamic", () => {
     };
     expect(parsed).toEqual(expected);
     expect(() => parse(args("people list --search"))).toThrow(UsageError);
-    expect(caught(() => parse(args("people list --search"))).message).toBe("--search needs a value");
+    expect(caught(() => parse(args("people list --search"))).message).toBe("--search needs a value: options of module commands are the operation's parameters, and each takes a value (`omzero people list --help` lists them)");
     expect(parse(args("people list --help")).help).toBe(true);
     const short = parse(args("people -h"));
     expect(short.help).toBe(true);
@@ -185,9 +185,9 @@ describe("dynamic", () => {
       refresh: "Now",
       help: true,
     });
-    expect(caught(() => parse(["a", "--"])).message).toBe("-- needs a value");
-    expect(caught(() => parse(["--data"])).message).toBe("--data needs a value");
-    expect(caught(() => parse(["--a", "b", "--c"])).message).toBe("--c needs a value");
+    expect(caught(() => parse(["a", "--"])).message).toBe("-- needs a value: options of module commands are the operation's parameters, and each takes a value (`omzero a --help` lists them)");
+    expect(caught(() => parse(["--data"])).message).toBe("--data needs a value: options of module commands are the operation's parameters, and each takes a value (`omzero <module> <command> --help` lists them)");
+    expect(caught(() => parse(["--a", "b", "--c"])).message).toBe("--c needs a value: options of module commands are the operation's parameters, and each takes a value (`omzero <module> <command> --help` lists them)");
   });
 
   test("usage names path parameters options and the body", () => {

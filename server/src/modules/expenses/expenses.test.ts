@@ -517,6 +517,26 @@ describe("expenses", () => {
     });
   });
 
+  test("each audit entry keeps the expense's name, so a deleted expense is still named in the log", async () => {
+    await withApp(ALL, async (app, state) => {
+      const paid = await add(app, "ada", { merchant: "Example Hardware" });
+      const bare = await add(app, "ada", { amount: "4.50" });
+      expect((await send(app, "ada", "PATCH", `${BASE}/${paid.id}`, { merchant: "Example Tools" }))[0]).toBe(200);
+      expect((await send(app, "ada", "DELETE", `${BASE}/${paid.id}`))[0]).toBe(204);
+      expect((await send(app, "ada", "DELETE", `${BASE}/${bare.id}`))[0]).toBe(204);
+      const rows = await state.db().sql.unsafe<{ action: string; target: string; data: { name?: string } }[]>(
+        "SELECT action, target, data FROM omz.audit_log WHERE action LIKE 'expenses.%' ORDER BY id",
+      );
+      expect(rows.map((r) => [r.action, r.target === `expense:${paid.id}` ? "paid" : "bare", r.data.name])).toEqual([
+        ["expenses.create", "paid", "Example Hardware"],
+        ["expenses.create", "bare", "4.50 USD"],
+        ["expenses.update", "paid", "Example Tools"],
+        ["expenses.delete", "paid", "Example Tools"],
+        ["expenses.delete", "bare", "4.50 USD"],
+      ]);
+    });
+  });
+
   test("module-wide changes name the module in the audit target, as Drive, ERP and Sign do", async () => {
     await withApp(ALL, async (app, state) => {
       expect((await send(app, "root", "PUT", `${BASE}/policy`, { currency: "EUR" }))[0]).toBe(200);

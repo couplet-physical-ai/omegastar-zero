@@ -1,8 +1,9 @@
 //! Where the daemon reaches the bundled services on K3s.
 //! The first start creates their Services, reads back the cluster IPs or node ports
 //! and saves the URLs to `server.toml`, so later starts read them without the cluster.
-//! URLs already in the file are kept: clear one to look it up again. The loopback addresses v0.1.1 wrote, where
-//! nothing listens on K3s, are dropped and looked up again.
+//! Each start reads the Services of the saved URLs again. A Service made anew has a new address, which replaces
+//! the saved one. A Service not made yet, or a cluster that cannot be asked, keeps the saved URL.
+//! The loopback addresses v0.1.1 wrote, where nothing listens on K3s, are dropped and looked up again.
 //! A service that needs a host of its own goes into the service host registry with the address its runtime gives it.
 
 import { existsSync } from "node:fs";
@@ -29,13 +30,56 @@ const log = logger("omz_setup::endpoints");
 export type Entry = [string, string, string];
 
 /// Fills in the service URLs, Keycloak's health URL and the daemon's address that `config` lacks,
-/// and saves them to `path`.
+/// replaces the saved URLs whose Service moved, and saves them to `path`.
 export async function resolve(config: Config, path: string): Promise<void> {
   const dropped = dropV011Urls(config);
+  const changed = await refresh(config);
+  apply(config, changed);
   const added = await lookup(config);
-  if (added.length === 0 && dropped.length === 0) return;
+  if (changed.length === 0 && added.length === 0 && dropped.length === 0) return;
   apply(config, added);
-  save(path, dropped, added);
+  save(path, dropped, [...changed, ...added]);
+}
+
+/// The saved URLs whose Service K3s now reaches at another address, with one read of each such Service.
+/// Nothing is created. A missing Service keeps its URL, since the reconcile creates it.
+/// When K3s cannot be asked, every saved URL stays.
+async function refresh(config: Config): Promise<Entry[]> {
+  const kept = shapes().filter(([service]) => holds(config, service));
+  if (kept.length === 0) return [];
+  const runtime = Runtime.fromConfig(config);
+  const read = await Promise.allSettled(kept.map(([, shape]) => runtime.findEndpoints(shape)));
+  const changed: Entry[] = [];
+  for (const [index, outcome] of read.entries()) {
+    if (outcome.status === "rejected") {
+      log.warn("cannot ask K3s where the services are, the saved URLs stay", {
+        error: SetupError.from(outcome.reason).chain(),
+      });
+      return [];
+    }
+    const [service] = kept[index] ?? [];
+    if (service === undefined) continue;
+    for (const entry of moved(config, service, outcome.value)) {
+      const [section, key, value] = entry;
+      log.info("the service moved on K3s", {
+        service: service.name(),
+        key: dbg(`${section}.${key}`),
+        old: dbg(saved(config, section, key)),
+        new: dbg(value),
+      });
+      changed.push(entry);
+    }
+  }
+  return changed;
+}
+
+/// Whether `config` holds a saved URL of `service`.
+function holds(config: Config, service: Bundled): boolean {
+  if (service === Bundled.Keycloak) {
+    return config.keycloak.url !== undefined || config.runtime.keycloakHealthUrl !== undefined;
+  }
+  if (service === Bundled.Vaultwarden) return config.vault.url !== undefined;
+  return config.zulip.url !== undefined;
 }
 
 /// The entries `config` lacks, from the machine's addresses and K3s.
@@ -117,27 +161,45 @@ export function lacksUrls(config: Config): boolean {
   );
 }
 
-/// The entries `config` lacks for `service`, from where its ports are reached.
-export function missing(config: Config, service: Bundled, endpoints: readonly Endpoint[]): Entry[] {
-  const at = (name: string) => endpoints.find((endpoint) => endpoint.name === name)?.addr;
+/// The URL `config` holds at `section` and `key`.
+function saved(config: Config, section: string, key: string): string | undefined {
+  if (section === "keycloak" && key === "url") return config.keycloak.url;
+  if (section === "vault" && key === "url") return config.vault.url;
+  if (section === "zulip" && key === "url") return config.zulip.url;
+  if (section === "runtime" && key === "keycloak_health_url") return config.runtime.keycloakHealthUrl;
+  return undefined;
+}
+
+/// The URLs of `service`, from where its ports are reached.
+function serviceUrls(service: Bundled, endpoints: readonly Endpoint[]): Entry[] {
+  const at = (name: string) => endpoints.find((endpoint) => endpoint.name === name)?.addr.toString();
   const entries: Entry[] = [];
-  const add = (unset: boolean, entry: Entry | undefined) => {
-    if (unset && entry !== undefined) entries.push(entry);
-  };
   const http = at("http");
   if (service === Bundled.Keycloak) {
-    add(config.keycloak.url === undefined, http && ["keycloak", "url", `http://${http.toString()}/kc`]);
+    if (http !== undefined) entries.push(["keycloak", "url", `http://${http}/kc`]);
     const management = at("management");
-    add(
-      config.runtime.keycloakHealthUrl === undefined,
-      management && ["runtime", "keycloak_health_url", `http://${management.toString()}/kc/health/ready`],
-    );
+    if (management !== undefined) {
+      entries.push(["runtime", "keycloak_health_url", `http://${management}/kc/health/ready`]);
+    }
   } else if (service === Bundled.Vaultwarden) {
-    add(config.vault.url === undefined, http && ["vault", "url", `http://${http.toString()}/vault`]);
-  } else {
-    add(config.zulip.url === undefined, http && ["zulip", "url", `http://${http.toString()}`]);
+    if (http !== undefined) entries.push(["vault", "url", `http://${http}/vault`]);
+  } else if (http !== undefined) {
+    entries.push(["zulip", "url", `http://${http}`]);
   }
   return entries;
+}
+
+/// The entries `config` lacks for `service`, from where its ports are reached.
+export function missing(config: Config, service: Bundled, endpoints: readonly Endpoint[]): Entry[] {
+  return serviceUrls(service, endpoints).filter(([section, key]) => saved(config, section, key) === undefined);
+}
+
+/// The saved URLs of `service` that differ from where its ports are reached now.
+export function moved(config: Config, service: Bundled, endpoints: readonly Endpoint[]): Entry[] {
+  return serviceUrls(service, endpoints).filter(([section, key, value]) => {
+    const was = saved(config, section, key);
+    return was !== undefined && was !== value;
+  });
 }
 
 export function apply(config: Config, entries: readonly Entry[]): void {

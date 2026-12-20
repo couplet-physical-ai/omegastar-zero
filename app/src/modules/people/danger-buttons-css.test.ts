@@ -31,7 +31,8 @@ describe("People's danger buttons", () => {
 
   it("are red only as the confirming button inside a dialog", () => {
     expect(red(UI, /\.ui-btn--danger\b/)).toEqual([
-      "dialog .ui-btn--danger { --btn-fg: var(--error) }",
+      ".ui-dialog .ui-btn--danger { --btn-fg: var(--error) }",
+      '[role="alertdialog"] .ui-btn--danger { --btn-fg: var(--error) }',
     ]);
   });
 });

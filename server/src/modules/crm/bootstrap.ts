@@ -13,8 +13,10 @@
 
 import type { AppState, HttpInit } from "../../core/index.ts";
 import { randomBytes } from "node:crypto";
+import { setTimeout as delay } from "node:timers/promises";
 
 import { putSecret, secret as storedSecret } from "../services/index.ts";
+import { OWNER_FIELD } from "./engine.ts";
 
 /** The secrets this file keeps for the `crm` module. */
 export const API_KEY = "API_KEY";
@@ -81,7 +83,7 @@ interface GraphQlError {
 const short = (text: string): string => (text.length > 200 ? `${text.slice(0, 200)}…` : text);
 
 /** One GraphQL call to Twenty's `/metadata`, as `token` when given. */
-async function call<T>(options: BootstrapOptions, step: string, query: string, variables: Record<string, unknown>, token: string | null): Promise<T> {
+async function call<T>(options: Pick<BootstrapOptions, "base" | "http" | "signal">, step: string, query: string, variables: Record<string, unknown>, token: string | null): Promise<T> {
   const headers: Record<string, string> = { "content-type": "application/json", accept: "application/json" };
   if (token !== null) headers["authorization"] = `Bearer ${token}`;
   let response: Response;
@@ -323,5 +325,95 @@ export async function ensureApiKey(app: AppState, base: string, origin: string, 
     renewed = true;
   }
   await removeSeedRecords(app.http(), base, apiKey, signal);
+  await ensureOwnerFields(app.http(), base, apiKey, signal);
   return renewed;
+}
+
+/** Twenty's objects that get the owner field: companies, and opportunities (OMZ's deals). */
+export const OWNER_OBJECTS = ["company", "opportunity"] as const;
+export const OWNER_LABEL = "Owner (OMZ person)";
+const OWNER_DESCRIPTION = "The OMZ person who owns this record (an OMZ person id). Written by OMZ.";
+
+/**
+ * Twenty refuses a data model change while a new workspace's deferred schema work still runs.
+ * It answers CONFLICT with this code for a few seconds after activation.
+ * The change may be sent again once that work is done.
+ */
+export const SCHEMA_BUSY = "DEFERRED_WORKSPACE_MIGRATION_ACTIONS_IN_PROGRESS";
+
+/** How long ensureOwnerFields waits out SCHEMA_BUSY, and how often it asks again. */
+export interface Settle {
+  totalMs: number;
+  stepMs: number;
+}
+const SETTLE: Settle = { totalMs: 120_000, stepMs: 2_000 };
+
+/** Every object with its fields' names. Without `paging` Twenty answers only the first 10 of its about 40 objects. */
+export const OBJECTS = "query OmzObjects { objects(paging: { first: 200 }) { edges { node { id nameSingular fieldsList { name } } } } }";
+export const CREATE_FIELD = "mutation OmzOwnerField($input: CreateOneFieldMetadataInput!) { createOneField(input: $input) { id name type } }";
+
+interface ObjectNode {
+  id: string;
+  nameSingular: string;
+  fieldsList: { name: string }[];
+}
+
+/** Twenty's company and opportunity objects, each with whether it has the owner field. */
+async function ownerObjects(options: Pick<BootstrapOptions, "base" | "http" | "signal">, apiKey: string): Promise<Map<string, { id: string; has: boolean }>> {
+  const answer = await call<{ objects: { edges: { node: ObjectNode }[] } }>(options, "the objects", OBJECTS, {}, apiKey);
+  const found = new Map<string, { id: string; has: boolean }>();
+  for (const { node } of answer.objects.edges) {
+    if ((OWNER_OBJECTS as readonly string[]).includes(node.nameSingular)) {
+      found.set(node.nameSingular, { id: node.id, has: node.fieldsList.some((field) => field.name === OWNER_FIELD) });
+    }
+  }
+  for (const name of OWNER_OBJECTS) {
+    if (!found.has(name)) throw new BootstrapError("the objects", 200, null, `no ${name} object`);
+  }
+  return found;
+}
+
+/**
+ * Makes sure Twenty's companies and opportunities have the custom field that holds their owner.
+ * The field (`OWNER_FIELD`) is a UUID, an OMZ person's id, and starts empty; Twenty's metadata API makes it, called
+ * with the workspace API key.
+ * Twenty's own owner fields point elsewhere.
+ *
+ * A field that is there already stays as it is.
+ * So every install and every pass of the engine's tick may call this.
+ * An engine installed before owners existed gets the field on its first pass after the update.
+ * Custom fields are part of Twenty's free edition.
+ *
+ * Right after a workspace is activated, Twenty refuses data model changes for a few seconds (SCHEMA_BUSY).
+ * This waits that out, up to `settle.totalMs`.
+ * Returns how many fields it made.
+ */
+export async function ensureOwnerFields(http: Fetcher, base: string, apiKey: string, signal?: AbortSignal, settle: Settle = SETTLE): Promise<number> {
+  const options = { base, http, signal };
+  const objects = await ownerObjects(options, apiKey);
+  const deadline = Date.now() + settle.totalMs;
+  let made = 0;
+  for (const name of OWNER_OBJECTS) {
+    const object = objects.get(name);
+    if (object === undefined || object.has) continue;
+    const field = { objectMetadataId: object.id, name: OWNER_FIELD, label: OWNER_LABEL, description: OWNER_DESCRIPTION, type: "UUID", isNullable: true, icon: "IconUser" };
+    for (;;) {
+      try {
+        await call(options, "the owner field", CREATE_FIELD, { input: { field } }, apiKey);
+        made += 1;
+        break;
+      } catch (error) {
+        if (!(error instanceof BootstrapError) || error.status === 0) throw error;
+        // Twenty asks for the change again once its deferred schema work is done: wait, within the bound.
+        if (error.subCode === SCHEMA_BUSY && Date.now() < deadline) {
+          await delay(settle.stepMs, undefined, signal === undefined ? {} : { signal });
+          continue;
+        }
+        // Another pass may have made it meanwhile (Twenty refuses the second one): then it is there, as wanted.
+        if ((await ownerObjects(options, apiKey)).get(name)?.has !== true) throw error;
+        break;
+      }
+    }
+  }
+  return made;
 }

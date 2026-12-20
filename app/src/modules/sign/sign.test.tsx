@@ -254,7 +254,7 @@ describe("Sign is not installed", () => {
         path.startsWith("/api/v1/sign/info") ? Promise.resolve(answer(403, { error: { code: "forbidden", message: "no" } })) : inner.request(method, path, headers, body),
     });
     await render("/sign", { ...MEMBER, permissions: [] });
-    await until(() => byText("h2", "You have no Sign access yet"), "no access");
+    await until(() => byText("h2", "You have no access to Sign yet"), "no access");
     expect(document.body.textContent).toContain("Ask an admin to give you Sign access in Access.");
   });
 
@@ -377,7 +377,7 @@ describe("a second visit in the session", () => {
   it("switches to what info now says: not installed, or no access", async () => {
     const states: [{ status: number; body: unknown }, string][] = [
       [{ status: 404, body: { error: { code: "sign_not_installed", message: "Sign is not installed" } } }, "Sign is not installed yet"],
-      [{ status: 403, body: { error: { code: "forbidden", message: "no" } } }, "You have no Sign access yet"],
+      [{ status: 403, body: { error: { code: "forbidden", message: "no" } } }, "You have no access to Sign yet"],
     ];
     for (const [reply, heading] of states) {
       useTransport(transport(fake));
@@ -404,7 +404,7 @@ describe("a second visit in the session", () => {
     });
     const title = watchFor(TITLE);
     await render("/sign");
-    await until(() => byText("h2", "You have no Sign access yet"), "no access");
+    await until(() => byText("h2", "You have no access to Sign yet"), "no access");
     expect(title.seen()).toBe(false);
     expect(rows()).toHaveLength(0);
   });

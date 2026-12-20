@@ -8,7 +8,7 @@ import { dirname, join } from "node:path";
 import { after, before, test } from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
-import { cacheDir, ensureBinary, expectedSum, packageVersion, releaseBase, splitArgs, SUM_FILE, target } from "../lib/omzero.js";
+import { cacheDir, ensureBinary, expectedSum, fetchBytes, packageVersion, progressLog, releaseBase, splitArgs, SUM_FILE, target } from "../lib/omzero.js";
 
 const BIN = join(dirname(fileURLToPath(import.meta.url)), "..", "bin", "omzero.js");
 const VERSION = packageVersion();
@@ -237,3 +237,46 @@ test("reads a release from a local directory URL", async () => {
   assert.equal(binary, join(cache, "omegastar-zero", "bin", VERSION, "omzero"));
   assert.ok(existsSync(binary));
 });
+
+test("a download reports its progress as it arrives, with the size the server names", async () => {
+  const body = Buffer.alloc(3 * 1024 * 1024, 7);
+  const sized = createServer((req, res) => {
+    res.writeHead(200, { "content-length": body.length });
+    res.end(body);
+  });
+  await new Promise((resolve) => sized.listen(0, "127.0.0.1", resolve));
+  const seen = [];
+  try {
+    const bytes = await fetchBytes(`http://127.0.0.1:${sized.address().port}/a`, 5, (received, total) => seen.push([received, total]));
+    assert.equal(bytes.length, body.length);
+  } finally {
+    sized.close();
+  }
+  assert.ok(seen.length > 1);
+  assert.deepEqual(seen.at(-1), [body.length, body.length]);
+  assert.ok(seen.every(([received, total], i) => total === body.length && (i === 0 || received > seen[i - 1][0])));
+});
+
+test("progress lines come at each tenth of the file and at least every 2 seconds", () => {
+  const lines = [];
+  let clock = 0;
+  const report = progressLog((line) => lines.push(line), () => clock);
+  const total = 200 * 1024 * 1024;
+  for (let received = 1024 * 1024; received <= total; received += 1024 * 1024) {
+    clock += 10;
+    report(received, total);
+  }
+  assert.equal(lines.length, 9);
+  assert.match(lines[0], /^omegastar-zero: downloaded 20 MB of 200 MB \(10 %, 1 s\)$/);
+  const slow = [];
+  clock = 0;
+  const unknown = progressLog((line) => slow.push(line), () => clock);
+  for (let i = 1; i <= 5; i += 1) {
+    clock += 1_000;
+    unknown(i * MB_IN_TEST, 0);
+  }
+  assert.deepEqual(slow, ["omegastar-zero: downloaded 2 MB (2 s)", "omegastar-zero: downloaded 4 MB (4 s)"]);
+});
+
+const MB_IN_TEST = 1024 * 1024;
+

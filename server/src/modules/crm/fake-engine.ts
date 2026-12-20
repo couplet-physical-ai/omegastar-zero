@@ -1,8 +1,9 @@
-// A stand-in for the CRM engine in tests. It is an in-memory `CrmEngine` with the Twenty engine's semantics and no
-// network. It has the same input checks and normalising, search fields, stage filter, note target filters
-// and newest-first cursor paging. Company domains and person emails are unique (409), and links must name a record
-// (400). Links are cleared when a record goes, and a company's, person's or deal's notes are removed with it. There
-// is no K3s where the tests run, so Twenty cannot start; nothing in the server imports this file.
+// A stand-in for the CRM engine in tests: an in-memory `CrmEngine` with the Twenty engine's semantics and no network.
+// It has the same input checks and normalising, search fields and newest-first cursor paging.
+// It filters by stage, link, owner and note target.
+// Company domains and person emails are unique (409), and links must name a record (400).
+// Links are cleared when a record goes, and a company's, person's or deal's notes are removed with it.
+// There is no K3s where the tests run, so Twenty cannot start; nothing in the server imports this file.
 
 import { randomUUID } from "node:crypto";
 
@@ -95,11 +96,15 @@ export class FakeCrmEngine implements CrmEngine {
       for (const field of linked) {
         if (!UUID.test(String(query[field]))) throw new CrmEngineError(400, `${field} must be a record id.`, field);
       }
+      // Companies and deals narrow by their owner, an OMZ person.
+      const owner = (kind === "companies" || kind === "deals") && query.owner_id !== undefined && query.owner_id !== "" ? query.owner_id : null;
+      if (owner !== null && !UUID.test(owner)) throw new CrmEngineError(400, "owner_id must be a person id.", "owner_id");
       const matches = [...rows.values()]
         .filter((row) => after === null || comesAfter(row, after))
         .filter((row) => q === "" || searched(kind, row.record).some((value) => value.toLowerCase().includes(q)))
         .filter((row) => stage === null || (row.record as { stage?: string }).stage === stage)
         .filter((row) => linked.every((field) => (row.record as unknown as Record<string, unknown>)[field] === query[field]))
+        .filter((row) => owner === null || (row.record as { owner_id?: string | null }).owner_id === owner)
         .toSorted(newestFirst);
       const page = matches.slice(0, query.limit);
       const last = page.at(-1);

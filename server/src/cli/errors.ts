@@ -25,9 +25,9 @@ export class ApiError extends Error {
     super(message);
   }
 
-  /** `{status} {code}: {message}`, then `hint: {hint}` on a new line when there is one. */
+  /** `{status} {code}: {message}`, then `hint: {hint}` on a new line when there is one. The message is in plain words. */
   display(): string {
-    const head = `${this.status} ${this.code}: ${this.message}`;
+    const head = `${this.status} ${this.code}: ${plainMessage(this.message)}`;
     return this.hint === "" ? head : `${head}\nhint: ${this.hint}`;
   }
 
@@ -117,4 +117,66 @@ export function find<T>(error: unknown, kind: abstract new (...args: never[]) =>
     if (current instanceof kind) return current;
   }
   return undefined;
+}
+
+const quoted = (list: string): string[] => [...list.matchAll(/`([^`]*)`/g)].map((m) => m[1] ?? "");
+const names = (list: string): string => quoted(list).map((one) => `\`${one}\``).join(", ");
+
+/** serde's name of an expected type, as people say it. */
+function kindOf(expected: string): string {
+  if (/^[fiu](8|16|32|64|128|size)$/.test(expected)) return expected.startsWith("f") ? "a number" : "a whole number";
+  if (expected === "a boolean" || expected === "bool") return "true or false";
+  if (/^(a )?(string|borrowed str)/.test(expected)) return "text";
+  if (expected.startsWith("a sequence")) return "a list";
+  if (/^(a )?map|^struct /.test(expected)) return "an object";
+  return expected;
+}
+
+/** One serde complaint about the body, at `at` (a field path, or the body itself), in plain words. */
+function bodyComplaint(at: string | undefined, said: string): string {
+  const where = at === undefined ? "--data" : `\`${at}\` in --data`;
+  let m = /^missing field `([^`]*)`$/.exec(said);
+  if (m) return `${where} lacks the field \`${m[1]}\`, which this command needs`;
+  // The path of an unknown field ends with the field itself: the complaint is about the object that holds it.
+  const holder = (field: string): string => {
+    const parent = at === undefined || at === field ? undefined : at.endsWith(`.${field}`) ? at.slice(0, -field.length - 1) : at;
+    return parent === undefined ? "--data" : `\`${parent}\` in --data`;
+  };
+  m = /^unknown field `([^`]*)`, expected (?:one of )?(.*)$/.exec(said);
+  if (m) return `${holder(m[1] ?? "")} has a field \`${m[1]}\` this command does not take; it takes ${names(m[2] ?? "")}`;
+  m = /^unknown field `([^`]*)`, there are no fields$/.exec(said);
+  if (m) return `${holder(m[1] ?? "")} has a field \`${m[1]}\`, and this command takes none`;
+  m = /^unknown variant `([^`]*)`, expected (?:one of )?(.*)$/.exec(said);
+  if (m) return `${where} is \`${m[1]}\`, which is not allowed; use one of ${names(m[2] ?? "")}`;
+  m = /^invalid (?:type|value): (.*), expected (.*)$/.exec(said);
+  if (m) return `${where} must be ${kindOf(m[2] ?? "")}, not ${m[1]}`;
+  return `${where} does not fit this command: ${said}`;
+}
+
+/**
+ * The server's rejection texts in plain words, for people at a terminal.
+ * The API keeps the wording of the HTTP framework v0.2.5 used, and its answers and MCP's stay as the server wrote them.
+ * Any other message is left as it is.
+ */
+export function plainMessage(message: string): string {
+  let m = /^Failed to deserialize the JSON body into the target type: (.*?)(?: at line \d+ column \d+)?$/s.exec(message);
+  if (m) {
+    const said = m[1] ?? "";
+    const at = /^([A-Za-z0-9_.[\]]+): (.*)$/s.exec(said);
+    return at && !/^(missing|unknown|invalid) /.test(said) ? bodyComplaint(at[1], at[2] ?? "") : bodyComplaint(undefined, said);
+  }
+  m = /^Failed to parse the request body as JSON: (.*?)(?: at line \d+ column \d+)?$/s.exec(message);
+  if (m) return `--data is not valid JSON: ${m[1]}`;
+  m = /^Invalid URL: Cannot parse `([^`]*)` with value `([^`]*)`: UUID parsing failed.*$/s.exec(message);
+  if (m) return `\`${m[2]}\` is not a valid ${m[1]}: it must be an id such as 0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b`;
+  m = /^Invalid URL: Cannot parse `([^`]*)` with value `([^`]*)`: (.*)$/s.exec(message);
+  if (m) return `\`${m[2]}\` is not a valid ${m[1]}: ${m[3]}`;
+  m = /^Failed to deserialize query string: (.*)$/s.exec(message);
+  if (m) {
+    const said = m[1] ?? "";
+    const at = /^([A-Za-z0-9_]+): (.*)$/s.exec(said);
+    const where = at ? `the option --${at[1]}` : "an option";
+    return `${where} does not fit this command: ${at ? at[2] : said}`;
+  }
+  return message;
 }

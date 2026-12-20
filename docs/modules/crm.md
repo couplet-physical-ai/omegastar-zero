@@ -21,6 +21,8 @@ Twenty keeps the records in its own database on the server's PostgreSQL, `<serve
 
 If an install fails, `crm.status` says `unreachable` and the server tries again by itself after 1 minute, then 2, then 5, then every 10 minutes. The server log shows the first failure and each new error. `omzero crm admin install` tries again at once.
 
+The owner of a company or a deal is a person in People, not a Twenty user, so Twenty's own owner fields are not used. The server adds a custom field, `omzOwnerId`, to Twenty's companies and opportunities through Twenty's metadata API. It does so when it installs the engine and checks for it on every pass after that. So an engine installed by an earlier version gets the field within a minute of the update. Custom fields are part of Twenty's free edition.
+
 `omzero crm admin remove` removes the pod and keeps the database and the volume, so installing again brings the records back. Turning the module off, under Settings → Modules or with `omzero api PATCH /api/modules/crm --data '{"enabled": false}'`, hides CRM from the app, MCP and the CLI.
 
 `crm.admin_purge` deletes the CRM for good. The API takes `{"confirm": "crm"}` and refuses anything else with `400 crm_confirm`:
@@ -57,14 +59,15 @@ Fields are snake_case. Ids are Twenty's UUIDs, times are RFC 3339 in UTC.
 
 | Record | Fields |
 |--------|--------|
-| Company | `id`, `name`, `domain`, `created_at`, `updated_at` |
+| Company | `id`, `name`, `domain`, `owner_id`, `created_at`, `updated_at` |
 | Person | `id`, `first_name`, `last_name`, `email`, `phone`, `job_title`, `company_id`, `created_at`, `updated_at` |
-| Deal | `id`, `name`, `stage`, `amount`, `currency`, `close_date`, `company_id`, `person_id`, `created_at`, `updated_at` |
+| Deal | `id`, `name`, `stage`, `amount`, `currency`, `close_date`, `company_id`, `person_id`, `owner_id`, `created_at`, `updated_at` |
 | Note | `id`, `title`, `body`, `company_id`, `person_id`, `deal_id`, `created_at`, `updated_at` |
 
 - A company needs a `name`, a person a `first_name`, a deal a `name`. A note needs a `body` and exactly one of `company_id`, `person_id` and `deal_id`.
 - `stage` is `new`, `screening`, `meeting`, `proposal` or `customer`, and a new deal starts as `new`.
 - `amount` is a number in major units, such as `1200.5`. `currency` is a three letter code and defaults to `USD`. `close_date` is `YYYY-MM-DD`.
+- `owner_id` is the person in People who owns a company or a deal: an id from `people.list`, or `null` for nobody. It must name a person in People, or the server answers `400 invalid_field` on `owner_id`. Someone who is no longer active stays the owner of what they already own, but nothing new can be given to them.
 - An update sends only the fields that change. `null` clears an optional field.
 
 ## API operations
@@ -85,11 +88,11 @@ All under `/api/v1/crm`:
 
 People, deals and notes have the same five routes under `/people`, `/deals` and `/notes`, as `crm.people.*`, `crm.deals.*` and `crm.notes.*`.
 
-Lists take `q`, `limit` (1 to 200, default 50) and `cursor`, and answer `{"items": [...], "next_cursor": "..."}`; `next_cursor` is `null` on the last page. People also filter by `company_id`; deals by `stage`, `company_id` and `person_id` (the point of contact); notes by `company_id`, `person_id` or `deal_id`. A delete answers `204` and removes the record for good. From then on a get of it answers `404`, and no list or search shows it. Its domain or email is free for a new record. A record the engine keeps as deleted, such as one deleted in the engine itself, is gone for OMZ too.
+Lists take `q`, `limit` (1 to 200, default 50) and `cursor`, and answer `{"items": [...], "next_cursor": "..."}`; `next_cursor` is `null` on the last page. Companies also filter by `owner_id`; people by `company_id`; deals by `stage`, `company_id`, `person_id` (the point of contact) and `owner_id`; notes by `company_id`, `person_id` or `deal_id`. A delete answers `204` and removes the record for good. From then on a get of it answers `404`, and no list or search shows it. Its domain or email is free for a new record. A record the engine keeps as deleted, such as one deleted in the engine itself, is gone for OMZ too.
 
 | Status | Code | When |
 |--------|------|------|
-| 400 | `invalid_field` | A field the engine refuses, such as a phone number it cannot read; `fields` names it. |
+| 400 | `invalid_field` | A field the engine refuses, such as a phone number it cannot read, or an `owner_id` that names nobody in People; `fields` names it. |
 | 400 | `crm_confirm` | `admin_purge` without `confirm: "crm"`. |
 | 404 | `not_found` | No record with that id. |
 | 409 | `conflict` | A company domain or a person's email that another record already has: both are unique. |
@@ -97,7 +100,7 @@ Lists take `q`, `limit` (1 to 200, default 50) and `cursor`, and answer `{"items
 | 409 | `engine_database_foreign` | `admin_purge` found a database named `<server database>_crm` that the CRM's role does not own. It stays; drop it yourself if nothing needs it. |
 | 503 | `crm_unavailable` | The engine is not installed, cannot be reached, is busy for a moment or fails on a read or a delete; the server log keeps what the engine said. Also a remove or a purge the cluster refuses. |
 
-Every create, update and delete goes in the audit log as `crm.<kind>.<verb>`, such as `crm.deals.update`, with the target `crm:<kind>:<id>`. Install, remove and purge go in as `crm.admin_install`, `crm.admin_remove` and `crm.admin_purge`, with the target `crm`.
+Every create, update and delete goes in the audit log as `crm.<kind>.<verb>`, such as `crm.deals.update`, with the target `crm:<kind>:<id>` and the record's name in `data.name`. Install, remove and purge go in as `crm.admin_install`, `crm.admin_remove` and `crm.admin_purge`, with the target `crm`.
 
 ## For agents
 
@@ -111,6 +114,8 @@ omzero crm deals update <id> --data '{"stage": "proposal"}'
 omzero crm notes create --data '{"body": "First call went well.", "deal_id": "…"}'
 omzero crm deals list --stage proposal
 omzero crm deals list --company_id <company id>
+omzero crm deals update <id> --data '{"owner_id": "<person id from omzero people list>"}'
+omzero crm deals list --owner-id <person id>
 omzero crm companies delete <id>
 ```
 

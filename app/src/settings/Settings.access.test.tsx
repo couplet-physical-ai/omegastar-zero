@@ -69,7 +69,7 @@ describe("a Settings address the person may not open", () => {
   it("gives a member without audit:read the no-access page for the audit log", async () => {
     await open("/settings/audit", MEMBER);
     expect(panel()?.querySelector(".ui-page-header")).toBeNull();
-    expect(panel()?.textContent).toContain("You have no access to the audit log yet");
+    expect(panel()?.textContent).toContain("You have no access to Audit log yet");
     expect(panel()?.querySelector(".ui-empty__icon")).not.toBeNull();
   });
 

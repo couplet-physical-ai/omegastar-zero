@@ -4,6 +4,15 @@ import { api } from "../../api/client";
 import { useLoad } from "../../shell/useLoad";
 import { Button, Checkbox, Dialog, EmptyState, Field, IconButton, Input, Spinner, useToast } from "../../ui";
 import { errorText, type Policy, type PolicyCategory, type Reading } from "./api";
+import { CurrencyControl } from "./currency";
+
+/** The key test's failure in plain words: the server answers a code, never shown as is. */
+export function testText(code: string | undefined): string {
+  if (code === "invalid_key") return "The key was refused. Check that it was pasted whole and is still active.";
+  if (code === "reading_off") return "There is no key to test. Paste one first.";
+  if (code === "unreachable") return "The reading service could not be reached. Check the API base URL, or try again.";
+  return "The reading service did not accept the request. Try again in a minute.";
+}
 
 export function PoliciesTab({ policy, onSaved }: { policy: Policy; onSaved: () => void }) {
   const toast = useToast();
@@ -35,7 +44,7 @@ export function PoliciesTab({ policy, onSaved }: { policy: Policy; onSaved: () =
     <div className="exp-page">
       <div className="exp-section">
         <Field label="Default currency" required>
-          <Input maxLength={3} required value={currency} onChange={(e) => setCurrency(e.target.value.toUpperCase())} />
+          {(id) => <CurrencyControl id={id} required value={currency} policyCurrency={policy.currency} onChange={setCurrency} />}
         </Field>
         <Field label="Receipt required above" required={false} hint="Leave blank to never require one">
           <Input inputMode="decimal" value={above} onChange={(e) => setAbove(e.target.value)} />
@@ -134,7 +143,7 @@ function SettingsForm({ reading, defaultModel, onChanged }: { reading: Reading; 
     setTest(null);
     try {
       const out = await api.post<{ ok: boolean; code?: string }>("/api/v1/expenses/reading/test", key.trim() ? { api_key: key.trim() } : {});
-      setTest(out.ok ? "The key works." : `The key was not accepted${out.code ? ` (${out.code})` : ""}.`);
+      setTest(out.ok ? "The key works." : testText(out.code));
     } catch (e) {
       setTest(errorText(e));
     } finally {

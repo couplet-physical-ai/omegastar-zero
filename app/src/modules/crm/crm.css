@@ -1,9 +1,11 @@
 /* CRM: deals board, company and people lists, the record panel and its notes. Semantic tokens only. */
 
-.crm-page { display: flex; flex-direction: column; gap: var(--s-3); min-width: 0; max-width: 100%; overflow-x: hidden; }
+/* overflow-x clip lets the owner filter's list hang below a short page without an inner scroll */
+.crm-page { display: flex; flex-direction: column; gap: var(--s-3); min-width: 0; max-width: 100%; overflow-x: clip; }
 .crm-toolbar { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; justify-content: flex-end; }
 .crm-search { flex: 1 1 240px; min-width: 0; max-width: 420px; margin-right: auto; }
 .crm-stage-pick { display: none; }
+.crm-owner-filter { flex: 0 1 240px; min-width: 0; }
 .crm-muted { color: var(--muted); font-size: var(--fs-sm); margin: 0; }
 .crm-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; }
 .crm-form { display: flex; flex-direction: column; gap: var(--s-3); min-width: 0; }
@@ -25,6 +27,8 @@
 .crm-card__open:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 .crm-card__name { font-weight: var(--fw-medium); overflow-wrap: anywhere; }
 .crm-card__meta { color: var(--muted); font-size: var(--fs-sm); overflow-wrap: anywhere; }
+.crm-owner { display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%; color: var(--text-2); font-size: var(--fs-sm); }
+.crm-owner__name { min-width: 0; overflow-wrap: anywhere; }
 .crm-card__amount { color: var(--text-2); font-size: var(--fs-sm); font-variant-numeric: tabular-nums; }
 .crm-card__stage { width: 100%; min-width: 0; }
 
@@ -45,7 +49,9 @@
   .crm-board { grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr)); }
 }
 @media (max-width: 640px) {
-  .crm-stage-pick { display: block; flex: 1 1 auto; min-width: 0; }
+  /* the stage picker takes its own row; the owner filter shares the next one with Add */
+  .crm-stage-pick { display: block; flex: 1 1 100%; min-width: 0; }
+  .crm-owner-filter { flex: 1 1 0; }
   .crm-stage-pick .ui-select { width: 100%; }
   .crm-board { grid-template-columns: minmax(0, 1fr); }
   .crm-column--other { display: none; }

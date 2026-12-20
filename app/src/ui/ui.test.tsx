@@ -111,3 +111,17 @@ describe("table cards on a phone", () => {
     expect(html).not.toContain("ui-table--cards");
   });
 });
+
+describe("commands for a terminal or an agent", () => {
+  it("sit folded under their own line, each with a copy button", async () => {
+    const { FromCode } = await import("./fromCode");
+    const html = renderToStaticMarkup(<FromCode cli="omzero erp approvals-list" mcp="erp_approvals_list" />);
+    expect(html).toMatch(/^<details class="ui-from-code">/);
+    expect(html).toContain("<code>omzero erp approvals-list</code>");
+    expect(html.match(/>Copy</g)?.length).toBe(2);
+    const lock = renderToStaticMarkup(<FromCode summary="If everyone is locked out" cli="omzero server google-lock-off" open />);
+    expect(lock).toContain("<details class=\"ui-from-code\" open=\"\">");
+    expect(lock).toContain("If everyone is locked out");
+    expect(lock.match(/>Copy</g)?.length).toBe(1);
+  });
+});

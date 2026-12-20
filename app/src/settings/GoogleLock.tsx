@@ -4,6 +4,7 @@ import { api } from "../api/client";
 import { errorText } from "../setup/screens";
 import { useLoad } from "../shell/useLoad";
 import { Button, Dialog, Form, formKey, List, ListItem, Spinner, StatusDot, Switch, TextAreaField, useForm, useToast } from "../ui";
+import { FromCode } from "../ui/fromCode";
 import { formatDate } from "./format";
 import {
   emailAllowed,
@@ -27,6 +28,9 @@ const goTo: Navigate = (url) => window.location.assign(url);
 function refusedTest(): boolean {
   return new URLSearchParams(window.location.search).get("google_lock_test") === "refused";
 }
+
+/** The way back when no one can sign in: run on the server. */
+const LOCK_OFF = "omzero server google-lock-off";
 
 const HINT =
   "Public share links, NDA signing pages and guest links stop working while this is on. API keys keep working. " +
@@ -123,9 +127,8 @@ function LockForm({ lock, navigate }: { lock: Lock; navigate: Navigate }) {
             }
           />
         </List>
-        <p className="settings__note">
-          {HINT} An admin on the server can turn it off with <code className="server__lock-command">omzero server google-lock-off</code>.
-        </p>
+        <p className="settings__note">{HINT}</p>
+        <FromCode summary="If everyone is locked out" cli={LOCK_OFF} />
       </Form>
       {asking ? (
         <Dialog
@@ -145,9 +148,8 @@ function LockForm({ lock, navigate }: { lock: Lock; navigate: Navigate }) {
         >
           <p className="settings__note">Everyone must sign in with a Google Workspace account in {domains.join(", ")}.</p>
           <p className="settings__note">{HINT}</p>
-          <p className="settings__note">
-            An admin on the server can turn it off with <code className="server__lock-command">omzero server google-lock-off</code>.
-          </p>
+          {/* Open before it is turned on: the way back is the one thing to know first. */}
+          <FromCode summary="If everyone is locked out, an admin on the server turns it off" cli={LOCK_OFF} open />
         </Dialog>
       ) : null}
     </div>

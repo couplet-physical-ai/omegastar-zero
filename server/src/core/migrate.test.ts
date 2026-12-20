@@ -544,30 +544,20 @@ function migrationDirs(): { crate: string; dir: string }[] {
   return dirs;
 }
 
-/** Migrations added after v0.2.5 on purpose, so the golden does not list them. */
-const ADDED_SINCE_025 = new Set(["omz-core 1001", "omz-services 11001"]);
+/** A migration added after v0.2.5, as the parity kit's `migrations-added.json` names it (with its reason). */
+interface AddedMigration {
+  crate: string;
+  version: number;
+  description: string;
+  sha384: string;
+  no_tx: boolean;
+}
 
-/// The other v0.3.0 migrations, exactly: crate, version, description, SHA-384 and no_tx, as the golden lists them
-/// (core's 1001 and services' 11001 are skipped through ADDED_SINCE_025 above). Every other migration must be
-/// the v0.2.5 golden's byte for byte.
-const ADDED_SINCE_V025: (string | number | boolean)[][] = [
-  // 0.3.0: several assignees per task.
-  [
-    "omz-tasks",
-    12001,
-    "tasks assignees",
-    "384888623564cb4e72fc1f18f7f6c461ad40d897f0fcb84daf881c1fae6c2bae6c9214f3121969bc0764b42390bf105c",
-    false,
-  ],
-  // 0.3.0: NDA and MNDA wording and sends.
-  [
-    "omz-sign",
-    17001,
-    "sign nda",
-    "ca64d7bdf6443ba9b783ae24f75cd09fcea79ac2a61c3d5e95f58a30d0a5ca56d55b318b2e9aea95704cd1beee6a160b",
-    false,
-  ],
-];
+/// The migrations added since v0.2.5 come from one place, the parity kit's named additions.
+/// This test, the live parity check and the compares between releases read the same list; each entry must match byte for byte.
+const ADDED_MIGRATIONS = (
+  (await Bun.file(new URL("../../../tests/parity/golden/migrations-added.json", import.meta.url)).json()) as { migrations: AddedMigration[] }
+).migrations;
 
 describe("parity golden", () => {
   test("every migrations directory of the tree resolves to the v0.2.5 golden and the named additions", async () => {
@@ -578,6 +568,8 @@ describe("parity golden", () => {
     const known = new Set(golden.migrations.map((m) => m.crate));
     const dirs = migrationDirs().filter((d) => known.has(d.crate));
     const crates = new Set(dirs.map((d) => d.crate));
+    // Added migrations of the v0.2.5 crates; a crate new since v0.2.5 is checked on its own below.
+    const ADDED_SINCE_V025 = ADDED_MIGRATIONS.filter((m) => known.has(m.crate)).map((m) => [m.crate, m.version, m.description, m.sha384, m.no_tx]);
     const expected = golden.migrations
       .filter((m) => crates.has(m.crate))
       .map((m) => [m.crate, m.version, m.description, m.sha384, m.no_tx])
@@ -588,14 +580,11 @@ describe("parity golden", () => {
     const added: string[] = [];
     for (const { crate, dir } of dirs) {
       for (const m of (await Migrator.fromDir(dir)).migrations) {
-        if (ADDED_SINCE_025.has(`${crate} ${m.version}`)) {
-          added.push(`${crate} ${m.version}`);
-          continue;
-        }
+        if (ADDED_SINCE_V025.some(([c, v]) => c === crate && v === m.version)) added.push(`${crate} ${m.version}`);
         found.push([crate, m.version, m.description, Buffer.from(m.checksum).toString("hex"), m.noTx]);
       }
     }
-    expect(added.filter((m) => m.startsWith("omz-core "))).toEqual(["omz-core 1001"]);
+    expect(added.toSorted()).toEqual(ADDED_SINCE_V025.map(([c, v]) => `${c} ${v}`).toSorted());
     expect(found.toSorted((a, b) => Number(a[1]) - Number(b[1]))).toEqual(expected);
     console.error(
       `migrations golden: ${found.length - ADDED_SINCE_V025.length} of ${golden.migrations.length} in this tree, all identical, plus ${ADDED_SINCE_V025.length} added`,

@@ -72,18 +72,34 @@ async function send(app: Hono<OmzEnv>, who: string | null, method: string, path:
 let state: AppState;
 let app: Hono<OmzEnv>;
 
-// The routes touch the database only to write one audit entry per change, in a transaction. The database is not what
-// these tests test. A fresh one costs a CREATE and a DROP DATABASE, each a cluster checkpoint that can outlast
-// the hook timeout on a busy server. So the transaction is a stand-in that rejects any SQL, and audit.record keeps
-// its entries here.
+// The routes touch the database only to write one audit entry per change, in a transaction.
+// They also look up the OMZ person an owner_id names.
+// The database is not what these tests test.
+// A fresh one costs a CREATE and a DROP DATABASE, each a cluster checkpoint that can outlast the hook timeout.
+// So the transaction is a stand-in that rejects any SQL.
+// audit.record keeps its entries here, and the people table is `PEOPLE`.
 const logged: { action: string; target: string; actor_id: string | null; data: Value }[] = [];
 const spies: { mockRestore(): void }[] = [];
+/** OMZ people by id, with whether each is active. */
+const ADA = "0193f1a2-0000-7000-8000-00000000ada0";
+const BEA = "0193f1a2-0000-7000-8000-00000000bea0";
+const GONE = "0193f1a2-0000-7000-8000-00000000901e";
+const PEOPLE = new Map([[ADA, true], [BEA, true], [GONE, false]]);
+const lookups: unknown[][] = [];
+
+/** The one query the routes make outside a transaction: the person an owner_id names. */
+function people(text: string, params: unknown[]): Promise<{ active: boolean }[]> {
+  if (text !== "SELECT active FROM omz.people WHERE id = $1") return Promise.reject(new Error(`unexpected SQL: ${text}`));
+  lookups.push(params);
+  const active = PEOPLE.get(String(params[0]));
+  return Promise.resolve(active === undefined ? [] : [{ active }]);
+}
 
 beforeAll(() => {
   state = testState([spec()], { authenticator: authenticate });
   const tx = { unsafe: (text: string) => Promise.reject(new Error(`unexpected SQL: ${text}`)) };
   spies.push(
-    spyOn(state, "db").mockReturnValue({ sql: { begin: (body: (conn: unknown) => Promise<unknown>) => body(tx) } } as never),
+    spyOn(state, "db").mockReturnValue({ sql: { begin: (body: (conn: unknown) => Promise<unknown>) => body(tx), unsafe: people } } as never),
     spyOn(audit, "record").mockImplementation(((conn: unknown, actor: Actor, action: string, target: string, data: unknown) => {
       expect(conn).toBe(tx);
       logged.push({ action, target, actor_id: actor.person() ?? null, data: JSON.parse(JSON.stringify(data)) as Value });
@@ -392,7 +408,99 @@ describe("crm", () => {
       ["crm.companies.delete", `crm:companies:${company.id}`],
     ]);
     expect(rows.every((row) => row.actor_id === ACTORS.writer?.person())).toBe(true);
-    expect(rows[2]?.data).toEqual({ fields: ["stage"] });
-    expect(rows[5]?.data).toEqual({ notes: 1 });
+    expect(rows[2]?.data).toEqual({ fields: ["stage"], name: "Renewal" });
+    expect(rows[5]?.data).toEqual({ notes: 1, name: "Renewal" });
+  });
+
+  test("each audit entry keeps the record's name, so a deleted record is still named in the log", async () => {
+    useEngine(new FakeCrmEngine());
+    const before = logged.length;
+    const [, company] = await send(app, "writer", "POST", `${BASE}/companies`, { name: "Example Corp" });
+    await send(app, "writer", "PATCH", `${BASE}/companies/${company.id}`, { name: "Example Corporation" });
+    const [, person] = await send(app, "writer", "POST", `${BASE}/people`, { first_name: "Lin", last_name: "Example" });
+    const [, note] = await send(app, "writer", "POST", `${BASE}/notes`, { title: "Kickoff", body: "Call back", company_id: company.id });
+    await send(app, "writer", "DELETE", `${BASE}/notes/${note.id}`);
+    await send(app, "writer", "DELETE", `${BASE}/people/${person.id}`);
+    await send(app, "writer", "DELETE", `${BASE}/companies/${company.id}`);
+    const rows = logged.slice(before).filter((row) => row.action.startsWith("crm."));
+    expect(rows.map((row) => [row.action, (row.data as Record<string, unknown> | null)?.["name"]])).toEqual([
+      ["crm.companies.create", "Example Corp"],
+      ["crm.companies.update", "Example Corporation"],
+      ["crm.people.create", "Lin Example"],
+      ["crm.notes.create", "Kickoff"],
+      ["crm.notes.delete", "Kickoff"],
+      ["crm.people.delete", "Lin Example"],
+      ["crm.companies.delete", "Example Corporation"],
+    ]);
+  });
+  test("an owner is an OMZ person: set on create, handed over and cleared with PATCH, and lists narrow by owner", async () => {
+    const engine = new Recording();
+    useEngine(engine);
+    const [made, company] = await send(app, "writer", "POST", `${BASE}/companies`, { name: "Example Corp", owner_id: ADA });
+    expect([made, company.owner_id]).toEqual([201, ADA]);
+    const [, none] = await send(app, "writer", "POST", `${BASE}/companies`, { name: "Sample Inc" });
+    expect(none.owner_id).toBeNull();
+    const [, deal] = await send(app, "writer", "POST", `${BASE}/deals`, { name: "Renewal", owner_id: BEA, company_id: company.id });
+    expect([deal.owner_id, deal.stage]).toEqual([BEA, "new"]);
+    const [, nobody] = await send(app, "writer", "POST", `${BASE}/deals`, { name: "Pilot", owner_id: null });
+    expect(nobody.owner_id).toBeNull();
+
+    const [handed, handedBody] = await send(app, "writer", "PATCH", `${BASE}/companies/${company.id}`, { owner_id: BEA });
+    expect([handed, handedBody.owner_id, handedBody.name]).toEqual([200, BEA, "Example Corp"]);
+    const [, renamed] = await send(app, "writer", "PATCH", `${BASE}/deals/${deal.id}`, { name: "Renewal 2027" });
+    expect([renamed.owner_id, renamed.name]).toEqual([BEA, "Renewal 2027"]);
+    const [cleared, clearedBody] = await send(app, "writer", "PATCH", `${BASE}/deals/${deal.id}`, { owner_id: null });
+    expect([cleared, clearedBody.owner_id]).toEqual([200, null]);
+    expect(await send(app, "reader", "GET", `${BASE}/deals/${deal.id}`)).toEqual([200, clearedBody]);
+
+    const ids = async (path: string): Promise<string[]> => (await send(app, "reader", "GET", path))[1].items.map((item: Value) => item.id);
+    expect(await ids(`${BASE}/companies?owner_id=${BEA}`)).toEqual([company.id]);
+    expect(engine.queries.at(-1)).toEqual({ limit: 50, owner_id: BEA });
+    expect(await ids(`${BASE}/companies?owner_id=${ADA}`)).toEqual([]);
+    await send(app, "writer", "PATCH", `${BASE}/deals/${deal.id}`, { owner_id: ADA });
+    expect(await ids(`${BASE}/deals?owner_id=${ADA}&stage=new`)).toEqual([deal.id]);
+    expect(engine.queries.at(-1)).toEqual({ limit: 50, stage: "new", owner_id: ADA });
+    // People and notes have no owner: the filter is not theirs to pass on.
+    await send(app, "reader", "GET", `${BASE}/people?owner_id=${ADA}`);
+    expect(engine.queries.at(-1)).toEqual({ limit: 50 });
+    const [bad, badBody] = await send(app, "reader", "GET", `${BASE}/deals?owner_id=nope`);
+    expect([bad, badBody.error.code]).toEqual([400, "bad_request"]);
+    expect(logged.filter((row) => row.target === `crm:companies:${company.id}`).map((row) => row.data)).toEqual([
+      { fields: ["name", "domain", "owner_id"], name: "Example Corp" },
+      { fields: ["owner_id"], name: "Example Corp" },
+    ]);
+  });
+
+  test("an owner_id that names nobody, or someone no longer active, is 400 invalid_field before the engine sees it", async () => {
+    const engine = new FakeCrmEngine();
+    useEngine(engine);
+    lookups.length = 0;
+    for (const [method, path, body] of [
+      ["POST", `${BASE}/companies`, { name: "Example Corp", owner_id: MISSING }],
+      ["POST", `${BASE}/deals`, { name: "Renewal", owner_id: GONE }],
+    ] as const) {
+      const [status, answer] = await send(app, "writer", method, path, body);
+      expect([path, status, answer.error.code, Object.keys(answer.error.fields ?? {})]).toEqual([path, 400, "invalid_field", ["owner_id"]]);
+    }
+    expect(lookups).toEqual([[MISSING], [GONE]]);
+    expect(engine.calls).toEqual([]);
+    const [shape, shapeBody] = await send(app, "writer", "POST", `${BASE}/companies`, { name: "Example Corp", owner_id: "ada" });
+    expect([shape, shapeBody.error.code]).toEqual([422, "invalid_body"]);
+
+    // A record owned by someone who has since left: editing it keeps them, handing it to them again is refused.
+    const kept = await engine.create("deals", { name: "Kept", owner_id: GONE });
+    const other = await engine.create("deals", { name: "Other", owner_id: ADA });
+    engine.calls.length = 0;
+    const [same, sameBody] = await send(app, "writer", "PATCH", `${BASE}/deals/${kept.id}`, { name: "Kept 2", owner_id: GONE });
+    expect([same, sameBody.owner_id, sameBody.name]).toEqual([200, GONE, "Kept 2"]);
+    const [moved, movedBody] = await send(app, "writer", "PATCH", `${BASE}/deals/${other.id}`, { owner_id: GONE });
+    expect([moved, movedBody.error.code, Object.keys(movedBody.error.fields ?? {})]).toEqual([400, "invalid_field", ["owner_id"]]);
+    const [unknown, unknownBody] = await send(app, "writer", "PATCH", `${BASE}/deals/${other.id}`, { owner_id: MISSING });
+    expect([unknown, unknownBody.error.code, Object.keys(unknownBody.error.fields ?? {})]).toEqual([400, "invalid_field", ["owner_id"]]);
+    expect(engine.calls).toEqual(["get deals", "update deals", "get deals"]);
+    expect(await engine.get("deals", other.id)).toMatchObject({ owner_id: ADA });
+    // Notes and people take no owner.
+    const [, person] = await send(app, "writer", "POST", `${BASE}/people`, { first_name: "Ada", owner_id: MISSING });
+    expect(Object.keys(person)).not.toContain("owner_id");
   });
 });

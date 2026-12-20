@@ -105,18 +105,22 @@ const home = mkdtempSync(join(tmpdir(), "omz-crm-home-"));
 const engine = new FakeCrmEngine();
 const state = testState([peopleSpec(), crmSpec(), mcpSpec()], { config: Config.default(), authenticator: authenticate });
 
-// No database: a fresh one costs a CREATE and a DROP DATABASE, each a cluster checkpoint that can outlast the hook
-// timeout on a busy server. The database is not what this test tests. Any SQL but the audit entries fails it.
+// No database: a fresh one costs a CREATE and a DROP DATABASE.
+// Each is a cluster checkpoint that can outlast the hook timeout on a busy server.
+// The database is not what this test tests.
+// Any SQL but the audit entries and the lookup of an owner (Ada, an active person) fails it.
 const audited: string[] = [];
 const spies: { mockRestore(): void }[] = [];
 
 const refuse = (sql: unknown): Promise<never> => Promise.reject(new Error(`unexpected SQL: ${String(sql)}`));
+const people = (sql: unknown, params: unknown[]): Promise<{ active: boolean }[]> =>
+  sql === "SELECT active FROM omz.people WHERE id = $1" ? Promise.resolve(params[0] === ADA ? [{ active: true }] : []) : refuse(sql);
 
 beforeAll(async () => {
   setCrmProvider({ state: () => Promise.resolve("ready"), engine: () => Promise.resolve(engine) });
   const tx = { unsafe: refuse };
   spies.push(
-    spyOn(state, "db").mockReturnValue({ sql: { unsafe: refuse, begin: (body: (conn: unknown) => Promise<unknown>) => body(tx) } } as never),
+    spyOn(state, "db").mockReturnValue({ sql: { unsafe: people, begin: (body: (conn: unknown) => Promise<unknown>) => body(tx) } } as never),
     spyOn(audit, "record").mockImplementation(((conn: unknown, _actor: Actor, action: string) => {
       expect(conn).toBe(tx);
       audited.push(action);
@@ -199,4 +203,33 @@ test("crm_admin_purge and omzero crm admin purge take the confirm word and refus
   expect(output.success).toBe(false);
   expect(lossy(output.stderr)).toContain("crm_confirm");
   expect(audited).not.toContain("crm.admin_purge");
+});
+
+test("owners reach agents: owner_id is in the tools' inputs and list filters, and an owner round trips over MCP and the CLI", async () => {
+  if (live === null) throw new Error("the server did not start");
+  const [listing, made, refused] = await mcp(live, [
+    ["crm_deals_create", { body: { name: "Owned pilot", owner_id: ADA } }],
+    ["crm_companies_create", { body: { name: "Example Corp", owner_id: "0193f1a2-0000-7000-8000-0000000000ff" } }],
+  ]);
+  const tools = new Map<string, Value>(listing.tools.map((tool: Value) => [tool.name, tool]));
+  for (const kind of ["companies", "deals"]) {
+    expect(Object.keys(tools.get(`crm_${kind}_list`).inputSchema.properties), kind).toContain("owner_id");
+    for (const verb of ["create", "update"]) {
+      expect(JSON.stringify(tools.get(`crm_${kind}_${verb}`).inputSchema.properties.body), `${kind} ${verb}`).toContain("owner_id");
+    }
+  }
+  for (const kind of ["people", "notes"]) expect(Object.keys(tools.get(`crm_${kind}_list`).inputSchema.properties), kind).not.toContain("owner_id");
+  const deal = structured(made);
+  expect([deal.name, deal.owner_id]).toEqual(["Owned pilot", ADA]);
+  expect(refused.isError).toBe(true);
+  expect(JSON.stringify(refused.structuredContent ?? refused.content)).toContain("invalid_field");
+
+  const page = await cli(live, ["crm", "deals", "list", "--owner-id", ADA]);
+  expect(page.items.map((item: Value) => item.id)).toEqual([deal.id]);
+  const cleared = await cli(live, ["crm", "deals", "update", deal.id, "--data", JSON.stringify({ owner_id: null })]);
+  expect(cleared.owner_id).toBeNull();
+  expect((await cli(live, ["crm", "deals", "list", "--owner-id", ADA])).items).toEqual([]);
+  const company = await cli(live, ["crm", "companies", "create", "--data", JSON.stringify({ name: "Sample Inc", owner_id: ADA })]);
+  expect(company.owner_id).toBe(ADA);
+  expect((await cli(live, ["crm", "companies", "list", "--owner-id", ADA])).items.map((item: Value) => item.id)).toEqual([company.id]);
 });

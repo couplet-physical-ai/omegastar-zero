@@ -145,7 +145,7 @@ describe("a module's gate", () => {
     const cases: [Reply, string][] = [
       [{ status: 200, body: { ready: false, title: "Quarterly plan" } }, "Demo is starting…"],
       [{ status: 404, body: { error: { code: "demo_not_installed", message: "no" } } }, "Demo is not installed yet"],
-      [{ status: 403, body: { error: { code: "forbidden", message: "no" } } }, "You have no Demo access yet"],
+      [{ status: 403, body: { error: { code: "forbidden", message: "no" } } }, "You have no access to Demo yet"],
     ];
     for (const [reply, title] of cases) {
       const fake = server();

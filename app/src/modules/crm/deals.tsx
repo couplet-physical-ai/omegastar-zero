@@ -6,7 +6,7 @@ import { useLoad } from "../../shell/useLoad";
 import { Button, EmptyState, Select, useToast } from "../../ui";
 import { ALL_PAGES, ALL_PAGE_SIZE, STAGES, STAGE_LABEL, crm, errorText, money, type Deal, type Stage } from "./api";
 import { useUnavailable } from "./health";
-import { CreateDialog, LoadError, LoadingRows, RecordSheet, useCanWrite } from "./record";
+import { CreateDialog, LoadError, LoadingRows, OwnerFilter, OwnerName, RecordSheet, useCanWrite } from "./record";
 
 function DealCard({ deal, company, canWrite, onOpen, onMove }: { deal: Deal; company: string; canWrite: boolean; onOpen: () => void; onMove: (stage: Stage) => void }) {
   return (
@@ -15,6 +15,7 @@ function DealCard({ deal, company, canWrite, onOpen, onMove }: { deal: Deal; com
         <span className="crm-card__name">{deal.name || "Unnamed deal"}</span>
         {company ? <span className="crm-card__meta">{company}</span> : null}
         {deal.amount !== null ? <span className="crm-card__amount">{money(deal.amount, deal.currency)}</span> : null}
+        <OwnerName id={deal.owner_id} />
       </button>
       {canWrite ? (
         <Select className="crm-card__stage" aria-label={`Stage of ${deal.name || "deal"}`} value={deal.stage} options={STAGES} onChange={(v) => onMove(v as Stage)} />
@@ -39,8 +40,9 @@ interface Deals {
 /**
  * Every deal, page by page: the board paints after the first page and fills in as the rest arrive.
  * A reload keeps the board as it is and swaps in the new deals once all pages are read.
+ * With `owner` set, only that person's deals are read (owner_id=).
  */
-function useDeals(): Deals {
+function useDeals(owner: string): Deals {
   const [state, setState] = useState<{ items: Deal[]; loading: boolean; capped: boolean; error: ApiError | null; version: number }>({
     items: [],
     loading: true,
@@ -50,7 +52,7 @@ function useDeals(): Deals {
   });
   const [round, setRound] = useState(0);
   const shown = useRef(false);
-  const run = useCallback((_round: number) => {
+  const run = useCallback((_round: number, ownerId: string) => {
     let live = true;
     crm
       .readAll(
@@ -59,6 +61,7 @@ function useDeals(): Deals {
           if (live && !shown.current) setState((old) => ({ ...old, items, loading: true, error: null }));
         },
         () => live,
+        { owner_id: ownerId || undefined },
       )
       .then(
         ({ items, capped }) => {
@@ -76,7 +79,7 @@ function useDeals(): Deals {
       live = false;
     };
   }, []);
-  useEffect(() => run(round), [run, round]);
+  useEffect(() => run(round, owner), [run, round, owner]);
   const reload = useCallback(() => setRound((n) => n + 1), []);
   useRefresh(reload);
   return { ...state, reload };
@@ -85,7 +88,8 @@ function useDeals(): Deals {
 export function DealBoard() {
   const toast = useToast();
   const canWrite = useCanWrite();
-  const page = useDeals();
+  const [owner, setOwner] = useState("");
+  const page = useDeals(owner);
   // The cards name their company; the companies are read beside the deals.
   const companies = useLoad(() => crm.listAll("companies"), "deal-companies");
   // Stages picked on cards, shown at once and kept only until the board reads the deals again.
@@ -141,13 +145,16 @@ export function DealBoard() {
             onChange={(v) => setShown(v as Stage)}
           />
         </label>
+        <OwnerFilter value={owner} onChange={setOwner} />
         {canWrite ? (
           <Button variant="primary" onClick={() => setAdding(true)}>
             Add deal
           </Button>
         ) : null}
       </div>
-      {deals.length === 0 ? (
+      {deals.length === 0 && owner ? (
+        <EmptyState title="No deals with this owner" body="Pick another owner or clear the filter." />
+      ) : deals.length === 0 ? (
         <EmptyState
           title="No deals yet"
           body={canWrite ? "Add one to start." : "Deals show here once someone adds them."}

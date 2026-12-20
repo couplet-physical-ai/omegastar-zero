@@ -1,4 +1,7 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 
 import { Overrides, type Profile, Profiles, type Resolved, Secret } from "../lib/profile/index.ts";
 import {
@@ -290,5 +293,47 @@ describe("a connection's upstream refusing", () => {
     expect(upstreamHint("/api/v1/connections/cx/proxy/a", missing)).toBe(missing);
     const elsewhere = apiError(401, "no");
     expect(upstreamHint("/api/v1/connections/cx", elsewhere)).toBe(elsewhere);
+  });
+});
+
+describe("a server whose certificate is not the pinned one", () => {
+  let dir = "";
+  let server: ReturnType<typeof Bun.serve>;
+
+  beforeAll(() => {
+    dir = mkdtempSync(join(tmpdir(), "omz-cli-pin-"));
+    const args = ["req", "-x509", "-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "1"];
+    const names = ["-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost", "-keyout", "k.pem", "-out", "c.pem"];
+    const made = Bun.spawnSync(["openssl", ...args, ...names], { cwd: dir, stdout: "pipe", stderr: "pipe", timeout: 30_000 });
+    if (made.exitCode !== 0) throw new Error(`openssl: ${made.stderr.toString()}`);
+    const tls = { cert: readFileSync(join(dir, "c.pem"), "utf8"), key: readFileSync(join(dir, "k.pem"), "utf8") };
+    server = Bun.serve({ port: 0, hostname: "127.0.0.1", tls, fetch: () => Response.json({}) });
+  });
+
+  afterAll(() => {
+    void server.stop(true);
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  test("a reinstalled server's certificate says how to pin the new one", async () => {
+    const url = `https://127.0.0.1:${server.port}`;
+    const client = new Client({ url, fingerprint: "00".repeat(32), apiKey: new Secret("omz_k") }, undefined, "work");
+    const failed = await client.send(request("GET", "/api/v1/services"), "Best").catch((error: unknown) => error);
+    const [first, ...hints] = chain(failed).split("\n");
+    expect(first).toStartWith(`cannot reach ${url}/api/v1/services`);
+    expect(first).toContain("invalid peer certificate: ApplicationVerificationFailure");
+    expect(hints).toHaveLength(3);
+    expect(hints.every((line) => line.startsWith("hint: "))).toBe(true);
+    expect(hints.join("\n")).toContain("reinstalled");
+    expect(hints.join("\n")).toContain("`omzero setup pair <code> --profile work`");
+    expect(hints.join("\n")).toContain(`\`omzero login ${url} --fingerprint <sha256> --email <you> --profile work\``);
+    expect(find(failed, ApiError)).toBeUndefined();
+  });
+
+  test("other failures to connect keep their text without the certificate advice", async () => {
+    const gone = new Client({ url: "https://127.0.0.1:9", fingerprint: "00".repeat(32) }, undefined, "work");
+    const failed = await gone.send(request("GET", "/x"), "Best").catch((error: unknown) => error);
+    expect(chain(failed)).toStartWith("cannot reach https://127.0.0.1:9/x");
+    expect(chain(failed)).not.toContain("hint:");
   });
 });

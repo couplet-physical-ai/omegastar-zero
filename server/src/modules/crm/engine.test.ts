@@ -244,7 +244,8 @@ describe("TwentyEngine", () => {
     expect(sent.auth).toBe(`Bearer ${KEY}`);
     expect(sent.body).toEqual({ name: "Example Corp", domainName: { primaryLinkUrl: "example.com" } });
     expect(made).toMatchObject({ name: "Example Corp", domain: "example.com" });
-    expect(Object.keys(made).toSorted()).toEqual(["created_at", "domain", "id", "name", "updated_at"]);
+    expect(Object.keys(made).toSorted()).toEqual(["created_at", "domain", "id", "name", "owner_id", "updated_at"]);
+    expect(made).toMatchObject({ owner_id: null });
     expect(await engine.get("companies", made.id)).toEqual(made);
     const changed = await engine.update("companies", made.id, { domain: null });
     expect(last("PATCH", `/rest/companies/${made.id}`).body).toEqual({ domainName: { primaryLinkUrl: "" } });
@@ -380,6 +381,62 @@ describe("TwentyEngine", () => {
     expect(cleared).toMatchObject({ amount: null, currency: "EUR", close_date: null, company_id: company.id, person_id: null });
   });
 
+  test("owners map both ways as Twenty's omzOwnerId on companies and deals, and null clears them", async () => {
+    const ADA = "0193f1a2-0000-7000-8000-00000000ada0";
+    const BEA = "0193f1a2-0000-7000-8000-00000000bea0";
+    const company = (await engine.create("companies", { name: "Example Corp", owner_id: ADA })) as CrmCompany;
+    expect(last("POST", "/rest/companies").body).toEqual({ name: "Example Corp", omzOwnerId: ADA });
+    expect(company.owner_id).toBe(ADA);
+    expect(await engine.get("companies", company.id)).toMatchObject({ owner_id: ADA });
+    // No owner is Twenty's default: a create without one does not name the field, so it works before the field exists.
+    const plain = (await engine.create("companies", { name: "Sample Inc", owner_id: null })) as CrmCompany;
+    expect(last("POST", "/rest/companies").body).toEqual({ name: "Sample Inc" });
+    expect(plain.owner_id).toBeNull();
+    const deal = (await engine.create("deals", { name: "Pilot", owner_id: BEA, company_id: company.id })) as CrmDeal;
+    expect(last("POST", "/rest/opportunities").body).toEqual({ name: "Pilot", stage: "NEW", amount: { amountMicros: null, currencyCode: "USD" }, companyId: company.id, omzOwnerId: BEA });
+    expect(deal.owner_id).toBe(BEA);
+    const handed = await engine.update("deals", deal.id, { owner_id: ADA });
+    expect(last("PATCH", `/rest/opportunities/${deal.id}`).body).toEqual({ omzOwnerId: ADA });
+    expect(handed).toMatchObject({ owner_id: ADA, name: "Pilot", company_id: company.id });
+    const renamed = await engine.update("deals", deal.id, { name: "Pilot 2" });
+    expect(last("PATCH", `/rest/opportunities/${deal.id}`).body).toEqual({ name: "Pilot 2" });
+    expect(renamed).toMatchObject({ owner_id: ADA });
+    const cleared = await engine.update("companies", company.id, { owner_id: null });
+    expect(last("PATCH", `/rest/companies/${company.id}`).body).toEqual({ omzOwnerId: null });
+    expect(cleared).toMatchObject({ owner_id: null, name: "Example Corp" });
+    // People and notes have no owner: the field is not theirs, so it never reaches Twenty.
+    await engine.create("people", { first_name: "Ada", owner_id: ADA });
+    expect(last("POST", "/rest/people").body).toEqual({ name: { firstName: "Ada", lastName: "" } });
+    expect(await engine.create("companies", { name: "X", owner_id: "ada" }).catch((caught: unknown) => caught)).toMatchObject({ status: 400, field: "owner_id" });
+  });
+
+  test("an owner list filter goes to Twenty as omzOwnerId[eq] and keeps only that owner's records", async () => {
+    const ADA = "0193f1a2-0000-7000-8000-00000000ada0";
+    const BEA = "0193f1a2-0000-7000-8000-00000000bea0";
+    const mine = await engine.create("deals", { name: "Mine", owner_id: ADA });
+    await engine.create("deals", { name: "Hers", owner_id: BEA });
+    await engine.create("deals", { name: "Nobody's" });
+    const listed = await engine.list("deals", { limit: 10, owner_id: ADA });
+    expect(last("GET", "/rest/opportunities").params.get("filter")).toBe(`omzOwnerId[eq]:"${ADA}"`);
+    expect(listed.items.map((item) => item.id)).toEqual([mine.id]);
+    const company = await engine.create("companies", { name: "Example Corp", owner_id: BEA });
+    expect((await engine.list("companies", { limit: 10, owner_id: BEA })).items.map((item) => item.id)).toEqual([company.id]);
+    expect(last("GET", "/rest/companies").params.get("filter")).toBe(`omzOwnerId[eq]:"${BEA}"`);
+    expect(twentyFilter("deals", { q: "x", stage: "new", owner_id: ADA })).toBe(`and(name[ilike]:"%x%",stage[eq]:"NEW",omzOwnerId[eq]:"${ADA}")`);
+    expect(twentyFilter("people", { owner_id: ADA })).toBeNull();
+    expect(twentyFilter("notes", { owner_id: ADA })).toBeNull();
+    expect(() => twentyFilter("companies", { owner_id: 'x" or 1' })).toThrow();
+    expect(await engine.list("companies", { limit: 1, owner_id: "nope" }).catch((caught: unknown) => caught)).toMatchObject({ status: 400, field: "owner_id" });
+  });
+
+  test("Twenty's answers about the owner field: missing reads as not ready, a refused value names owner_id", () => {
+    // As Twenty v2.74.0 answers a write or filter on an object without the field, and a value that is no UUID.
+    const missing = engineError(400, { statusCode: 400, error: "BadRequestException", messages: ['Object company doesn\'t have any "omzOwnerId" field.'] });
+    expect(missing).toMatchObject({ status: 503, field: undefined });
+    const refused = engineError(400, { statusCode: 400, error: "BadRequestException", messages: ["Invalid UUID value 'nope' for field \"omzOwnerId\""] });
+    expect(refused).toMatchObject({ status: 400, field: "owner_id" });
+  });
+
   test("Twenty's own answers map to OMZ shapes: empty strings, datetimes and micros as text", async () => {
     const now = "2026-12-20T06:26:04.571Z";
     store.set(
@@ -430,6 +487,7 @@ describe("TwentyEngine", () => {
       close_date: "2026-01-31",
       company_id: null,
       person_id: null,
+      owner_id: null,
       created_at: now,
       updated_at: now,
     });
@@ -754,6 +812,26 @@ describe("FakeCrmEngine", () => {
     expect(names(await fake.list("companies", { limit: 50, company_id: a.id }))).toHaveLength(2);
     expect(await fake.list("deals", { limit: 50, company_id: "nope" }).catch((caught: unknown) => caught)).toMatchObject({ status: 400, field: "company_id" });
   });
+
+  test("keeps an owner on companies and deals, narrows by it, and clears it with null", async () => {
+    const fake = new FakeCrmEngine();
+    const ADA = "0193f1a2-0000-7000-8000-00000000ada0";
+    const BEA = "0193f1a2-0000-7000-8000-00000000bea0";
+    const a = (await fake.create("companies", { name: "Example A", owner_id: ADA })) as CrmCompany;
+    const b = (await fake.create("companies", { name: "Example B" })) as CrmCompany;
+    expect([a.owner_id, b.owner_id]).toEqual([ADA, null]);
+    await fake.create("deals", { name: "D1", owner_id: BEA });
+    await fake.create("deals", { name: "D2", owner_id: ADA });
+    expect(names(await fake.list("companies", { limit: 50, owner_id: ADA }))).toEqual(["Example A"]);
+    expect(names(await fake.list("deals", { limit: 50, owner_id: ADA }))).toEqual(["D2"]);
+    expect(names(await fake.list("people", { limit: 50, owner_id: ADA }))).toEqual([]);
+    expect(await fake.update("companies", a.id, { owner_id: null })).toMatchObject({ owner_id: null, name: "Example A" });
+    expect(names(await fake.list("companies", { limit: 50, owner_id: ADA }))).toEqual([]);
+    expect(await fake.list("deals", { limit: 50, owner_id: "nope" }).catch((caught: unknown) => caught)).toMatchObject({ status: 400, field: "owner_id" });
+    expect(await fake.create("deals", { name: "X", owner_id: "nope" }).catch((caught: unknown) => caught)).toMatchObject({ status: 400, field: "owner_id" });
+    const person = await fake.create("people", { first_name: "Ada", owner_id: ADA });
+    expect(Object.keys(person)).not.toContain("owner_id");
+  });
 });
 
 /** The names on a page: a company's or deal's name, a person's first name. */
@@ -782,7 +860,7 @@ describe("FakeCrmEngine semantics", () => {
     const person = (await fake.create("people", { first_name: "Ada", email: " Ada@Example.com ", phone: "+44 20 7946 0000", job_title: " " })) as CrmPerson;
     expect(person).toMatchObject({ first_name: "Ada", last_name: "", email: "ada@example.com", phone: "+442079460000", job_title: null, company_id: null });
     const deal = (await fake.create("deals", { name: "Pilot" })) as CrmDeal;
-    expect(deal).toMatchObject({ stage: "new", amount: null, currency: "USD", close_date: null, company_id: null, person_id: null });
+    expect(deal).toMatchObject({ stage: "new", amount: null, currency: "USD", close_date: null, company_id: null, person_id: null, owner_id: null });
   });
 
   test("keeps domains and emails unique, links real records and stamps RFC 3339 times", async () => {

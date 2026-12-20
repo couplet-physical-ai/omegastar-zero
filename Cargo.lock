@@ -2780,7 +2780,7 @@ dependencies = [
 
 [[package]]
 name = "omz-app"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "anyhow",
  "axum",
@@ -2808,7 +2808,7 @@ dependencies = [
 
 [[package]]
 name = "omz-profile"
-version = "0.3.0"
+version = "0.3.1"
 dependencies = [
  "axum",
  "axum-server",

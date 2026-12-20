@@ -31,6 +31,8 @@ interface Stamped {
 export interface Company extends Stamped {
   name: string;
   domain: string | null;
+  /** The person who owns the account: an id from People, or null. */
+  owner_id: string | null;
 }
 export interface Person extends Stamped {
   first_name: string;
@@ -48,6 +50,8 @@ export interface Deal extends Stamped {
   close_date: string | null;
   company_id: string | null;
   person_id: string | null;
+  /** The person who owns the deal: an id from People, or null. */
+  owner_id: string | null;
 }
 export interface Note extends Stamped {
   title: string;
@@ -90,13 +94,18 @@ export const crm = {
   listAll: async <K extends Kind>(kind: K): Promise<RecordOf<K>[]> => (await crm.readAll(kind)).items,
   /**
    * Like `listAll`, and `onPage` hears the records after every page so a screen can paint the first page at once.
-   * `capped` is true when `ALL_PAGES` pages were read and more remain.
+   * `capped` is true when `ALL_PAGES` pages were read and more remain. `query` narrows the list, such as owner_id=.
    */
-  readAll: async <K extends Kind>(kind: K, onPage?: (items: RecordOf<K>[]) => void, live: () => boolean = () => true): Promise<Slice<RecordOf<K>>> => {
+  readAll: async <K extends Kind>(
+    kind: K,
+    onPage?: (items: RecordOf<K>[]) => void,
+    live: () => boolean = () => true,
+    query: Record<string, string | undefined> = {},
+  ): Promise<Slice<RecordOf<K>>> => {
     const out: RecordOf<K>[] = [];
     let cursor: string | undefined;
     for (let n = 0; n < ALL_PAGES; n++) {
-      const page = await api.get<Page<RecordOf<K>>>(`${BASE}/${kind}`, { limit: ALL_PAGE_SIZE, cursor });
+      const page = await api.get<Page<RecordOf<K>>>(`${BASE}/${kind}`, { ...query, limit: ALL_PAGE_SIZE, cursor });
       out.push(...page.items);
       if (!live()) break;
       onPage?.([...out]);

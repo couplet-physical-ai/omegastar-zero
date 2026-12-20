@@ -269,6 +269,18 @@ describe("omzero uninstall", () => {
     }
   });
 
+  test("a K3s that stays is told it gets its Traefik back at its next restart", async () => {
+    const said: string[] = [];
+    const write = process.stdout.write.bind(process.stdout);
+    process.stdout.write = (chunk: string | Uint8Array): boolean => said.push(String(chunk)) > 0;
+    try {
+      expect(await run({ yes: true, keepDatabase: true, k3s: false, config: config() }, machine())).toBe(0);
+    } finally {
+      process.stdout.write = write;
+    }
+    expect(said).toContain("K3s turns its Traefik and service load balancer back on at its next restart.\n");
+  });
+
   test("--keep-database leaves the database alone", async () => {
     let read = 0;
     const plan = await makePlan({ yes: true, keepDatabase: true, k3s: false, config: config() }, machine(), () => {

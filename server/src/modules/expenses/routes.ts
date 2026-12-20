@@ -423,8 +423,9 @@ export async function create(c: Context<OmzEnv>, state: AppState): Promise<Respo
         body.payment_method ?? "personal_card", body.notes ?? "", reimbursable, status, body.read_fields ?? [], me ?? null,
       ],
     );
-    await audit.record(tx, actor, "expenses.create", `expense:${id}`, { amount, currency, person_id: person });
-    return fetchOne(tx, actor, id);
+    const made = await fetchOne(tx, actor, id);
+    await audit.record(tx, actor, "expenses.create", `expense:${id}`, { amount, currency, person_id: person, name: expenseName(made) });
+    return made;
   });
   return c.json(result, 201);
 }
@@ -479,10 +480,19 @@ export async function update(c: Context<OmzEnv>, state: AppState): Promise<Respo
       const assignments = keys.map((k, n) => `${k} = $${n + 2}`).join(", ");
       await tx.unsafe(`UPDATE omz.expenses_items SET ${assignments}, updated_at = now() WHERE id = $1`, [id, ...keys.map((k) => sets[k] as Params[number])]);
     }
-    await audit.record(tx, actor, "expenses.update", `expense:${id}`, { fields: keys });
-    return fetchOne(tx, actor, id);
+    const changed = await fetchOne(tx, actor, id);
+    await audit.record(tx, actor, "expenses.update", `expense:${id}`, { fields: keys, name: expenseName(changed) });
+    return changed;
   });
   return c.json(result);
+}
+
+/**
+ * The name an expense goes by in the audit log: who was paid, else what it was for, else its amount.
+ * It is kept in the entry, so the log names the expense after it is deleted.
+ */
+export function expenseName(expense: Pick<Expense, "merchant" | "purpose" | "amount" | "currency">): string {
+  return expense.merchant.trim() || expense.purpose.trim() || `${expense.amount} ${expense.currency}`;
 }
 
 export async function remove(c: Context<OmzEnv>, state: AppState): Promise<Response> {
@@ -495,7 +505,7 @@ export async function remove(c: Context<OmzEnv>, state: AppState): Promise<Respo
       throw OmzError.conflict("expense_reimbursed", "a reimbursed expense can only be deleted by an admin");
     }
     await tx.unsafe("DELETE FROM omz.expenses_items WHERE id = $1", [id]);
-    await audit.record(tx, actor, "expenses.delete", `expense:${id}`, { receipts: current.receipts.length });
+    await audit.record(tx, actor, "expenses.delete", `expense:${id}`, { receipts: current.receipts.length, name: expenseName(current) });
   });
   return c.body(null, 204);
 }

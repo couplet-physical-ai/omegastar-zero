@@ -1,5 +1,7 @@
 # Porting a module from Rust to TypeScript
 
+This page records how v0.3.0 ported the Rust modules. To add a new module, follow [docs/build/server.md](../docs/build/server.md) instead.
+
 The Rust reference is the `v0.2.5` tag, where `git show v0.2.5:crates/omz-<module>/…` shows any of its files.
 Of the Rust crates only `crates/omz-profile` is still in the tree. The server is one Bun package at `server/`.
 

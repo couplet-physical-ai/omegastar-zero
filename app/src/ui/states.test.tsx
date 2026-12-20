@@ -96,15 +96,22 @@ describe("NoAccess", () => {
   it("names the module and what to ask an admin for", () => {
     const html = renderToStaticMarkup(<NoAccess title="Proxmox" about="Hosts." permission="Proxmox access" className="pve-page" />);
     expect(html).toContain('<h1 class="ui-page-header__title">Proxmox</h1>');
-    expect(html).toContain('<h2 class="ui-empty__title">You have no Proxmox access yet</h2>');
+    expect(html).toContain('<h2 class="ui-empty__title">You have no access to Proxmox yet</h2>');
     expect(text(html)).toContain("Ask an admin to give you Proxmox access in Access.");
     expect(html).not.toContain("<button");
   });
 
-  it("says what is missing in its own words when the module's name would read badly", () => {
-    const html = renderToStaticMarkup(<NoAccess title="Access" what="access to roles and people" permission="permission to see roles and people" />);
-    expect(html).toContain("You have no access to roles and people yet");
-    expect(html).not.toContain("Access access");
+  it("says it one way on every page, and names the permission to ask for", () => {
+    const pages: [string, string][] = [
+      ["Access", "permission to see roles and people"],
+      ["Expenses", "Expenses access"],
+      ["Audit log", "permission to read the audit log"],
+    ];
+    for (const [title, permission] of pages) {
+      const html = renderToStaticMarkup(<NoAccess bare title={title} permission={permission} />);
+      expect(html).toContain(`<h2 class="ui-empty__title">You have no access to ${title} yet</h2>`);
+      expect(text(html)).toContain(`Ask an admin to give you ${permission} in Access.`);
+    }
   });
 });
 
@@ -113,9 +120,9 @@ describe("no tagline under a state screen's title", () => {
     const page = renderToStaticMarkup(<NoAccess title="Proxmox" about="Hosts." permission="Proxmox access" />);
     expect(page).not.toContain("Hosts.");
     expect(page).toContain('<h1 class="ui-page-header__title">Proxmox</h1>');
-    const bare = renderToStaticMarkup(<NoAccess bare title="Modules" what="access to these settings" permission="the admin role" />);
+    const bare = renderToStaticMarkup(<NoAccess bare title="Modules" permission="the admin role" />);
     expect(bare).not.toContain("ui-page-header");
-    expect(bare).toContain("You have no access to these settings yet");
+    expect(bare).toContain("You have no access to Modules yet");
   });
 
   it("ModuleNotReady says what the module does only while it is not installed, and never under the title", () => {

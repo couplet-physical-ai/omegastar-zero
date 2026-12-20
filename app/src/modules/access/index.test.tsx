@@ -27,7 +27,7 @@ describe("Access without the permission to see it", () => {
     const host = await render(inSession(person([])));
     await settle();
     expect(host.querySelector(".ui-page-header__title")?.textContent).toBe("Access");
-    expect(host.querySelector(".ui-state h2")?.textContent).toBe("You have no access to roles and people yet");
+    expect(host.querySelector(".ui-state h2")?.textContent).toBe("You have no access to Access yet");
     expect(host.textContent).toContain("Ask an admin to give you permission to see roles and people in Access.");
     expect(host.textContent).not.toContain("Access is unavailable");
     // Only the session's own module list; the page asks nothing.

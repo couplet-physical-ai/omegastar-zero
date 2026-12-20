@@ -129,7 +129,7 @@ describe("when Proxmox cannot open", () => {
   it("tells a person without Proxmox access who to ask, under the Proxmox header", async () => {
     refused = true;
     const host = await render("/proxmox");
-    await until(() => host.querySelector(".ui-state h2")?.textContent === "You have no Proxmox access yet", "the no-access page");
+    await until(() => host.querySelector(".ui-state h2")?.textContent === "You have no access to Proxmox yet", "the no-access page");
     expect(host.querySelector(".ui-page-header__title")?.textContent).toBe("Proxmox");
     expect(host.textContent).toContain("Ask an admin to give you Proxmox access in Access.");
     expect(await violations(host)).toEqual([]);

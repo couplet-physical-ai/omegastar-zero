@@ -9,7 +9,7 @@ import m5000 from "./migrations/5000_connections.sql" with { type: "text" };
 /** Module id, also the prefix of its permissions. */
 export const ID = "connections";
 
-/** Migrations of this crate, versions 5000 to 5999. */
+/** Migrations of this module, versions 5000 to 5999. */
 export const MIGRATOR = Migrator.fromFiles({ "5000_connections.sql": m5000 });
 
 export function spec(): ModuleSpec {

@@ -630,7 +630,7 @@ describe("readiness", () => {
           : inner.request(method, path, headers, body),
     });
     await render("/drive", { ...MEMBER, permissions: [] });
-    await until(() => byText(".ui-state h2", "You have no Drive access yet"), "the no-access page");
+    await until(() => byText(".ui-state h2", "You have no access to Drive yet"), "the no-access page");
     expect(document.body.textContent).toContain("Ask an admin to give you Drive access in Access.");
   });
 
@@ -752,7 +752,7 @@ describe("a second visit in the session", () => {
     const probe = holdProbe(answer(403, "forbidden"));
     await render("/drive", MEMBER);
     await probe.open();
-    await until(() => byText(".ui-state h2", "You have no Drive access yet"), "the no-access page");
+    await until(() => byText(".ui-state h2", "You have no access to Drive yet"), "the no-access page");
   });
 
   it("lands on no access after the grant is revoked, without showing the last visit's files", async () => {
@@ -765,7 +765,7 @@ describe("a second visit in the session", () => {
     });
     observer.observe(document.body, { childList: true, subtree: true });
     await render("/drive", MEMBER);
-    await until(() => byText(".ui-state h2", "You have no Drive access yet"), "the no-access page");
+    await until(() => byText(".ui-state h2", "You have no access to Drive yet"), "the no-access page");
     observer.disconnect();
     expect(seen).toBe(false);
   });
@@ -835,7 +835,7 @@ describe("the first visit to a folder", () => {
     forgetGates();
     scripted({ items: answer(403, "forbidden") });
     await render("/drive", MEMBER);
-    await until(() => byText(".ui-state h2", "You have no Drive access yet"), "the no-access page");
+    await until(() => byText(".ui-state h2", "You have no access to Drive yet"), "the no-access page");
   });
 
   it("keeps a missing folder the folder's own: the page shows and says so", async () => {

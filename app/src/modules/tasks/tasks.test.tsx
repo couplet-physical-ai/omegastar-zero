@@ -310,7 +310,7 @@ describe("a second visit in the session", () => {
     const second = await again({ status: 403, body: { error: { code: "forbidden", message: "no" } } });
     const tasks = watchTasks();
     await second.open();
-    await until(() => byText("You have no Tasks access yet"), "no access");
+    await until(() => byText("You have no access to Tasks yet"), "no access");
     expect(tasks.seen()).toBe(false);
   });
 });

@@ -238,7 +238,7 @@ describe("ERP is not installed yet", () => {
 
     useTransport(transport(fake, ERP_ON, (_m, path) => (path === "/api/v1/erp/info" ? { status: 403, body: { error: { code: "forbidden", message: "no" } } } : null)));
     await render("/erp");
-    await until(() => byText(".ui-empty__title", "You have no ERP access yet"), "denied");
+    await until(() => byText(".ui-empty__title", "You have no access to ERP yet"), "denied");
     expect(document.body.textContent).toContain("Ask an admin to give you a Purchase, Accounts or Approver role in Access.");
   });
 });
@@ -310,7 +310,7 @@ describe("a second visit in the session", () => {
     const states: [{ status: number; body: unknown }, string][] = [
       [{ status: 200, body: { ...fake.info, configured: false, status: "installing" } }, "ERP is being installed…"],
       [{ status: 404, body: { error: { code: "erp_not_installed", message: "the ERP is not installed" } } }, "ERP is not installed yet"],
-      [{ status: 403, body: { error: { code: "forbidden", message: "no" } } }, "You have no ERP access yet"],
+      [{ status: 403, body: { error: { code: "forbidden", message: "no" } } }, "You have no access to ERP yet"],
     ];
     for (const [reply, title] of states) {
       useTransport(transport(fake, ERP_ON));
@@ -334,7 +334,7 @@ describe("a second visit in the session", () => {
     useTransport(transport(fake, ERP_ON, (_m, path) => (path.startsWith("/api/v1/erp/") ? { status: 403, body: { error: { code: "forbidden", message: "no" } } } : null)));
     const company = watchFor("Example Works");
     await render("/erp/bills");
-    await until(() => byText(".ui-empty__title", "You have no ERP access yet"), "no access");
+    await until(() => byText(".ui-empty__title", "You have no access to ERP yet"), "no access");
     expect(company.seen()).toBe(false);
     expect(rows()).toHaveLength(0);
   });

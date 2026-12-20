@@ -54,7 +54,7 @@ export const SINGULAR: Record<CrmKind, string> = { companies: "company", people:
 
 export const errors = {
   unavailable: (): OmzError =>
-    OmzError.domain(503, "crm_unavailable", "the CRM engine is not installed or does not answer", "An admin installs it from CRM, or with `omzero crm admin install`; `omzero crm status` shows its state."),
+    OmzError.domain(503, "crm_unavailable", "the CRM engine is not installed or does not answer", "An admin installs it with crm.admin_install; crm.status shows its state."),
   /** The engine answered 429: it runs, but asks for a pause. Same code, so clients treat it as any 503. */
   busy: (): OmzError => OmzError.domain(503, "crm_unavailable", "the CRM engine is busy", "Try again in a moment."),
 };
@@ -129,6 +129,8 @@ async function list(c: Context<OmzEnv>, kind: CrmKind): Promise<Response> {
   // A person's company, and a deal's company and point of contact, narrow those lists as the target fields do notes.
   if ((kind === "people" || kind === "deals") && filter.company_id !== undefined) query.company_id = filter.company_id;
   if (kind === "deals" && filter.person_id !== undefined) query.person_id = filter.person_id;
+  // Companies and deals have an owner, an OMZ person.
+  if ((kind === "companies" || kind === "deals") && filter.owner_id !== undefined) query.owner_id = filter.owner_id;
   if (kind === "notes") {
     if (filter.company_id !== undefined) query.company_id = filter.company_id;
     if (filter.person_id !== undefined) query.person_id = filter.person_id;
@@ -157,7 +159,8 @@ function newInput(kind: CrmKind, body: unknown): Record<string, unknown> {
   switch (kind) {
     case "companies": {
       const b = body as z.output<typeof NewCompany>;
-      return defined({ name: required("name", b.name), domain: optional(b.domain) ?? null });
+      // No owner is the engine's default, so a create names the field only with an owner.
+      return defined({ name: required("name", b.name), domain: optional(b.domain) ?? null, owner_id: b.owner_id ?? undefined });
     }
     case "people": {
       const b = body as z.output<typeof NewPerson>;
@@ -181,6 +184,7 @@ function newInput(kind: CrmKind, body: unknown): Record<string, unknown> {
         close_date: close === undefined || close === null ? null : checkedDate("close_date", close),
         company_id: b.company_id ?? null,
         person_id: b.person_id ?? null,
+        owner_id: b.owner_id ?? undefined,
       });
     }
     case "notes": {
@@ -204,7 +208,7 @@ function patchInput(kind: CrmKind, body: unknown): Record<string, unknown> {
   switch (kind) {
     case "companies": {
       const b = body as z.output<typeof CompanyPatch>;
-      return defined({ name: b.name === undefined ? undefined : required("name", b.name), domain: optional(b.domain) });
+      return defined({ name: b.name === undefined ? undefined : required("name", b.name), domain: optional(b.domain), owner_id: b.owner_id });
     }
     case "people": {
       const b = body as z.output<typeof PersonPatch>;
@@ -230,6 +234,7 @@ function patchInput(kind: CrmKind, body: unknown): Record<string, unknown> {
         close_date: close === undefined || close === null ? close : checkedDate("close_date", close),
         company_id: b.company_id,
         person_id: b.person_id,
+        owner_id: b.owner_id,
       });
     }
     case "notes": {
@@ -243,6 +248,26 @@ function patchInput(kind: CrmKind, body: unknown): Record<string, unknown> {
 const NEW_SCHEMA = { companies: NewCompany, people: NewPerson, deals: NewDeal, notes: NewNote } as const;
 const PATCH_SCHEMA = { companies: CompanyPatch, people: PersonPatch, deals: DealPatch, notes: NotePatch } as const;
 
+const trimmed = (value: unknown): string => (typeof value === "string" ? value.trim() : "");
+
+/**
+ * The name a record goes by, kept in its audit entries.
+ * The audit log then names a record even after it was deleted.
+ */
+export function recordName(record: CrmRecord | null): string | undefined {
+  if (record === null) return undefined;
+  const fields = record as unknown as Record<string, unknown>;
+  const person = [trimmed(fields["first_name"]), trimmed(fields["last_name"])].filter(Boolean).join(" ");
+  const name = trimmed(fields["name"]) || person || trimmed(fields["title"]);
+  return name === "" ? undefined : name;
+}
+
+/** `data` with the record's name, when it has one. */
+const named = (data: Record<string, unknown>, record: CrmRecord | null): Record<string, unknown> => {
+  const name = recordName(record);
+  return name === undefined ? data : { ...data, name };
+};
+
 async function audited(state: AppState, c: Context<OmzEnv>, action: string, target: string, data: Record<string, unknown>): Promise<void> {
   const actor = actorOf(c);
   await state.db().sql.begin(async (tx) => {
@@ -250,11 +275,28 @@ async function audited(state: AppState, c: Context<OmzEnv>, action: string, targ
   });
 }
 
+/**
+ * Refuses an owner_id that names nobody in People: 400 invalid_field on owner_id, as tasks refuse an assignee.
+ * An inactive person may stay the owner they already are (`kept` answers whether they are).
+ * So editing another field of their record still works.
+ * Nothing new is handed to them.
+ */
+async function checkOwner(state: AppState, owner: unknown, kept: () => Promise<boolean>): Promise<void> {
+  if (typeof owner !== "string") return;
+  const rows = await state.db().sql.unsafe<{ active: boolean }[]>("SELECT active FROM omz.people WHERE id = $1", [owner]);
+  const person = rows[0];
+  if (person === undefined) throw OmzError.field("invalid_field", "owner_id", "owner_id names no person; pick one from people.list");
+  if (!person.active && !(await kept())) {
+    throw OmzError.field("invalid_field", "owner_id", "owner_id names a person who is not active; pick an active one from people.list");
+  }
+}
+
 async function create(c: Context<OmzEnv>, state: AppState, kind: CrmKind): Promise<Response> {
   actorOf(c).require(WRITE);
   const input = newInput(kind, await jsonBody(c, NEW_SCHEMA[kind]));
+  await checkOwner(state, input.owner_id, () => Promise.resolve(false));
   const made: CrmRecord = await call(kind, (engine) => engine.create(kind, input, c.req.raw.signal));
-  await audited(state, c, `crm.${kind}.create`, `crm:${kind}:${made.id}`, { fields: Object.keys(input) });
+  await audited(state, c, `crm.${kind}.create`, `crm:${kind}:${made.id}`, named({ fields: Object.keys(input) }, made));
   return c.json(made, 201);
 }
 
@@ -262,10 +304,14 @@ async function update(c: Context<OmzEnv>, state: AppState, kind: CrmKind): Promi
   actorOf(c).require(WRITE);
   const id = pathUuid(c, "id");
   const patch = patchInput(kind, await jsonBody(c, PATCH_SCHEMA[kind]));
+  await checkOwner(state, patch.owner_id, async () => {
+    const current = await call(kind, (engine) => engine.get(kind, id, c.req.raw.signal));
+    return current !== null && "owner_id" in current && current.owner_id === patch.owner_id;
+  });
   const changed = await call(kind, (engine) => engine.update(kind, id, patch, c.req.raw.signal));
   const noun = SINGULAR[kind];
   if (changed === null) throw OmzError.notFound(noun);
-  await audited(state, c, `crm.${kind}.update`, `crm:${kind}:${id}`, { fields: Object.keys(patch) });
+  await audited(state, c, `crm.${kind}.update`, `crm:${kind}:${id}`, named({ fields: Object.keys(patch) }, changed));
   return c.json(changed);
 }
 
@@ -295,9 +341,12 @@ async function remove(c: Context<OmzEnv>, state: AppState, kind: CrmKind): Promi
   const id = pathUuid(c, "id");
   const signal = c.req.raw.signal;
   const link = NOTE_LINK[kind];
+  // The record is read first, so its deletion's audit entry keeps its name.
+  let record: CrmRecord | null = null;
   const notes = await call(kind, async (engine) => {
+    record = await engine.get(kind, id, signal);
+    if (record === null) return null;
     if (link === undefined) return [];
-    if ((await engine.get(kind, id, signal)) === null) return null;
     const found = await notesOn(engine, link, id, signal);
     for (const note of found) await engine.remove("notes", note, signal);
     return found;
@@ -306,6 +355,6 @@ async function remove(c: Context<OmzEnv>, state: AppState, kind: CrmKind): Promi
   for (const note of notes) await audited(state, c, "crm.notes.delete", `crm:notes:${note}`, { with: `crm:${kind}:${id}` });
   const gone = await call(kind, (engine) => engine.remove(kind, id, signal));
   if (!gone) throw OmzError.notFound(SINGULAR[kind]);
-  await audited(state, c, `crm.${kind}.delete`, `crm:${kind}:${id}`, notes.length === 0 ? {} : { notes: notes.length });
+  await audited(state, c, `crm.${kind}.delete`, `crm:${kind}:${id}`, named(notes.length === 0 ? {} : { notes: notes.length }, record));
   return c.body(null, 204);
 }

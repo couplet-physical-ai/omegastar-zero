@@ -2,17 +2,32 @@
 
 All notable changes to Omegastar Zero. Versions follow [semantic versioning](https://semver.org).
 
-## Unreleased
+## v0.3.1
+
+v0.3.1 fixes problems found in v0.3.0. Update from Settings > Server > Updates or with `omzero server update apply`, from v0.3.0 or from v0.2.5. See [Upgrade](docs/upgrade.md).
 
 ### Fixes
 
 - API keys: a key made on v0.3.0 with the Member or Guest scope keeps what the role grants. Turning a module off and on, updating it, or a rollback and the update back no longer take that module from the key. In v0.3.0 the key lost the module's permissions, though the role and its owner still held them.
+- Desktop and iPhone apps: after your session ends on the server, signing in works again. The app forgets the ended session first, so the server no longer refuses the next sign-in with "Sign-in required".
+- Delete and other danger buttons in a drawer or sheet look like any other button. Only the button in the confirming dialog is red.
+- Expenses: the policy's default currency is picked from the same list of currency codes as an expense, instead of typed as free text. A failed receipt-reading key test says what went wrong in plain words instead of showing a code such as invalid_key.
+- Pages you have no access to said it three ways. They all say "You have no access to <page> yet" now and name what to ask an admin for, Expenses included.
+- Terminal commands on ERP pages and the Google sign-in lock had no copy button, and the lock's command stood in the page text. They now sit in one fold with a Copy button.
+- CRM: companies and deals have an owner again, a person from People. Set it when you add or edit a record, filter the deals board and the companies list by owner, and use owner_id in the API, MCP and CLI. A CRM installed on v0.3.0 gets the owner field within a minute of the update.
+- CRM: a company domain or person email that another record already has is shown on that field in plain words, instead of a message from the CRM engine.
+- Audit log: CRM, Expenses, Docs and Sign entries name their target instead of showing its id. A deleted target keeps its last known name, such as a deal's.
+- Downloads are smaller: the server binary no longer carries source maps, about 20 MB less in each server download.
+- The npx installer shows its download progress at each tenth of the archive and at least every 2 seconds.
+- On a machine that already runs K3s, `omzero install` says before it starts that it turns off K3s's Traefik and service load balancer and restarts K3s. `omzero uninstall` says a K3s you keep turns them back on at its next restart.
+- After the K3s namespace or a bundled service is recreated, the server finds the service's new address at its next start. Deleting the URL from server.toml by hand is no longer needed.
+- Setup errors name the step as the setup screens do and point to `omzero setup status --wait` or `journalctl -u omegastar-zero`. The CLI says how to pair again when a reinstalled server's certificate no longer matches its profile.
+- CLI: an error about a bad request body, id or option names the value at fault and what to do. API and MCP answers are unchanged.
+- CLI: `omzero help <module>` points at `omzero <module> --help`, where a module option left without a value now sends you.
+- CLI: `omzero status` and `omzero pair` tell a user who may not read the server's files to use sudo. Without a server, `omzero status` no longer ends in a file-not-found message.
 
 ### Known issues
 
-These were found after the v0.3.0 cut and also apply to v0.3.0.
-
-- API keys: in v0.3.0, a key with the Member or Guest scope loses a module once that module is turned off and on or updated. A rollback and the update back do the same. Make a new key.
 - Roles: after a rollback to v0.2.5 and an update back, members no longer have Drive, Expenses and CRM. v0.2.5's start took them off the Member role. An admin grants them again in Access: a role that holds them, given to the people or groups who need it.
 - Apps: plugin pages are new in the iPhone and desktop apps. In the iPhone app, the first time a plugin page opens after the app starts, two of the plugin's shared files download twice, about 67 KB extra. The plugin works, and later opens in the same session download nothing again.
 - Drive: on a computer, about half of the first opens of a spreadsheet pause the page once, for about a fifth to a quarter of a second.

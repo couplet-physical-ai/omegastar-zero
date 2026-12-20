@@ -99,8 +99,9 @@ describe("error", () => {
   });
 
   // Beyond the Rust tests: every variant against tests/parity/golden/errors.json (status, code, hint, message).
+  // The setup_step_not_expected and setup_failed texts are worded for people since 0.3.1, so they differ from the golden.
   test("every variant answers as the golden errors", () => {
-    const failed = "Check the server log, then retry the step.";
+    const failed = "Check the server log with `journalctl -u omegastar-zero`, then retry the step.";
     const cases: [SetupError, number, string, string, string][] = [
       [
         new SetupError({ kind: "DatabaseUrlSyntax", source: new UrlParseError("relative URL without a base") }),
@@ -155,7 +156,7 @@ describe("error", () => {
         new SetupError({ kind: "WrongStep", step: "vaultwarden" }),
         409,
         "setup_step_not_expected",
-        "Read GET /api/setup/state: `needs` names the input the server waits for.",
+        "Setup waits for another step first. `omzero setup status --wait` shows which one.",
         "the Vaultwarden step cannot run now",
       ],
       [
@@ -288,5 +289,19 @@ describe("error", () => {
     });
     expect(SetupError.from(field)).toBe(field);
   });
-});
 
+  test("setup errors name steps and next moves in words people know", () => {
+    const early = new SetupError({ kind: "WrongStep", step: "sso" }).toOmzError();
+    const { message, hint: next } = early.body().error;
+    expect([early.status(), early.body().error.code]).toEqual([409, "setup_step_not_expected"]);
+    expect(message).toBe("the sign-in step cannot run now");
+    expect(`${message} ${next}`).not.toMatch(/Sso|GET \/api|`needs`/);
+    expect(next).toContain("omzero setup status --wait");
+    for (const [step, name] of [["database", "database"], ["domain", "domain"], ["admin", "first admin"]] as const) {
+      expect(new SetupError({ kind: "WrongStep", step }).message).toBe(`the ${name} step cannot run now`);
+    }
+    const failed = new SetupError({ kind: "NotRoot" }).toOmzError();
+    expect([failed.status(), failed.body().error.code]).toEqual([500, "setup_failed"]);
+    expect(failed.body().error.hint).toContain("journalctl -u omegastar-zero");
+  });
+});

@@ -19,7 +19,7 @@ import { type AppState, logger, newId, nowTimestamp, OmzError, Secret, settings 
 import { Container, images, Policy, Probe, Runtime, type ServiceSpec } from "../../lib/runtime/index.ts";
 import { engines, ensureSecret, secret as storedSecret } from "../services/index.ts";
 import { purgeSecrets } from "../services/store.ts";
-import { API_KEY as API_KEY_SECRET, ensureApiKey, keyWorks } from "./bootstrap.ts";
+import { API_KEY as API_KEY_SECRET, ensureApiKey, ensureOwnerFields, keyWorks } from "./bootstrap.ts";
 import { TwentyEngine, type CrmEngine } from "./engine.ts";
 import * as lock from "./lock.ts";
 import type { Lock } from "./lock.ts";
@@ -794,7 +794,10 @@ async function keepRunning(app: AppState, signal: AbortSignal): Promise<void> {
       });
     }
     forget();
+    return;
   }
+  // An engine installed before records had owners gets the owner field here, on its first pass after the update.
+  await ensureOwnerFields(app.http(), base, key, signal);
 }
 
 /**

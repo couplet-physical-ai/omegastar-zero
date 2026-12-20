@@ -67,11 +67,13 @@ const KINDS: Kind[] = [
     schema: registry.register("CrmCompany", Company),
     create: NewCompany,
     patch: CompanyPatch,
-    list: "Lists companies. q matches part of the name.",
-    made: "Adds a company. Only name is required; domain is the web domain, such as example.com.",
-    changed: "Changes the fields you send; the rest stay. null clears domain.",
+    list: "Lists companies. q matches part of the name; owner_id keeps the companies one OMZ person owns.",
+    made: "Adds a company. Only name is required; domain is the web domain, such as example.com. owner_id is the OMZ person who owns it, a person id from people.list (400 invalid_field when it names nobody).",
+    changed: "Changes the fields you send; the rest stay. owner_id hands the company to another OMZ person. null clears domain and owner_id.",
     gone: "Deletes a company for good, with the notes on it. Its people and deals stay and lose the link.",
-    filters: {},
+    filters: {
+      owner_id: z.uuid().nullish().describe("Only the companies this OMZ person owns (a person id from people.list)."),
+    },
   },
   {
     kind: "people",
@@ -95,14 +97,15 @@ const KINDS: Kind[] = [
     schema: registry.register("CrmDeal", Deal),
     create: NewDeal,
     patch: DealPatch,
-    list: "Lists deals. q matches part of the name; stage keeps one stage of the pipeline (new, screening, meeting, proposal, customer); company_id and person_id keep the deals of one company or one point of contact.",
-    made: "Adds a deal. Only name is required: stage defaults to new and currency to USD. amount is in major units, such as 1200.5; close_date is YYYY-MM-DD. person_id is the point of contact.",
-    changed: "Changes the fields you send; the rest stay. Move a deal along the pipeline by sending stage. null clears amount, currency, close_date, company_id and person_id.",
+    list: "Lists deals. q matches part of the name; stage keeps one stage of the pipeline (new, screening, meeting, proposal, customer); company_id and person_id keep the deals of one company or one point of contact; owner_id keeps the deals one OMZ person owns.",
+    made: "Adds a deal. Only name is required: stage defaults to new and currency to USD. amount is in major units, such as 1200.5; close_date is YYYY-MM-DD. person_id is the point of contact. owner_id is the OMZ person who owns the deal, a person id from people.list (400 invalid_field when it names nobody).",
+    changed: "Changes the fields you send; the rest stay. Move a deal along the pipeline by sending stage; hand it to another OMZ person by sending owner_id. null clears amount, currency, close_date, company_id, person_id and owner_id.",
     gone: "Deletes a deal for good, with the notes on it.",
     filters: {
       stage: z.enum(DEAL_STAGES).nullish().describe("Only deals at this stage."),
       company_id: z.uuid().nullish().describe("Only the deals of this company."),
       person_id: z.uuid().nullish().describe("Only the deals with this point of contact."),
+      owner_id: z.uuid().nullish().describe("Only the deals this OMZ person owns (a person id from people.list)."),
     },
   },
   {
@@ -173,7 +176,12 @@ for (const k of KINDS) {
     summary: `Change a ${k.one}`,
     description: k.changed,
     request: { params: idParam, body: { ...json(k.patch), required: true } },
-    responses: { "200": { description: `The ${k.one} after the change`, ...json(k.schema) }, "404": notFound, "503": unavailable },
+    responses: {
+      "200": { description: `The ${k.one} after the change`, ...json(k.schema) },
+      "400": { description: "required, invalid_currency, invalid_date or invalid_field on the named field" },
+      "404": notFound,
+      "503": unavailable,
+    },
   });
   registry.registerPath({
     method: "delete", path: `${base}/{id}`, tags, operationId: `crm.${k.kind}.delete`,

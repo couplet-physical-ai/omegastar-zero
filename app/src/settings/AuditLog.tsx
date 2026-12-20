@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { api } from "../api/client";
+import { ApiError, api } from "../api/client";
 import { formatDateTime } from "../modules/drive/format";
 import { modules } from "../modules/registry";
 import { Button, type Column, EmptyState, Field, GroupHeader, Input, Sheet, Spinner, Table, Toolbar, lookupPerson } from "../ui";
@@ -188,33 +188,166 @@ export function learnedNames(entries: readonly AuditEntry[]): Map<string, string
 /** Targets that name a person by id. */
 const PERSON_TARGET = /^(?:person|user):(.+)$/;
 
+/** CRM kinds as people read them. */
+const CRM_NOUNS: Record<string, string> = { companies: "company", people: "person", deals: "deal", notes: "note" };
+
+const field = (value: unknown, key: string): string | null =>
+  typeof value === "object" && value !== null ? text((value as Record<string, unknown>)[key]) : null;
+
+/** The name a CRM record goes by: a company's or a deal's name, a person's first and last name, a note's title. */
+export function crmName(record: unknown): string | null {
+  const person = [field(record, "first_name"), field(record, "last_name")].filter(Boolean).join(" ");
+  return field(record, "name") ?? (person || null) ?? field(record, "title");
+}
+
+/** The name an expense goes by, as the server keeps it in the audit log: who was paid, what for, or the amount. */
+export function expenseName(expense: unknown): string | null {
+  const amount = [field(expense, "amount"), field(expense, "currency")].filter(Boolean).join(" ");
+  return field(expense, "merchant") ?? field(expense, "purpose") ?? (amount || null);
+}
+
+/** `null` when the server has no such thing any more (404); any other failure is thrown. */
+async function nameOr404(path: string, name: (body: unknown) => string | null, query?: Record<string, string>): Promise<string | null> {
+  try {
+    return name(await api.get<unknown>(path, query)) ?? "";
+  } catch (failure) {
+    if (failure instanceof ApiError && failure.status === 404) return null;
+    throw failure;
+  }
+}
+
+let trash: Promise<Map<string, string>> | null = null;
+
+/** Titles of the pages in the trash of every space the reader may list, asked for once per visit. */
+function trashedTitles(): Promise<Map<string, string>> {
+  type Trashed = { id: string; title: string };
+  trash ??= api.get<{ items: (Trashed & { descendants?: Trashed[] })[] }>("/api/v1/docs/trash", { limit: "200" }).then(
+    (answer) => new Map(answer.items.flatMap((item) => [item, ...(item.descendants ?? [])]).map((one) => [one.id, one.title] as const)),
+    () => new Map<string, string>(),
+  );
+  return trash;
+}
+
+/** A Docs page's title, from the trash when it was deleted; `null` once it is gone from there too. */
+async function pageTitle(id: string): Promise<string | null> {
+  const live = await nameOr404(`/api/v1/docs/pages/${id}`, (page) => field(page, "title"), { format: "none", visit: "false" });
+  if (live !== null) return live || "Untitled";
+  const trashed = (await trashedTitles()).get(id);
+  return trashed === undefined ? null : trashed.trim() || "Untitled";
+}
+
+/** What a target is: the noun for it, and how to ask the server for its name now. */
+export interface TargetRef {
+  noun: string;
+  lookup: () => Promise<string | null>;
+}
+
+/** The ref of a target the log can name by asking its module, or `null` for any other target. */
+export function targetRef(target: string): TargetRef | null {
+  const at = target.lastIndexOf(":");
+  if (at < 0) return null;
+  const kind = target.slice(0, at);
+  const id = encodeURIComponent(target.slice(at + 1));
+  if (kind.startsWith("crm:")) {
+    const crm = kind.slice("crm:".length);
+    const noun = CRM_NOUNS[crm];
+    return noun === undefined ? null : { noun, lookup: () => nameOr404(`/api/v1/crm/${crm}/${id}`, crmName) };
+  }
+  switch (kind) {
+    case "expense":
+      return { noun: "expense", lookup: () => nameOr404(`/api/v1/expenses/${id}`, expenseName) };
+    case "page":
+      return { noun: "page", lookup: () => pageTitle(id) };
+    case "space":
+      return { noun: "space", lookup: () => nameOr404(`/api/v1/docs/spaces/${id}`, (space) => field(space, "name")) };
+    case "template":
+      return { noun: "template", lookup: () => nameOr404(`/api/v1/docs/templates/${id}`, (made) => field(made, "name") ?? field(made, "title")) };
+    case "sign.document":
+      return { noun: "document", lookup: () => nameOr404(`/api/v1/sign/documents/${id}`, (doc) => field(doc, "title") ?? field(doc, "subject")) };
+    default:
+      return null;
+  }
+}
+
+const asked = new Map<string, Promise<string | null>>();
+
+/** A target's name now, asked once per visit; a failure other than 404 reads as "not known" without a name. */
+function askName(target: string, ref: TargetRef): Promise<string | null> {
+  let found = asked.get(target);
+  if (found === undefined) {
+    found = ref.lookup().catch(() => "");
+    asked.set(target, found);
+  }
+  return found;
+}
+
+/** Forgets the names asked for, so a new visit to the log sees renames and deletions. */
+export function forgetNames(): void {
+  asked.clear();
+  trash = null;
+}
+
+const capital = (phrase: string) => phrase.replace(/^./, (first) => first.toUpperCase());
+
+/** A target with no id, such as `sign`, `expenses.policy` or `sign.nda:mutual`, in words. */
+export function plainTarget(target: string): string | null {
+  const nda = /^sign\.nda:(.+)$/.exec(target);
+  if (nda?.[1] !== undefined) return `${capital(words(nda[1]))} NDA`;
+  if (/[:/]/.test(target)) return null;
+  const [module = "", ...rest] = target.split(".");
+  const name = MODULE_NAMES[module];
+  if (name === undefined) return null;
+  const tail = rest.join(" ").replace(/\bnda\b/gi, "NDA");
+  return tail ? `${name} ${words(tail)}` : name;
+}
+
 /**
- * What the change was made to, by name when one is known: a person's name, a module's name ("module:platform"
- * reads "Builder"), or the name an entry gave the target. Otherwise the short form of [`targetText`].
+ * What the change was made to, by name, never by id.
+ * That is a person's or a module's name, or the name the entry kept (or another entry on the same target).
+ * Else it is the name its module gives it now.
+ * A target the server has lost, with no name kept, reads "Deleted page" and so on.
+ * Targets of other kinds fall back to the short form of [`targetText`].
  */
 function Target({ entry, names }: { entry: AuditEntry; names: Map<string, string> }) {
-  const person = PERSON_TARGET.exec(entry.target ?? "")?.[1] ?? null;
-  const [found, setFound] = useState<{ id: string; name: string | null } | null>(null);
+  const target = entry.target ?? "";
+  const person = PERSON_TARGET.exec(target)?.[1] ?? null;
+  const page = target.startsWith("attachment:") ? text(entry.data?.page) : null;
+  const kept = dataName(entry) ?? names.get(target) ?? null;
+  // What to ask a module for: the target itself, or for an attachment the page it was on.
+  const asking = person !== null || kept !== null ? null : page === null ? target : `page:${page}`;
+  const ref = asking === null ? null : targetRef(asking);
+  const [found, setFound] = useState<{ target: string; name: string | null } | null>(null);
   useEffect(() => {
-    if (!person) return;
     let live = true;
-    void lookupPerson(person).then((ref) => live && setFound({ id: person, name: ref?.name ?? null }));
+    const lookup = asking === null ? null : targetRef(asking);
+    if (person !== null) void lookupPerson(person).then((one) => live && setFound({ target, name: one?.name ?? null }));
+    else if (asking !== null && lookup !== null) void askName(asking, lookup).then((name) => live && setFound({ target, name }));
     return () => {
       live = false;
     };
-  }, [person]);
-  const target = entry.target;
-  if (!target) return <>-</>;
-  const known = person !== null && found?.id === person ? found.name : null;
-  if (known) return <>{known}</>;
+  }, [target, person, asking]);
+  if (!entry.target) return <>-</>;
+  const answer = found?.target === target ? found : null;
+  if (person !== null) {
+    if (answer === null) return null;
+    return <>{answer.name ?? kept ?? "Deleted person"}</>;
+  }
   if (target.startsWith("module:")) {
     const id = target.slice("module:".length);
-    return <>{MODULE_NAMES[id] ?? words(id).replace(/^./, (first) => first.toUpperCase())}</>;
+    return <>{MODULE_NAMES[id] ?? capital(words(id))}</>;
   }
-  return <>{dataName(entry) ?? names.get(target) ?? targetText(target)}</>;
+  if (kept !== null) return <>{kept}</>;
+  const plain = plainTarget(target);
+  if (plain !== null) return <>{plain}</>;
+  if (ref === null) return <>{targetText(target)}</>;
+  if (answer === null) return null;
+  const said = answer.name === null ? `Deleted ${ref.noun}` : answer.name || capital(ref.noun);
+  return <>{page === null ? said : `Attachment on ${said === "Deleted page" ? "a deleted page" : said}`}</>;
 }
 
 export function AuditLog() {
+  // Each visit asks again, so renames and deletions since the last one show.
+  useState(forgetNames);
   const [filters, setFilters] = useState<AuditFilters>(EMPTY);
   const [items, setItems] = useState<AuditEntry[] | null>(null);
   const [next, setNext] = useState<string | null>(null);

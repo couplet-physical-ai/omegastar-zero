@@ -31,7 +31,7 @@ export { nameOf, personByEmail, STOP_GRACE_MS, send, stop } from "./send.ts";
 /** Module id, also the prefix of its permissions. */
 export { ID };
 
-/** Migrations of this crate, versions 10000 to 10999. */
+/** Migrations of this module, versions 10000 to 10999. */
 export const MIGRATOR = Migrator.fromFiles({ "10000_notify.sql": notify10000 });
 
 export function spec(): ModuleSpec {

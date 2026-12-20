@@ -79,12 +79,13 @@
 .ui-btn--ghost:active:not(:disabled) {
   background: var(--active);
 }
-/* On a page a danger button looks like any other: it only opens a titled dialog that asks first.
+/* On a page or in a drawer, a danger button looks like any other: it only opens a titled dialog that asks first.
    The dialog's own confirming button is the one in the error color. */
 .ui-btn--danger {
   --btn-fg: var(--text);
 }
-dialog .ui-btn--danger {
+.ui-dialog .ui-btn--danger,
+[role="alertdialog"] .ui-btn--danger {
   --btn-fg: var(--error);
 }
 .ui-btn--danger .ui-icon {

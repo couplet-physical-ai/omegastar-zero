@@ -17,6 +17,7 @@ You install the server once on a Linux VM, then pair the desktop app or a browse
 
 - PostgreSQL 14 or newer, reachable from the VM and from the K3s pods on it. The bundled services run in pods, which see `127.0.0.1` as themselves, so setup refuses `localhost` and loopback addresses. For a PostgreSQL on the VM itself, make it listen on the VM's own address and allow the pod network `10.42.0.0/16` in `pg_hba.conf`, as [K3s](k3s.md#requirements) shows.
 - One empty database with the UTF-8 encoding, and a role that may create schemas in it. The role also needs `CREATEROLE` and `CREATEDB`: Tasks, CRM, Sign and the service modules make a database or a login of their own. Setup runs without them, but the database step warns. The server creates four schemas: `omz` for its own tables, and `keycloak`, `vault` and `zulip` for the bundled services.
+- Tasks, CRM and Sign each create a database of their own on the same PostgreSQL server: `<database>_tasks`, `<database>_crm` and `<database>_sign`, each with an `omz_svc_` login role. Each service module creates a schema named after itself in your database, with an `omz_svc_` login role when the role may create roles.
 - `max_connections` of at least 60. The daemon and the three services each keep a pool. Setup still runs with fewer, but it shows a warning on the database step.
 
 For example, as a superuser:
@@ -37,6 +38,8 @@ The connection string is then `postgres://omz:choose-a-long-password@db.example.
 | 7443/tcp | Always | The app, the API, MCP and the install page. |
 | 443/tcp | With a domain | Browsers, and the Let's Encrypt TLS-ALPN-01 check. |
 | One port from 7446 to 7499/tcp | Without a domain, for Drive's sync apps | The Drive host, which `omzero drive sync-get` shows. With a domain it is `drive.<domain>` on 443. |
+| 10000/udp | With a domain, while Meetings are on | Meetings' audio and video. Setting a domain turns Meetings on unless you pass `--no-meetings`. |
+| 3478/tcp | With Meetings' TURN relay on | The TURN relay, for people on networks that block UDP. It is off by default. |
 
 The server does not listen on port 80. Keycloak, Vaultwarden and Zulip listen on `127.0.0.1` only and are reached through the daemon, so do not open their ports.
 
@@ -125,7 +128,7 @@ The pairing code holds the server's addresses, its port, the setup token and the
 
 ## 4. Connect the database
 
-Paste the connection string. The server connects with a 10 second limit, checks that the version is 14 or newer and that the role may create schemas, creates the four schemas and runs its migrations. It then starts Keycloak, Vaultwarden and Zulip on that database and bootstraps them: the sign-in realm and roles, the shared password vault, and the chat organization.
+Paste the connection string. The server connects with a 10 second limit. It checks that the version is 14 or newer and that the role may create schemas. Then it creates the four schemas and runs its migrations. Tasks, CRM and Sign make their own databases later, when their engines start, and a service module makes its schema when it is installed. The server then starts Keycloak, Vaultwarden and Zulip on that database and bootstraps them: the sign-in realm and roles, the shared password vault, and the chat organization.
 
 ```sh
 omzero setup database 'postgres://omz:…@db.example.com:5432/omz'
@@ -311,7 +314,7 @@ sudo omzero uninstall --yes
 It removes from the VM:
 
 - the server, its update unit, and its service modules' units and files;
-- the K3s namespace, with its services, volumes and images, and the K3s settings the installer added;
+- the K3s namespace, with its services, volumes and images, and the K3s settings the installer added. A K3s that stays turns its Traefik and service load balancer back on at its next restart;
 - the installer's cache, `/etc/omegastar-zero` and `/var/lib/omegastar-zero`.
 
 In the database it drops what the server made, and the database itself stays:

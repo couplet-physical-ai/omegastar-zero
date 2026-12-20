@@ -1,7 +1,8 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 
 import { HttpClient } from "../../core/index.ts";
-import { ADMIN_ROLE, bootstrap, BootstrapError, type Fetcher, keyWorks, removeSeedRecords } from "./bootstrap.ts";
+import { ADMIN_ROLE, bootstrap, BootstrapError, ensureOwnerFields, type Fetcher, keyWorks, OWNER_LABEL, removeSeedRecords, SCHEMA_BUSY } from "./bootstrap.ts";
+import { OWNER_FIELD } from "./engine.ts";
 import { FakeTwenty, ROLE_ID } from "./fake-twenty.ts";
 
 const EMAIL = "crm@omz.invalid";
@@ -227,5 +228,102 @@ describe("removeSeedRecords", () => {
     const gone = await stopped(removeSeedRecords(http, base, KEY));
     expect(gone).toBeInstanceOf(BootstrapError);
     expect(gone?.status).toBe(0);
+  });
+});
+
+/** The `createOneField` calls Twenty got. */
+const created = () => twenty.calls.filter((call) => call.op === "createOneField");
+
+describe("ensureOwnerFields", () => {
+  const KEY = "key-owner";
+
+  beforeEach(() => {
+    twenty.tokens.add(KEY);
+  });
+
+  test("adds the owner field to companies and opportunities once, with the API key, as a nullable UUID", async () => {
+    expect(OWNER_FIELD).toBe("omzOwnerId");
+    expect(twenty.hasField("company", OWNER_FIELD)).toBe(false);
+    expect(await ensureOwnerFields(http, base, KEY)).toBe(2);
+    expect(twenty.made).toEqual([
+      { object: "company", name: OWNER_FIELD, label: OWNER_LABEL, type: "UUID", isNullable: true, description: expect.any(String) },
+      { object: "opportunity", name: OWNER_FIELD, label: OWNER_LABEL, type: "UUID", isNullable: true, description: expect.any(String) },
+    ]);
+    expect(created().map((call) => (call.variables["input"] as { field: { objectMetadataId: string } }).field.objectMetadataId)).toEqual([
+      twenty.objects.get("company")?.id ?? "",
+      twenty.objects.get("opportunity")?.id ?? "",
+    ]);
+    // Every metadata call carries the workspace API key; nothing else is touched.
+    expect(twenty.calls.every((call) => call.token === KEY)).toBe(true);
+    expect(twenty.ops()).toEqual(["objects", "createOneField", "createOneField"]);
+    for (const object of ["person", "note", "noteTarget"]) expect(twenty.hasField(object, OWNER_FIELD)).toBe(false);
+
+    // Every later pass finds both and makes nothing.
+    twenty.calls.length = 0;
+    expect(await ensureOwnerFields(http, base, KEY)).toBe(0);
+    expect(twenty.ops()).toEqual(["objects"]);
+    expect(twenty.made).toHaveLength(2);
+  });
+
+  test("an engine with the field on one object gets it on the other only", async () => {
+    twenty.objects.get("company")?.fields.add(OWNER_FIELD);
+    expect(await ensureOwnerFields(http, base, KEY)).toBe(1);
+    expect(twenty.made.map((field) => field.object)).toEqual(["opportunity"]);
+    expect(twenty.hasField("company", OWNER_FIELD) && twenty.hasField("opportunity", OWNER_FIELD)).toBe(true);
+  });
+
+  test("a field another pass made meanwhile counts as made; a refusal that leaves it missing stops with the step", async () => {
+    twenty.raceOn = "company";
+    expect(await ensureOwnerFields(http, base, KEY)).toBe(1);
+    expect(twenty.hasField("company", OWNER_FIELD) && twenty.hasField("opportunity", OWNER_FIELD)).toBe(true);
+    expect(twenty.ops()).toEqual(["objects", "createOneField", "objects", "createOneField"]);
+
+    const fresh = new FakeTwenty();
+    fresh.tokens.add(KEY);
+    fresh.failOn = "createOneField";
+    const at = `http://${fresh.start()}`;
+    try {
+      const error = await stopped(ensureOwnerFields(http, at, KEY));
+      expect(error).toBeInstanceOf(BootstrapError);
+      expect(error?.step).toBe("the owner field");
+      expect(error?.message.includes(KEY)).toBe(false);
+      expect(fresh.hasField("company", OWNER_FIELD)).toBe(false);
+    } finally {
+      await fresh.stop();
+    }
+  });
+
+  test("waits while a new workspace still runs Twenty's deferred schema work, then adds the fields", async () => {
+    // As Twenty v2.74.0 answered live for about 2 seconds after activation.
+    twenty.busy = 3;
+    expect(await ensureOwnerFields(http, base, KEY, undefined, { totalMs: 5_000, stepMs: 5 })).toBe(2);
+    expect(created()).toHaveLength(5);
+    expect(twenty.hasField("company", OWNER_FIELD) && twenty.hasField("opportunity", OWNER_FIELD)).toBe(true);
+  });
+
+  test("stops waiting at the bound with Twenty's code, and at once when the caller aborts", async () => {
+    twenty.busy = 1_000;
+    const late = await stopped(ensureOwnerFields(http, base, KEY, undefined, { totalMs: 30, stepMs: 5 }));
+    expect(late).toBeInstanceOf(BootstrapError);
+    expect([late?.step, late?.code, late?.subCode]).toEqual(["the owner field", "CONFLICT", SCHEMA_BUSY]);
+    expect(twenty.hasField("company", OWNER_FIELD)).toBe(false);
+    const controller = new AbortController();
+    const running = ensureOwnerFields(http, base, KEY, controller.signal, { totalMs: 60_000, stepMs: 5 });
+    setTimeout(() => controller.abort(), 20);
+    const aborted = await running.then(() => null).catch((caught: unknown) => caught);
+    expect(aborted).not.toBeInstanceOf(BootstrapError);
+    expect((aborted as Error).name).toBe("AbortError");
+  });
+
+  test("a key Twenty refuses, an engine without companies and an engine that is gone all stop the pass", async () => {
+    const refused = await stopped(ensureOwnerFields(http, base, "key-unknown"));
+    expect([refused?.step, refused?.code]).toEqual(["the objects", "UNAUTHENTICATED"]);
+    twenty.objects.delete("company");
+    const missing = await stopped(ensureOwnerFields(http, base, KEY));
+    expect([missing?.step, missing?.message.includes("company")]).toEqual(["the objects", true]);
+    expect(twenty.made).toEqual([]);
+    await twenty.stop();
+    const gone = await stopped(ensureOwnerFields(http, base, KEY));
+    expect([gone?.step, gone?.status]).toEqual(["the objects", 0]);
   });
 });

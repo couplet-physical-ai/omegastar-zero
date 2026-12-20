@@ -22,6 +22,8 @@ export interface CrmListQuery {
   person_id?: string;
   deal_id?: string;
   stage?: string;
+  /** Companies and deals whose owner is this OMZ person. */
+  owner_id?: string;
 }
 
 export interface CrmPage<T> {
@@ -33,6 +35,8 @@ export interface CrmCompany {
   id: string;
   name: string;
   domain: string | null;
+  /** The OMZ person who owns the company (an `omz.people` id), kept in Twenty's custom field `omzOwnerId`. */
+  owner_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -61,6 +65,8 @@ export interface CrmDeal {
   close_date: string | null;
   company_id: string | null;
   person_id: string | null;
+  /** The OMZ person who owns the deal (an `omz.people` id), kept in Twenty's custom field `omzOwnerId`. */
+  owner_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -108,9 +114,9 @@ export class CrmEngineError extends Error {
 
 /** The fields each kind takes in a create or an update, and nothing else. */
 export const CRM_FIELDS: Readonly<Record<CrmKind, readonly string[]>> = {
-  companies: ["name", "domain"],
+  companies: ["name", "domain", "owner_id"],
   people: ["first_name", "last_name", "email", "phone", "job_title", "company_id"],
-  deals: ["name", "stage", "amount", "currency", "close_date", "company_id", "person_id"],
+  deals: ["name", "stage", "amount", "currency", "close_date", "company_id", "person_id", "owner_id"],
   notes: ["title", "body", "company_id", "person_id", "deal_id"],
 };
 
@@ -121,8 +127,8 @@ const REQUIRED: Readonly<Record<CrmKind, readonly string[]>> = {
   notes: ["body"],
 };
 
-/** Fields that hold another record's id. */
-const ID_FIELDS = new Set(["company_id", "person_id", "deal_id"]);
+/** Fields that hold another record's id, or (owner_id) an OMZ person's. */
+const ID_FIELDS = new Set(["company_id", "person_id", "deal_id", "owner_id"]);
 /** Required text fields, which may not be null or blank. */
 const NAME_FIELDS = new Set(["name", "first_name", "body"]);
 /** Text fields that are never null (an absent value is the empty string). */
@@ -197,7 +203,7 @@ export function checkCrmInput(kind: CrmKind, input: Record<string, unknown>, mod
     } else if (PLAIN_TEXT.has(field)) {
       if (value !== null && typeof value !== "string") refuse(field, `${field} must be a string.`);
     } else if (ID_FIELDS.has(field)) {
-      if (value !== null && (typeof value !== "string" || !UUID.test(value))) refuse(field, `${field} must be a record id or null.`);
+      if (value !== null && (typeof value !== "string" || !UUID.test(value))) refuse(field, `${field} must be a ${field === "owner_id" ? "person" : "record"} id or null.`);
     } else if (field === "stage") {
       if (typeof value !== "string" || !(CRM_DEAL_STAGES as readonly string[]).includes(value)) {
         refuse(field, `stage must be one of ${CRM_DEAL_STAGES.join(", ")}.`);
@@ -260,11 +266,11 @@ export function checkNoteTarget(note: Partial<Record<(typeof NOTE_TARGETS)[numbe
 export function crmDefaults(kind: CrmKind, input: Record<string, unknown>): Record<string, unknown> {
   switch (kind) {
     case "companies":
-      return { domain: null, ...input };
+      return { domain: null, owner_id: null, ...input };
     case "people":
       return { last_name: "", email: null, phone: null, job_title: null, company_id: null, ...input };
     case "deals":
-      return { stage: "new", amount: null, currency: "USD", close_date: null, company_id: null, person_id: null, ...input };
+      return { stage: "new", amount: null, currency: "USD", close_date: null, company_id: null, person_id: null, owner_id: null, ...input };
     case "notes":
       return { title: "", company_id: null, person_id: null, deal_id: null, ...input };
   }
@@ -319,6 +325,17 @@ const UNIQUE: Readonly<Partial<Record<CrmKind, [string, string]>>> = {
   companies: ["domain", "domainName.primaryLinkUrl"],
   people: ["email", "emails.primaryEmail"],
 };
+
+/**
+ * Twenty's custom field on companies and opportunities that holds the owner, an OMZ person's id (type UUID).
+ * Twenty's own owner fields (`accountOwnerId`, `ownerId`) point at Twenty workspace members.
+ * OMZ people are not Twenty members.
+ * The bootstrap adds this field where it is missing (`ensureOwnerFields` in bootstrap.ts).
+ */
+export const OWNER_FIELD = "omzOwnerId";
+
+/** The kinds that have an owner. */
+const OWNED: ReadonlySet<CrmKind> = new Set(["companies", "deals"]);
 
 /** The order of every list: newest first, then Twenty's own id tiebreak, stable under paging. */
 const ORDER = "createdAt[DescNullsLast]";
@@ -381,8 +398,11 @@ export function twentyContains(q: string): string {
   return twentyFilterValue(`%${pattern}%`);
 }
 
-/** The `filter` text of a list's search, stage and links (a person's company; a deal's company and contact), or null. */
-export function twentyFilter(kind: CrmKind, query: Pick<CrmListQuery, "q" | "stage" | "company_id" | "person_id">): string | null {
+/**
+ * The `filter` text of a list, or null.
+ * It holds the search, the stage, the links (a person's company; a deal's company and contact) and the owner.
+ */
+export function twentyFilter(kind: CrmKind, query: Pick<CrmListQuery, "q" | "stage" | "company_id" | "person_id" | "owner_id">): string | null {
   const parts: string[] = [];
   const q = query.q?.trim();
   if (q !== undefined && q !== "") {
@@ -412,6 +432,11 @@ export function twentyFilter(kind: CrmKind, query: Pick<CrmListQuery, "q" | "sta
     if (!UUID.test(id)) refuse(field === "companyId" ? "company_id" : "person_id", `${field === "companyId" ? "company_id" : "person_id"} must be a record id.`);
     parts.push(`${field}[eq]:${twentyFilterValue(id)}`);
   }
+  const owner = query.owner_id;
+  if (OWNED.has(kind) && owner !== undefined && owner !== "") {
+    if (!UUID.test(owner)) refuse("owner_id", "owner_id must be a person id.");
+    parts.push(`${OWNER_FIELD}[eq]:${twentyFilterValue(owner)}`);
+  }
   if (parts.length === 0) return null;
   return parts.length === 1 ? (parts[0] ?? null) : `and(${parts.join(",")})`;
 }
@@ -423,7 +448,7 @@ export function fromTwenty(kind: CrmKind, row: Json, target?: Json | null): CrmR
   const updated_at = time(row.updatedAt);
   switch (kind) {
     case "companies":
-      return { id, name: text(row.name) ?? "", domain: optional(obj(row.domainName)?.primaryLinkUrl), created_at, updated_at };
+      return { id, name: text(row.name) ?? "", domain: optional(obj(row.domainName)?.primaryLinkUrl), owner_id: optional(row[OWNER_FIELD]), created_at, updated_at };
     case "people": {
       const name = obj(row.name);
       return {
@@ -452,6 +477,7 @@ export function fromTwenty(kind: CrmKind, row: Json, target?: Json | null): CrmR
         close_date: optional(row.closeDate)?.slice(0, 10) ?? null,
         company_id: optional(row.companyId),
         person_id: optional(row.pointOfContactId),
+        owner_id: optional(row[OWNER_FIELD]),
         created_at,
         updated_at,
       };
@@ -495,6 +521,7 @@ export function toTwenty(kind: CrmKind, fields: Record<string, unknown>, whole: 
     case "companies":
       if (has("name")) out.name = str("name");
       if (has("domain")) out.domainName = { primaryLinkUrl: str("domain") };
+      if (has("owner_id")) out[OWNER_FIELD] = nul("owner_id");
       break;
     case "people":
       if (has("first_name") || has("last_name")) out.name = { firstName: str("first_name"), lastName: str("last_name") };
@@ -517,6 +544,7 @@ export function toTwenty(kind: CrmKind, fields: Record<string, unknown>, whole: 
       if (has("close_date")) out.closeDate = nul("close_date") === null ? null : `${str("close_date")}T00:00:00.000Z`;
       if (has("company_id")) out.companyId = nul("company_id");
       if (has("person_id")) out.pointOfContactId = nul("person_id");
+      if (has("owner_id")) out[OWNER_FIELD] = nul("owner_id");
       break;
     case "notes":
       if (has("title")) out.title = str("title");
@@ -789,7 +817,9 @@ export class TwentyEngine implements CrmEngine {
     if (kind === "notes") checkNoteTarget(whole);
     await this.#checkWrite(kind, fields, null, signal);
     const object = OBJECTS[kind];
-    const sent = kind === "deals" ? { stage: whole.stage, currency: whole.currency, ...fields } : fields;
+    const sent: Record<string, unknown> = kind === "deals" ? { stage: whole.stage, currency: whole.currency, ...fields } : { ...fields };
+    // No owner is Twenty's default, so a create sends the owner field only when it names one.
+    if (sent.owner_id === null) delete sent.owner_id;
     const payload = await this.#call("POST", object.plural, [], toTwenty(kind, sent, whole), signal);
     const row = payload === NOT_FOUND ? null : TwentyEngine.#record(payload, `create${object.type}`);
     if (row === null || optional(row.id) === null) throw new CrmEngineError(502, `The CRM engine answered no ${object.singular}.`);
@@ -908,6 +938,11 @@ export function engineError(status: number, payload: unknown): CrmEngineError {
   const message = engineMessage(status, payload);
   if (status !== 400) return new CrmEngineError(status, message);
   const detail = engineDetail(payload);
+  if (detail.includes(OWNER_FIELD)) {
+    // An engine without the owner field yet (the bootstrap adds it on its next pass) is not ready, not bad input.
+    if (/doesn't have any/i.test(detail)) return new CrmEngineError(503, "The CRM engine has no owner field yet; it is added within a minute.");
+    return new CrmEngineError(400, message, "owner_id");
+  }
   const field = /phone|calling code|country code/i.test(detail)
     ? "phone"
     : /email/i.test(detail)

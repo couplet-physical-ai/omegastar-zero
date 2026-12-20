@@ -24,6 +24,7 @@ import {
   alreadyRuns,
   type UnitWatch,
   checkPlatform,
+  confirmPrompt,
   displayIp,
   displayStatus,
   envFile,
@@ -496,6 +497,21 @@ describe("install", () => {
     const stopped = machine({ k3s: true, running: false, written: true });
     await installK3s(stopped.system, true);
     expect(stopped.lines().includes("systemctl restart k3s")).toBe(true);
+  });
+
+  test("the prompt names the k3s restart only when this machine already has k3s", () => {
+    const existing = confirmPrompt(machine({ k3s: true, running: true }).system, false);
+    expect(existing).toContain("Traefik");
+    expect(existing).toContain("ports 80 and 443");
+    expect(existing).toContain("restarts K3s once");
+    expect(existing.endsWith("Continue? [y/N] ")).toBe(true);
+    const missing = confirmPrompt(machine({}).system, false);
+    expect(missing).not.toContain("Traefik");
+    expect(missing).toContain("installs K3s when it is missing");
+    // An upgrade over a running k3s leaves it alone, so the prompt says nothing of a restart.
+    expect(confirmPrompt(machine({ k3s: true, running: true }).system, true)).not.toContain("Traefik");
+    // An upgrade over a stopped k3s gets the drop-in, so the prompt names it.
+    expect(confirmPrompt(machine({ k3s: true, running: false }).system, true)).toContain("Traefik");
   });
 
   test("only ubuntu 24.04 on x86_64 is accepted", () => {

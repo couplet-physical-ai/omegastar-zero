@@ -471,3 +471,15 @@ describe("help says what each command takes", () => {
     expect((await run(["account", "--help"], {}, false)).stdout).not.toContain("omzero <module> --help");
   });
 });
+
+describe("help for a word that is no built-in command", () => {
+  test("at the top it points at the module's own help; under a command it stays as it was", async () => {
+    const module = await run(["help", "people"], {}, false);
+    expect(module.code).toBe(2);
+    expect(module.stdout).toBe("");
+    expect(module.stderr).toContain("error: unknown command 'people'\nModule commands come from the server: for their help, run `omzero people --help`.");
+    const under = await run(["help", "account", "frob"], {}, false);
+    expect(under.code).toBe(2);
+    expect(under.stderr).not.toContain("Module commands");
+  });
+});

@@ -22,7 +22,7 @@ const entry = (id: string, action: string, extra: Partial<AuditEntry> = {}): Aud
 });
 
 /** Answers `/api/v1/audit` from `pages` keyed by cursor ("" for the first page) and records every full path asked. */
-function server(pages: Record<string, { items: AuditEntry[]; next_cursor: string | null }>): string[] {
+function server(pages: Record<string, { items: AuditEntry[]; next_cursor: string | null }>, others: Record<string, unknown> = {}): string[] {
   const asked: string[] = [];
   useTransport({
     ...webTransport,
@@ -36,7 +36,7 @@ function server(pages: Record<string, { items: AuditEntry[]; next_cursor: string
             ? { items: [] }
             : url.pathname === "/api/v1/people/p-ada"
               ? { id: "p-ada", name: "Ada Lovelace", email: "ada@example.org" }
-              : { error: { code: "not_found", message: "not faked", hint: "" } };
+              : ((others[url.pathname] as Record<string, unknown> | undefined) ?? { error: { code: "not_found", message: "not faked", hint: "" } });
       const status = "error" in body ? 404 : 200;
       return Promise.resolve({ status, contentType: "application/json", body: new TextEncoder().encode(JSON.stringify(body)) });
     },
@@ -182,6 +182,61 @@ describe("Audit log", () => {
     ]);
     await click(document.querySelectorAll("tbody tr")[8] ?? null);
     expect(document.querySelector("dialog")?.textContent).toContain(drive);
+  });
+
+  it("names CRM, Expenses, Docs and Sign targets, and a deleted one by its last name, never by its id", async () => {
+    const asked = server(
+      {
+        "": {
+          items: [
+            entry("n", "crm.companies.update", { target: "crm:companies:c-live" }),
+            entry("m", "crm.deals.delete", { target: "crm:deals:d-gone", data: {} }),
+            entry("l", "crm.people.delete", { target: "crm:people:p-1", data: { name: "Lin Example" } }),
+            entry("k", "expenses.update", { target: "expense:e-live", data: { fields: ["merchant"] } }),
+            entry("j", "expenses.delete", { target: "expense:e-gone", data: { receipts: 0 } }),
+            entry("i", "docs.page_updated", { target: "page:pg-live", data: { fields: ["title"] } }),
+            entry("h", "docs.page_trashed", { target: "page:pg-trash", data: { pages: 1 } }),
+            entry("g", "docs.page_purged", { target: "page:pg-gone", data: { pages: 1 } }),
+            entry("f", "docs.space_created", { target: "space:s-1", data: { kind: "team" } }),
+            entry("e", "docs.attachment_deleted", { target: "attachment:a-1", data: { page: "pg-live" } }),
+            entry("d", "sign.nda.send", { target: "sign.document:doc-1", data: { kind: "mutual" } }),
+            entry("c", "sign.nda.update", { target: "sign.nda:mutual", data: { version: 2 } }),
+            entry("b", "sign.admin_install", { target: "sign", data: null }),
+            entry("a", "expenses.policy.set", { target: "expenses.policy", data: { currency: "USD" } }),
+          ],
+          next_cursor: null,
+        },
+      },
+      {
+        "/api/v1/crm/companies/c-live": { id: "c-live", name: "Example Corp" },
+        "/api/v1/expenses/e-live": { id: "e-live", merchant: "Example Hardware", amount: "12.00", currency: "USD" },
+        "/api/v1/docs/pages/pg-live": { id: "pg-live", title: "Q1 plan" },
+        "/api/v1/docs/trash": { items: [{ id: "pg-trash", title: "Old notes", descendants: [] }], next_cursor: null },
+        "/api/v1/docs/spaces/s-1": { id: "s-1", name: "Engineering" },
+        "/api/v1/sign/documents/doc-1": { id: "doc-1", title: "Mutual NDA with Example Corp" },
+      },
+    );
+    await open();
+    await settle();
+    await settle();
+    expect(rows().map((row) => row[3])).toEqual([
+      "Example Corp",
+      "Deleted deal",
+      "Lin Example",
+      "Example Hardware",
+      "Deleted expense",
+      "Q1 plan",
+      "Old notes",
+      "Deleted page",
+      "Engineering",
+      "Attachment on Q1 plan",
+      "Mutual NDA with Example Corp",
+      "Mutual NDA",
+      "Sign",
+      "Expenses policy",
+    ]);
+    // A page is read without its content and without counting as a visit.
+    expect(asked.filter((path) => path.startsWith("/api/v1/docs/pages/pg-live"))).toEqual(["/api/v1/docs/pages/pg-live?format=none&visit=false"]);
   });
 
   it("reads actions and targets as words, keeping the codes for the sheet", () => {

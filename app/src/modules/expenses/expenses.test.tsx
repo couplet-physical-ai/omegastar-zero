@@ -69,6 +69,7 @@ function install(): void {
       if (url.pathname === "/api/v1/expenses/read") return answer(200, { fields: { merchant: "Read Shop", amount: "9.99" }, filled: ["merchant", "amount"], error: null });
       if (url.pathname === "/api/v1/expenses/reading") return answer(200, { api_key_set: true, model: "model-x", base_url: null });
       if (url.pathname === "/api/v1/expenses/reading/models") return answer(200, { models: [], default: "model-x" });
+      if (url.pathname === "/api/v1/expenses/reading/test") return answer(200, { ok: false, code: "invalid_key" });
       if (url.pathname === "/api/v1/expenses" && method === "GET" && url.searchParams.has("month")) return answer(200, { items: [], next_cursor: null, totals: [] });
       if (url.pathname === "/api/v1/expenses" && method === "GET") return answer(200, { items: listed.map((item) => ({ ...item, receipts })), next_cursor: null, totals: [{ currency: "USD", amount: "12.50", count: 1 }] });
       if (url.pathname === "/api/v1/people/p-9") return answer(200, { id: "p-9", name: "Looked Up", email: "lu@example.com", photo_url: null });
@@ -454,10 +455,25 @@ describe("expenses page", () => {
     await open("Policies");
     await until(() => document.querySelector(".exp-section"), "policies");
     expect(Object.fromEntries(sectionMarks())).toEqual({ "Default currency": "Required", "Receipt required above": "Optional" });
-    expect(document.querySelector<HTMLInputElement>(".exp-section input[maxlength='3']")?.required).toBe(true);
+    // The default currency is the same select of codes as the expense form, not free text.
+    const select = document.querySelector<HTMLSelectElement>(".exp-section select");
+    expect(select?.required).toBe(true);
+    expect(select?.value).toBe(POLICY.currency);
+    expect([...(select?.options ?? [])].map((o) => o.value)).toContain("EUR");
+    expect(document.querySelector(".exp-section input[maxlength='3']")).toBeNull();
     await open("Settings");
     await until(() => document.body.textContent?.includes("Receipt reading"), "settings");
     expect(Object.fromEntries(sectionMarks())).toEqual({ "Receipt reading key": "Optional", Model: "Optional", "API base URL": "Optional" });
+  });
+
+  it("says in plain words why a key test failed, never the server's code", async () => {
+    await render();
+    const tab = await until(() => [...document.querySelectorAll<HTMLElement>("[role=tab]")].find((t) => t.textContent === "Settings"), "settings tab");
+    await act(async () => tab.click());
+    await click(await until(() => button("Test key"), "test button"));
+    const status = await until(() => document.querySelector('.exp-section [role="status"]'), "test result");
+    expect(status.textContent).toBe("The key was refused. Check that it was pasted whole and is still active.");
+    expect(document.body.textContent).not.toContain("invalid_key");
   });
 
   it("never shows the key in settings", async () => {

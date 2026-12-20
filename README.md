@@ -10,7 +10,7 @@ The documentation lives in [`docs/`](docs/index.md): install, modules, agents, b
 
 ## Quickstart
 
-You need an Ubuntu 24.04 x86_64 VM with at least 8 GB of memory and 20 GB of free disk. You also need a PostgreSQL 14+ database that the VM and its K3s pods can reach, so not `localhost` ([K3s](docs/k3s.md#requirements) says why). Open port 7443 on the VM.
+You need an Ubuntu 24.04 x86_64 VM with at least 8 GB of memory and 20 GB of free disk. You also need a PostgreSQL 14+ database with the UTF-8 encoding that the VM and its K3s pods can reach, so not `localhost` ([K3s](docs/k3s.md#requirements) says why). Its role needs `CREATEROLE` and `CREATEDB` for Tasks, CRM, Sign and the service modules ([Install](docs/install.md#requirements) has the SQL). Open port 7443 on the VM.
 
 1. On the VM, install Node.js for `npx` and run the installer as root:
 

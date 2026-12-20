@@ -229,10 +229,7 @@
   overflow-wrap: anywhere;
 }
 
-/* The break-glass command stays on one line, in the section and in the question */
-.server__lock-command {
-  white-space: nowrap;
-}
+
 
 /* The switch row lines up with the domains and the test above it */
 .server__lock .ui-list-item {

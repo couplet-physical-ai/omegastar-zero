@@ -7,9 +7,10 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 
 import { Config, settings } from "../../core/index.ts";
 import { GOOGLE_SETTING, PUBLIC_URL_SETTING } from "./bootstrap.ts";
+import { spec } from "./index.ts";
 import { SECRET_SETTING } from "./kc.ts";
 import { forgetLock, writeLock } from "./lock.ts";
-import { app, state, TempDb } from "./testing.ts";
+import { app, stateWith, TempDb } from "./testing.ts";
 
 const SUB = "0190a000-0000-7000-8000-0000000000b0";
 const DAY_MS = 86_400_000;
@@ -83,12 +84,13 @@ afterAll(async () => {
 });
 
 /// A server on the file's database with Google set up and the lock `on` for allowed.test, behind `kc`.
+/// Access alone: the sign-in needs no other module, so the first test migrates only the core's and Access's tables.
 async function server(kc: ReturnType<typeof keycloak>, on = true) {
   if (db === null) return undefined;
   const config = Config.default();
   config.keycloak = { url: `${kc.url}/kc` };
   config.domain = "work.example.com";
-  const st = await state(config, db);
+  const st = await stateWith(config, db, [spec()]);
   const sql = st.db().sql;
   await settings.set(sql, SECRET_SETTING, "s3cret");
   await settings.set(sql, GOOGLE_SETTING, true);

@@ -15,21 +15,26 @@ const optionalText = z.string().nullish();
 /** A field a PATCH may clear: missing leaves it, null clears it. */
 const clearable = <T extends z.ZodType>(schema: T) => serde(schema.nullish(), { doubleOption: true });
 const id = z.uuid();
+/** What every owner field says: who the owner is and where the id comes from. */
+const OWNER = "The OMZ person who owns it: a person id from people.list.";
 
 export const Company = z.object({
   id,
   name: z.string(),
   domain: z.string().nullable().describe("Web domain, such as example.com."),
+  owner_id: z.uuid().nullable().describe(`${OWNER} null when nobody owns it.`),
   created_at: z.iso.datetime(),
   updated_at: z.iso.datetime(),
 });
 export const NewCompany = z.object({
   name: z.string().describe("Required, not blank."),
   domain: optionalText.describe("Web domain, such as example.com."),
+  owner_id: z.uuid().nullish().describe(OWNER),
 });
 export const CompanyPatch = z.object({
   name: z.string().optional(),
   domain: clearable(z.string()),
+  owner_id: clearable(z.uuid()).describe(`${OWNER} null clears it.`),
 });
 
 export const Person = z.object({
@@ -69,6 +74,7 @@ export const Deal = z.object({
   close_date: z.string().nullable().describe("YYYY-MM-DD."),
   company_id: z.uuid().nullable(),
   person_id: z.uuid().nullable().describe("The point of contact."),
+  owner_id: z.uuid().nullable().describe(`${OWNER} null when nobody owns it.`),
   created_at: z.iso.datetime(),
   updated_at: z.iso.datetime(),
 });
@@ -80,6 +86,7 @@ export const NewDeal = z.object({
   close_date: optionalText.describe("YYYY-MM-DD."),
   company_id: z.uuid().nullish(),
   person_id: z.uuid().nullish().describe("The point of contact."),
+  owner_id: z.uuid().nullish().describe(OWNER),
 });
 export const DealPatch = z.object({
   name: z.string().optional(),
@@ -89,6 +96,7 @@ export const DealPatch = z.object({
   close_date: clearable(z.string()),
   company_id: clearable(z.uuid()),
   person_id: clearable(z.uuid()),
+  owner_id: clearable(z.uuid()).describe(`${OWNER} null clears it.`),
 });
 
 export const Note = z.object({
@@ -132,6 +140,7 @@ export const ListFilter = z.object({
   company_id: z.uuid().optional(),
   person_id: z.uuid().optional(),
   deal_id: z.uuid().optional(),
+  owner_id: z.uuid().optional(),
 });
 
 // Checks beyond the shape: what the contract requires of the values.

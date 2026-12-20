@@ -4,7 +4,7 @@ import { useLoad } from "../../shell/useLoad";
 import { Button, EmptyState, SearchField, Table, useToast, type Column } from "../../ui";
 import { useUnavailable } from "./health";
 import { crm, errorText, personName, type Company, type Person } from "./api";
-import { CreateDialog, LoadError, LoadingRows, NOUN, RecordSheet, useCanWrite, type AnyRecord } from "./record";
+import { CreateDialog, LoadError, LoadingRows, NOUN, OwnerFilter, OwnerName, RecordSheet, useCanWrite, type AnyRecord } from "./record";
 
 const PLURAL = { companies: "companies", people: "people" } as const;
 /** Records per page of a list; "Show more" reads the next. */
@@ -25,7 +25,10 @@ export function RecordList({ kind }: { kind: "companies" | "people" }) {
   const canWrite = useCanWrite();
   const [text, setText] = useState("");
   const q = useSettled(text.trim());
-  const page = useLoad(() => crm.list(kind, { q: q || undefined, limit: PAGE }), `${kind}:${q}`);
+  const [owner, setOwner] = useState("");
+  // People have no owner; companies filter by it.
+  const ownerId = kind === "companies" && owner ? owner : undefined;
+  const page = useLoad(() => crm.list(kind, { q: q || undefined, owner_id: ownerId, limit: PAGE }), `${kind}:${q}:${ownerId ?? ""}`);
   const waitForStatus = useUnavailable(page.error);
   // Company names are read for the people column when a person on the page has a company.
   const needNames = kind === "people" && ((page.data?.items ?? []) as Person[]).some((p) => p.company_id);
@@ -40,7 +43,7 @@ export function RecordList({ kind }: { kind: "companies" | "people" }) {
     if (!cursor) return;
     setLoadingMore(true);
     try {
-      const next = await crm.list(kind, { q: q || undefined, limit: PAGE, cursor });
+      const next = await crm.list(kind, { q: q || undefined, owner_id: ownerId, limit: PAGE, cursor });
       setExtra({ base: page.data, items: [...(own?.items ?? []), ...(next.items as AnyRecord[])], cursor: next.next_cursor });
     } catch (e) {
       toast({ message: "Could not load more", hint: errorText(e), tone: "error" });
@@ -60,6 +63,7 @@ export function RecordList({ kind }: { kind: "companies" | "people" }) {
       ? [
           { key: "name", header: "Name", render: (r) => (r as Company).name },
           { key: "domain", header: "Domain", render: (r) => (r as Company).domain ?? "" },
+          { key: "owner", header: "Owner", render: (r) => <OwnerName id={(r as Company).owner_id} /> },
         ]
       : [
           { key: "name", header: "Name", render: (r) => personName(r as Person) },
@@ -69,8 +73,8 @@ export function RecordList({ kind }: { kind: "companies" | "people" }) {
         ];
   const items = [...((page.data?.items ?? []) as AnyRecord[]), ...(own?.items ?? [])];
   const noun = NOUN[kind];
-  const empty = q ? (
-    <EmptyState title={`No ${PLURAL[kind]} match`} body="Try another search." />
+  const empty = q || ownerId ? (
+    <EmptyState title={`No ${PLURAL[kind]} match`} body={ownerId ? "Try another search or owner." : "Try another search."} />
   ) : (
     <EmptyState
       title={`No ${PLURAL[kind]} yet`}
@@ -83,6 +87,7 @@ export function RecordList({ kind }: { kind: "companies" | "people" }) {
     <div className="crm-page">
       <div className="crm-toolbar">
         <SearchField className="crm-search" value={text} onChange={setText} placeholder={`Search ${PLURAL[kind]}`} />
+        {kind === "companies" ? <OwnerFilter value={owner} onChange={setOwner} /> : null}
         {canWrite ? (
           <Button variant="primary" onClick={() => setAdding(true)}>
             Add {noun}

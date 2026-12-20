@@ -4,7 +4,7 @@ Every module writes what people, agents and API keys change into one audit log: 
 
 ## In the app
 
-Admins find it under **Settings → Audit log**. The list shows the newest entries first, with the time, who, the action, the target and the result. Filter by module, action, person and a date range. **Load more** fetches older entries. Select an entry to see all of it, including its details.
+Admins find it under **Settings → Audit log**. The list shows the newest entries first, with the time, who, the action, the target and the result. Who and Target are names, never ids. A deleted target keeps the last name the log knew, or reads "Deleted page" and so on. Filter by module, action, person and a date range. **Load more** fetches older entries. Select an entry to see all of it, including its details.
 
 ## Reading it as an agent
 
@@ -34,4 +34,4 @@ Admins hold it. Give it to someone else through a custom role in [Access](access
 
 ## Writing entries from a module
 
-A server module records its changes with `audit.record(tx, actor, action, target, data)` in the transaction that made them; see [Server module](../build/server.md). Name actions `<module>.<verb>`, so the module filter finds them.
+A server module records its changes with `audit.record(tx, actor, action, target, data)` in the transaction that made them; see [Server module](../build/server.md). Name actions `<module>.<verb>`, so the module filter finds them. Put the target's name in `data.name`, so the log can name it after it is deleted.

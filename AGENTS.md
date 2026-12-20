@@ -83,10 +83,10 @@ Server code imports its foundation from `server/src/core/index.ts`:
 |-------|-------|
 | 1000 to 1999 | `core` |
 | 2000 to 2999 | `platform` |
-| 3000 to 3999 | `identity` |
+| 3000 to 3999 | `identity` (module id `access`) |
 | 4000 to 4999 | `people` |
 | 5000 to 5999 | `connections` |
-| 6000 to 6999 | `vault` |
+| 6000 to 6999 | `vault` (module id `passwords`) |
 | 7000 to 7999 | `chat` |
 | 8000 to 8999 | `docs` |
 | 9000 to 9999 | `setup` |

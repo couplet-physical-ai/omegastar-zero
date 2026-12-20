@@ -125,8 +125,6 @@ export interface NoAccessProps {
   title: string;
   /** What to ask an admin for, in plain words: "Drive access", "a Purchase, Accounts or Approver role". */
   permission: string;
-  /** What the person lacks, when "<title> access" reads badly: "access to these settings". */
-  what?: string;
   /** What the module does. Not shown: a page someone may not use says only who to ask. */
   about?: ReactNode;
   /** Only the notice, without a page header, for a tab inside a page that has one. */
@@ -136,13 +134,13 @@ export interface NoAccessProps {
 }
 
 /** A module's page for a person who may not use it: who to ask, and for what. */
-export function NoAccess({ title, permission, what, className, bare = false }: NoAccessProps) {
+export function NoAccess({ title, permission, className, bare = false }: NoAccessProps) {
   const notice = (
     <div className="ui-empty ui-state">
       <span className="ui-empty__icon">
         <Icon name="lock" size={20} />
       </span>
-      <h2 className="ui-empty__title">{`You have no ${what ?? `${title} access`} yet`}</h2>
+      <h2 className="ui-empty__title">{`You have no access to ${title} yet`}</h2>
       <p className="ui-empty__body">{`Ask an admin to give you ${permission} in Access.`}</p>
     </div>
   );

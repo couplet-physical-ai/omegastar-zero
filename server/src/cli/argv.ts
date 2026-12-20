@@ -281,7 +281,12 @@ function helpPath(cur: Command, out: readonly string[], i: number): string[] {
         HELPS.get(target)?.outputHelp();
         throw new CommanderError(0, "commander.helpDisplayed", "(outputHelp)");
       }
-      return target.error(`error: unknown command '${word}'`, { code: "commander.unknownCommand" });
+      // At the top a word that is no built-in command may be a module: its help is `omzero <module> --help`.
+      const moduleHint =
+        target.parent === null && path.length === 0 && !word.startsWith("-")
+          ? `\nModule commands come from the server: for their help, run \`omzero ${word} --help\`.`
+          : "";
+      return target.error(`error: unknown command '${word}'${moduleHint}`, { code: "commander.unknownCommand" });
     }
     path.push(word);
     target = next;

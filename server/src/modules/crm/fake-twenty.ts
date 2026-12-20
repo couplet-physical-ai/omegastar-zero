@@ -1,7 +1,13 @@
 /**
- * A stand-in for Twenty's auth and REST surface, for tests: the `/metadata` GraphQL calls `bootstrap.ts` makes,
- * the REST lists and deletes it uses, and `/healthz`. It answers the way Twenty v2.74.0 does (errors as HTTP 200
- * with `errors`; one workspace only; sample records made by `SYSTEM` at activation), from memory, on 127.0.0.1.
+ * A stand-in for Twenty's auth and REST surface, for tests.
+ * It covers the `/metadata` GraphQL calls `bootstrap.ts` makes, the REST lists and deletes it uses, and `/healthz`.
+ *
+ * It answers from memory, on 127.0.0.1, the way Twenty v2.74.0 does.
+ * Errors come as HTTP 200 with `errors`, and there is one workspace only.
+ * Activation makes sample records by `SYSTEM`.
+ * The metadata API is open to the API key.
+ * `objects` answers 10 objects unless `paging` asks for more.
+ * A field name used twice is refused.
  */
 
 interface FakeRecord {
@@ -17,6 +23,36 @@ export interface Call {
 }
 
 const KINDS = ["companies", "people", "opportunities", "notes", "noteTargets"] as const;
+/**
+ * Some of Twenty's objects with a few of their fields.
+ * Company and opportunity sit past the first 10, as in a real workspace of about 40 objects.
+ * So a query without `paging` misses them, as it would on Twenty.
+ */
+const OBJECTS: [string, string[]][] = [
+  ["person", ["id", "name", "emails", "companyId"]],
+  ["note", ["id", "title", "bodyV2"]],
+  ["noteTarget", ["id", "noteId", "targetCompanyId"]],
+  ["task", ["id", "title"]],
+  ["taskTarget", ["id", "taskId"]],
+  ["workspaceMember", ["id", "name"]],
+  ["attachment", ["id", "name"]],
+  ["blocklist", ["id", "handle"]],
+  ["calendarEvent", ["id", "title"]],
+  ["connectedAccount", ["id", "handle"]],
+  ["favorite", ["id", "position"]],
+  ["company", ["id", "name", "domainName", "accountOwner"]],
+  ["opportunity", ["id", "name", "stage", "owner"]],
+];
+
+/** A field made through `createOneField`, as asked. */
+export interface MadeField {
+  object: string;
+  name: string;
+  label: string;
+  type: string;
+  isNullable: unknown;
+  description: unknown;
+}
 export const ROLE_ID = "01a29220-0000-7000-8000-000000000001";
 const ACCESS = /^access-[0-9]+$/u;
 
@@ -44,8 +80,31 @@ export class FakeTwenty {
   healthGate: Promise<void> | null = null;
   /** A GraphQL field that answers an error. */
   failOn: string | null = null;
+  /** Each object's id and field names, by `nameSingular`. */
+  objects = new Map<string, { id: string; fields: Set<string> }>();
+  /** Every field `createOneField` made. */
+  readonly made: MadeField[] = [];
+  /**
+   * An object whose next `createOneField` loses a race: the field appears (another caller made it) and this call
+   * answers Twenty's duplicate-key failure.
+   */
+  raceOn: string | null = null;
+  /**
+   * How many more `createOneField` calls answer as Twenty does for a few seconds after activation, while the new
+   * workspace's deferred schema work runs (CONFLICT, DEFERRED_WORKSPACE_MIGRATION_ACTIONS_IN_PROGRESS).
+   */
+  busy = 0;
   #n = 0;
   #server: ReturnType<typeof Bun.serve> | null = null;
+
+  constructor() {
+    for (const [name, fields] of OBJECTS) this.objects.set(name, { id: this.#uuid(), fields: new Set(fields) });
+  }
+
+  /** Whether `object` has the field `name`. */
+  hasField(object: string, name: string): boolean {
+    return this.objects.get(object)?.fields.has(name) === true;
+  }
 
   start(): string {
     this.#server = Bun.serve({ hostname: "127.0.0.1", port: 0, idleTimeout: 0, fetch: (req) => this.answer(req) });
@@ -112,7 +171,40 @@ export class FakeTwenty {
       return { accessOrWorkspaceAgnosticToken: { token: agnostic } };
     };
     const signedIn = token !== null && ACCESS.test(token) && this.access.has(token);
+    // The metadata API takes a workspace's access token or one of its API keys.
+    const metadata = signedIn || (token !== null && this.tokens.has(token));
     switch (field) {
+      case "objects": {
+        if (!metadata) return fail("Unauthenticated", "UNAUTHENTICATED");
+        const first = Number(/paging:\s*\{\s*first:\s*(\d+)/u.exec(query)?.[1] ?? "10");
+        const edges = [...this.objects].slice(0, first).map(([nameSingular, object]) => ({
+          node: { id: object.id, nameSingular, fieldsList: [...object.fields].map((name) => ({ name })) },
+        }));
+        return data({ edges, pageInfo: { hasNextPage: first < this.objects.size } });
+      }
+      case "createOneField": {
+        if (!metadata) return fail("Unauthenticated", "UNAUTHENTICATED");
+        const input = (variables["input"] as { field?: Record<string, unknown> } | undefined)?.field ?? {};
+        const found = [...this.objects].find(([, object]) => object.id === input["objectMetadataId"]);
+        if (found === undefined) return fail("Object metadata not found", "NOT_FOUND");
+        const [object, { fields }] = found;
+        const name = String(input["name"]);
+        if (this.busy > 0) {
+          this.busy -= 1;
+          return fail(`${this.busy + 1} deferred schema operation(s) are still running on workspace ${this.workspace?.id ?? ""}`, "CONFLICT", "DEFERRED_WORKSPACE_MIGRATION_ACTIONS_IN_PROGRESS");
+        }
+        if (this.raceOn === object) {
+          this.raceOn = null;
+          fields.add(name);
+          return fail("Migration action 'create' for 'fieldMetadata' failed: duplicate key value violates unique constraint", "APPLICATION_INSTALLATION_FAILED");
+        }
+        // As Twenty v2.74.0 refuses a name an object already has.
+        if (fields.has(name)) return fail("Multiple validation errors occurred while creating fields", "METADATA_VALIDATION_FAILED");
+        fields.add(name);
+        const type = String(input["type"]);
+        this.made.push({ object, name, label: String(input["label"]), type, isNullable: input["isNullable"], description: input["description"] });
+        return data({ id: this.#uuid(), name, type });
+      }
       case "signUp": {
         const email = String(variables["email"]);
         // As Twenty v2.74.0 answers: its password rule first, then a person who exists, then a closed sign-up.

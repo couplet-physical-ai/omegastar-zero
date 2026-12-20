@@ -54,7 +54,7 @@ export * as tls from "./tls.ts";
 
 const log = logger("omz_setup");
 
-/// Migrations of this crate, versions 9000 to 9999 (none yet).
+/// Migrations of this module, versions 9000 to 9999 (none yet).
 export const MIGRATOR = Migrator.fromFiles({});
 
 /// The running setup, which the routes reach since a module's routes come from a plain function.

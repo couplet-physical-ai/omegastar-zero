@@ -22,6 +22,10 @@ const answer = (status: number, data?: unknown) =>
 const ADMIN = { id: "p-1", email: "ada@example.com", name: "Ada Example", roles: ["admin"], permissions: [] as string[], photo_url: null };
 const MEMBER = { id: "p-2", email: "bo@example.com", name: "Bo Example", roles: [], permissions: ["crm:read", "crm:write"], photo_url: null };
 const READER = { id: "p-3", email: "cy@example.com", name: "Cy Example", roles: [], permissions: ["crm:read"], photo_url: null };
+/** A person from People who owns records here. */
+const OWNER = { id: "p-9", name: "Lin Owner", email: "lin@example.com", title: null, active: true };
+/** The directory People answers from: the owner and the signed-in admin. */
+const DIRECTORY = [OWNER, { id: ADMIN.id, name: ADMIN.name, email: ADMIN.email, title: null, active: true }];
 const T = "2026-12-01T10:00:00Z";
 const stamp = { created_at: T, updated_at: T };
 
@@ -46,14 +50,16 @@ interface Store {
   holdStatus?: boolean;
   /** Every page of deals has one more after it, as in a very large CRM. */
   endless?: boolean;
+  /** A create or update that names an owner answers 400 invalid_field on owner_id. */
+  refuseOwner?: boolean;
 }
 const seeded = (): Store => ({
   state: "ready",
-  companies: [{ id: "c1", name: "Example Corp", domain: "example.com", ...stamp }],
+  companies: [{ id: "c1", name: "Example Corp", domain: "example.com", owner_id: OWNER.id, ...stamp }],
   people: [{ id: "pe1", first_name: "Ada", last_name: "Example", email: "ada@example.com", phone: null, job_title: "Buyer", company_id: "c1", ...stamp }],
   deals: [
-    { id: "d1", name: "Example renewal", stage: "screening", amount: 1200.5, currency: "USD", close_date: null, company_id: "c1", person_id: null, ...stamp },
-    { id: "d2", name: "Example pilot", stage: "new", amount: null, currency: null, close_date: null, company_id: null, person_id: null, ...stamp },
+    { id: "d1", name: "Example renewal", stage: "screening", amount: 1200.5, currency: "USD", close_date: null, company_id: "c1", person_id: null, owner_id: OWNER.id, ...stamp },
+    { id: "d2", name: "Example pilot", stage: "new", amount: null, currency: null, close_date: null, company_id: null, person_id: null, owner_id: null, ...stamp },
   ],
   notes: [{ id: "n1", title: "", body: "First call went well.", company_id: "c1", person_id: null, deal_id: null, ...stamp }],
 });
@@ -77,6 +83,14 @@ function install(): void {
       const url = new URL(path, "http://app.test");
       const parsed = body && body.byteLength ? (JSON.parse(new TextDecoder().decode(body)) as Record<string, unknown>) : undefined;
       calls.push({ method, path: url.pathname, query: url.searchParams, body: parsed });
+      if (url.pathname.startsWith("/api/v1/people/")) {
+        const person = DIRECTORY.find((p) => p.id === decodeURIComponent(url.pathname.slice("/api/v1/people/".length)));
+        return person ? answer(200, person) : answer(404, { error: { code: "not_found", message: "Not found" } });
+      }
+      if (url.pathname === "/api/v1/people") {
+        const q = (url.searchParams.get("q") ?? "").toLowerCase();
+        return answer(200, { items: DIRECTORY.filter((p) => p.name.toLowerCase().includes(q)), next_cursor: null });
+      }
       const parts = url.pathname.replace("/api/v1/crm/", "").split("/");
       if (store.forbidden) return answer(403, { error: { code: "forbidden", message: "needs crm:read" } });
       if (parts[0] === "status") return store.holdStatus ? new Promise<never>(() => {}) : answer(200, { state: store.state, ...store.failed });
@@ -102,7 +116,7 @@ function install(): void {
       if (!id && method === "GET") {
         const q = (url.searchParams.get("q") ?? "").toLowerCase();
         const items = rows.filter((r) => {
-          for (const key of ["company_id", "person_id", "deal_id", "stage"]) {
+          for (const key of ["company_id", "person_id", "deal_id", "stage", "owner_id"]) {
             const want = url.searchParams.get(key);
             if (want !== null && r[key] !== want) return false;
           }
@@ -113,8 +127,16 @@ function install(): void {
         const cut = items.slice(from, from + limit);
         return answer(200, { items: cut, next_cursor: from + limit < items.length ? String(from + limit) : null });
       }
+      if (store.refuseOwner && typeof parsed?.owner_id === "string") {
+        return answer(400, { error: { code: "invalid_field", message: "owner_id is not a person in People", fields: { owner_id: "Pick a person from People." } } });
+      }
       if (!id && method === "POST" && typeof parsed?.currency === "string" && !/^[A-Z]{3}$/.test(parsed.currency)) {
         return answer(400, { error: { code: "invalid_currency", message: "currency must be a 3 letter ISO 4217 code", fields: { currency: "Use a 3 letter code." } } });
+      }
+      // The engine keeps company domains unique: the server answers 409 conflict without naming a field.
+      const taken = (r: Row) => kind === "companies" && typeof parsed?.domain === "string" && r.domain === parsed.domain && r.id !== id;
+      if ((method === "POST" || method === "PATCH") && rows.some(taken)) {
+        return answer(409, { error: { code: "conflict", message: "the CRM engine refused it: Another record has this domain." } });
       }
       if (!id && method === "POST") {
         const row = { id: `new${next++}`, ...parsed, ...stamp } as Row;
@@ -300,7 +322,7 @@ describe("crm page: failed install and access", () => {
     store.forbidden = true;
     await render();
     expect(text()).not.toContain("Example pilot");
-    await until(() => text().includes("You have no CRM access yet"), "no access");
+    await until(() => text().includes("You have no access to CRM yet"), "no access");
     expect(text()).not.toContain("Example pilot");
     expect(asked()).toBe(1);
   });
@@ -320,7 +342,7 @@ describe("crm page: failed install and access", () => {
   it("shows the no-access page on a 403", async () => {
     store.forbidden = true;
     await render(READER);
-    await until(() => text().includes("You have no CRM access yet"), "no access");
+    await until(() => text().includes("You have no access to CRM yet"), "no access");
     expect(text()).toContain("Ask an admin to give you CRM access in Access.");
   });
 });
@@ -489,6 +511,21 @@ describe("crm page: deals", () => {
     expect(openDialog()).toBe(dialog);
   });
 
+  it("shows a domain another company has on the Domain field, in plain words, and keeps the dialog open", async () => {
+    await render();
+    await tab("Companies");
+    await click((await until(() => button("Add company"), "add button")) as HTMLButtonElement);
+    const dialog = await until(openDialog, "add dialog");
+    await type(field("Name", dialog) as HTMLInputElement, "Example Twin");
+    await type(field("Domain", dialog) as HTMLInputElement, "example.com");
+    await click(button("Add", dialog) as HTMLButtonElement);
+    const error = await until(() => dialog.querySelector("[role=alert]"), "field error");
+    expect(error.closest(".ui-field")?.textContent).toContain("Domain");
+    expect(error.textContent).toBe("Another company has this domain.");
+    expect(document.body.textContent).not.toContain("the CRM engine refused");
+    expect(openDialog()).toBe(dialog);
+  });
+
   it("takes the amount as text with a decimal keypad and refuses one that is not a number before asking", async () => {
     await render();
     await click((await until(() => button("Add deal"), "add button")) as HTMLButtonElement);
@@ -528,11 +565,11 @@ describe("crm page: companies and people", () => {
   it("marks every field of the three add forms Required or Optional, from the same rule that checks it", async () => {
     await render();
     let dialog = await openAdd("Add deal");
-    expect(marks(dialog)).toEqual({ Name: "Required", Stage: "Optional", Amount: "Optional", Currency: "Optional", "Close date": "Optional", Company: "Optional", Contact: "Optional" });
+    expect(marks(dialog)).toEqual({ Name: "Required", Stage: "Optional", Amount: "Optional", Currency: "Optional", "Close date": "Optional", Company: "Optional", Contact: "Optional", Owner: "Optional" });
     await act(async () => dialog.close());
     await tab("Companies");
     dialog = await openAdd("Add company");
-    expect(marks(dialog)).toEqual({ Name: "Required", Domain: "Optional" });
+    expect(marks(dialog)).toEqual({ Name: "Required", Domain: "Optional", Owner: "Optional" });
     await act(async () => dialog.close());
     await tab("People");
     dialog = await openAdd("Add person");
@@ -551,7 +588,7 @@ describe("crm page: companies and people", () => {
     await type(field("Domain", dialog) as HTMLInputElement, "example.org");
     await click(button("Add", dialog) as HTMLButtonElement);
     const post = await until(() => calls.find((c) => c.method === "POST" && c.path === "/api/v1/crm/companies"), "create");
-    expect(post.body).toEqual({ name: "Example Labs", domain: "example.org" });
+    expect(post.body).toEqual({ name: "Example Labs", domain: "example.org", owner_id: ADMIN.id });
     await until(() => text().includes("Example Labs"), "new row");
   });
 
@@ -740,5 +777,99 @@ describe("crm page: notes", () => {
     const again = await until(() => document.querySelector<HTMLElement>("dialog[role=alertdialog][open]"), "confirm again");
     await click(button("Delete", again) as HTMLButtonElement);
     await until(() => calls.find((c) => c.method === "DELETE" && c.path === "/api/v1/crm/notes/n1"), "delete note");
+  });
+});
+
+const card = (name: string) => [...document.querySelectorAll<HTMLElement>(".crm-card__open")].find((b) => b.textContent?.includes(name)) ?? null;
+/** Types into a shared people picker and picks the owner from its list. */
+async function pickOwner(scope: ParentNode, label: string, query: string) {
+  await type((await until(() => field(label, scope), `${label} picker`)) as HTMLInputElement, query);
+  const option = await until(() => [...document.querySelectorAll<HTMLElement>("[role=option]")].find((o) => o.textContent?.includes(OWNER.name)), "owner option");
+  await click(option);
+}
+async function openDealNamed(name: string): Promise<HTMLDialogElement> {
+  await click(await until(() => card(name), `${name} card`));
+  return until(openDialog, "panel");
+}
+
+describe("crm page: owner", () => {
+
+  it("shows a deal's owner by name on its card, never the id", async () => {
+    await render();
+    const board = await until(() => document.querySelector<HTMLElement>("[aria-label='Deals by stage']"), "board");
+    const screening = await until(() => board.querySelector<HTMLElement>("[data-stage=screening]"), "screening");
+    await until(() => screening.textContent?.includes(OWNER.name), "owner on the card");
+    expect(screening.querySelector(`[aria-label='Owner: ${OWNER.name}']`)).not.toBeNull();
+    expect(board.querySelector("[data-stage=new] .crm-owner")).toBeNull();
+    expect(board.textContent).not.toContain(OWNER.id);
+  });
+
+  it("shows each company's owner by name in the companies list", async () => {
+    await render();
+    await tab("Companies");
+    const row = await until(() => [...document.querySelectorAll<HTMLElement>("tr.ui-row--link")].find((r) => r.textContent?.includes("Example Corp")), "row");
+    await until(() => row.textContent?.includes(OWNER.name), "owner column");
+    expect([...document.querySelectorAll("th")].map((h) => h.textContent)).toContain("Owner");
+    expect(row.textContent).not.toContain(OWNER.id);
+  });
+
+  it("makes the person who adds a deal its owner by default (owner_id)", async () => {
+    await render();
+    const dialog = await openAdd("Add deal");
+    await until(() => dialog.querySelector(".ui-people")?.textContent?.includes(ADMIN.name), "me as the owner");
+    await type(field("Name", dialog) as HTMLInputElement, "Example expansion");
+    await click(button("Add", dialog) as HTMLButtonElement);
+    const post = await until(() => calls.find((c) => c.method === "POST" && c.path === "/api/v1/crm/deals"), "create");
+    expect(post.body).toMatchObject({ name: "Example expansion", owner_id: ADMIN.id });
+  });
+
+  it("changes a deal's owner with the shared people picker (PATCH owner_id)", async () => {
+    await render();
+    const panel = await openDealNamed("Example pilot");
+    await pickOwner(panel, "Owner", "Lin");
+    await click(button("Save", panel) as HTMLButtonElement);
+    const patch = await until(() => calls.find((c) => c.method === "PATCH" && c.path === "/api/v1/crm/deals/d2"), "patch");
+    expect(patch.body).toEqual({ owner_id: OWNER.id });
+  });
+
+  it("clears a deal's owner with null", async () => {
+    await render();
+    const panel = await openDealNamed("Example renewal");
+    await click(await until(() => button(`Remove ${OWNER.name}`, panel), "remove owner"));
+    await click(button("Save", panel) as HTMLButtonElement);
+    const patch = await until(() => calls.find((c) => c.method === "PATCH" && c.path === "/api/v1/crm/deals/d1"), "patch");
+    expect(patch.body).toEqual({ owner_id: null });
+  });
+
+  it("filters the deals board by owner with owner_id=", async () => {
+    await render();
+    await until(() => card("Example pilot"), "board");
+    await pickOwner(document, "Filter by owner", "Lin");
+    await until(() => calls.find((c) => c.path === "/api/v1/crm/deals" && c.query.get("owner_id") === OWNER.id), "filtered board");
+    await until(() => !card("Example pilot") && card("Example renewal"), "only the owner's deal");
+  });
+
+  it("filters the companies list by owner with owner_id=", async () => {
+    store.companies.push({ id: "c2", name: "Example Labs", domain: null, owner_id: null, ...stamp });
+    await render();
+    await tab("Companies");
+    await until(() => text().includes("Example Labs"), "both companies");
+    await pickOwner(document, "Filter by owner", "Lin");
+    await until(() => calls.find((c) => c.path === "/api/v1/crm/companies" && c.query.get("owner_id") === OWNER.id), "filtered list");
+    await until(() => !text().includes("Example Labs") && text().includes("Example Corp"), "only the owner's company");
+  });
+
+  it("shows an invalid_field on owner_id under the owner picker", async () => {
+    store.refuseOwner = true;
+    await render();
+    const dialog = await openAdd("Add deal");
+    await type(field("Name", dialog) as HTMLInputElement, "Example deal");
+    await click(button("Add", dialog) as HTMLButtonElement);
+    const error = await until(() => dialog.querySelector<HTMLElement>("[role=alert]"), "owner error");
+    const owner = error.closest(".ui-field");
+    expect(owner?.querySelector(".ui-field__label")?.firstChild?.textContent).toBe("Owner");
+    expect(owner?.querySelector(".ui-people")).not.toBeNull();
+    expect(field("Owner", dialog)?.getAttribute("aria-invalid")).toBe("true");
+    expect(openDialog()).toBe(dialog);
   });
 });

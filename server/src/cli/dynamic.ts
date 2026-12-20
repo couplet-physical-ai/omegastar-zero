@@ -56,7 +56,7 @@ export function parse(args: string[]): Parsed {
       } else {
         const flag = arg.slice(2);
         const eq = flag.indexOf("=");
-        if (eq < 0 && at + 1 >= args.length) throw usage(`--${flag} needs a value`);
+        if (eq < 0 && at + 1 >= args.length) throw usage(`--${flag} needs a value${valueHint(args)}`);
         const [name, value] = eq < 0 ? [flag, args[at + 1] as string] : [flag.slice(0, eq), flag.slice(eq + 1)];
         if (name === "data") parsed.data = value;
         else parsed.flags.push([name, value]);
@@ -349,6 +349,14 @@ export function unknownCommand(ops: Operation[], words: readonly string[]): stri
     `Modules: ${modules.join(", ")}`,
     "`omzero --help` lists the built-in commands, and `omzero <module> --help` a module's commands.",
   ].join("\n");
+}
+
+/** Why every option of a module command takes a value, and where its options are listed. */
+function valueHint(args: readonly string[]): string {
+  const first = args.findIndex((one) => one.startsWith("-"));
+  const words = args.slice(0, first < 0 ? args.length : first).slice(0, 3);
+  const where = words.length === 0 ? "omzero <module> <command> --help" : `omzero ${words.join(" ")} --help`;
+  return `: options of module commands are the operation's parameters, and each takes a value (\`${where}\` lists them)`;
 }
 
 export function listing(ops: Operation[], prefix: string): string {

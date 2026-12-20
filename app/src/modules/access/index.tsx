@@ -69,7 +69,7 @@ export default function AccessPage() {
     { id: "groups", label: "Groups" },
   ];
 
-  if (data?.denied) return <NoAccess title="Access" about={ABOUT} what="access to roles and people" permission="permission to see roles and people" className="access-page" />;
+  if (data?.denied) return <NoAccess title="Access" about={ABOUT} permission="permission to see roles and people" className="access-page" />;
 
   return (
     <section className="page access-page">

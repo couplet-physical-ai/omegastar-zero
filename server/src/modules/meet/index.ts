@@ -16,7 +16,7 @@ export * as token from "./token.ts";
 /** The module id, the service id in the domain flow and the permission prefix. */
 export const ID = "meet";
 
-/** Migrations of this crate, versions 14000 to 14999. */
+/** Migrations of this module, versions 14000 to 14999. */
 export const MIGRATOR: Migrator = Migrator.fromFiles({ "14000_meet.sql": meet14000 });
 
 export function spec(): ModuleSpec {

@@ -7,7 +7,7 @@ import { deployment, secret as k3sSecret, service as k3sService } from "../../li
 import { engines, secret as storedSecret, spec as servicesSpec } from "../services/index.ts";
 import { adminRoutes } from "./admin.ts";
 import { ADMIN_EMAIL, ADMIN_PASSWORD, API_KEY } from "./bootstrap.ts";
-import { TwentyEngine } from "./engine.ts";
+import { OWNER_FIELD, TwentyEngine } from "./engine.ts";
 import { FakeTwenty } from "./fake-twenty.ts";
 import {
   CA_FILE,
@@ -327,6 +327,30 @@ describe("the install", () => {
     expect(twenty.tokens.size).toBe(keys);
   });
 
+  test("the install gave companies and opportunities their owner field, and a pass makes none again", async () => {
+    expect(twenty.made.map((field) => [field.object, field.name, field.type])).toEqual([
+      ["company", OWNER_FIELD, "UUID"],
+      ["opportunity", OWNER_FIELD, "UUID"],
+    ]);
+    const key = await storedSecret(state, "crm", API_KEY);
+    expect(twenty.calls.filter((call) => call.op === "createOneField").every((call) => call.token === key)).toBe(true);
+    const before = twenty.ops().length;
+    await tick(state);
+    expect(twenty.ops().slice(before).filter((op) => !op.startsWith("GET "))).toEqual(["objects"]);
+    expect(twenty.made).toHaveLength(2);
+  });
+
+  test("an engine installed before owners existed gets the owner field on its next pass, without a new key", async () => {
+    // As an engine installed by an earlier OMZ: a working key, no owner field.
+    for (const object of ["company", "opportunity"]) twenty.objects.get(object)?.fields.delete(OWNER_FIELD);
+    const keys = twenty.tokens.size;
+    await tick(state);
+    expect(twenty.hasField("company", OWNER_FIELD) && twenty.hasField("opportunity", OWNER_FIELD)).toBe(true);
+    expect(twenty.made.slice(2).map((field) => field.object)).toEqual(["company", "opportunity"]);
+    expect(twenty.tokens.size).toBe(keys);
+    expect(await currentState(state)).toBe("ready");
+  });
+
   test("the engine reads unreachable when it stops answering, once the kept health check is a few seconds old", async () => {
     const until = async (want: CrmState): Promise<void> => {
       for (let i = 0; i < 500 && (await currentState(state)) !== want; i += 1) await Bun.sleep(2);
@@ -366,7 +390,8 @@ describe("the install", () => {
     expect((await ask("admin", "install")).json).toEqual({ state: "installing" });
     expect((await settled()).phase).toBe("installed");
     expect(twenty.tokens.size).toBe(keys);
-    expect(twenty.ops().slice(before).filter((op) => !op.startsWith("GET "))).toEqual([]);
+    // Reads only: the REST lists and the owner field check, which finds the fields there.
+    expect(twenty.ops().slice(before).filter((op) => !op.startsWith("GET ") && op !== "objects")).toEqual([]);
   });
 
   test("an install whose bootstrap fails reads unreachable and keeps the error", async () => {

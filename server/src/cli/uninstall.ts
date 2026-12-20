@@ -61,13 +61,15 @@ export interface Plan {
 export const SYSTEMD = "/etc/systemd/system";
 const SERVER_UNITS = ["omegastar-zero.service", "omegastar-zero-update.service"];
 const MODULE_UNIT = /^omz-svc-[a-z][a-z0-9_]{1,30}\.service$/;
+/// The K3s drop-in that turns off K3s's Traefik and service load balancer.
+const K3S_DROP_IN = "/etc/rancher/k3s/config.yaml.d/50-omegastar-zero.yaml";
 const FIXED_PATHS = [
   "/usr/local/bin/omzero",
   "/usr/local/bin/omzero-tui",
   "/usr/local/lib/omegastar-zero",
   "/usr/local/share/omegastar-zero",
   "/usr/local/lib/omz-services",
-  "/etc/rancher/k3s/config.yaml.d/50-omegastar-zero.yaml",
+  K3S_DROP_IN,
   "/etc/omegastar-zero",
 ];
 /// The schemas the server makes for itself and its bundled services.
@@ -443,7 +445,12 @@ export async function run(args: UninstallArgs, machine: Machine = SYSTEM): Promi
   const failed = await carryOut(plan, Config.load(args.config).databaseUrl?.expose(), machine);
   process.stdout.write(`Removed:\n${describe(plan, true).join("\n")}\n`);
   if (plan.database === undefined) process.stdout.write(`The database was not touched: ${plan.databaseNote ?? "none"}.\n`);
-  if (plan.k3sUninstall === undefined) process.stdout.write("K3s stays installed; `--k3s` removes it too.\n");
+  if (plan.k3sUninstall === undefined) {
+    process.stdout.write("K3s stays installed; `--k3s` removes it too.\n");
+    if (plan.paths.includes(K3S_DROP_IN)) {
+      process.stdout.write("K3s turns its Traefik and service load balancer back on at its next restart.\n");
+    }
+  }
   if (failed.length === 0) return 0;
   process.stderr.write(`These steps failed; run it again once the cause is fixed:\n${failed.map((one) => `  ${one}`).join("\n")}\n`);
   return 1;

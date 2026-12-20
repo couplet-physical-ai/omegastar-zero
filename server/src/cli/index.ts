@@ -76,10 +76,13 @@ async function run(cli: Cli, stdout: Stream): Promise<number> {
     case "Uninstall":
       return await (await import("./uninstall.ts")).run(command.value);
     case "Pair":
-      await (await import("./pair.ts")).run();
+      {
+        const pair = await import("./pair.ts");
+        await pair.asRoot("pair", () => pair.run());
+      }
       break;
     case "Status":
-      await (await import("./status.ts")).run(command.value);
+      await (await import("./pair.ts")).asRoot("status", async () => (await import("./status.ts")).run(command.value));
       break;
     case "Mcp": {
       const bridge = await import("./bridge.ts");

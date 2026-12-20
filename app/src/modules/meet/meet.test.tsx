@@ -168,7 +168,7 @@ describe("when meetings cannot open", () => {
   it("tells a person without meetings access who to ask", async () => {
     fakeApi(({ path }) => (path === "/api/v1/meet/status" ? { status: 403, body: { error: { code: "forbidden", message: "no" } } } : lists(path)));
     const host = await page(ME);
-    expect(host.querySelector(".ui-state h2")?.textContent).toBe("You have no Meetings access yet");
+    expect(host.querySelector(".ui-state h2")?.textContent).toBe("You have no access to Meetings yet");
     expect(host.textContent).toContain("Ask an admin to give you Meetings access in Access.");
   });
 });
@@ -236,7 +236,7 @@ describe("a second visit in the session", () => {
     const held = holdStatus({ status: 403, body: { error: { code: "forbidden", message: "no" } } });
     const host = await page(ME);
     await held.open();
-    expect(host.querySelector(".ui-state h2")?.textContent).toBe("You have no Meetings access yet");
+    expect(host.querySelector(".ui-state h2")?.textContent).toBe("You have no access to Meetings yet");
   });
 
   it("switches to the turned-off page when the status now says so", async () => {
@@ -263,7 +263,7 @@ describe("a second visit in the session", () => {
     const host = await page(ME);
     await settle();
     observer.disconnect();
-    expect(host.querySelector(".ui-state h2")?.textContent).toBe("You have no Meetings access yet");
+    expect(host.querySelector(".ui-state h2")?.textContent).toBe("You have no access to Meetings yet");
     expect(seen).toBe(false);
   });
 

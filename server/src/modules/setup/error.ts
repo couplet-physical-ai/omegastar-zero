@@ -60,12 +60,32 @@ export type SetupErrorVariant =
 
 export type SetupErrorKind = SetupErrorVariant["kind"];
 
-/// The Rust `Debug` name of a step id (`vaultwarden` → `Vaultwarden`).
-function stepDebug(step: string): string {
-  return step
-    .split("_")
-    .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
-    .join("");
+/// A step's name as people know it from the setup screens (`sso` → `sign-in`).
+function stepName(step: StepId): string {
+  switch (step) {
+    case "images":
+      return "image download";
+    case "database":
+      return "database";
+    case "keycloak":
+      return "Keycloak";
+    case "vaultwarden":
+      return "Vaultwarden";
+    case "zulip":
+      return "Zulip";
+    case "identity":
+      return "accounts";
+    case "passwords":
+      return "Passwords";
+    case "chat":
+      return "Chat";
+    case "domain":
+      return "domain";
+    case "sso":
+      return "sign-in";
+    case "admin":
+      return "first admin";
+  }
 }
 
 function display(variant: SetupErrorVariant): string {
@@ -109,7 +129,7 @@ function display(variant: SetupErrorVariant): string {
     case "PinnedConfigured":
       return "the pinned certificate is tls_cert in server.toml, so the server does not replace it";
     case "WrongStep":
-      return `the ${stepDebug(variant.step)} step cannot run now`;
+      return `the ${stepName(variant.step)} step cannot run now`;
     case "Invalid":
     case "Field":
       return variant.message;
@@ -316,7 +336,7 @@ export class SetupError extends Error {
         return domain(
           409,
           "setup_step_not_expected",
-          "Read GET /api/setup/state: `needs` names the input the server waits for.",
+          "Setup waits for another step first. `omzero setup status --wait` shows which one.",
         );
       case "Invalid":
         return domain(400, variant.code, invalidHint(variant.code));
@@ -327,7 +347,7 @@ export class SetupError extends Error {
           "Replace the files tls_cert and tls_key name, then restart the server.",
         );
       default:
-        return domain(500, "setup_failed", "Check the server log, then retry the step.");
+        return domain(500, "setup_failed", "Check the server log with `journalctl -u omegastar-zero`, then retry the step.");
     }
   }
 
