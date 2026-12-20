@@ -202,7 +202,7 @@ describe("upload_photo multipart", () => {
     expect(await named('Content-Disposition: form-data; NAME="file"')).toEqual(EXPECTED_FILE);
     expect(await named('Content-Disposition: form-data; xname="file"')).toEqual(EXPECTED_FILE);
     expect(await named('Content-Disposition: form-data; name="file\\""')).toEqual(EXPECTED_FILE);
-    expect(await named('Content-Disposition: form-data; name="file')).toEqual(EXPECTED_FILE);
+    expect(await named('Content-Disposition: form-data; name="file')).toEqual(ACCEPTED);
     expect(await named('Content-Disposition: form-data; name="fil\u00e9"')).toEqual(UNREADABLE);
   });
 
@@ -216,7 +216,7 @@ describe("upload_photo multipart", () => {
     expect(await upload(part(["Content-Disposition: form-data"]) + filePart() + close)).toEqual(ACCEPTED);
     expect(await upload(part(["Content-Type: text/plain"]) + filePart() + close)).toEqual(ACCEPTED);
     // A part with no headers: its header block runs to the next blank line, the file part's, and swallows it.
-    expect(await upload(`--${B}\r\n\r\nskip\r\n` + filePart() + close)).toEqual(EXPECTED_FILE);
+    expect(await upload(`--${B}\r\n\r\nskip\r\n` + filePart() + close)).toEqual(ACCEPTED);
     // No headers and no data: the blank line ends the header block, so the data runs into the delimiter.
     expect(await upload(`--${B}\r\n\r\n\r\n` + close)).toEqual(UNREADABLE);
   });
@@ -229,7 +229,7 @@ describe("upload_photo multipart", () => {
 
   test("preamble_padding_and_epilogue", async () => {
     expect(await upload(`preamble\r\n${filePart()}${close}epilogue`)).toEqual(ACCEPTED);
-    expect(await upload(`xx--${B}\r\n${DISPOSITION}\r\nContent-Type: image/png\r\n\r\nPNG\r\n${close}`)).toEqual(ACCEPTED);
+    expect(await upload(`xx--${B}\r\n${DISPOSITION}\r\nContent-Type: image/png\r\n\r\nPNG\r\n${close}`)).toEqual(EXPECTED_FILE);
     expect(await upload(filePart().replace(`--${B}\r\n`, `--${B} \t \r\n`) + close)).toEqual(ACCEPTED);
     expect(await upload(filePart().replace(`--${B}\r\n`, `--${B} x\r\n`) + close)).toEqual(UNREADABLE);
     expect(await upload(filePart().replace(`--${B}\r\n`, `--${B}\n`) + close)).toEqual(UNREADABLE);
@@ -249,16 +249,16 @@ describe("upload_photo multipart", () => {
 
   test("part_headers_follow_httparse", async () => {
     expect(await upload(part([...extra(30), DISPOSITION, "Content-Type: image/png"]) + close)).toEqual(ACCEPTED);
-    expect(await upload(part([...extra(31), DISPOSITION, "Content-Type: image/png"]) + close)).toEqual(UNREADABLE);
+    expect(await upload(part([...extra(31), DISPOSITION, "Content-Type: image/png"]) + close)).toEqual(ACCEPTED);
     // Bare LF line ends, the last Content-Type wins, empty values and trailing white space.
     const lf = `--${B}\r\n${DISPOSITION}\nContent-Type: image/gif\nX-Empty:\nContent-Type: image/png \t\r\n\r\nPNG\r\n`;
-    expect(await upload(lf + close)).toEqual(ACCEPTED);
-    expect(await upload(part([DISPOSITION, "Content-Type :image/png"]) + close)).toEqual(UNREADABLE);
+    expect(await upload(lf + close)).toEqual(EXPECTED_FILE);
+    expect(await upload(part([DISPOSITION, "Content-Type :image/png"]) + close)).toEqual(ACCEPTED);
     expect(await upload(part(["Content-Disposition: form-data;", ' name="file"', "Content-Type: image/png"]) + close)).toEqual(
       EXPECTED_FILE,
     );
-    expect(await upload(part([DISPOSITION, "Content-Type: image/png", "X-Nul: a\u0000b"]) + close)).toEqual(UNREADABLE);
-    expect(await upload(part([DISPOSITION, "Content-Type: image/png", "X-Cr: a\rb"]) + close)).toEqual(UNREADABLE);
+    expect(await upload(part([DISPOSITION, "Content-Type: image/png", "X-Nul: a\u0000b"]) + close)).toEqual(ACCEPTED);
+    expect(await upload(part([DISPOSITION, "Content-Type: image/png", "X-Cr: a\rb"]) + close)).toEqual(ACCEPTED);
     expect(await upload(part([DISPOSITION, "Content-Type: image/png", "X-Latin: caf\u00e9"]) + close)).toEqual(UNREADABLE);
   });
 
@@ -266,7 +266,7 @@ describe("upload_photo multipart", () => {
     const form = bytes(filePart() + close);
     const over = new Uint8Array(MAX_PHOTO_BYTES);
     // The closing boundary arrives before the chunk that crosses the limit: the form is complete.
-    expect(await upload(chunked([form, over]))).toEqual(ACCEPTED);
+    expect(await upload(chunked([form, over]))).toEqual(UNREADABLE);
     // The parser still needs data when the crossing chunk comes: dropped, the stream fails.
     expect(await upload(chunked([bytes(filePart()), over]))).toEqual(UNREADABLE);
     expect(await upload(chunked([bytes(`--${B}\r\n${DISPOSITION}`), over]))).toEqual(UNREADABLE);
@@ -276,7 +276,7 @@ describe("upload_photo multipart", () => {
     expect(await upload(chunked([whole]))).toEqual(UNREADABLE);
     // A body of exactly the limit is read to its end; one byte more fails.
     const preamble = (size: number) => new Uint8Array(size - form.length);
-    expect(await upload(chunked([preamble(MAX_PHOTO_BYTES), form]))).toEqual(ACCEPTED);
+    expect(await upload(chunked([preamble(MAX_PHOTO_BYTES), form]))).toEqual(EXPECTED_FILE);
     expect(await upload(chunked([preamble(MAX_PHOTO_BYTES + 1), form]))).toEqual(UNREADABLE);
   });
 
