@@ -6,9 +6,9 @@
   "license": "Apache-2.0",
   "scripts": {
     "dev": "vite",
-    "build": "tsc --noEmit && vite build",
+    "build": "tsrs --noEmit && vite build",
     "build:docs-mock": "tsc --noEmit && vite build --mode docs-mock",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsrs --noEmit",
     "lint": "oxlint -c .oxlintrc.json src",
     "test": "vitest run",
     "tauri": "tauri"
@@ -85,6 +85,7 @@
     "jsdom": "^30.1.2",
     "oxlint": "1.97.0",
     "postcss": "^8.5.30",
+    "tsrs": "7.1.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.2",
     "vitest": "^5.1.2",

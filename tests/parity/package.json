@@ -5,7 +5,8 @@
   "license": "Apache-2.0",
   "scripts": {
     "check": "bun check.ts",
-    "test": "bun test"
+    "test": "bun test",
+    "typecheck": "tsrs --noEmit -p ."
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.3",
@@ -22,8 +23,9 @@
   },
   "devDependencies": {
     "@types/bun": "1.4.5",
-    "@types/shell-quote": "1.7.5",
     "@types/json-stable-stringify": "1.2.0",
+    "@types/shell-quote": "1.7.5",
+    "tsrs": "7.1.0",
     "typescript": "7.1.2"
   }
 }

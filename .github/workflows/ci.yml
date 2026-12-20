@@ -76,6 +76,11 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.3
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-${{ runner.arch }}-
       - run: bun install --frozen-lockfile
       # tests/parity is a package of its own (deps pinned to the server's versions); build/test.ts runs it.
       - run: bun install --frozen-lockfile
@@ -83,7 +88,7 @@ jobs:
       - run: bun run typecheck
       - name: typecheck tests/parity
         working-directory: tests/parity
-        run: bun x tsc --noEmit -p .
+        run: bun run typecheck
       - run: bun run lint
       # build/test.ts: one bun test process per module, plus `bun test tests/parity` from the repository root.
       - run: bun run test
@@ -101,7 +106,18 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.3
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-${{ runner.arch }}-
       - run: bun install --frozen-lockfile
+      # vitest fsModuleCache (app/vite.config.ts): transformed modules carried from the last run.
+      - uses: actions/cache@v4
+        with:
+          path: app/node_modules/.vitest-cache
+          key: vitest-${{ runner.os }}-${{ github.sha }}
+          restore-keys: vitest-${{ runner.os }}-
       - run: bun run typecheck
       - run: bun run lint
       - run: bun run test
@@ -115,6 +131,11 @@ jobs:
       - uses: oven-sh/setup-bun@v2
         with:
           bun-version: 1.4.3
+      - uses: actions/cache@v4
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('**/bun.lock') }}
+          restore-keys: bun-${{ runner.os }}-${{ runner.arch }}-
       - name: packages/service-sdk
         working-directory: packages/service-sdk
         run: bun install --frozen-lockfile && bun run typecheck && bun test && bun run build

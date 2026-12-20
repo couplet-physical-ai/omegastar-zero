@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "typecheck": "tsc --noEmit",
-    "build": "tsc --noEmit && vite build",
+    "typecheck": "tsrs --noEmit",
+    "build": "tsrs --noEmit && vite build",
     "bundle": "tsc --noEmit && vite build && cd dist && tar -czf ../tasks-board.tar.gz *"
   },
   "devDependencies": {
@@ -16,6 +16,7 @@
     "@vitejs/plugin-react": "^6.3.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "tsrs": "7.1.0",
     "typescript": "^7.0.2",
     "vite": "^8.4.2"
   }

@@ -9,7 +9,7 @@
   },
   "scripts": {
     "start": "bun src/main.ts",
-    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "typecheck": "tsrs --noEmit -p tsconfig.json",
     "lint": "oxlint -c .oxlintrc.json src build",
     "test": "bun build/test.ts",
     "build": "bun build/compile.ts"
@@ -72,6 +72,7 @@
     "@types/yauzl": "3.4.0",
     "fast-check": "5.0.1",
     "oxlint": "1.97.0",
+    "tsrs": "7.1.0",
     "typescript": "7.1.2"
   }
 }

@@ -4,11 +4,12 @@
   "type": "module",
   "scripts": {
     "test": "playwright test",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsrs --noEmit"
   },
   "devDependencies": {
     "@playwright/test": "1.65.2",
     "@types/node": "^26.6.11",
+    "tsrs": "7.1.0",
     "typescript": "^7.0.2"
   }
 }
