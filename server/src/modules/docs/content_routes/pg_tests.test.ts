@@ -392,6 +392,8 @@ test(
         page,
       ]);
       expect(by.updated_by).toBe(ANA);
+      // The derive goes on to the watch notices after the mention: the pool closes only once it has ended.
+      expect(await room.store().derive().waitIdle(10_000)).toBe(true);
     }),
   SLOW,
 );
