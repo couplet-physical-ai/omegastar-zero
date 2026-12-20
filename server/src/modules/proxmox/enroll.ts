@@ -157,7 +157,10 @@ function pinnedCert(config: Config): string {
  * Version 0.2.5 also normalized whitespace, CR-only line endings, blank lines, and unpadded base64.
  */
 function firstCertificate(pem: string): ArrayBuffer {
-  const lines = pem.replace(/\r\n?/g, "\n").split("\n").map((l) => l.trim());
+  const raw = pem.replace(/\r\n?/g, "\n").split("\n");
+  if (raw.some((l) => l.trimStart() !== l && l.trimStart().startsWith("-----"))) throw new Error("an indented BEGIN or END line");
+  const lines = raw.map((l) => l.trim());
+  checkBlocks(lines);
   const padded = lines
     .filter(Boolean)
     .join("\n")
@@ -167,6 +170,42 @@ function firstCertificate(pem: string): ArrayBuffer {
     throw new Error("no items found");
   }
   return found.rawData;
+}
+
+/**
+ * KEEP(H3: security; the pinned certificate decides which server clients trust; evidence
+ * /data/omz/v03/scratch-px-pem-new/table.md cases 7, 22, 29, 30): refuses the PEM files v0.2.5 refused before any block
+ * is read. The library reader skips them and could pin a different certificate.
+ * Each BEGIN line must be well formed. Each block must end with its own END line before the next block starts.
+ * Each block v0.2.5 decoded must be base64.
+ */
+const DECODED = new Set([
+  "CERTIFICATE",
+  "X509 CRL",
+  "PRIVATE KEY",
+  "RSA PRIVATE KEY",
+  "EC PRIVATE KEY",
+  "CERTIFICATE REQUEST",
+  "PUBLIC KEY",
+  "ECH CONFIGS",
+]);
+
+function checkBlocks(lines: string[]): void {
+  let open: string | null = null;
+  for (const line of lines) {
+    if (line.startsWith("-----BEGIN")) {
+      const label = /^-----BEGIN ([^-]*)-----$/.exec(line)?.[1];
+      if (label === undefined) throw new Error(`malformed BEGIN line: ${line}`);
+      if (open !== null) throw new Error(`no END line for ${open}`);
+      open = label;
+    } else if (line.startsWith("-----END")) {
+      if (open === null || !line.startsWith(`-----END ${open}-----`)) throw new Error(`unexpected END line: ${line}`);
+      open = null;
+    } else if (open !== null && DECODED.has(open) && !/^[A-Za-z0-9+/]*=*$/.test(line)) {
+      throw new Error(`the ${open} block is not base64`);
+    }
+  }
+  if (open !== null) throw new Error(`no END line for ${open}`);
 }
 
 /** `sha256//<base64>` of the public key of the certificate clients pin, as `curl --pinnedpubkey` takes it. */

@@ -223,6 +223,24 @@ describe("enroll", () => {
     expect(pinOf(block("CERTIFICATE", `${A}\nA`))).toBeNull();
   });
 
+  // KEEP(H3) pre-check: files v0.2.5 refused stay refused, and no file pins a certificate other than its first.
+  test("malformed PEM files are refused, never pinned to another certificate", () => {
+    const key = generateKeyPairSync("ec", { namedCurve: "P-256" }).privateKey.export({ type: "pkcs8", format: "pem" });
+    const badKey = (key as string).replace(/\n[A-Za-z0-9+/]{10}/, "\n!!!!!!!!!!");
+    const refused: [string, string][] = [
+      ["a certificate block without END, then a second certificate", `-----BEGIN CERTIFICATE-----\n${A}\n${CERT_B}`],
+      ["a key block with bad base64 before the certificate", badKey + CERT_A],
+      ["a malformed BEGIN line before the certificate", `-----BEGIN FOO----x\n${CERT_A}`],
+      ["an unknown block without END before the certificate", `-----BEGIN FOO-----\nAAAA\n${CERT_A}`],
+      ["an indented BEGIN line", `  ${CERT_A}`],
+      ["a byte order mark before BEGIN", `\ufeff${CERT_A}`],
+    ];
+    for (const [what, pem] of refused) expect([what, pinOf(pem)]).toEqual([what, null]);
+    // Still read as v0.2.5 read them.
+    expect(pinOf(`${CERT_A.replace("-----END CERTIFICATE-----", "-----END CERTIFICATE-----trailing")}`)).toBe(PIN_A);
+    expect(pinOf(block("FOO", "!!!!not base64!!!!") + CERT_A)).toBe(PIN_A);
+  });
+
   test("rare PEM shapes read as v0.2.5 read them", () => {
     const cases: [string, string | Buffer, string | null][] = [
       ["TRUSTED CERTIFICATE then CERTIFICATE", block("TRUSTED CERTIFICATE", lines(B_DER)) + CERT_A, PIN_A],
