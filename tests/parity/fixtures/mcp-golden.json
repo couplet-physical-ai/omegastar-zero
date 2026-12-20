@@ -1,0 +1,61 @@
+{
+  "http": {
+    "initialize": {
+      "capabilities": { "tools": { "listChanged": true } },
+      "instructions": "Fixture instructions.",
+      "protocolVersion": "2025-06-18",
+      "serverInfo": { "name": "fake-server", "version": "<version>" }
+    },
+    "tools": [
+      {
+        "annotations": { "destructiveHint": true, "idempotentHint": true, "readOnlyHint": false },
+        "description": "Delete a person\n\nDELETE /api/v1/people/{id}",
+        "inputSchema": { "properties": { "id": { "type": "string" } }, "required": ["id"], "type": "object" },
+        "name": "people_delete"
+      },
+      {
+        "annotations": { "readOnlyHint": true },
+        "description": "Get a person\n\nGET /api/v1/people/{id}",
+        "inputSchema": { "properties": { "id": { "format": "uuid", "type": "string" } }, "required": ["id"], "type": "object" },
+        "name": "people_get"
+      },
+      {
+        "annotations": { "readOnlyHint": true },
+        "description": "Who you are.",
+        "inputSchema": { "properties": {}, "type": "object" },
+        "name": "whoami"
+      }
+    ]
+  },
+  "identical": true,
+  "http_member_identical": true,
+  "served_order": ["whoami", "people_get", "people_delete"],
+  "stdio": {
+    "initialize": {
+      "capabilities": { "tools": { "listChanged": true } },
+      "instructions": "Fixture instructions.",
+      "protocolVersion": "2025-06-18",
+      "serverInfo": { "name": "fake-server", "version": "<version>" }
+    },
+    "tools": [
+      {
+        "annotations": { "destructiveHint": true, "idempotentHint": true, "readOnlyHint": false },
+        "description": "Delete a person\n\nDELETE /api/v1/people/{id}",
+        "inputSchema": { "properties": { "id": { "type": "string" } }, "required": ["id"], "type": "object" },
+        "name": "people_delete"
+      },
+      {
+        "annotations": { "readOnlyHint": true },
+        "description": "Get a person\n\nGET /api/v1/people/{id}",
+        "inputSchema": { "properties": { "id": { "format": "uuid", "type": "string" } }, "required": ["id"], "type": "object" },
+        "name": "people_get"
+      },
+      {
+        "annotations": { "readOnlyHint": true },
+        "description": "Who you are.",
+        "inputSchema": { "properties": {}, "type": "object" },
+        "name": "whoami"
+      }
+    ]
+  }
+}

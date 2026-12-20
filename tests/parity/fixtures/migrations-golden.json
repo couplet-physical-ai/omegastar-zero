@@ -1,0 +1,40 @@
+{
+  "sqlx": {
+    "version": "0.9.1 (fixture)",
+    "resolve": "fixture for the checker's own tests",
+    "checksum": "SHA-384 of the file bytes",
+    "runner": "fixture"
+  },
+  "migrations": [
+    {
+      "crate": "omz-core",
+      "version": 1000,
+      "description": "core",
+      "file": "1000_core.sql",
+      "bytes": 110,
+      "sha384": "1c9b143072c679ce9e1478a8ef6e2a36fb542708cf5f204de2f9b348f877bc9496fffd82c631bdc4517fe6b262a8d283",
+      "no_tx": false,
+      "migration_type": "Simple"
+    },
+    {
+      "crate": "omz-people",
+      "version": 4000,
+      "description": "people init",
+      "file": "4000_people_init.sql",
+      "bytes": 74,
+      "sha384": "4e268f06cefc47fa3fd5b81c79b260db307155f68846142ef6e84b3f3b27f1af95d6ba16c22173c0e423a9f91b8b5341",
+      "no_tx": false,
+      "migration_type": "Simple"
+    },
+    {
+      "crate": "omz-people",
+      "version": 4001,
+      "description": "people name index",
+      "file": "4001_people_name_index.sql",
+      "bytes": 85,
+      "sha384": "5c666c8664ab3ee4766c3ef39aaac1d6537400bb49e7443c3c2c195d345992382a818ef9e34e8ac3b883664b6327524a",
+      "no_tx": true,
+      "migration_type": "Simple"
+    }
+  ]
+}

@@ -1,0 +1,32 @@
+{
+  "http": {
+    "tools": [
+      {
+        "name": "list_modules",
+        "description": "List modules.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {}
+        },
+        "annotations": {
+          "readOnlyHint": true
+        }
+      },
+      {
+        "name": "whoami",
+        "description": "Who you are.",
+        "inputSchema": {
+          "type": "object",
+          "properties": {}
+        },
+        "annotations": {
+          "readOnlyHint": true
+        }
+      }
+    ]
+  },
+  "served_order": [
+    "whoami",
+    "list_modules"
+  ]
+}

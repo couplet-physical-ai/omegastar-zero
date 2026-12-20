@@ -1,0 +1,14 @@
+[
+  { "id": "version", "args": ["--version"], "env": {}, "needs": "none", "exit": 0, "stdout": "omzero <version>\n", "stderr": "" },
+  { "id": "help", "args": ["--help"], "env": {}, "needs": "none", "exit": 0, "stdout": "help.out", "stderr": "" },
+  { "id": "config", "args": ["config"], "env": {}, "needs": "none", "exit": 0, "stdout": "profiles: <config>/omegastar-zero/profiles.toml\nhome: <home>\n", "stderr": "" },
+  { "id": "whoami", "args": ["whoami"], "env": {}, "needs": "none", "exit": 0, "stdout": "id <uuid> since <timestamp>\n", "stderr": "" },
+  { "id": "status-no-server", "args": ["status"], "env": { "OMZ_URL": null }, "needs": "none", "exit": 1, "stdout": "", "stderr": "status-no-server.err" },
+  { "id": "status", "args": ["status"], "env": { "OMZ_URL": "<url>", "OMZ_API_KEY": "<api_key>", "OMZ_FINGERPRINT": "<fingerprint>" }, "needs": "server", "exit": 0, "stdout": "server <url> ok, key <api_key>, pin <fingerprint>\n", "stderr": "" },
+  { "id": "local-status", "args": ["status"], "env": { "OMZ_URL": "<url>", "OMZ_CONFIG": "<server_config>" }, "needs": "server", "exit": 0, "stdout": "server <url> ok, key none, pin none\n", "stderr": "" },
+  { "id": "files", "args": ["cat", "<home>/data.txt"], "env": {}, "needs": "none", "exit": 0, "stdout": "built by omzero <version>\n", "stderr": "", "files": { "<home>/data.txt": "built by omzero <version>\n" } },
+  { "id": "help--cat", "args": ["cat", "--help"], "env": {}, "needs": "none", "exit": 0, "stdout": "help--cat.out", "stderr": "" },
+  { "id": "get-missing", "args": ["get", "<uuid>"], "env": {}, "needs": "none", "exit": 1, "stdout": "", "stderr": "error: 404 not_found: person not found\nhint: Check the id or path.\n" },
+  { "id": "create-invalid", "args": ["--json", "create"], "env": {}, "needs": "none", "exit": 1, "stdout": "{\"error\":{\"code\":\"invalid_body\",\"message\":\"bad body\",\"fields\":{\"name\":\"is required\"}}}\n", "stderr": "" },
+  { "id": "unknown", "args": ["frobnicate"], "env": {}, "needs": "none", "exit": 2, "stderr": "error: unrecognized subcommand 'frobnicate'\n" }
+]

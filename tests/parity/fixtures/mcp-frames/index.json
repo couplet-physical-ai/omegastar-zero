@@ -1,0 +1,322 @@
+{
+  "format": 1,
+  "source": "fixtures/fake-mcp-frames.ts",
+  "tools_list": "tools.json",
+  "scenarios": [
+    {
+      "id": "stdio--mini",
+      "transport": "stdio",
+      "about": "Every kind of frame; the last line has no newline.",
+      "needs": "none",
+      "input": "stdio--mini.in",
+      "env": {},
+      "frames": [
+        {
+          "n": 1,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{\"listChanged\":true}},\"serverInfo\":{\"name\":\"fake\",\"version\":\"<version>\"},\"instructions\":\"Fixture.\"}}"
+          ]
+        },
+        {
+          "n": 2,
+          "sent": "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+          "replies": []
+        },
+        {
+          "n": 3,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":\"<tools/list>\"}"
+          ]
+        },
+        {
+          "n": 4,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"list_modules\",\"arguments\":{}}}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"items\\\":[{\\\"enabled\\\":true,\\\"id\\\":\\\"people\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"People\\\"}],\\\"next_cursor\\\":null}\"}],\"structuredContent\":{\"items\":[{\"enabled\":true,\"id\":\"people\",\"kind\":\"built_in\",\"name\":\"People\"}],\"next_cursor\":null},\"isError\":false}}"
+          ]
+        },
+        {
+          "n": 5,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"no_such_tool\",\"arguments\":{}}}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":4,\"error\":{\"code\":-32602,\"message\":\"unknown tool no_such_tool\"}}"
+          ]
+        },
+        {
+          "n": 6,
+          "sent": "{nope",
+          "replies": [
+            "{\"error\":{\"code\":-32700,\"message\":\"Quoted object key expected but got 'n' at position 1\"},\"id\":null,\"jsonrpc\":\"2.0\"}"
+          ]
+        },
+        {
+          "n": 7,
+          "sent": "",
+          "replies": []
+        },
+        {
+          "n": 8,
+          "sent": "   ",
+          "replies": []
+        },
+        {
+          "n": 9,
+          "sent": "[{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"ping\"},{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"ping\"}]",
+          "replies": []
+        },
+        {
+          "n": 10,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":1,\"message\":\"x\"}}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":1,\"message\":\"x\"}}"
+          ]
+        },
+        {
+          "n": 11,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":12,\"result\":{}}",
+          "replies": []
+        },
+        {
+          "n": 12,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"ping\"}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{}}"
+          ]
+        },
+        {
+          "n": 13,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":\"s13\",\"method\":\"ping\"}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":\"s13\",\"result\":{}}"
+          ]
+        },
+        {
+          "n": 14,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":1.0,\"method\":\"ping\"}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}"
+          ]
+        },
+        {
+          "n": 15,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":9007199254740993,\"method\":\"ping\"}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":9007199254740993,\"result\":{}}"
+          ]
+        },
+        {
+          "n": 16,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":12345678901234567890,\"method\":\"ping\"}",
+          "replies": [
+            "{\"error\":{\"code\":-32603,\"message\":\"/mcp answered 400 Bad Request: {\\\"jsonrpc\\\":\\\"2.0\\\",\\\"error\\\":{\\\"code\\\":-32600,\\\"message\\\":\\\"Invalid request: unrecognized JSON-RPC message\\\"}}\"},\"id\":12345678901234567890,\"jsonrpc\":\"2.0\"}"
+          ]
+        },
+        {
+          "n": 17,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":17,\"method\":\"ping\"}",
+          "eol": false,
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":17,\"result\":{}}"
+          ]
+        }
+      ],
+      "exit": 0,
+      "stderr_empty": true,
+      "stderr": ""
+    },
+    {
+      "id": "stdio--bad-utf8",
+      "transport": "stdio",
+      "about": "A line of FF FE ends the bridge with exit 1.",
+      "needs": "none",
+      "input": "stdio--bad-utf8.in",
+      "env": {},
+      "frames": [
+        {
+          "n": 1,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{\"listChanged\":true}},\"serverInfo\":{\"name\":\"fake\",\"version\":\"<version>\"},\"instructions\":\"Fixture.\"}}"
+          ]
+        },
+        {
+          "n": 2,
+          "sent_base64": "//4=",
+          "replies": []
+        },
+        {
+          "n": 3,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}",
+          "replies": []
+        }
+      ],
+      "exit": 1,
+      "stderr_empty": false,
+      "stderr": "error: reading stdin: invalid utf-8 sequence of 1 bytes from index 0\n"
+    },
+    {
+      "id": "stdio--server",
+      "transport": "stdio",
+      "about": "Needs the server: the URL shows up in an error message.",
+      "needs": "server",
+      "input": "stdio--server.in",
+      "env": {
+        "OMZ_URL": "<url>",
+        "OMZ_API_KEY": "<api_key>",
+        "OMZ_FINGERPRINT": "<fingerprint>"
+      },
+      "frames": [
+        {
+          "n": 1,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":15.5,\"method\":\"ping\"}",
+          "replies": [
+            "{\"error\":{\"code\":-32603,\"message\":\"<url>/mcp answered 400 Bad Request: {\\\"jsonrpc\\\":\\\"2.0\\\",\\\"error\\\":{\\\"code\\\":-32600,\\\"message\\\":\\\"Invalid request: unrecognized JSON-RPC message\\\"}}\"},\"id\":15.5,\"jsonrpc\":\"2.0\"}"
+          ]
+        },
+        {
+          "n": 2,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{}}"
+          ]
+        }
+      ],
+      "exit": 0,
+      "stderr_empty": true,
+      "stderr": ""
+    },
+    {
+      "id": "http--mini",
+      "transport": "http",
+      "about": "JSON-RPC answers, a notification, a parse error, GET and no credential.",
+      "needs": "server",
+      "frames": [
+        {
+          "n": 1,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{\"listChanged\":true}},\"serverInfo\":{\"name\":\"fake\",\"version\":\"<version>\"},\"instructions\":\"Fixture.\"}}"
+          ],
+          "http": {
+            "status": 200,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 2,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+          "replies": [],
+          "http": {
+            "status": 202,
+            "content_type": null,
+            "body_kind": "empty"
+          }
+        },
+        {
+          "n": 3,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":\"<tools/list>\"}"
+          ],
+          "http": {
+            "status": 200,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 4,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":9007199254740993,\"method\":\"ping\"}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":9007199254740993,\"result\":{}}"
+          ],
+          "http": {
+            "status": 200,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 5,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{nope",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32700,\"message\":\"Parse error: Quoted object key expected but got 'n' at position 1\"}}"
+          ],
+          "http": {
+            "status": 400,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 6,
+          "method": "GET",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "accept": "text/event-stream"
+          },
+          "replies": [],
+          "http": {
+            "status": 405,
+            "content_type": "application/octet-stream",
+            "body_kind": "text",
+            "body": "Method Not Allowed"
+          }
+        },
+        {
+          "n": 7,
+          "method": "POST",
+          "headers": {
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}",
+          "replies": [],
+          "http": {
+            "status": 401,
+            "content_type": "application/json",
+            "body_kind": "json",
+            "body": "{\"error\":{\"code\":\"unauthorized\",\"message\":\"sign-in required\",\"hint\":\"Send an API key.\"}}"
+          }
+        }
+      ]
+    }
+  ]
+}

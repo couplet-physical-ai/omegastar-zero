@@ -1,0 +1,11 @@
+Print a file
+
+Usage: omzero cat [OPTIONS] <FILE>
+
+Arguments:
+  <FILE>  The file to print
+
+Options:
+      --json     Print raw JSON answers instead of tables
+  -n, --number   Number the lines
+  -h, --help     Print help

@@ -1,0 +1,1965 @@
+{
+  "format": 1,
+  "source": "omzero 0.2.5 (61a8e5f, debug build): `omzero mcp` and POST /mcp of `omzero serve`, in the server state of ../openapi.json",
+  "tools_list": "../mcp-tools.json",
+  "scenarios": [
+    {
+      "id": "stdio--script",
+      "transport": "stdio",
+      "about": "The main frame script (every frame of http--script); the last line has no newline.",
+      "needs": "server",
+      "input": "stdio--script.in",
+      "env": {
+        "OMZ_URL": "<url>",
+        "OMZ_API_KEY": "<api_key>",
+        "OMZ_FINGERPRINT": "<fingerprint>"
+      },
+      "frames": [
+        {
+          "n": 1,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}",
+          "replies": [
+            "{\"id\":1,\"jsonrpc\":\"2.0\",\"result\":{\"capabilities\":{\"tools\":{\"listChanged\":true}},\"instructions\":\"Every tool runs one Omegastar Zero API operation as you, with your own permissions. Path and query parameters are top-level arguments and a JSON request body goes in `body`. Uploads take `files` [{field, filename, content_base64, content_type?}] plus their text fields as arguments. Lists answer {items, next_cursor}; pass next_cursor back as `cursor` for the next page. Call list_modules to see what is enabled, and api_request for any path no tool covers.\",\"protocolVersion\":\"2025-06-18\",\"serverInfo\":{\"name\":\"omegastar-zero\",\"version\":\"<version>\"}}}"
+          ]
+        },
+        {
+          "n": 2,
+          "sent": "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+          "replies": []
+        },
+        {
+          "n": 3,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}",
+          "replies": [
+            "{\"id\":2,\"jsonrpc\":\"2.0\",\"result\":\"<tools/list>\"}"
+          ]
+        },
+        {
+          "n": 4,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"list_modules\",\"arguments\":{}}}",
+          "replies": [
+            "{\"id\":3,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"{\\\"items\\\":[{\\\"enabled\\\":true,\\\"id\\\":\\\"setup\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Setup\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"access\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Access\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"platform\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Platform\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"people\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"People\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"connections\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Connections\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"passwords\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Passwords\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"chat\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Chat\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"docs\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Docs\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"erp\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"ERP\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"sign\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Sign\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"meet\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Meetings\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"tasks\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Tasks\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"notify\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Notifications\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"mentions\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Mentions\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"mcp\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"MCP\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"services\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Service modules\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"proxmox\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Proxmox\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"ui\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Sidebar\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"hello\\\",\\\"kind\\\":\\\"service\\\",\\\"name\\\":\\\"Hello\\\"}],\\\"next_cursor\\\":null}\",\"type\":\"text\"}],\"isError\":false,\"structuredContent\":{\"items\":[{\"enabled\":true,\"id\":\"setup\",\"kind\":\"built_in\",\"name\":\"Setup\"},{\"enabled\":true,\"id\":\"access\",\"kind\":\"built_in\",\"name\":\"Access\"},{\"enabled\":true,\"id\":\"platform\",\"kind\":\"built_in\",\"name\":\"Platform\"},{\"enabled\":true,\"id\":\"people\",\"kind\":\"built_in\",\"name\":\"People\"},{\"enabled\":true,\"id\":\"connections\",\"kind\":\"built_in\",\"name\":\"Connections\"},{\"enabled\":true,\"id\":\"passwords\",\"kind\":\"built_in\",\"name\":\"Passwords\"},{\"enabled\":true,\"id\":\"chat\",\"kind\":\"built_in\",\"name\":\"Chat\"},{\"enabled\":true,\"id\":\"docs\",\"kind\":\"built_in\",\"name\":\"Docs\"},{\"enabled\":true,\"id\":\"erp\",\"kind\":\"built_in\",\"name\":\"ERP\"},{\"enabled\":true,\"id\":\"sign\",\"kind\":\"built_in\",\"name\":\"Sign\"},{\"enabled\":true,\"id\":\"meet\",\"kind\":\"built_in\",\"name\":\"Meetings\"},{\"enabled\":true,\"id\":\"tasks\",\"kind\":\"built_in\",\"name\":\"Tasks\"},{\"enabled\":true,\"id\":\"notify\",\"kind\":\"built_in\",\"name\":\"Notifications\"},{\"enabled\":true,\"id\":\"mentions\",\"kind\":\"built_in\",\"name\":\"Mentions\"},{\"enabled\":true,\"id\":\"mcp\",\"kind\":\"built_in\",\"name\":\"MCP\"},{\"enabled\":true,\"id\":\"services\",\"kind\":\"built_in\",\"name\":\"Service modules\"},{\"enabled\":true,\"id\":\"proxmox\",\"kind\":\"built_in\",\"name\":\"Proxmox\"},{\"enabled\":true,\"id\":\"ui\",\"kind\":\"built_in\",\"name\":\"Sidebar\"},{\"enabled\":true,\"id\":\"hello\",\"kind\":\"service\",\"name\":\"Hello\"}],\"next_cursor\":null}}}"
+          ]
+        },
+        {
+          "n": 5,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"no_such_tool\",\"arguments\":{}}}",
+          "replies": [
+            "{\"error\":{\"code\":-32602,\"message\":\"unknown tool no_such_tool\"},\"id\":4,\"jsonrpc\":\"2.0\"}"
+          ]
+        },
+        {
+          "n": 6,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":42}}",
+          "replies": [
+            "{\"error\":{\"code\":-32602,\"data\":{\"detail\":\"invalid type: integer `42`, expected a string\"},\"message\":\"invalid parameters for tools/call\"},\"id\":5,\"jsonrpc\":\"2.0\"}"
+          ]
+        },
+        {
+          "n": 7,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":[1,2]}",
+          "replies": [
+            "{\"error\":{\"code\":-32603,\"message\":\"<url>/mcp answered 400 Bad Request: {\\\"jsonrpc\\\":\\\"2.0\\\",\\\"id\\\":6,\\\"error\\\":{\\\"code\\\":-32600,\\\"message\\\":\\\"Invalid request: unrecognized JSON-RPC message\\\"}}\"},\"id\":6,\"jsonrpc\":\"2.0\"}"
+          ]
+        },
+        {
+          "n": 8,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\"}",
+          "replies": [
+            "{\"error\":{\"code\":-32602,\"data\":{\"detail\":\"missing params object for tools/call\"},\"message\":\"invalid parameters for tools/call\"},\"id\":7,\"jsonrpc\":\"2.0\"}"
+          ]
+        },
+        {
+          "n": 9,
+          "sent": "{nope",
+          "replies": [
+            "{\"error\":{\"code\":-32700,\"message\":\"key must be a string at line 1 column 2\"},\"id\":null,\"jsonrpc\":\"2.0\"}"
+          ]
+        },
+        {
+          "n": 10,
+          "sent": "",
+          "replies": []
+        },
+        {
+          "n": 11,
+          "sent": "   ",
+          "replies": []
+        },
+        {
+          "n": 12,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"ping\"}",
+          "replies": [
+            "{\"id\":8,\"jsonrpc\":\"2.0\",\"result\":{}}"
+          ]
+        },
+        {
+          "n": 13,
+          "sent": "[{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"ping\"},{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"tools/list\"}]",
+          "replies": []
+        },
+        {
+          "n": 14,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":11,\"method\":\"no/such/method\"}",
+          "replies": [
+            "{\"error\":{\"code\":-32601,\"message\":\"no/such/method\"},\"id\":11,\"jsonrpc\":\"2.0\"}"
+          ]
+        },
+        {
+          "n": 15,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":1,\"message\":\"x\"}}",
+          "replies": [
+            "{\"error\":{\"code\":1,\"message\":\"x\"},\"id\":null,\"jsonrpc\":\"2.0\"}"
+          ]
+        },
+        {
+          "n": 16,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":12,\"result\":{}}",
+          "replies": []
+        },
+        {
+          "n": 17,
+          "sent": "{\"foo\":1}",
+          "replies": []
+        },
+        {
+          "n": 18,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":\"s13\",\"method\":\"ping\",\"params\":{\"_meta\":{\"progressToken\":1.0}}}",
+          "replies": [
+            "{\"id\":\"s13\",\"jsonrpc\":\"2.0\",\"result\":{}}"
+          ]
+        },
+        {
+          "n": 19,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":14,\"method\":\"tools/call\",\"params\":{\"name\":\"api_request\",\"arguments\":{\"method\":\"GET\",\"path\":\"/api/modules\"}}}",
+          "replies": [
+            "{\"id\":14,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"{\\\"items\\\":[{\\\"enabled\\\":true,\\\"id\\\":\\\"setup\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Setup\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"access\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Access\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"platform\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Platform\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"people\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"People\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"connections\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Connections\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"passwords\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Passwords\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"chat\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Chat\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"docs\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Docs\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"erp\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"ERP\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"sign\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Sign\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"meet\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Meetings\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"tasks\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Tasks\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"notify\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Notifications\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"mentions\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Mentions\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"mcp\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"MCP\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"services\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Service modules\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"proxmox\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Proxmox\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"ui\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Sidebar\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"hello\\\",\\\"kind\\\":\\\"service\\\",\\\"name\\\":\\\"Hello\\\"}],\\\"next_cursor\\\":null}\",\"type\":\"text\"}],\"isError\":false,\"structuredContent\":{\"items\":[{\"enabled\":true,\"id\":\"setup\",\"kind\":\"built_in\",\"name\":\"Setup\"},{\"enabled\":true,\"id\":\"access\",\"kind\":\"built_in\",\"name\":\"Access\"},{\"enabled\":true,\"id\":\"platform\",\"kind\":\"built_in\",\"name\":\"Platform\"},{\"enabled\":true,\"id\":\"people\",\"kind\":\"built_in\",\"name\":\"People\"},{\"enabled\":true,\"id\":\"connections\",\"kind\":\"built_in\",\"name\":\"Connections\"},{\"enabled\":true,\"id\":\"passwords\",\"kind\":\"built_in\",\"name\":\"Passwords\"},{\"enabled\":true,\"id\":\"chat\",\"kind\":\"built_in\",\"name\":\"Chat\"},{\"enabled\":true,\"id\":\"docs\",\"kind\":\"built_in\",\"name\":\"Docs\"},{\"enabled\":true,\"id\":\"erp\",\"kind\":\"built_in\",\"name\":\"ERP\"},{\"enabled\":true,\"id\":\"sign\",\"kind\":\"built_in\",\"name\":\"Sign\"},{\"enabled\":true,\"id\":\"meet\",\"kind\":\"built_in\",\"name\":\"Meetings\"},{\"enabled\":true,\"id\":\"tasks\",\"kind\":\"built_in\",\"name\":\"Tasks\"},{\"enabled\":true,\"id\":\"notify\",\"kind\":\"built_in\",\"name\":\"Notifications\"},{\"enabled\":true,\"id\":\"mentions\",\"kind\":\"built_in\",\"name\":\"Mentions\"},{\"enabled\":true,\"id\":\"mcp\",\"kind\":\"built_in\",\"name\":\"MCP\"},{\"enabled\":true,\"id\":\"services\",\"kind\":\"built_in\",\"name\":\"Service modules\"},{\"enabled\":true,\"id\":\"proxmox\",\"kind\":\"built_in\",\"name\":\"Proxmox\"},{\"enabled\":true,\"id\":\"ui\",\"kind\":\"built_in\",\"name\":\"Sidebar\"},{\"enabled\":true,\"id\":\"hello\",\"kind\":\"service\",\"name\":\"Hello\"}],\"next_cursor\":null}}}"
+          ]
+        },
+        {
+          "n": 20,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":15.5,\"method\":\"ping\"}",
+          "replies": [
+            "{\"error\":{\"code\":-32603,\"message\":\"<url>/mcp answered 400 Bad Request: {\\\"jsonrpc\\\":\\\"2.0\\\",\\\"error\\\":{\\\"code\\\":-32600,\\\"message\\\":\\\"Invalid request: unrecognized JSON-RPC message\\\"}}\"},\"id\":15.5,\"jsonrpc\":\"2.0\"}"
+          ]
+        },
+        {
+          "n": 21,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":16,\"method\":\"ping\"}",
+          "replies": [
+            "{\"id\":16,\"jsonrpc\":\"2.0\",\"result\":{}}"
+          ]
+        },
+        {
+          "n": 22,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":1.0,\"method\":\"ping\"}",
+          "replies": [
+            "{\"id\":1,\"jsonrpc\":\"2.0\",\"result\":{}}"
+          ]
+        },
+        {
+          "n": 23,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":12345678901234567890,\"method\":\"ping\"}",
+          "replies": [
+            "{\"error\":{\"code\":-32603,\"message\":\"<url>/mcp answered 400 Bad Request: {\\\"jsonrpc\\\":\\\"2.0\\\",\\\"error\\\":{\\\"code\\\":-32600,\\\"message\\\":\\\"Invalid request: unrecognized JSON-RPC message\\\"}}\"},\"id\":12345678901234567890,\"jsonrpc\":\"2.0\"}"
+          ]
+        },
+        {
+          "n": 24,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":18,\"method\":\"tools/call\",\"params\":{\"name\":\"api_request\",\"arguments\":{\"method\":\"POST\",\"path\":\"/api/nope\",\"body\":{\"n\":1.0,\"big\":12345678901234567890}}}}",
+          "replies": [
+            "{\"id\":18,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"404 not_found: route not found\\nHint: Check the id or path.\",\"type\":\"text\"}],\"isError\":true,\"structuredContent\":{\"error\":{\"code\":\"not_found\",\"hint\":\"Check the id or path.\",\"message\":\"route not found\"}}}}"
+          ]
+        },
+        {
+          "n": 25,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":9007199254740993,\"method\":\"ping\"}",
+          "replies": [
+            "{\"id\":9007199254740993,\"jsonrpc\":\"2.0\",\"result\":{}}"
+          ]
+        },
+        {
+          "n": 26,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":19,\"method\":\"tools/call\",\"params\":{\"name\":\"api_request\",\"arguments\":{\"method\":\"GET\",\"path\":\"/api/modules?limit=9007199254740993\"}}}",
+          "replies": [
+            "{\"id\":19,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"{\\\"items\\\":[{\\\"enabled\\\":true,\\\"id\\\":\\\"setup\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Setup\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"access\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Access\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"platform\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Platform\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"people\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"People\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"connections\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Connections\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"passwords\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Passwords\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"chat\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Chat\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"docs\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Docs\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"erp\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"ERP\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"sign\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Sign\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"meet\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Meetings\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"tasks\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Tasks\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"notify\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Notifications\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"mentions\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Mentions\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"mcp\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"MCP\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"services\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Service modules\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"proxmox\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Proxmox\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"ui\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Sidebar\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"hello\\\",\\\"kind\\\":\\\"service\\\",\\\"name\\\":\\\"Hello\\\"}],\\\"next_cursor\\\":null}\",\"type\":\"text\"}],\"isError\":false,\"structuredContent\":{\"items\":[{\"enabled\":true,\"id\":\"setup\",\"kind\":\"built_in\",\"name\":\"Setup\"},{\"enabled\":true,\"id\":\"access\",\"kind\":\"built_in\",\"name\":\"Access\"},{\"enabled\":true,\"id\":\"platform\",\"kind\":\"built_in\",\"name\":\"Platform\"},{\"enabled\":true,\"id\":\"people\",\"kind\":\"built_in\",\"name\":\"People\"},{\"enabled\":true,\"id\":\"connections\",\"kind\":\"built_in\",\"name\":\"Connections\"},{\"enabled\":true,\"id\":\"passwords\",\"kind\":\"built_in\",\"name\":\"Passwords\"},{\"enabled\":true,\"id\":\"chat\",\"kind\":\"built_in\",\"name\":\"Chat\"},{\"enabled\":true,\"id\":\"docs\",\"kind\":\"built_in\",\"name\":\"Docs\"},{\"enabled\":true,\"id\":\"erp\",\"kind\":\"built_in\",\"name\":\"ERP\"},{\"enabled\":true,\"id\":\"sign\",\"kind\":\"built_in\",\"name\":\"Sign\"},{\"enabled\":true,\"id\":\"meet\",\"kind\":\"built_in\",\"name\":\"Meetings\"},{\"enabled\":true,\"id\":\"tasks\",\"kind\":\"built_in\",\"name\":\"Tasks\"},{\"enabled\":true,\"id\":\"notify\",\"kind\":\"built_in\",\"name\":\"Notifications\"},{\"enabled\":true,\"id\":\"mentions\",\"kind\":\"built_in\",\"name\":\"Mentions\"},{\"enabled\":true,\"id\":\"mcp\",\"kind\":\"built_in\",\"name\":\"MCP\"},{\"enabled\":true,\"id\":\"services\",\"kind\":\"built_in\",\"name\":\"Service modules\"},{\"enabled\":true,\"id\":\"proxmox\",\"kind\":\"built_in\",\"name\":\"Proxmox\"},{\"enabled\":true,\"id\":\"ui\",\"kind\":\"built_in\",\"name\":\"Sidebar\"},{\"enabled\":true,\"id\":\"hello\",\"kind\":\"service\",\"name\":\"Hello\"}],\"next_cursor\":null}}}"
+          ]
+        },
+        {
+          "n": 27,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"ping\"}",
+          "replies": [
+            "{\"id\":0,\"jsonrpc\":\"2.0\",\"result\":{}}"
+          ]
+        },
+        {
+          "n": 28,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":null,\"method\":\"ping\"}",
+          "replies": [
+            "{\"error\":{\"code\":-32603,\"message\":\"<url>/mcp answered 400 Bad Request: {\\\"jsonrpc\\\":\\\"2.0\\\",\\\"error\\\":{\\\"code\\\":-32600,\\\"message\\\":\\\"Invalid request: unrecognized JSON-RPC message\\\"}}\"},\"id\":null,\"jsonrpc\":\"2.0\"}"
+          ]
+        },
+        {
+          "n": 29,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":\"\",\"method\":\"ping\"}",
+          "replies": [
+            "{\"id\":\"\",\"jsonrpc\":\"2.0\",\"result\":{}}"
+          ]
+        },
+        {
+          "n": 30,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":-1,\"method\":\"ping\"}",
+          "replies": [
+            "{\"id\":-1,\"jsonrpc\":\"2.0\",\"result\":{}}"
+          ]
+        },
+        {
+          "n": 31,
+          "sent": "{\"jsonrpc\":\"1.0\",\"id\":20,\"method\":\"ping\"}",
+          "replies": [
+            "{\"error\":{\"code\":-32603,\"message\":\"<url>/mcp answered 400 Bad Request: {\\\"jsonrpc\\\":\\\"2.0\\\",\\\"id\\\":20,\\\"error\\\":{\\\"code\\\":-32600,\\\"message\\\":\\\"Invalid request: unrecognized JSON-RPC message\\\"}}\"},\"id\":20,\"jsonrpc\":\"2.0\"}"
+          ]
+        },
+        {
+          "n": 32,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":21,\"method\":\"tools/call\",\"params\":{\"name\":\"whoami\",\"arguments\":{}}}",
+          "replies": [
+            "{\"id\":21,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"{\\\"email\\\":\\\"admin@example.com\\\",\\\"id\\\":\\\"<uuid>\\\",\\\"name\\\":\\\"Ada Example\\\",\\\"permissions\\\":[\\\"setup:read\\\",\\\"setup:write\\\",\\\"setup:admin\\\",\\\"access:read\\\",\\\"access:write\\\",\\\"access:admin\\\",\\\"platform:read\\\",\\\"platform:write\\\",\\\"platform:admin\\\",\\\"people:read\\\",\\\"people:write\\\",\\\"people:admin\\\",\\\"connections:read\\\",\\\"connections:write\\\",\\\"connections:admin\\\",\\\"passwords:read\\\",\\\"passwords:write\\\",\\\"passwords:admin\\\",\\\"chat:read\\\",\\\"chat:write\\\",\\\"chat:admin\\\",\\\"docs:read\\\",\\\"docs:write\\\",\\\"docs:admin\\\",\\\"erp:read\\\",\\\"erp:write\\\",\\\"erp:admin\\\",\\\"sign:read\\\",\\\"sign:write\\\",\\\"sign:admin\\\",\\\"meet:read\\\",\\\"meet:write\\\",\\\"meet:admin\\\",\\\"tasks:read\\\",\\\"tasks:write\\\",\\\"tasks:admin\\\",\\\"notify:read\\\",\\\"notify:write\\\",\\\"notify:admin\\\",\\\"mentions:read\\\",\\\"mentions:write\\\",\\\"mentions:admin\\\",\\\"mcp:read\\\",\\\"mcp:write\\\",\\\"mcp:admin\\\",\\\"services:read\\\",\\\"services:write\\\",\\\"services:admin\\\",\\\"proxmox:read\\\",\\\"proxmox:write\\\",\\\"proxmox:admin\\\",\\\"ui:read\\\",\\\"ui:write\\\",\\\"ui:admin\\\",\\\"erp:approve\\\",\\\"hello:read\\\",\\\"hello:write\\\",\\\"hello:admin\\\",\\\"hello:greet\\\",\\\"notify:send\\\"],\\\"photo_url\\\":null,\\\"roles\\\":[\\\"admin\\\"]}\",\"type\":\"text\"}],\"isError\":false,\"structuredContent\":{\"email\":\"admin@example.com\",\"id\":\"<uuid>\",\"name\":\"Ada Example\",\"permissions\":[\"setup:read\",\"setup:write\",\"setup:admin\",\"access:read\",\"access:write\",\"access:admin\",\"platform:read\",\"platform:write\",\"platform:admin\",\"people:read\",\"people:write\",\"people:admin\",\"connections:read\",\"connections:write\",\"connections:admin\",\"passwords:read\",\"passwords:write\",\"passwords:admin\",\"chat:read\",\"chat:write\",\"chat:admin\",\"docs:read\",\"docs:write\",\"docs:admin\",\"erp:read\",\"erp:write\",\"erp:admin\",\"sign:read\",\"sign:write\",\"sign:admin\",\"meet:read\",\"meet:write\",\"meet:admin\",\"tasks:read\",\"tasks:write\",\"tasks:admin\",\"notify:read\",\"notify:write\",\"notify:admin\",\"mentions:read\",\"mentions:write\",\"mentions:admin\",\"mcp:read\",\"mcp:write\",\"mcp:admin\",\"services:read\",\"services:write\",\"services:admin\",\"proxmox:read\",\"proxmox:write\",\"proxmox:admin\",\"ui:read\",\"ui:write\",\"ui:admin\",\"erp:approve\",\"hello:read\",\"hello:write\",\"hello:admin\",\"hello:greet\",\"notify:send\"],\"photo_url\":null,\"roles\":[\"admin\"]}}}"
+          ]
+        },
+        {
+          "n": 33,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":22,\"method\":\"tools/call\",\"params\":{\"name\":\"people_get\",\"arguments\":{}}}",
+          "replies": [
+            "{\"id\":22,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"missing required argument `id`\",\"type\":\"text\"}],\"isError\":true}}"
+          ]
+        },
+        {
+          "n": 34,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":23,\"method\":\"tools/call\",\"params\":{\"name\":\"people_get\",\"arguments\":{\"id\":\"01900000-0000-7000-8000-000000000000\"}}}",
+          "replies": [
+            "{\"id\":23,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"404 not_found: person not found\\nHint: Check the id or path.\",\"type\":\"text\"}],\"isError\":true,\"structuredContent\":{\"error\":{\"code\":\"not_found\",\"hint\":\"Check the id or path.\",\"message\":\"person not found\"}}}}"
+          ]
+        },
+        {
+          "n": 35,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":24,\"method\":\"tools/call\",\"params\":{\"name\":\"api_request\",\"arguments\":{\"path\":\"/api/modules\"}}}",
+          "replies": [
+            "{\"id\":24,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"`method` and `path` are required\",\"type\":\"text\"}],\"isError\":true}}"
+          ]
+        },
+        {
+          "n": 36,
+          "sent": "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":99,\"reason\":\"parity\"}}",
+          "replies": []
+        },
+        {
+          "n": 37,
+          "sent": "[]",
+          "replies": []
+        },
+        {
+          "n": 38,
+          "sent": "42",
+          "replies": []
+        },
+        {
+          "n": 39,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":17,\"method\":\"ping\"}",
+          "eol": false,
+          "replies": [
+            "{\"id\":17,\"jsonrpc\":\"2.0\",\"result\":{}}"
+          ]
+        }
+      ],
+      "exit": 0,
+      "stderr_empty": true,
+      "stderr": ""
+    },
+    {
+      "id": "stdio--script-pin-colons",
+      "transport": "stdio",
+      "about": "The main script with the fingerprint written AB:CD:… (upper case, colons).",
+      "needs": "server",
+      "input": "stdio--script-pin-colons.in",
+      "env": {
+        "OMZ_URL": "<url>",
+        "OMZ_API_KEY": "<api_key>",
+        "OMZ_FINGERPRINT": "<fingerprint_colons>"
+      },
+      "frames": [
+        {
+          "n": 1,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}",
+          "replies": [
+            "{\"id\":1,\"jsonrpc\":\"2.0\",\"result\":{\"capabilities\":{\"tools\":{\"listChanged\":true}},\"instructions\":\"Every tool runs one Omegastar Zero API operation as you, with your own permissions. Path and query parameters are top-level arguments and a JSON request body goes in `body`. Uploads take `files` [{field, filename, content_base64, content_type?}] plus their text fields as arguments. Lists answer {items, next_cursor}; pass next_cursor back as `cursor` for the next page. Call list_modules to see what is enabled, and api_request for any path no tool covers.\",\"protocolVersion\":\"2025-06-18\",\"serverInfo\":{\"name\":\"omegastar-zero\",\"version\":\"<version>\"}}}"
+          ]
+        },
+        {
+          "n": 2,
+          "sent": "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+          "replies": []
+        },
+        {
+          "n": 3,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}",
+          "replies": [
+            "{\"id\":2,\"jsonrpc\":\"2.0\",\"result\":\"<tools/list>\"}"
+          ]
+        },
+        {
+          "n": 4,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"list_modules\",\"arguments\":{}}}",
+          "replies": [
+            "{\"id\":3,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"{\\\"items\\\":[{\\\"enabled\\\":true,\\\"id\\\":\\\"setup\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Setup\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"access\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Access\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"platform\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Platform\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"people\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"People\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"connections\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Connections\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"passwords\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Passwords\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"chat\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Chat\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"docs\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Docs\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"erp\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"ERP\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"sign\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Sign\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"meet\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Meetings\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"tasks\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Tasks\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"notify\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Notifications\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"mentions\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Mentions\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"mcp\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"MCP\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"services\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Service modules\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"proxmox\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Proxmox\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"ui\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Sidebar\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"hello\\\",\\\"kind\\\":\\\"service\\\",\\\"name\\\":\\\"Hello\\\"}],\\\"next_cursor\\\":null}\",\"type\":\"text\"}],\"isError\":false,\"structuredContent\":{\"items\":[{\"enabled\":true,\"id\":\"setup\",\"kind\":\"built_in\",\"name\":\"Setup\"},{\"enabled\":true,\"id\":\"access\",\"kind\":\"built_in\",\"name\":\"Access\"},{\"enabled\":true,\"id\":\"platform\",\"kind\":\"built_in\",\"name\":\"Platform\"},{\"enabled\":true,\"id\":\"people\",\"kind\":\"built_in\",\"name\":\"People\"},{\"enabled\":true,\"id\":\"connections\",\"kind\":\"built_in\",\"name\":\"Connections\"},{\"enabled\":true,\"id\":\"passwords\",\"kind\":\"built_in\",\"name\":\"Passwords\"},{\"enabled\":true,\"id\":\"chat\",\"kind\":\"built_in\",\"name\":\"Chat\"},{\"enabled\":true,\"id\":\"docs\",\"kind\":\"built_in\",\"name\":\"Docs\"},{\"enabled\":true,\"id\":\"erp\",\"kind\":\"built_in\",\"name\":\"ERP\"},{\"enabled\":true,\"id\":\"sign\",\"kind\":\"built_in\",\"name\":\"Sign\"},{\"enabled\":true,\"id\":\"meet\",\"kind\":\"built_in\",\"name\":\"Meetings\"},{\"enabled\":true,\"id\":\"tasks\",\"kind\":\"built_in\",\"name\":\"Tasks\"},{\"enabled\":true,\"id\":\"notify\",\"kind\":\"built_in\",\"name\":\"Notifications\"},{\"enabled\":true,\"id\":\"mentions\",\"kind\":\"built_in\",\"name\":\"Mentions\"},{\"enabled\":true,\"id\":\"mcp\",\"kind\":\"built_in\",\"name\":\"MCP\"},{\"enabled\":true,\"id\":\"services\",\"kind\":\"built_in\",\"name\":\"Service modules\"},{\"enabled\":true,\"id\":\"proxmox\",\"kind\":\"built_in\",\"name\":\"Proxmox\"},{\"enabled\":true,\"id\":\"ui\",\"kind\":\"built_in\",\"name\":\"Sidebar\"},{\"enabled\":true,\"id\":\"hello\",\"kind\":\"service\",\"name\":\"Hello\"}],\"next_cursor\":null}}}"
+          ]
+        },
+        {
+          "n": 5,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"no_such_tool\",\"arguments\":{}}}",
+          "replies": [
+            "{\"error\":{\"code\":-32602,\"message\":\"unknown tool no_such_tool\"},\"id\":4,\"jsonrpc\":\"2.0\"}"
+          ]
+        },
+        {
+          "n": 6,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":42}}",
+          "replies": [
+            "{\"error\":{\"code\":-32602,\"data\":{\"detail\":\"invalid type: integer `42`, expected a string\"},\"message\":\"invalid parameters for tools/call\"},\"id\":5,\"jsonrpc\":\"2.0\"}"
+          ]
+        },
+        {
+          "n": 7,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":[1,2]}",
+          "replies": [
+            "{\"error\":{\"code\":-32603,\"message\":\"<url>/mcp answered 400 Bad Request: {\\\"jsonrpc\\\":\\\"2.0\\\",\\\"id\\\":6,\\\"error\\\":{\\\"code\\\":-32600,\\\"message\\\":\\\"Invalid request: unrecognized JSON-RPC message\\\"}}\"},\"id\":6,\"jsonrpc\":\"2.0\"}"
+          ]
+        },
+        {
+          "n": 8,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\"}",
+          "replies": [
+            "{\"error\":{\"code\":-32602,\"data\":{\"detail\":\"missing params object for tools/call\"},\"message\":\"invalid parameters for tools/call\"},\"id\":7,\"jsonrpc\":\"2.0\"}"
+          ]
+        },
+        {
+          "n": 9,
+          "sent": "{nope",
+          "replies": [
+            "{\"error\":{\"code\":-32700,\"message\":\"key must be a string at line 1 column 2\"},\"id\":null,\"jsonrpc\":\"2.0\"}"
+          ]
+        },
+        {
+          "n": 10,
+          "sent": "",
+          "replies": []
+        },
+        {
+          "n": 11,
+          "sent": "   ",
+          "replies": []
+        },
+        {
+          "n": 12,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"ping\"}",
+          "replies": [
+            "{\"id\":8,\"jsonrpc\":\"2.0\",\"result\":{}}"
+          ]
+        },
+        {
+          "n": 13,
+          "sent": "[{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"ping\"},{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"tools/list\"}]",
+          "replies": []
+        },
+        {
+          "n": 14,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":11,\"method\":\"no/such/method\"}",
+          "replies": [
+            "{\"error\":{\"code\":-32601,\"message\":\"no/such/method\"},\"id\":11,\"jsonrpc\":\"2.0\"}"
+          ]
+        },
+        {
+          "n": 15,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":1,\"message\":\"x\"}}",
+          "replies": [
+            "{\"error\":{\"code\":1,\"message\":\"x\"},\"id\":null,\"jsonrpc\":\"2.0\"}"
+          ]
+        },
+        {
+          "n": 16,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":12,\"result\":{}}",
+          "replies": []
+        },
+        {
+          "n": 17,
+          "sent": "{\"foo\":1}",
+          "replies": []
+        },
+        {
+          "n": 18,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":\"s13\",\"method\":\"ping\",\"params\":{\"_meta\":{\"progressToken\":1.0}}}",
+          "replies": [
+            "{\"id\":\"s13\",\"jsonrpc\":\"2.0\",\"result\":{}}"
+          ]
+        },
+        {
+          "n": 19,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":14,\"method\":\"tools/call\",\"params\":{\"name\":\"api_request\",\"arguments\":{\"method\":\"GET\",\"path\":\"/api/modules\"}}}",
+          "replies": [
+            "{\"id\":14,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"{\\\"items\\\":[{\\\"enabled\\\":true,\\\"id\\\":\\\"setup\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Setup\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"access\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Access\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"platform\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Platform\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"people\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"People\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"connections\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Connections\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"passwords\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Passwords\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"chat\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Chat\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"docs\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Docs\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"erp\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"ERP\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"sign\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Sign\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"meet\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Meetings\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"tasks\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Tasks\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"notify\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Notifications\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"mentions\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Mentions\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"mcp\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"MCP\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"services\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Service modules\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"proxmox\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Proxmox\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"ui\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Sidebar\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"hello\\\",\\\"kind\\\":\\\"service\\\",\\\"name\\\":\\\"Hello\\\"}],\\\"next_cursor\\\":null}\",\"type\":\"text\"}],\"isError\":false,\"structuredContent\":{\"items\":[{\"enabled\":true,\"id\":\"setup\",\"kind\":\"built_in\",\"name\":\"Setup\"},{\"enabled\":true,\"id\":\"access\",\"kind\":\"built_in\",\"name\":\"Access\"},{\"enabled\":true,\"id\":\"platform\",\"kind\":\"built_in\",\"name\":\"Platform\"},{\"enabled\":true,\"id\":\"people\",\"kind\":\"built_in\",\"name\":\"People\"},{\"enabled\":true,\"id\":\"connections\",\"kind\":\"built_in\",\"name\":\"Connections\"},{\"enabled\":true,\"id\":\"passwords\",\"kind\":\"built_in\",\"name\":\"Passwords\"},{\"enabled\":true,\"id\":\"chat\",\"kind\":\"built_in\",\"name\":\"Chat\"},{\"enabled\":true,\"id\":\"docs\",\"kind\":\"built_in\",\"name\":\"Docs\"},{\"enabled\":true,\"id\":\"erp\",\"kind\":\"built_in\",\"name\":\"ERP\"},{\"enabled\":true,\"id\":\"sign\",\"kind\":\"built_in\",\"name\":\"Sign\"},{\"enabled\":true,\"id\":\"meet\",\"kind\":\"built_in\",\"name\":\"Meetings\"},{\"enabled\":true,\"id\":\"tasks\",\"kind\":\"built_in\",\"name\":\"Tasks\"},{\"enabled\":true,\"id\":\"notify\",\"kind\":\"built_in\",\"name\":\"Notifications\"},{\"enabled\":true,\"id\":\"mentions\",\"kind\":\"built_in\",\"name\":\"Mentions\"},{\"enabled\":true,\"id\":\"mcp\",\"kind\":\"built_in\",\"name\":\"MCP\"},{\"enabled\":true,\"id\":\"services\",\"kind\":\"built_in\",\"name\":\"Service modules\"},{\"enabled\":true,\"id\":\"proxmox\",\"kind\":\"built_in\",\"name\":\"Proxmox\"},{\"enabled\":true,\"id\":\"ui\",\"kind\":\"built_in\",\"name\":\"Sidebar\"},{\"enabled\":true,\"id\":\"hello\",\"kind\":\"service\",\"name\":\"Hello\"}],\"next_cursor\":null}}}"
+          ]
+        },
+        {
+          "n": 20,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":15.5,\"method\":\"ping\"}",
+          "replies": [
+            "{\"error\":{\"code\":-32603,\"message\":\"<url>/mcp answered 400 Bad Request: {\\\"jsonrpc\\\":\\\"2.0\\\",\\\"error\\\":{\\\"code\\\":-32600,\\\"message\\\":\\\"Invalid request: unrecognized JSON-RPC message\\\"}}\"},\"id\":15.5,\"jsonrpc\":\"2.0\"}"
+          ]
+        },
+        {
+          "n": 21,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":16,\"method\":\"ping\"}",
+          "replies": [
+            "{\"id\":16,\"jsonrpc\":\"2.0\",\"result\":{}}"
+          ]
+        },
+        {
+          "n": 22,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":1.0,\"method\":\"ping\"}",
+          "replies": [
+            "{\"id\":1,\"jsonrpc\":\"2.0\",\"result\":{}}"
+          ]
+        },
+        {
+          "n": 23,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":12345678901234567890,\"method\":\"ping\"}",
+          "replies": [
+            "{\"error\":{\"code\":-32603,\"message\":\"<url>/mcp answered 400 Bad Request: {\\\"jsonrpc\\\":\\\"2.0\\\",\\\"error\\\":{\\\"code\\\":-32600,\\\"message\\\":\\\"Invalid request: unrecognized JSON-RPC message\\\"}}\"},\"id\":12345678901234567890,\"jsonrpc\":\"2.0\"}"
+          ]
+        },
+        {
+          "n": 24,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":18,\"method\":\"tools/call\",\"params\":{\"name\":\"api_request\",\"arguments\":{\"method\":\"POST\",\"path\":\"/api/nope\",\"body\":{\"n\":1.0,\"big\":12345678901234567890}}}}",
+          "replies": [
+            "{\"id\":18,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"404 not_found: route not found\\nHint: Check the id or path.\",\"type\":\"text\"}],\"isError\":true,\"structuredContent\":{\"error\":{\"code\":\"not_found\",\"hint\":\"Check the id or path.\",\"message\":\"route not found\"}}}}"
+          ]
+        },
+        {
+          "n": 25,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":9007199254740993,\"method\":\"ping\"}",
+          "replies": [
+            "{\"id\":9007199254740993,\"jsonrpc\":\"2.0\",\"result\":{}}"
+          ]
+        },
+        {
+          "n": 26,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":19,\"method\":\"tools/call\",\"params\":{\"name\":\"api_request\",\"arguments\":{\"method\":\"GET\",\"path\":\"/api/modules?limit=9007199254740993\"}}}",
+          "replies": [
+            "{\"id\":19,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"{\\\"items\\\":[{\\\"enabled\\\":true,\\\"id\\\":\\\"setup\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Setup\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"access\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Access\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"platform\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Platform\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"people\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"People\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"connections\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Connections\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"passwords\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Passwords\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"chat\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Chat\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"docs\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Docs\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"erp\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"ERP\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"sign\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Sign\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"meet\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Meetings\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"tasks\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Tasks\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"notify\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Notifications\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"mentions\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Mentions\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"mcp\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"MCP\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"services\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Service modules\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"proxmox\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Proxmox\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"ui\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Sidebar\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"hello\\\",\\\"kind\\\":\\\"service\\\",\\\"name\\\":\\\"Hello\\\"}],\\\"next_cursor\\\":null}\",\"type\":\"text\"}],\"isError\":false,\"structuredContent\":{\"items\":[{\"enabled\":true,\"id\":\"setup\",\"kind\":\"built_in\",\"name\":\"Setup\"},{\"enabled\":true,\"id\":\"access\",\"kind\":\"built_in\",\"name\":\"Access\"},{\"enabled\":true,\"id\":\"platform\",\"kind\":\"built_in\",\"name\":\"Platform\"},{\"enabled\":true,\"id\":\"people\",\"kind\":\"built_in\",\"name\":\"People\"},{\"enabled\":true,\"id\":\"connections\",\"kind\":\"built_in\",\"name\":\"Connections\"},{\"enabled\":true,\"id\":\"passwords\",\"kind\":\"built_in\",\"name\":\"Passwords\"},{\"enabled\":true,\"id\":\"chat\",\"kind\":\"built_in\",\"name\":\"Chat\"},{\"enabled\":true,\"id\":\"docs\",\"kind\":\"built_in\",\"name\":\"Docs\"},{\"enabled\":true,\"id\":\"erp\",\"kind\":\"built_in\",\"name\":\"ERP\"},{\"enabled\":true,\"id\":\"sign\",\"kind\":\"built_in\",\"name\":\"Sign\"},{\"enabled\":true,\"id\":\"meet\",\"kind\":\"built_in\",\"name\":\"Meetings\"},{\"enabled\":true,\"id\":\"tasks\",\"kind\":\"built_in\",\"name\":\"Tasks\"},{\"enabled\":true,\"id\":\"notify\",\"kind\":\"built_in\",\"name\":\"Notifications\"},{\"enabled\":true,\"id\":\"mentions\",\"kind\":\"built_in\",\"name\":\"Mentions\"},{\"enabled\":true,\"id\":\"mcp\",\"kind\":\"built_in\",\"name\":\"MCP\"},{\"enabled\":true,\"id\":\"services\",\"kind\":\"built_in\",\"name\":\"Service modules\"},{\"enabled\":true,\"id\":\"proxmox\",\"kind\":\"built_in\",\"name\":\"Proxmox\"},{\"enabled\":true,\"id\":\"ui\",\"kind\":\"built_in\",\"name\":\"Sidebar\"},{\"enabled\":true,\"id\":\"hello\",\"kind\":\"service\",\"name\":\"Hello\"}],\"next_cursor\":null}}}"
+          ]
+        },
+        {
+          "n": 27,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"ping\"}",
+          "replies": [
+            "{\"id\":0,\"jsonrpc\":\"2.0\",\"result\":{}}"
+          ]
+        },
+        {
+          "n": 28,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":null,\"method\":\"ping\"}",
+          "replies": [
+            "{\"error\":{\"code\":-32603,\"message\":\"<url>/mcp answered 400 Bad Request: {\\\"jsonrpc\\\":\\\"2.0\\\",\\\"error\\\":{\\\"code\\\":-32600,\\\"message\\\":\\\"Invalid request: unrecognized JSON-RPC message\\\"}}\"},\"id\":null,\"jsonrpc\":\"2.0\"}"
+          ]
+        },
+        {
+          "n": 29,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":\"\",\"method\":\"ping\"}",
+          "replies": [
+            "{\"id\":\"\",\"jsonrpc\":\"2.0\",\"result\":{}}"
+          ]
+        },
+        {
+          "n": 30,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":-1,\"method\":\"ping\"}",
+          "replies": [
+            "{\"id\":-1,\"jsonrpc\":\"2.0\",\"result\":{}}"
+          ]
+        },
+        {
+          "n": 31,
+          "sent": "{\"jsonrpc\":\"1.0\",\"id\":20,\"method\":\"ping\"}",
+          "replies": [
+            "{\"error\":{\"code\":-32603,\"message\":\"<url>/mcp answered 400 Bad Request: {\\\"jsonrpc\\\":\\\"2.0\\\",\\\"id\\\":20,\\\"error\\\":{\\\"code\\\":-32600,\\\"message\\\":\\\"Invalid request: unrecognized JSON-RPC message\\\"}}\"},\"id\":20,\"jsonrpc\":\"2.0\"}"
+          ]
+        },
+        {
+          "n": 32,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":21,\"method\":\"tools/call\",\"params\":{\"name\":\"whoami\",\"arguments\":{}}}",
+          "replies": [
+            "{\"id\":21,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"{\\\"email\\\":\\\"admin@example.com\\\",\\\"id\\\":\\\"<uuid>\\\",\\\"name\\\":\\\"Ada Example\\\",\\\"permissions\\\":[\\\"setup:read\\\",\\\"setup:write\\\",\\\"setup:admin\\\",\\\"access:read\\\",\\\"access:write\\\",\\\"access:admin\\\",\\\"platform:read\\\",\\\"platform:write\\\",\\\"platform:admin\\\",\\\"people:read\\\",\\\"people:write\\\",\\\"people:admin\\\",\\\"connections:read\\\",\\\"connections:write\\\",\\\"connections:admin\\\",\\\"passwords:read\\\",\\\"passwords:write\\\",\\\"passwords:admin\\\",\\\"chat:read\\\",\\\"chat:write\\\",\\\"chat:admin\\\",\\\"docs:read\\\",\\\"docs:write\\\",\\\"docs:admin\\\",\\\"erp:read\\\",\\\"erp:write\\\",\\\"erp:admin\\\",\\\"sign:read\\\",\\\"sign:write\\\",\\\"sign:admin\\\",\\\"meet:read\\\",\\\"meet:write\\\",\\\"meet:admin\\\",\\\"tasks:read\\\",\\\"tasks:write\\\",\\\"tasks:admin\\\",\\\"notify:read\\\",\\\"notify:write\\\",\\\"notify:admin\\\",\\\"mentions:read\\\",\\\"mentions:write\\\",\\\"mentions:admin\\\",\\\"mcp:read\\\",\\\"mcp:write\\\",\\\"mcp:admin\\\",\\\"services:read\\\",\\\"services:write\\\",\\\"services:admin\\\",\\\"proxmox:read\\\",\\\"proxmox:write\\\",\\\"proxmox:admin\\\",\\\"ui:read\\\",\\\"ui:write\\\",\\\"ui:admin\\\",\\\"erp:approve\\\",\\\"hello:read\\\",\\\"hello:write\\\",\\\"hello:admin\\\",\\\"hello:greet\\\",\\\"notify:send\\\"],\\\"photo_url\\\":null,\\\"roles\\\":[\\\"admin\\\"]}\",\"type\":\"text\"}],\"isError\":false,\"structuredContent\":{\"email\":\"admin@example.com\",\"id\":\"<uuid>\",\"name\":\"Ada Example\",\"permissions\":[\"setup:read\",\"setup:write\",\"setup:admin\",\"access:read\",\"access:write\",\"access:admin\",\"platform:read\",\"platform:write\",\"platform:admin\",\"people:read\",\"people:write\",\"people:admin\",\"connections:read\",\"connections:write\",\"connections:admin\",\"passwords:read\",\"passwords:write\",\"passwords:admin\",\"chat:read\",\"chat:write\",\"chat:admin\",\"docs:read\",\"docs:write\",\"docs:admin\",\"erp:read\",\"erp:write\",\"erp:admin\",\"sign:read\",\"sign:write\",\"sign:admin\",\"meet:read\",\"meet:write\",\"meet:admin\",\"tasks:read\",\"tasks:write\",\"tasks:admin\",\"notify:read\",\"notify:write\",\"notify:admin\",\"mentions:read\",\"mentions:write\",\"mentions:admin\",\"mcp:read\",\"mcp:write\",\"mcp:admin\",\"services:read\",\"services:write\",\"services:admin\",\"proxmox:read\",\"proxmox:write\",\"proxmox:admin\",\"ui:read\",\"ui:write\",\"ui:admin\",\"erp:approve\",\"hello:read\",\"hello:write\",\"hello:admin\",\"hello:greet\",\"notify:send\"],\"photo_url\":null,\"roles\":[\"admin\"]}}}"
+          ]
+        },
+        {
+          "n": 33,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":22,\"method\":\"tools/call\",\"params\":{\"name\":\"people_get\",\"arguments\":{}}}",
+          "replies": [
+            "{\"id\":22,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"missing required argument `id`\",\"type\":\"text\"}],\"isError\":true}}"
+          ]
+        },
+        {
+          "n": 34,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":23,\"method\":\"tools/call\",\"params\":{\"name\":\"people_get\",\"arguments\":{\"id\":\"01900000-0000-7000-8000-000000000000\"}}}",
+          "replies": [
+            "{\"id\":23,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"404 not_found: person not found\\nHint: Check the id or path.\",\"type\":\"text\"}],\"isError\":true,\"structuredContent\":{\"error\":{\"code\":\"not_found\",\"hint\":\"Check the id or path.\",\"message\":\"person not found\"}}}}"
+          ]
+        },
+        {
+          "n": 35,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":24,\"method\":\"tools/call\",\"params\":{\"name\":\"api_request\",\"arguments\":{\"path\":\"/api/modules\"}}}",
+          "replies": [
+            "{\"id\":24,\"jsonrpc\":\"2.0\",\"result\":{\"content\":[{\"text\":\"`method` and `path` are required\",\"type\":\"text\"}],\"isError\":true}}"
+          ]
+        },
+        {
+          "n": 36,
+          "sent": "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":99,\"reason\":\"parity\"}}",
+          "replies": []
+        },
+        {
+          "n": 37,
+          "sent": "[]",
+          "replies": []
+        },
+        {
+          "n": 38,
+          "sent": "42",
+          "replies": []
+        },
+        {
+          "n": 39,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":17,\"method\":\"ping\"}",
+          "eol": false,
+          "replies": [
+            "{\"id\":17,\"jsonrpc\":\"2.0\",\"result\":{}}"
+          ]
+        }
+      ],
+      "exit": 0,
+      "stderr_empty": true,
+      "stderr": ""
+    },
+    {
+      "id": "stdio--no-final-newline",
+      "transport": "stdio",
+      "about": "initialize, then a ping on a last line with no newline.",
+      "needs": "server",
+      "input": "stdio--no-final-newline.in",
+      "env": {
+        "OMZ_URL": "<url>",
+        "OMZ_API_KEY": "<api_key>",
+        "OMZ_FINGERPRINT": "<fingerprint>"
+      },
+      "frames": [
+        {
+          "n": 1,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}",
+          "replies": [
+            "{\"id\":1,\"jsonrpc\":\"2.0\",\"result\":{\"capabilities\":{\"tools\":{\"listChanged\":true}},\"instructions\":\"Every tool runs one Omegastar Zero API operation as you, with your own permissions. Path and query parameters are top-level arguments and a JSON request body goes in `body`. Uploads take `files` [{field, filename, content_base64, content_type?}] plus their text fields as arguments. Lists answer {items, next_cursor}; pass next_cursor back as `cursor` for the next page. Call list_modules to see what is enabled, and api_request for any path no tool covers.\",\"protocolVersion\":\"2025-06-18\",\"serverInfo\":{\"name\":\"omegastar-zero\",\"version\":\"<version>\"}}}"
+          ]
+        },
+        {
+          "n": 2,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}",
+          "eol": false,
+          "replies": [
+            "{\"id\":2,\"jsonrpc\":\"2.0\",\"result\":{}}"
+          ]
+        }
+      ],
+      "exit": 0,
+      "stderr_empty": true,
+      "stderr": ""
+    },
+    {
+      "id": "stdio--crlf",
+      "transport": "stdio",
+      "about": "CRLF line ends and a line that is only CR.",
+      "needs": "server",
+      "input": "stdio--crlf.in",
+      "env": {
+        "OMZ_URL": "<url>",
+        "OMZ_API_KEY": "<api_key>",
+        "OMZ_FINGERPRINT": "<fingerprint>"
+      },
+      "frames": [
+        {
+          "n": 1,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}\r",
+          "replies": [
+            "{\"id\":1,\"jsonrpc\":\"2.0\",\"result\":{\"capabilities\":{\"tools\":{\"listChanged\":true}},\"instructions\":\"Every tool runs one Omegastar Zero API operation as you, with your own permissions. Path and query parameters are top-level arguments and a JSON request body goes in `body`. Uploads take `files` [{field, filename, content_base64, content_type?}] plus their text fields as arguments. Lists answer {items, next_cursor}; pass next_cursor back as `cursor` for the next page. Call list_modules to see what is enabled, and api_request for any path no tool covers.\",\"protocolVersion\":\"2025-06-18\",\"serverInfo\":{\"name\":\"omegastar-zero\",\"version\":\"<version>\"}}}"
+          ]
+        },
+        {
+          "n": 2,
+          "sent": "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}\r",
+          "replies": []
+        },
+        {
+          "n": 3,
+          "sent": "\r",
+          "replies": []
+        },
+        {
+          "n": 4,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}\r",
+          "replies": [
+            "{\"id\":2,\"jsonrpc\":\"2.0\",\"result\":{}}"
+          ]
+        }
+      ],
+      "exit": 0,
+      "stderr_empty": true,
+      "stderr": ""
+    },
+    {
+      "id": "stdio--tls-no-pin",
+      "transport": "stdio",
+      "about": "The server's self-signed certificate with no pinned fingerprint.",
+      "needs": "server",
+      "input": "stdio--tls-no-pin.in",
+      "env": {
+        "OMZ_URL": "<url>",
+        "OMZ_API_KEY": "<api_key>"
+      },
+      "frames": [
+        {
+          "n": 1,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}",
+          "replies": [
+            "{\"error\":{\"code\":-32603,\"message\":\"cannot reach <url>/mcp: error sending request for url (<url>/mcp): client error (Connect): invalid peer certificate: UnknownIssuer\"},\"id\":1,\"jsonrpc\":\"2.0\"}"
+          ]
+        },
+        {
+          "n": 2,
+          "sent": "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+          "replies": []
+        },
+        {
+          "n": 3,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}",
+          "replies": [
+            "{\"error\":{\"code\":-32603,\"message\":\"cannot reach <url>/mcp: error sending request for url (<url>/mcp): client error (Connect): invalid peer certificate: UnknownIssuer\"},\"id\":2,\"jsonrpc\":\"2.0\"}"
+          ]
+        }
+      ],
+      "exit": 0,
+      "stderr_empty": true,
+      "stderr": ""
+    },
+    {
+      "id": "stdio--tls-wrong-pin",
+      "transport": "stdio",
+      "about": "A pinned fingerprint that is not the server's.",
+      "needs": "server",
+      "input": "stdio--tls-wrong-pin.in",
+      "env": {
+        "OMZ_URL": "<url>",
+        "OMZ_API_KEY": "<api_key>",
+        "OMZ_FINGERPRINT": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "frames": [
+        {
+          "n": 1,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}",
+          "replies": [
+            "{\"error\":{\"code\":-32603,\"message\":\"cannot reach <url>/mcp: error sending request for url (<url>/mcp): client error (Connect): invalid peer certificate: ApplicationVerificationFailure\"},\"id\":1,\"jsonrpc\":\"2.0\"}"
+          ]
+        },
+        {
+          "n": 2,
+          "sent": "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+          "replies": []
+        }
+      ],
+      "exit": 0,
+      "stderr_empty": true,
+      "stderr": ""
+    },
+    {
+      "id": "stdio--no-key-401",
+      "transport": "stdio",
+      "about": "No API key: the server answers 401.",
+      "needs": "server",
+      "input": "stdio--no-key-401.in",
+      "env": {
+        "OMZ_URL": "<url>",
+        "OMZ_FINGERPRINT": "<fingerprint>"
+      },
+      "frames": [
+        {
+          "n": 1,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}",
+          "replies": [
+            "{\"error\":{\"code\":-32603,\"message\":\"<url>/mcp answered 401 Unauthorized: {\\\"error\\\":{\\\"code\\\":\\\"unauthorized\\\",\\\"message\\\":\\\"sign-in required\\\",\\\"hint\\\":\\\"Sign in, or send an API key as Authorization: Bearer.\\\"}}\"},\"id\":1,\"jsonrpc\":\"2.0\"}"
+          ]
+        },
+        {
+          "n": 2,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}",
+          "replies": [
+            "{\"error\":{\"code\":-32603,\"message\":\"<url>/mcp answered 401 Unauthorized: {\\\"error\\\":{\\\"code\\\":\\\"unauthorized\\\",\\\"message\\\":\\\"sign-in required\\\",\\\"hint\\\":\\\"Sign in, or send an API key as Authorization: Bearer.\\\"}}\"},\"id\":2,\"jsonrpc\":\"2.0\"}"
+          ]
+        }
+      ],
+      "exit": 0,
+      "stderr_empty": true,
+      "stderr": ""
+    },
+    {
+      "id": "stdio--bad-key-401",
+      "transport": "stdio",
+      "about": "An API key the server does not know: 401.",
+      "needs": "server",
+      "input": "stdio--bad-key-401.in",
+      "env": {
+        "OMZ_URL": "<url>",
+        "OMZ_API_KEY": "omz_k_nobody",
+        "OMZ_FINGERPRINT": "<fingerprint>"
+      },
+      "frames": [
+        {
+          "n": 1,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}",
+          "replies": [
+            "{\"error\":{\"code\":-32603,\"message\":\"<url>/mcp answered 401 Unauthorized: {\\\"error\\\":{\\\"code\\\":\\\"unauthorized\\\",\\\"message\\\":\\\"sign-in required\\\",\\\"hint\\\":\\\"Sign in, or send an API key as Authorization: Bearer.\\\"}}\"},\"id\":1,\"jsonrpc\":\"2.0\"}"
+          ]
+        }
+      ],
+      "exit": 0,
+      "stderr_empty": true,
+      "stderr": ""
+    },
+    {
+      "id": "stdio--unreachable",
+      "transport": "stdio",
+      "about": "Nothing listens at OMZ_URL.",
+      "needs": "none",
+      "input": "stdio--unreachable.in",
+      "env": {
+        "OMZ_URL": "http://127.0.0.1:1",
+        "OMZ_API_KEY": "omz_k_parity"
+      },
+      "frames": [
+        {
+          "n": 1,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}",
+          "replies": [
+            "{\"error\":{\"code\":-32603,\"message\":\"cannot reach http://127.0.0.1:1/mcp: error sending request for url (http://127.0.0.1:1/mcp): client error (Connect): tcp connect error: Connection refused (os error 111)\"},\"id\":1,\"jsonrpc\":\"2.0\"}"
+          ]
+        },
+        {
+          "n": 2,
+          "sent": "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+          "replies": []
+        }
+      ],
+      "exit": 0,
+      "stderr_empty": true,
+      "stderr": ""
+    },
+    {
+      "id": "stdio--bad-utf8",
+      "transport": "stdio",
+      "about": "initialize, a line of the bytes FF FE (not UTF-8), then a ping.",
+      "needs": "server",
+      "input": "stdio--bad-utf8.in",
+      "env": {
+        "OMZ_URL": "<url>",
+        "OMZ_API_KEY": "<api_key>",
+        "OMZ_FINGERPRINT": "<fingerprint>"
+      },
+      "frames": [
+        {
+          "n": 1,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}",
+          "replies": [
+            "{\"id\":1,\"jsonrpc\":\"2.0\",\"result\":{\"capabilities\":{\"tools\":{\"listChanged\":true}},\"instructions\":\"Every tool runs one Omegastar Zero API operation as you, with your own permissions. Path and query parameters are top-level arguments and a JSON request body goes in `body`. Uploads take `files` [{field, filename, content_base64, content_type?}] plus their text fields as arguments. Lists answer {items, next_cursor}; pass next_cursor back as `cursor` for the next page. Call list_modules to see what is enabled, and api_request for any path no tool covers.\",\"protocolVersion\":\"2025-06-18\",\"serverInfo\":{\"name\":\"omegastar-zero\",\"version\":\"<version>\"}}}"
+          ]
+        },
+        {
+          "n": 2,
+          "sent_base64": "//4=",
+          "replies": []
+        },
+        {
+          "n": 3,
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}",
+          "replies": []
+        }
+      ],
+      "exit": 1,
+      "stderr_empty": false,
+      "stderr": "error: reading stdin: invalid utf-8 sequence of 1 bytes from index 0\n"
+    },
+    {
+      "id": "stdio--empty",
+      "transport": "stdio",
+      "about": "Empty stdin.",
+      "needs": "none",
+      "input": "stdio--empty.in",
+      "env": {
+        "OMZ_URL": "http://127.0.0.1:1",
+        "OMZ_API_KEY": "omz_k_parity"
+      },
+      "frames": [],
+      "exit": 0,
+      "stderr_empty": true,
+      "stderr": ""
+    },
+    {
+      "id": "http--script",
+      "transport": "http",
+      "about": "Each line of stdio--script (blank ones too) as its own POST /mcp; MCP-Protocol-Version from the second on.",
+      "needs": "server",
+      "frames": [
+        {
+          "n": 1,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{\"tools\":{\"listChanged\":true}},\"serverInfo\":{\"name\":\"omegastar-zero\",\"version\":\"<version>\"},\"instructions\":\"Every tool runs one Omegastar Zero API operation as you, with your own permissions. Path and query parameters are top-level arguments and a JSON request body goes in `body`. Uploads take `files` [{field, filename, content_base64, content_type?}] plus their text fields as arguments. Lists answer {items, next_cursor}; pass next_cursor back as `cursor` for the next page. Call list_modules to see what is enabled, and api_request for any path no tool covers.\"}}"
+          ],
+          "http": {
+            "status": 200,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 2,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}",
+          "replies": [],
+          "http": {
+            "status": 202,
+            "content_type": null,
+            "body_kind": "empty"
+          }
+        },
+        {
+          "n": 3,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"tools/list\"}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":\"<tools/list>\"}"
+          ],
+          "http": {
+            "status": 200,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 4,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"tools/call\",\"params\":{\"name\":\"list_modules\",\"arguments\":{}}}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":3,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"items\\\":[{\\\"enabled\\\":true,\\\"id\\\":\\\"setup\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Setup\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"access\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Access\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"platform\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Platform\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"people\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"People\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"connections\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Connections\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"passwords\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Passwords\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"chat\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Chat\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"docs\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Docs\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"erp\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"ERP\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"sign\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Sign\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"meet\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Meetings\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"tasks\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Tasks\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"notify\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Notifications\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"mentions\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Mentions\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"mcp\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"MCP\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"services\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Service modules\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"proxmox\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Proxmox\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"ui\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Sidebar\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"hello\\\",\\\"kind\\\":\\\"service\\\",\\\"name\\\":\\\"Hello\\\"}],\\\"next_cursor\\\":null}\"}],\"structuredContent\":{\"items\":[{\"enabled\":true,\"id\":\"setup\",\"kind\":\"built_in\",\"name\":\"Setup\"},{\"enabled\":true,\"id\":\"access\",\"kind\":\"built_in\",\"name\":\"Access\"},{\"enabled\":true,\"id\":\"platform\",\"kind\":\"built_in\",\"name\":\"Platform\"},{\"enabled\":true,\"id\":\"people\",\"kind\":\"built_in\",\"name\":\"People\"},{\"enabled\":true,\"id\":\"connections\",\"kind\":\"built_in\",\"name\":\"Connections\"},{\"enabled\":true,\"id\":\"passwords\",\"kind\":\"built_in\",\"name\":\"Passwords\"},{\"enabled\":true,\"id\":\"chat\",\"kind\":\"built_in\",\"name\":\"Chat\"},{\"enabled\":true,\"id\":\"docs\",\"kind\":\"built_in\",\"name\":\"Docs\"},{\"enabled\":true,\"id\":\"erp\",\"kind\":\"built_in\",\"name\":\"ERP\"},{\"enabled\":true,\"id\":\"sign\",\"kind\":\"built_in\",\"name\":\"Sign\"},{\"enabled\":true,\"id\":\"meet\",\"kind\":\"built_in\",\"name\":\"Meetings\"},{\"enabled\":true,\"id\":\"tasks\",\"kind\":\"built_in\",\"name\":\"Tasks\"},{\"enabled\":true,\"id\":\"notify\",\"kind\":\"built_in\",\"name\":\"Notifications\"},{\"enabled\":true,\"id\":\"mentions\",\"kind\":\"built_in\",\"name\":\"Mentions\"},{\"enabled\":true,\"id\":\"mcp\",\"kind\":\"built_in\",\"name\":\"MCP\"},{\"enabled\":true,\"id\":\"services\",\"kind\":\"built_in\",\"name\":\"Service modules\"},{\"enabled\":true,\"id\":\"proxmox\",\"kind\":\"built_in\",\"name\":\"Proxmox\"},{\"enabled\":true,\"id\":\"ui\",\"kind\":\"built_in\",\"name\":\"Sidebar\"},{\"enabled\":true,\"id\":\"hello\",\"kind\":\"service\",\"name\":\"Hello\"}],\"next_cursor\":null},\"isError\":false}}"
+          ],
+          "http": {
+            "status": 200,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 5,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"tools/call\",\"params\":{\"name\":\"no_such_tool\",\"arguments\":{}}}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":4,\"error\":{\"code\":-32602,\"message\":\"unknown tool no_such_tool\"}}"
+          ],
+          "http": {
+            "status": 200,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 6,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"tools/call\",\"params\":{\"name\":42}}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":5,\"error\":{\"code\":-32602,\"message\":\"invalid parameters for tools/call\",\"data\":{\"detail\":\"invalid type: integer `42`, expected a string\"}}}"
+          ],
+          "http": {
+            "status": 200,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 7,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"tools/call\",\"params\":[1,2]}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":6,\"error\":{\"code\":-32600,\"message\":\"Invalid request: unrecognized JSON-RPC message\"}}"
+          ],
+          "http": {
+            "status": 400,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 8,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\"}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":7,\"error\":{\"code\":-32602,\"message\":\"invalid parameters for tools/call\",\"data\":{\"detail\":\"missing params object for tools/call\"}}}"
+          ],
+          "http": {
+            "status": 200,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 9,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{nope",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32700,\"message\":\"Parse error: key must be a string at line 1 column 2\"}}"
+          ],
+          "http": {
+            "status": 400,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 10,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32700,\"message\":\"Parse error: EOF while parsing a value at line 1 column 0\"}}"
+          ],
+          "http": {
+            "status": 400,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 11,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "   ",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32700,\"message\":\"Parse error: EOF while parsing a value at line 1 column 3\"}}"
+          ],
+          "http": {
+            "status": 400,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 12,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"ping\"}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":8,\"result\":{}}"
+          ],
+          "http": {
+            "status": 200,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 13,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "[{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"ping\"},{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"tools/list\"}]",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32600,\"message\":\"Invalid request: unrecognized JSON-RPC message\"}}"
+          ],
+          "http": {
+            "status": 400,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 14,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":11,\"method\":\"no/such/method\"}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":11,\"error\":{\"code\":-32601,\"message\":\"no/such/method\"}}"
+          ],
+          "http": {
+            "status": 200,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 15,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":1,\"message\":\"x\"}}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32600,\"message\":\"stateless server does not accept JSON-RPC responses\"}}"
+          ],
+          "http": {
+            "status": 400,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 16,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":12,\"result\":{}}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32600,\"message\":\"stateless server does not accept JSON-RPC responses\"}}"
+          ],
+          "http": {
+            "status": 400,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 17,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"foo\":1}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32600,\"message\":\"Invalid request: unrecognized JSON-RPC message\"}}"
+          ],
+          "http": {
+            "status": 400,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 18,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":\"s13\",\"method\":\"ping\",\"params\":{\"_meta\":{\"progressToken\":1.0}}}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":\"s13\",\"result\":{}}"
+          ],
+          "http": {
+            "status": 200,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 19,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":14,\"method\":\"tools/call\",\"params\":{\"name\":\"api_request\",\"arguments\":{\"method\":\"GET\",\"path\":\"/api/modules\"}}}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":14,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"items\\\":[{\\\"enabled\\\":true,\\\"id\\\":\\\"setup\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Setup\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"access\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Access\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"platform\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Platform\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"people\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"People\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"connections\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Connections\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"passwords\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Passwords\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"chat\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Chat\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"docs\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Docs\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"erp\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"ERP\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"sign\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Sign\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"meet\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Meetings\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"tasks\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Tasks\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"notify\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Notifications\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"mentions\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Mentions\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"mcp\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"MCP\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"services\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Service modules\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"proxmox\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Proxmox\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"ui\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Sidebar\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"hello\\\",\\\"kind\\\":\\\"service\\\",\\\"name\\\":\\\"Hello\\\"}],\\\"next_cursor\\\":null}\"}],\"structuredContent\":{\"items\":[{\"enabled\":true,\"id\":\"setup\",\"kind\":\"built_in\",\"name\":\"Setup\"},{\"enabled\":true,\"id\":\"access\",\"kind\":\"built_in\",\"name\":\"Access\"},{\"enabled\":true,\"id\":\"platform\",\"kind\":\"built_in\",\"name\":\"Platform\"},{\"enabled\":true,\"id\":\"people\",\"kind\":\"built_in\",\"name\":\"People\"},{\"enabled\":true,\"id\":\"connections\",\"kind\":\"built_in\",\"name\":\"Connections\"},{\"enabled\":true,\"id\":\"passwords\",\"kind\":\"built_in\",\"name\":\"Passwords\"},{\"enabled\":true,\"id\":\"chat\",\"kind\":\"built_in\",\"name\":\"Chat\"},{\"enabled\":true,\"id\":\"docs\",\"kind\":\"built_in\",\"name\":\"Docs\"},{\"enabled\":true,\"id\":\"erp\",\"kind\":\"built_in\",\"name\":\"ERP\"},{\"enabled\":true,\"id\":\"sign\",\"kind\":\"built_in\",\"name\":\"Sign\"},{\"enabled\":true,\"id\":\"meet\",\"kind\":\"built_in\",\"name\":\"Meetings\"},{\"enabled\":true,\"id\":\"tasks\",\"kind\":\"built_in\",\"name\":\"Tasks\"},{\"enabled\":true,\"id\":\"notify\",\"kind\":\"built_in\",\"name\":\"Notifications\"},{\"enabled\":true,\"id\":\"mentions\",\"kind\":\"built_in\",\"name\":\"Mentions\"},{\"enabled\":true,\"id\":\"mcp\",\"kind\":\"built_in\",\"name\":\"MCP\"},{\"enabled\":true,\"id\":\"services\",\"kind\":\"built_in\",\"name\":\"Service modules\"},{\"enabled\":true,\"id\":\"proxmox\",\"kind\":\"built_in\",\"name\":\"Proxmox\"},{\"enabled\":true,\"id\":\"ui\",\"kind\":\"built_in\",\"name\":\"Sidebar\"},{\"enabled\":true,\"id\":\"hello\",\"kind\":\"service\",\"name\":\"Hello\"}],\"next_cursor\":null},\"isError\":false}}"
+          ],
+          "http": {
+            "status": 200,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 20,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":15.5,\"method\":\"ping\"}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32600,\"message\":\"Invalid request: unrecognized JSON-RPC message\"}}"
+          ],
+          "http": {
+            "status": 400,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 21,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":16,\"method\":\"ping\"}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":16,\"result\":{}}"
+          ],
+          "http": {
+            "status": 200,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 22,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":1.0,\"method\":\"ping\"}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}"
+          ],
+          "http": {
+            "status": 200,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 23,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":12345678901234567890,\"method\":\"ping\"}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32600,\"message\":\"Invalid request: unrecognized JSON-RPC message\"}}"
+          ],
+          "http": {
+            "status": 400,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 24,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":18,\"method\":\"tools/call\",\"params\":{\"name\":\"api_request\",\"arguments\":{\"method\":\"POST\",\"path\":\"/api/nope\",\"body\":{\"n\":1.0,\"big\":12345678901234567890}}}}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":18,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"404 not_found: route not found\\nHint: Check the id or path.\"}],\"structuredContent\":{\"error\":{\"code\":\"not_found\",\"hint\":\"Check the id or path.\",\"message\":\"route not found\"}},\"isError\":true}}"
+          ],
+          "http": {
+            "status": 200,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 25,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":9007199254740993,\"method\":\"ping\"}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":9007199254740993,\"result\":{}}"
+          ],
+          "http": {
+            "status": 200,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 26,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":19,\"method\":\"tools/call\",\"params\":{\"name\":\"api_request\",\"arguments\":{\"method\":\"GET\",\"path\":\"/api/modules?limit=9007199254740993\"}}}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":19,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"items\\\":[{\\\"enabled\\\":true,\\\"id\\\":\\\"setup\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Setup\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"access\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Access\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"platform\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Platform\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"people\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"People\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"connections\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Connections\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"passwords\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Passwords\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"chat\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Chat\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"docs\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Docs\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"erp\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"ERP\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"sign\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Sign\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"meet\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Meetings\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"tasks\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Tasks\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"notify\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Notifications\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"mentions\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Mentions\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"mcp\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"MCP\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"services\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Service modules\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"proxmox\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Proxmox\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"ui\\\",\\\"kind\\\":\\\"built_in\\\",\\\"name\\\":\\\"Sidebar\\\"},{\\\"enabled\\\":true,\\\"id\\\":\\\"hello\\\",\\\"kind\\\":\\\"service\\\",\\\"name\\\":\\\"Hello\\\"}],\\\"next_cursor\\\":null}\"}],\"structuredContent\":{\"items\":[{\"enabled\":true,\"id\":\"setup\",\"kind\":\"built_in\",\"name\":\"Setup\"},{\"enabled\":true,\"id\":\"access\",\"kind\":\"built_in\",\"name\":\"Access\"},{\"enabled\":true,\"id\":\"platform\",\"kind\":\"built_in\",\"name\":\"Platform\"},{\"enabled\":true,\"id\":\"people\",\"kind\":\"built_in\",\"name\":\"People\"},{\"enabled\":true,\"id\":\"connections\",\"kind\":\"built_in\",\"name\":\"Connections\"},{\"enabled\":true,\"id\":\"passwords\",\"kind\":\"built_in\",\"name\":\"Passwords\"},{\"enabled\":true,\"id\":\"chat\",\"kind\":\"built_in\",\"name\":\"Chat\"},{\"enabled\":true,\"id\":\"docs\",\"kind\":\"built_in\",\"name\":\"Docs\"},{\"enabled\":true,\"id\":\"erp\",\"kind\":\"built_in\",\"name\":\"ERP\"},{\"enabled\":true,\"id\":\"sign\",\"kind\":\"built_in\",\"name\":\"Sign\"},{\"enabled\":true,\"id\":\"meet\",\"kind\":\"built_in\",\"name\":\"Meetings\"},{\"enabled\":true,\"id\":\"tasks\",\"kind\":\"built_in\",\"name\":\"Tasks\"},{\"enabled\":true,\"id\":\"notify\",\"kind\":\"built_in\",\"name\":\"Notifications\"},{\"enabled\":true,\"id\":\"mentions\",\"kind\":\"built_in\",\"name\":\"Mentions\"},{\"enabled\":true,\"id\":\"mcp\",\"kind\":\"built_in\",\"name\":\"MCP\"},{\"enabled\":true,\"id\":\"services\",\"kind\":\"built_in\",\"name\":\"Service modules\"},{\"enabled\":true,\"id\":\"proxmox\",\"kind\":\"built_in\",\"name\":\"Proxmox\"},{\"enabled\":true,\"id\":\"ui\",\"kind\":\"built_in\",\"name\":\"Sidebar\"},{\"enabled\":true,\"id\":\"hello\",\"kind\":\"service\",\"name\":\"Hello\"}],\"next_cursor\":null},\"isError\":false}}"
+          ],
+          "http": {
+            "status": 200,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 27,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":0,\"method\":\"ping\"}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":0,\"result\":{}}"
+          ],
+          "http": {
+            "status": 200,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 28,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":null,\"method\":\"ping\"}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32600,\"message\":\"Invalid request: unrecognized JSON-RPC message\"}}"
+          ],
+          "http": {
+            "status": 400,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 29,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":\"\",\"method\":\"ping\"}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":\"\",\"result\":{}}"
+          ],
+          "http": {
+            "status": 200,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 30,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":-1,\"method\":\"ping\"}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":-1,\"result\":{}}"
+          ],
+          "http": {
+            "status": 200,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 31,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"1.0\",\"id\":20,\"method\":\"ping\"}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":20,\"error\":{\"code\":-32600,\"message\":\"Invalid request: unrecognized JSON-RPC message\"}}"
+          ],
+          "http": {
+            "status": 400,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 32,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":21,\"method\":\"tools/call\",\"params\":{\"name\":\"whoami\",\"arguments\":{}}}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":21,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"{\\\"email\\\":\\\"admin@example.com\\\",\\\"id\\\":\\\"<uuid>\\\",\\\"name\\\":\\\"Ada Example\\\",\\\"permissions\\\":[\\\"setup:read\\\",\\\"setup:write\\\",\\\"setup:admin\\\",\\\"access:read\\\",\\\"access:write\\\",\\\"access:admin\\\",\\\"platform:read\\\",\\\"platform:write\\\",\\\"platform:admin\\\",\\\"people:read\\\",\\\"people:write\\\",\\\"people:admin\\\",\\\"connections:read\\\",\\\"connections:write\\\",\\\"connections:admin\\\",\\\"passwords:read\\\",\\\"passwords:write\\\",\\\"passwords:admin\\\",\\\"chat:read\\\",\\\"chat:write\\\",\\\"chat:admin\\\",\\\"docs:read\\\",\\\"docs:write\\\",\\\"docs:admin\\\",\\\"erp:read\\\",\\\"erp:write\\\",\\\"erp:admin\\\",\\\"sign:read\\\",\\\"sign:write\\\",\\\"sign:admin\\\",\\\"meet:read\\\",\\\"meet:write\\\",\\\"meet:admin\\\",\\\"tasks:read\\\",\\\"tasks:write\\\",\\\"tasks:admin\\\",\\\"notify:read\\\",\\\"notify:write\\\",\\\"notify:admin\\\",\\\"mentions:read\\\",\\\"mentions:write\\\",\\\"mentions:admin\\\",\\\"mcp:read\\\",\\\"mcp:write\\\",\\\"mcp:admin\\\",\\\"services:read\\\",\\\"services:write\\\",\\\"services:admin\\\",\\\"proxmox:read\\\",\\\"proxmox:write\\\",\\\"proxmox:admin\\\",\\\"ui:read\\\",\\\"ui:write\\\",\\\"ui:admin\\\",\\\"erp:approve\\\",\\\"hello:read\\\",\\\"hello:write\\\",\\\"hello:admin\\\",\\\"hello:greet\\\",\\\"notify:send\\\"],\\\"photo_url\\\":null,\\\"roles\\\":[\\\"admin\\\"]}\"}],\"structuredContent\":{\"email\":\"admin@example.com\",\"id\":\"<uuid>\",\"name\":\"Ada Example\",\"permissions\":[\"setup:read\",\"setup:write\",\"setup:admin\",\"access:read\",\"access:write\",\"access:admin\",\"platform:read\",\"platform:write\",\"platform:admin\",\"people:read\",\"people:write\",\"people:admin\",\"connections:read\",\"connections:write\",\"connections:admin\",\"passwords:read\",\"passwords:write\",\"passwords:admin\",\"chat:read\",\"chat:write\",\"chat:admin\",\"docs:read\",\"docs:write\",\"docs:admin\",\"erp:read\",\"erp:write\",\"erp:admin\",\"sign:read\",\"sign:write\",\"sign:admin\",\"meet:read\",\"meet:write\",\"meet:admin\",\"tasks:read\",\"tasks:write\",\"tasks:admin\",\"notify:read\",\"notify:write\",\"notify:admin\",\"mentions:read\",\"mentions:write\",\"mentions:admin\",\"mcp:read\",\"mcp:write\",\"mcp:admin\",\"services:read\",\"services:write\",\"services:admin\",\"proxmox:read\",\"proxmox:write\",\"proxmox:admin\",\"ui:read\",\"ui:write\",\"ui:admin\",\"erp:approve\",\"hello:read\",\"hello:write\",\"hello:admin\",\"hello:greet\",\"notify:send\"],\"photo_url\":null,\"roles\":[\"admin\"]},\"isError\":false}}"
+          ],
+          "http": {
+            "status": 200,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 33,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":22,\"method\":\"tools/call\",\"params\":{\"name\":\"people_get\",\"arguments\":{}}}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":22,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"missing required argument `id`\"}],\"isError\":true}}"
+          ],
+          "http": {
+            "status": 200,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 34,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":23,\"method\":\"tools/call\",\"params\":{\"name\":\"people_get\",\"arguments\":{\"id\":\"01900000-0000-7000-8000-000000000000\"}}}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":23,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"404 not_found: person not found\\nHint: Check the id or path.\"}],\"structuredContent\":{\"error\":{\"code\":\"not_found\",\"hint\":\"Check the id or path.\",\"message\":\"person not found\"}},\"isError\":true}}"
+          ],
+          "http": {
+            "status": 200,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 35,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":24,\"method\":\"tools/call\",\"params\":{\"name\":\"api_request\",\"arguments\":{\"path\":\"/api/modules\"}}}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":24,\"result\":{\"content\":[{\"type\":\"text\",\"text\":\"`method` and `path` are required\"}],\"isError\":true}}"
+          ],
+          "http": {
+            "status": 200,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 36,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"method\":\"notifications/cancelled\",\"params\":{\"requestId\":99,\"reason\":\"parity\"}}",
+          "replies": [],
+          "http": {
+            "status": 202,
+            "content_type": null,
+            "body_kind": "empty"
+          }
+        },
+        {
+          "n": 37,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "[]",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32600,\"message\":\"Invalid request: unrecognized JSON-RPC message\"}}"
+          ],
+          "http": {
+            "status": 400,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 38,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "42",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32600,\"message\":\"Invalid request: unrecognized JSON-RPC message\"}}"
+          ],
+          "http": {
+            "status": 400,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 39,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":17,\"method\":\"ping\"}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":17,\"result\":{}}"
+          ],
+          "http": {
+            "status": 200,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        }
+      ]
+    },
+    {
+      "id": "http--bodies",
+      "transport": "http",
+      "about": "Bodies that are not UTF-8, and a batch of one notification.",
+      "needs": "server",
+      "frames": [
+        {
+          "n": 1,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent_base64": "//4K",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32700,\"message\":\"Parse error: expected value at line 1 column 1\"}}"
+          ],
+          "http": {
+            "status": 400,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 2,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent_base64": "eyJqc29ucnBjIjoiMi4wIiwiaWQiOjEsIm1ldGhvZCI6InBpbmciLCJwYXJhbXMiOnsieCI6Iv8ifX0=",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32700,\"message\":\"Parse error: invalid unicode code point at line 1 column 56\"}}"
+          ],
+          "http": {
+            "status": 400,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 3,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "[{\"jsonrpc\":\"2.0\",\"method\":\"notifications/initialized\"}]",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"error\":{\"code\":-32600,\"message\":\"Invalid request: unrecognized JSON-RPC message\"}}"
+          ],
+          "http": {
+            "status": 400,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        }
+      ]
+    },
+    {
+      "id": "http--methods",
+      "transport": "http",
+      "about": "GET, DELETE and PUT on /mcp.",
+      "needs": "server",
+      "frames": [
+        {
+          "n": 1,
+          "method": "GET",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "accept": "text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "replies": [],
+          "http": {
+            "status": 405,
+            "content_type": null,
+            "body_kind": "text",
+            "body": "Method Not Allowed"
+          }
+        },
+        {
+          "n": 2,
+          "method": "DELETE",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "replies": [],
+          "http": {
+            "status": 405,
+            "content_type": null,
+            "body_kind": "text",
+            "body": "Method Not Allowed"
+          }
+        },
+        {
+          "n": 3,
+          "method": "PUT",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}",
+          "replies": [],
+          "http": {
+            "status": 405,
+            "content_type": null,
+            "body_kind": "text",
+            "body": "Method Not Allowed"
+          }
+        },
+        {
+          "n": 4,
+          "method": "GET",
+          "headers": {
+            "accept": "text/event-stream"
+          },
+          "replies": [],
+          "http": {
+            "status": 401,
+            "content_type": "application/json",
+            "body_kind": "json",
+            "body": "{\"error\":{\"code\":\"unauthorized\",\"message\":\"sign-in required\",\"hint\":\"Sign in, or send an API key as Authorization: Bearer.\"}}"
+          }
+        }
+      ]
+    },
+    {
+      "id": "http--headers",
+      "transport": "http",
+      "about": "Protocol version, Accept, Content-Type and session headers.",
+      "needs": "server",
+      "frames": [
+        {
+          "n": 1,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{}}"
+          ],
+          "http": {
+            "status": 200,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 2,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "1999-01-01"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}",
+          "replies": [],
+          "http": {
+            "status": 400,
+            "content_type": null,
+            "body_kind": "text",
+            "body": "Bad Request: Unsupported MCP-Protocol-Version: 1999-01-01"
+          }
+        },
+        {
+          "n": 3,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}",
+          "replies": [],
+          "http": {
+            "status": 406,
+            "content_type": null,
+            "body_kind": "text",
+            "body": "Not Acceptable: Client must accept both application/json and text/event-stream"
+          }
+        },
+        {
+          "n": 4,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}",
+          "replies": [],
+          "http": {
+            "status": 406,
+            "content_type": null,
+            "body_kind": "text",
+            "body": "Not Acceptable: Client must accept both application/json and text/event-stream"
+          }
+        },
+        {
+          "n": 5,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "*/*",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}",
+          "replies": [],
+          "http": {
+            "status": 406,
+            "content_type": null,
+            "body_kind": "text",
+            "body": "Not Acceptable: Client must accept both application/json and text/event-stream"
+          }
+        },
+        {
+          "n": 6,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "text/plain",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}",
+          "replies": [],
+          "http": {
+            "status": 415,
+            "content_type": null,
+            "body_kind": "text",
+            "body": "Unsupported Media Type: Content-Type must be application/json"
+          }
+        },
+        {
+          "n": 7,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}",
+          "replies": [],
+          "http": {
+            "status": 415,
+            "content_type": null,
+            "body_kind": "text",
+            "body": "Unsupported Media Type: Content-Type must be application/json"
+          }
+        },
+        {
+          "n": 8,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream",
+            "mcp-protocol-version": "2025-06-18",
+            "mcp-session-id": "parity-session"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"ping\"}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{}}"
+          ],
+          "http": {
+            "status": 200,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 9,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2024-11-05\",\"capabilities\":{\"tools\":{\"listChanged\":true}},\"serverInfo\":{\"name\":\"omegastar-zero\",\"version\":\"<version>\"},\"instructions\":\"Every tool runs one Omegastar Zero API operation as you, with your own permissions. Path and query parameters are top-level arguments and a JSON request body goes in `body`. Uploads take `files` [{field, filename, content_base64, content_type?}] plus their text fields as arguments. Lists answer {items, next_cursor}; pass next_cursor back as `cursor` for the next page. Call list_modules to see what is enabled, and api_request for any path no tool covers.\"}}"
+          ],
+          "http": {
+            "status": 200,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        },
+        {
+          "n": 10,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"1999-01-01\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}",
+          "replies": [
+            "{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"2025-11-25\",\"capabilities\":{\"tools\":{\"listChanged\":true}},\"serverInfo\":{\"name\":\"omegastar-zero\",\"version\":\"<version>\"},\"instructions\":\"Every tool runs one Omegastar Zero API operation as you, with your own permissions. Path and query parameters are top-level arguments and a JSON request body goes in `body`. Uploads take `files` [{field, filename, content_base64, content_type?}] plus their text fields as arguments. Lists answer {items, next_cursor}; pass next_cursor back as `cursor` for the next page. Call list_modules to see what is enabled, and api_request for any path no tool covers.\"}}"
+          ],
+          "http": {
+            "status": 200,
+            "content_type": "application/json",
+            "body_kind": "json-rpc"
+          }
+        }
+      ]
+    },
+    {
+      "id": "http--auth",
+      "transport": "http",
+      "about": "No credential, an unknown key, Basic, and a lower-case bearer scheme.",
+      "needs": "server",
+      "frames": [
+        {
+          "n": 1,
+          "method": "POST",
+          "headers": {
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}",
+          "replies": [],
+          "http": {
+            "status": 401,
+            "content_type": "application/json",
+            "body_kind": "json",
+            "body": "{\"error\":{\"code\":\"unauthorized\",\"message\":\"sign-in required\",\"hint\":\"Sign in, or send an API key as Authorization: Bearer.\"}}"
+          }
+        },
+        {
+          "n": 2,
+          "method": "POST",
+          "headers": {
+            "authorization": "Bearer omz_k_nobody",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}",
+          "replies": [],
+          "http": {
+            "status": 401,
+            "content_type": "application/json",
+            "body_kind": "json",
+            "body": "{\"error\":{\"code\":\"unauthorized\",\"message\":\"sign-in required\",\"hint\":\"Sign in, or send an API key as Authorization: Bearer.\"}}"
+          }
+        },
+        {
+          "n": 3,
+          "method": "POST",
+          "headers": {
+            "authorization": "Basic dXNlcjpwYXNz",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}",
+          "replies": [],
+          "http": {
+            "status": 401,
+            "content_type": "application/json",
+            "body_kind": "json",
+            "body": "{\"error\":{\"code\":\"unauthorized\",\"message\":\"sign-in required\",\"hint\":\"Sign in, or send an API key as Authorization: Bearer.\"}}"
+          }
+        },
+        {
+          "n": 4,
+          "method": "POST",
+          "headers": {
+            "authorization": "bearer <api_key>",
+            "content-type": "application/json",
+            "accept": "application/json, text/event-stream"
+          },
+          "sent": "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"protocolVersion\":\"2025-06-18\",\"capabilities\":{},\"clientInfo\":{\"name\":\"t\",\"version\":\"1\"}}}",
+          "replies": [],
+          "http": {
+            "status": 401,
+            "content_type": "application/json",
+            "body_kind": "json",
+            "body": "{\"error\":{\"code\":\"unauthorized\",\"message\":\"sign-in required\",\"hint\":\"Sign in, or send an API key as Authorization: Bearer.\"}}"
+          }
+        }
+      ]
+    }
+  ]
+}

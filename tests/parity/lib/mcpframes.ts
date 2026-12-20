@@ -1,0 +1,996 @@
+// Replays golden JSON-RPC frames through `omzero mcp` over stdio and `POST /mcp` over HTTP.
+// Compare replies with the v0.2.5 answers in golden/mcp-frames/.
+// The golden format is documented in its README.md.
+// Compare numbers as JSON text with lossless-json.
+// Ignore object-key order.
+//
+// This replay checks the wire contract below the MCP SDK.
+//
+// SDK transports parse and re-serialize each message.
+// They validate the zod envelope and may change key order or number text.
+// They also drop frames they reject.
+//
+// Those changes hide exact input bytes and raw replies from the checker.
+// Raw cases include ids `1.0` and `9007199254740993`, replies without a newline, CR, and invalid UTF-8.
+//
+// This code handles byte details only.
+// It delegates JSON to lossless-json and event streams to eventsource-parser.
+
+import { spawn } from "node:child_process";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { isAbsolute, join, resolve } from "node:path";
+
+import { createParser } from "eventsource-parser";
+import { isLosslessNumber, parse as losslessParse, stringify as losslessStringify, type LosslessNumber } from "lossless-json";
+
+import { request, type HttpOptions } from "./http.ts";
+import { commandAndEnv, mcpEndpoint } from "./mcp.ts";
+import { fingerprintForms } from "./normalize.ts";
+import { newSection, type Finding, type Section } from "./report.ts";
+
+// Lossless JSON values
+
+export type LValue = null | boolean | string | LosslessNumber | LValue[] | LObject;
+export type LObject = { [key: string]: LValue };
+
+export function isLObject(v: unknown): v is LObject {
+  return typeof v === "object" && v !== null && !Array.isArray(v) && !isLosslessNumber(v);
+}
+
+/** Parses JSON keeping every number as its text; a repeated key keeps the last value, as serde_json does. */
+export function parseLossless(text: string): LValue {
+  return losslessParse(text, null, { onDuplicateKey: ({ newValue }) => newValue }) as LValue;
+}
+
+export function tryParse(text: string): { ok: true; value: LValue } | { ok: false } {
+  try {
+    return { ok: true, value: parseLossless(text) };
+  } catch {
+    return { ok: false };
+  }
+}
+
+function sortKeys(v: LValue): LValue {
+  if (Array.isArray(v)) return v.map(sortKeys);
+  if (isLObject(v)) {
+    const out: LObject = {};
+    for (const k of Object.keys(v).toSorted()) out[k] = sortKeys(v[k] as LValue);
+    return out;
+  }
+  return v;
+}
+
+/** Compact JSON with sorted keys and numbers as they were written. */
+export function canonical(v: LValue): string {
+  return losslessStringify(sortKeys(v)) ?? "null";
+}
+
+/** Compact JSON in the value's own key order. */
+export function compact(v: LValue): string {
+  return losslessStringify(v) ?? "null";
+}
+
+function kindOf(v: LValue | undefined): string {
+  if (v === undefined) return "absent";
+  if (v === null) return "null";
+  if (Array.isArray(v)) return "array";
+  if (isLosslessNumber(v)) return "number";
+  if (isLObject(v)) return "object";
+  return typeof v;
+}
+
+/** A JSON-RPC id as exact JSON text: `0`, `15.5`, `1.0`, `"s13"`, `null`; "(none)" when there is no id. */
+export function idText(message: LValue | undefined): string {
+  if (!isLObject(message) || !("id" in message)) return "(none)";
+  return compact(message.id as LValue);
+}
+
+/** The ids of the requests in a frame (members of a batch included). */
+export function requestIds(sent: string): string[] {
+  const parsed = tryParse(sent);
+  if (!parsed.ok) return [];
+  const list = Array.isArray(parsed.value) ? parsed.value : [parsed.value];
+  return list.filter((m) => isLObject(m) && "id" in m).map((m) => idText(m));
+}
+
+// Golden format (golden/mcp-frames/README.md)
+
+export type BodyKind = "empty" | "json-rpc" | "json-rpc-batch" | "json" | "sse" | "text";
+
+export interface StdioFrame {
+  n: number;
+  /** The line as text without its newline; sent_base64 instead when it is not UTF-8. */
+  sent?: string;
+  sent_base64?: string;
+  /** false on a last line that has no newline. */
+  eol?: false;
+  /** Reply lines, normalized. */
+  replies: string[];
+}
+
+export interface HttpFrame {
+  n: number;
+  method: string;
+  headers: Record<string, string>;
+  sent?: string;
+  sent_base64?: string;
+  /** JSON-RPC messages of the answer, normalized. */
+  replies: string[];
+  http: {
+    status: number;
+    /** The media type without parameters, lower case; null when there is no Content-Type. */
+    content_type: string | null;
+    body_kind: BodyKind;
+    /** The normalized body when it is not JSON-RPC (an error body, plain text). */
+    body?: string;
+    /** Set when the answer carried an Mcp-Session-Id header. */
+    session_id?: true;
+  };
+}
+
+interface ScenarioBase {
+  id: string;
+  about: string;
+  /** "server": needs <url> and the placeholders below; "none": runs anywhere. */
+  needs: "server" | "none";
+}
+
+export interface StdioScenario extends ScenarioBase {
+  transport: "stdio";
+  /** File next to index.json with the exact bytes written to stdin. */
+  input: string;
+  /** Environment on top of the base one; placeholders <url>, <api_key>, <fingerprint>, <fingerprint_colons>. */
+  env: Record<string, string>;
+  frames: StdioFrame[];
+  exit: number;
+  stderr_empty: boolean;
+  /** Normalized stderr (WORDING). */
+  stderr: string;
+}
+
+export interface HttpScenario extends ScenarioBase {
+  transport: "http";
+  frames: HttpFrame[];
+}
+
+export type Scenario = StdioScenario | HttpScenario;
+
+export interface FramesGolden {
+  format: 1;
+  source: string;
+  /** File (relative to index.json) whose tools stand for the "<tools/list>" placeholder. */
+  tools_list?: string;
+  scenarios: Scenario[];
+}
+
+export const TOOLS_LIST = "<tools/list>";
+
+export interface LoadedGolden {
+  dir: string;
+  golden: FramesGolden;
+  /** Stdin bytes per stdio scenario id. */
+  inputs: Map<string, Uint8Array>;
+  /** The expansion of "<tools/list>", when tools_list is set. */
+  toolsList?: LValue;
+}
+
+/** {tools: [...]} in served order, from a golden/mcp-tools.json document. */
+export function toolsListResult(doc: LValue): LValue | undefined {
+  if (!isLObject(doc)) return undefined;
+  const http = doc.http;
+  if (!isLObject(http) || !Array.isArray(http.tools)) return undefined;
+  const byName = new Map<string, LValue>();
+  for (const t of http.tools) if (isLObject(t) && typeof t.name === "string") byName.set(t.name, t);
+  const order = Array.isArray(doc.served_order) ? doc.served_order.filter((n): n is string => typeof n === "string") : [...byName.keys()];
+  const tools = order.map((n) => byName.get(n)).filter((t): t is LValue => t !== undefined);
+  return { tools };
+}
+
+export function loadGolden(dir: string): LoadedGolden {
+  const index = join(dir, "index.json");
+  const golden = JSON.parse(readFileSync(index, "utf8")) as FramesGolden;
+  if (golden.format !== 1 || !Array.isArray(golden.scenarios)) throw new Error(`${index}: not a format 1 mcp-frames golden`);
+  const inputs = new Map<string, Uint8Array>();
+  for (const s of golden.scenarios) {
+    if (s.transport === "stdio") inputs.set(s.id, new Uint8Array(readFileSync(join(dir, s.input))));
+  }
+  let toolsList: LValue | undefined;
+  if (golden.tools_list !== undefined) {
+    const file = join(dir, golden.tools_list);
+    if (!existsSync(file)) throw new Error(`${index}: tools_list ${file} does not exist`);
+    toolsList = toolsListResult(parseLossless(readFileSync(file, "utf8")));
+    if (toolsList === undefined) throw new Error(`${file}: no http.tools`);
+  }
+  return { dir, golden, inputs, ...(toolsList !== undefined ? { toolsList } : {}) };
+}
+
+/**
+ * The frames of a stdin byte stream: one per line, split on LF, as `omzero mcp` reads them. On bytes, not
+ * text: a CR stays in the frame, invalid UTF-8 stays as sent, and a last line without LF is kept and marked.
+ */
+export function splitInput(input: Uint8Array): { bytes: Uint8Array; eol: boolean }[] {
+  const out: { bytes: Uint8Array; eol: boolean }[] = [];
+  let start = 0;
+  for (let i = 0; i < input.length; i++) {
+    if (input[i] === 0x0a) {
+      out.push({ bytes: input.subarray(start, i), eol: true });
+      start = i + 1;
+    }
+  }
+  if (start < input.length) out.push({ bytes: input.subarray(start), eol: false });
+  return out;
+}
+
+const STRICT_UTF8 = new TextDecoder("utf-8", { fatal: true });
+const LOOSE_UTF8 = new TextDecoder("utf-8");
+
+/** `sent` for UTF-8 bytes, else `sent_base64`. */
+export function sentField(bytes: Uint8Array): { sent: string } | { sent_base64: string } {
+  try {
+    return { sent: STRICT_UTF8.decode(bytes) };
+  } catch {
+    return { sent_base64: Buffer.from(bytes).toString("base64") };
+  }
+}
+
+export function sentBytes(frame: { sent?: string; sent_base64?: string }): Uint8Array {
+  if (frame.sent_base64 !== undefined) return new Uint8Array(Buffer.from(frame.sent_base64, "base64"));
+  return new TextEncoder().encode(frame.sent ?? "");
+}
+
+export function sentText(frame: { sent?: string; sent_base64?: string }): string {
+  return frame.sent ?? LOOSE_UTF8.decode(sentBytes(frame));
+}
+
+// Normalization (golden/mcp-frames/README.md, "Normalization"), applied to golden and actual alike
+
+export interface FrameNormalize {
+  /** Base URLs → <url> (the server's, without a trailing slash). */
+  urls: string[];
+  apiKey?: string;
+  fingerprint?: string;
+  /** Whole strings equal to one of these become <version>. */
+  versions: string[];
+}
+
+const UUID = /[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}/g;
+const TIMESTAMP = /\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?/g;
+
+export function normalizeString(text: string, n: FrameNormalize): string {
+  let out = text;
+  if (n.apiKey !== undefined && n.apiKey !== "") out = out.replaceAll(n.apiKey, "<api_key>");
+  for (const url of n.urls.filter((u) => u !== "").toSorted((a, b) => b.length - a.length)) out = out.replaceAll(url, "<url>");
+  if (n.fingerprint !== undefined && n.fingerprint !== "") {
+    for (const form of fingerprintForms(n.fingerprint)) if (form !== "") out = out.replaceAll(form, "<fingerprint>");
+  }
+  out = out.replace(UUID, "<uuid>").replace(TIMESTAMP, "<timestamp>");
+  return n.versions.includes(out) ? "<version>" : out;
+}
+
+export function normalizeValue(v: LValue, n: FrameNormalize): LValue {
+  if (typeof v === "string") return normalizeString(v, n);
+  if (Array.isArray(v)) return v.map((x) => normalizeValue(x, n));
+  if (isLObject(v)) {
+    const out: LObject = {};
+    for (const [k, x] of Object.entries(v)) out[k] = normalizeValue(x, n);
+    return out;
+  }
+  return v;
+}
+
+/** A reply line normalized; with `toolsList`, a tools/list result equal to it becomes "<tools/list>". */
+export function normalizeLine(line: string, n: FrameNormalize, toolsList?: LValue): string {
+  const parsed = tryParse(line);
+  if (!parsed.ok) return normalizeString(line, n);
+  const value = normalizeValue(parsed.value, n);
+  const swap = (m: LValue): LValue => {
+    if (toolsList !== undefined && isLObject(m) && m.result !== undefined && canonical(m.result) === canonical(toolsList)) return { ...m, result: TOOLS_LIST };
+    return m;
+  };
+  return compact(Array.isArray(value) ? value.map(swap) : swap(value));
+}
+
+/** The versions an answer reports in serverInfo.version (initialize), when they look like a release. */
+export function serverVersions(messages: LValue[]): string[] {
+  const out: string[] = [];
+  for (const m of messages) {
+    if (!isLObject(m) || !isLObject(m.result) || !isLObject(m.result.serverInfo)) continue;
+    const v = m.result.serverInfo.version;
+    if (typeof v === "string" && /^\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?$/.test(v)) out.push(v);
+  }
+  return out;
+}
+
+// Running a stdio scenario
+
+export interface StdioRun {
+  stdout: string;
+  /** stdout split into lines (a last line without newline included). */
+  lines: string[];
+  /** Whether stdout ended in the middle of a line. */
+  partialLastLine: boolean;
+  /** Lines read after each written chunk (paced runs only). */
+  perChunk?: string[][];
+  exit: number | null;
+  signal: string | null;
+  stderr: string;
+  timedOut: boolean;
+  /** Set when the command could not be started. */
+  spawnError?: string;
+}
+
+export interface StdioOptions {
+  timeoutSeconds: number;
+  /** Write one chunk at a time and wait until stdout has been quiet for quietMs (recording). */
+  paced?: { chunks: Uint8Array[]; quietMs: number };
+}
+
+/** The command's argv with its program resolved like a shell would, plus its leading NAME=value words. */
+export function resolveCommand(line: string): { argv: string[]; env: Record<string, string> } {
+  const { argv, env } = commandAndEnv(line);
+  const [cmd, ...rest] = argv as [string, ...string[]];
+  const program = cmd.includes("/") ? (isAbsolute(cmd) ? cmd : resolve(cmd)) : (Bun.which(cmd) ?? cmd);
+  return { argv: [program, ...rest], env };
+}
+
+/** Runs the command with exactly `env`, writes `input` (or the paced chunks) to stdin, then closes it. */
+export async function runStdio(argv: string[], env: Record<string, string>, input: Uint8Array, options: StdioOptions): Promise<StdioRun> {
+  const [cmd, ...args] = argv as [string, ...string[]];
+  const child = spawn(cmd, args, { env, stdio: ["pipe", "pipe", "pipe"] });
+  const out: Buffer[] = [];
+  const err: Buffer[] = [];
+  let errBytes = 0;
+  let lastData = Date.now();
+  let timedOut = false;
+  let spawnError: string | undefined;
+  let exited = false;
+  child.stdout.on("data", (b: Buffer) => {
+    out.push(b);
+    lastData = Date.now();
+  });
+  child.stderr.on("data", (b: Buffer) => {
+    if (errBytes < 65536) err.push(b);
+    errBytes += b.length;
+  });
+  child.stdin.on("error", () => {
+    // EPIPE when the program exits before reading everything
+  });
+  const closed = new Promise<{ code: number | null; signal: string | null }>((done) => {
+    child.on("error", (e) => {
+      spawnError = e.message;
+      exited = true;
+      done({ code: null, signal: null });
+    });
+    child.on("close", (code, signal) => {
+      exited = true;
+      done({ code, signal });
+    });
+  });
+  const timer = setTimeout(() => {
+    timedOut = true;
+    child.kill("SIGKILL");
+  }, options.timeoutSeconds * 1000);
+  const completeLines = (): string[] => {
+    const lines = Buffer.concat(out).toString("utf8").split("\n");
+    lines.pop();
+    return lines;
+  };
+  const perChunk: string[][] = [];
+  let seen = 0;
+  if (options.paced) {
+    for (const chunk of options.paced.chunks) {
+      if (exited) break;
+      child.stdin.write(Buffer.from(chunk));
+      lastData = Date.now();
+      while (Date.now() - lastData < options.paced.quietMs) {
+        await Promise.race([closed, Bun.sleep(25)]);
+        if (exited) break;
+      }
+      const lines = completeLines();
+      perChunk.push(lines.slice(seen));
+      seen = lines.length;
+    }
+    child.stdin.end();
+  } else {
+    child.stdin.end(Buffer.from(input));
+  }
+  const { code, signal } = await closed;
+  clearTimeout(timer);
+  const stdout = Buffer.concat(out).toString("utf8");
+  const lines = stdout.split("\n");
+  const partialLastLine = lines[lines.length - 1] !== "";
+  if (!partialLastLine) lines.pop();
+  if (options.paced) {
+    // Output after the last chunk (or after the program stopped reading) belongs to the last chunk written.
+    if (perChunk.length === 0) perChunk.push([]);
+    perChunk[perChunk.length - 1]?.push(...lines.slice(seen));
+  }
+  return {
+    stdout,
+    lines,
+    partialLastLine,
+    ...(options.paced ? { perChunk } : {}),
+    exit: code,
+    signal,
+    stderr: Buffer.concat(err).toString("utf8"),
+    timedOut,
+    ...(spawnError !== undefined ? { spawnError } : {}),
+  };
+}
+
+// Running an HTTP frame
+
+export interface HttpRun {
+  status: number;
+  contentType: string | null;
+  contentTypeRaw: string | null;
+  body: Uint8Array;
+  sessionId: boolean;
+}
+
+export function mediaType(header: string | null): string | null {
+  if (header === null) return null;
+  return header.split(";")[0]?.trim().toLowerCase() ?? null;
+}
+
+/** Fills <api_key>, <fingerprint> … in a header or env value; undefined when a placeholder has no value. */
+export function fillPlaceholders(text: string, values: Record<string, string | undefined>): string | undefined {
+  let missing = false;
+  const out = text.replace(/<(url|api_key|fingerprint|fingerprint_colons)>/g, (all, name: string) => {
+    const v = values[name];
+    if (v === undefined) {
+      missing = true;
+      return all;
+    }
+    return v;
+  });
+  return missing ? undefined : out;
+}
+
+/** Sends one frame with exactly `headers` (no Authorization unless they hold one). */
+export async function runHttpFrame(endpoint: string, frame: Pick<HttpFrame, "method" | "sent" | "sent_base64">, headers: Record<string, string>, http: Omit<HttpOptions, "token">): Promise<HttpRun> {
+  const hasBody = frame.sent !== undefined || frame.sent_base64 !== undefined;
+  const response = await request(
+    endpoint,
+    {
+      method: frame.method,
+      headers,
+      // Bytes, so fetch adds no Content-Type of its own.
+      ...(hasBody ? { body: sentBytes(frame) } : {}),
+    },
+    { insecure: http.insecure, timeoutSeconds: http.timeoutSeconds, ...(http.fingerprint !== undefined ? { fingerprint: http.fingerprint } : {}) },
+  );
+  const body = new Uint8Array(await response.arrayBuffer());
+  const raw = response.headers.get("content-type");
+  return { status: response.status, contentType: mediaType(raw), contentTypeRaw: raw, body, sessionId: response.headers.has("mcp-session-id") };
+}
+
+function isRpc(v: LValue): boolean {
+  return isLObject(v) && ("jsonrpc" in v || ("id" in v && ("result" in v || "error" in v)));
+}
+
+/** The kind of an answer's body and the JSON-RPC messages in it. */
+export function readBody(contentType: string | null, body: Uint8Array): { kind: BodyKind; messages: string[]; text: string } {
+  const text = LOOSE_UTF8.decode(body);
+  if (body.length === 0) return { kind: "empty", messages: [], text };
+  if (contentType === "text/event-stream") {
+    // The data of each complete event, as an EventSource client reads it (empty priming events skipped).
+    const messages: string[] = [];
+    createParser({
+      onEvent: (event) => {
+        if (event.data !== "") messages.push(event.data);
+      },
+    }).feed(text);
+    return { kind: "sse", messages, text };
+  }
+  const parsed = tryParse(text);
+  if (!parsed.ok) return { kind: "text", messages: [], text };
+  const v = parsed.value;
+  if (Array.isArray(v) && v.length > 0 && v.every(isRpc)) return { kind: "json-rpc-batch", messages: v.map(compact), text };
+  if (isRpc(v)) return { kind: "json-rpc", messages: [text.trim()], text };
+  return { kind: "json", messages: [], text };
+}
+
+// Comparison
+
+interface Diff {
+  path: string;
+  cls: "behaviour" | "wording";
+  severity: "error" | "warning";
+  message: string;
+}
+
+/** Differences shown per reply; more become one "… more" finding. */
+const MAX_DIFFS = 12;
+
+function excerpt(text: string, max = 120): string {
+  const one = text.replace(/\s+/g, " ");
+  return one.length > max ? `${one.slice(0, max - 1)}…` : one;
+}
+
+function display(v: LValue | undefined): string {
+  return v === undefined ? "(absent)" : excerpt(canonical(v));
+}
+
+type ProseRule = (path: string[]) => boolean;
+
+/** A string that holds JSON (an object or an array), parsed. */
+function embedded(text: string): LValue | undefined {
+  const t = text.trim();
+  if (!(t.startsWith("{") || t.startsWith("["))) return undefined;
+  const parsed = tryParse(t);
+  return parsed.ok ? parsed.value : undefined;
+}
+
+function diffValues(g: LValue | undefined, a: LValue | undefined, path: string[], prose: ProseRule, out: Diff[]): void {
+  if (out.length > MAX_DIFFS) return;
+  const where = path.length === 0 ? "/" : `/${path.join("/")}`;
+  const gk = kindOf(g);
+  const ak = kindOf(a);
+  if (gk !== ak) {
+    // A prose string present on one side only is still WORDING.
+    const wording = prose(path) && ((gk === "string" && ak === "absent") || (gk === "absent" && ak === "string"));
+    out.push({ path: where, cls: wording ? "wording" : "behaviour", severity: wording ? "warning" : "error", message: `golden ${display(g)}, actual ${display(a)}` });
+    return;
+  }
+  if (g === undefined || a === undefined || g === null || a === null) return;
+  if (typeof g === "boolean" || isLosslessNumber(g)) {
+    if (compact(g) !== compact(a)) out.push({ path: where, cls: "behaviour", severity: "error", message: `golden ${compact(g)}, actual ${compact(a as LValue)}` });
+    return;
+  }
+  if (typeof g === "string" && typeof a === "string") {
+    if (g === a) return;
+    if (prose(path)) {
+      out.push({ path: where, cls: "wording", severity: "warning", message: `golden ${JSON.stringify(excerpt(g, 200))}, actual ${JSON.stringify(excerpt(a, 200))}` });
+      return;
+    }
+    const ge = embedded(g);
+    const ae = embedded(a);
+    if (ge !== undefined && ae !== undefined) {
+      const before = out.length;
+      diffValues(ge, ae, [...path, "(json)"], prose, out);
+      if (out.length === before) out.push({ path: where, cls: "behaviour", severity: "warning", message: "the same JSON value, serialized differently (key order or spacing)" });
+      return;
+    }
+    out.push({ path: where, cls: "behaviour", severity: "error", message: `golden ${JSON.stringify(excerpt(g, 200))}, actual ${JSON.stringify(excerpt(a, 200))}` });
+    return;
+  }
+  if (Array.isArray(g) && Array.isArray(a)) {
+    if (g.length !== a.length) {
+      out.push({ path: where, cls: "behaviour", severity: "error", message: `array of ${g.length} in golden, ${a.length} in actual` });
+    }
+    for (let i = 0; i < Math.min(g.length, a.length); i++) diffValues(g[i], a[i], [...path, String(i)], prose, out);
+    return;
+  }
+  if (isLObject(g) && isLObject(a)) {
+    for (const k of [...new Set([...Object.keys(g), ...Object.keys(a)])].toSorted()) diffValues(g[k], a[k], [...path, k], prose, out);
+  }
+}
+
+/** A string, or an object or array whose leaves are all strings. */
+function isProse(v: LValue | undefined): boolean {
+  if (typeof v === "string") return true;
+  if (Array.isArray(v)) return v.every(isProse);
+  if (isLObject(v)) return Object.values(v).every(isProse);
+  return false;
+}
+
+/** Prose in a JSON-RPC message: error.message, string leaves of error.data, and the texts of a tool error result. */
+function rpcProse(golden: LValue): ProseRule {
+  const toolError = isLObject(golden) && isLObject(golden.result) && golden.result.isError === true;
+  return (p) => {
+    if (p[0] === "error") return p[1] === "message" || p[1] === "data";
+    if (p[0] === "result" && toolError) {
+      if (p[1] === "content") return p[3] === "text";
+      if (p[1] === "structuredContent" && p[2] === "error") return p.includes("message") || p.includes("hint");
+    }
+    return false;
+  };
+}
+
+/** Prose in a JSON error body that is not JSON-RPC ({"error": {"code", "message", "hint", "fields"}}). */
+const bodyProse: ProseRule = (p) => p.includes("message") || p.includes("hint") || p.includes("detail");
+
+/** "404 not_found: …" → "404 not_found"; the status and code of a tool error text are BEHAVIOUR. */
+function statusCode(text: string): string | undefined {
+  return /^(\d{3} [A-Za-z0-9_.-]+):/.exec(text)?.[1];
+}
+
+function answerKind(m: LObject): string {
+  if ("error" in m) return `an error ${display(m.error)}`;
+  if ("result" in m) return `a result ${display(m.result)}`;
+  return "neither a result nor an error";
+}
+
+/** At most MAX_DIFFS differences, then one that counts the rest. */
+function capped(out: Diff[]): Diff[] {
+  if (out.length <= MAX_DIFFS) return out;
+  return [...out.slice(0, MAX_DIFFS), { path: "…", cls: "behaviour", severity: "error", message: "more differences, not shown" }];
+}
+
+/** Compares one JSON-RPC message (already normalized) with its golden. */
+export function diffMessage(golden: LValue, actual: LValue, toolsList?: LValue): Diff[] {
+  const out: Diff[] = [];
+  let g = golden;
+  if (toolsList !== undefined && isLObject(g) && g.result === TOOLS_LIST) g = { ...g, result: toolsList };
+  if (isLObject(g) && isLObject(actual)) {
+    const gi = idText(g);
+    const ai = idText(actual);
+    if (gi !== ai) out.push({ path: "/id", cls: "behaviour", severity: "error", message: `id echoed as ${ai}, golden ${gi}` });
+    if ("error" in g !== "error" in actual || "result" in g !== "result" in actual) {
+      out.push({ path: "/", cls: "behaviour", severity: "error", message: `golden answered with ${answerKind(g)}, actual with ${answerKind(actual)}` });
+      return out;
+    }
+    const rest = (o: LObject): LObject => Object.fromEntries(Object.entries(o).filter(([k]) => k !== "id"));
+    const gr = rest(g);
+    const ar = rest(actual);
+    // error.data that is only prose (on the golden side, or on the actual side when the golden has none) is WORDING as a whole.
+    const ge = isLObject(gr.error) ? gr.error : undefined;
+    const ae = isLObject(ar.error) ? ar.error : undefined;
+    if (ge !== undefined && ae !== undefined && (ge.data !== undefined ? isProse(ge.data) : isProse(ae.data))) {
+      if (ae.data === undefined ? ge.data !== undefined : ge.data === undefined || canonical(ge.data) !== canonical(ae.data)) {
+        out.push({ path: "/error/data", cls: "wording", severity: "warning", message: `golden ${display(ge.data)}, actual ${display(ae.data)}` });
+      }
+      gr.error = Object.fromEntries(Object.entries(ge).filter(([k]) => k !== "data"));
+      ar.error = Object.fromEntries(Object.entries(ae).filter(([k]) => k !== "data"));
+    }
+    diffValues(gr, ar, [], rpcProse(g), out);
+    // A tool error's text: its "NNN code:" prefix is BEHAVIOUR.
+    if (isLObject(g.result) && g.result.isError === true && isLObject(actual.result)) {
+      const texts = (r: LObject) => (Array.isArray(r.content) ? r.content.map((c) => (isLObject(c) && typeof c.text === "string" ? c.text : "")) : []);
+      const gt = texts(g.result);
+      const at = texts(actual.result);
+      gt.forEach((t, i) => {
+        const gs = statusCode(t);
+        const as = statusCode(at[i] ?? "");
+        if (gs !== as) out.push({ path: `/result/content/${i}/text`, cls: "behaviour", severity: "error", message: `status and code ${gs ?? "(none)"} in golden, ${as ?? "(none)"} in actual` });
+      });
+    }
+    return capped(out);
+  }
+  diffValues(g, actual, [], () => false, out);
+  return capped(out);
+}
+
+function parseOrText(line: string): LValue {
+  const parsed = tryParse(line);
+  return parsed.ok ? parsed.value : line;
+}
+
+export interface Pair {
+  g?: number;
+  a?: number;
+  /** Paired by id across positions: the order differs. */
+  moved?: boolean;
+}
+
+/**
+ * First pair golden and actual replies by the longest common subsequence of their ids.
+ * Next pair replies with the same id even when their positions differ.
+ * Pair remaining replies within each gap by position when their ids name no request.
+ */
+export function alignReplies(golden: string[], actual: string[], requestIdSet: Set<string>): Pair[] {
+  const gk = golden.map((l) => idText(parseOrText(l)));
+  const ak = actual.map((l) => idText(parseOrText(l)));
+  const n = gk.length;
+  const m = ak.length;
+  const dp: number[][] = Array.from({ length: n + 1 }, () => Array.from({ length: m + 1 }, () => 0));
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      dp[i]![j] = gk[i] === ak[j] ? dp[i + 1]![j + 1]! + 1 : Math.max(dp[i + 1]![j]!, dp[i]![j + 1]!);
+    }
+  }
+  const pairs: Pair[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < n && j < m) {
+    if (gk[i] === ak[j]) pairs.push({ g: i++, a: j++ });
+    else if (dp[i + 1]![j]! >= dp[i]![j + 1]!) pairs.push({ g: i++ });
+    else pairs.push({ a: j++ });
+  }
+  while (i < n) pairs.push({ g: i++ });
+  while (j < m) pairs.push({ a: j++ });
+  // Same id, other position.
+  for (const p of pairs) {
+    if (p.a === undefined || p.g !== undefined) continue;
+    const key = ak[p.a];
+    if (key === "null" || key === "(none)") continue;
+    const q = pairs.find((x) => x.a === undefined && x.g !== undefined && gk[x.g] === key);
+    if (q) {
+      q.a = p.a;
+      q.moved = true;
+      p.a = -1;
+    }
+  }
+  const merged = pairs.filter((p) => p.a !== -1);
+  // In each run of unpaired entries, pair replies by position if the actual id is not a request id.
+  // This covers wrongly echoed ids and null ids.
+  const result: Pair[] = [];
+  let k = 0;
+  while (k < merged.length) {
+    const p = merged[k] as Pair;
+    if (p.g !== undefined && p.a !== undefined) {
+      result.push(p);
+      k++;
+      continue;
+    }
+    const run: Pair[] = [];
+    while (k < merged.length && !((merged[k] as Pair).g !== undefined && (merged[k] as Pair).a !== undefined)) run.push(merged[k++] as Pair);
+    const gs = run.filter((x) => x.g !== undefined).map((x) => x.g as number);
+    const as = run.filter((x) => x.a !== undefined).map((x) => x.a as number);
+    const free = as.filter((a) => !requestIdSet.has(ak[a] as string) || ak[a] === "null");
+    const taken = new Set<number>();
+    const out: Pair[] = [];
+    for (const g of gs) {
+      const a = free.find((x) => !taken.has(x));
+      if (a !== undefined) {
+        taken.add(a);
+        out.push({ g, a });
+      } else out.push({ g });
+    }
+    for (const a of as) if (!taken.has(a)) out.push({ a });
+    result.push(...out);
+  }
+  return result;
+}
+
+export interface CompareContext {
+  scenario: string;
+  /** WORDING differences are errors (--strict-wording). */
+  strictWording?: boolean;
+  normalize: FrameNormalize;
+  toolsList?: LValue;
+  push(f: Finding): void;
+}
+
+function frameLabel(n: number, sent: string): string {
+  return `frame ${n}: ${excerpt(sent, 90)}`;
+}
+
+function pushDiffs(ctx: CompareContext, group: string[], prefix: string, diffs: Diff[]): void {
+  for (const d of diffs) {
+    ctx.push({
+      severity: d.cls === "wording" && ctx.strictWording === true ? "error" : d.severity,
+      class: d.cls,
+      group,
+      field: `${prefix}${d.path === "/" ? "" : d.path}${d.cls === "wording" ? " (wording)" : ""}`,
+      message: d.message,
+    });
+  }
+}
+
+/** Pairs the actual reply lines with the frames' golden replies and reports every difference by frame. */
+function compareReplies(
+  ctx: CompareContext,
+  frames: { n: number; sent: string; replies: string[] }[],
+  actualLines: string[],
+): { matched: number } {
+  const flat: { frame: number; line: string }[] = [];
+  frames.forEach((f, fi) => f.replies.forEach((line) => flat.push({ frame: fi, line })));
+  const actual = actualLines.map((l) => normalizeLine(l, ctx.normalize));
+  const ids = new Set(frames.flatMap((f) => requestIds(f.sent)));
+  const pairs = alignReplies(
+    flat.map((x) => x.line),
+    actual,
+    ids,
+  );
+  // Each pair's neighbours: the frames of the closest paired golden replies before and after it.
+  const frameAt = (p: Pair) => (p.g !== undefined ? (flat[p.g] as { frame: number }).frame : undefined);
+  const next: number[] = Array.from({ length: pairs.length }, () => frames.length - 1);
+  for (let k = pairs.length - 2; k >= 0; k--) next[k] = frameAt(pairs[k + 1] as Pair) ?? (next[k + 1] as number);
+  let matched = 0;
+  let lastFrame = 0;
+  pairs.forEach((p, k) => {
+    let fi = frameAt(p);
+    if (fi !== undefined) lastFrame = fi;
+    else {
+      // An unexpected reply: the frame between its neighbours whose request has its id, else the first
+      // one there that the golden answers with nothing, else the frame before it.
+      const id = idText(parseOrText(actual[p.a as number] as string));
+      const hi = next[k] as number;
+      let byId: number | undefined;
+      let silent: number | undefined;
+      for (let i = lastFrame; i <= hi; i++) {
+        const f = frames[i] as { sent: string; replies: string[] };
+        if (byId === undefined && id !== "null" && requestIds(f.sent).includes(id)) byId = i;
+        if (silent === undefined && i > lastFrame && f.replies.length === 0) silent = i;
+      }
+      fi = byId ?? silent ?? lastFrame;
+    }
+    const frame = frames[fi] as { n: number; sent: string; replies: string[] };
+    const group = [ctx.scenario, frameLabel(frame.n, frame.sent)];
+    if (p.g !== undefined && p.a !== undefined) {
+      const g = parseOrText((flat[p.g] as { line: string }).line);
+      const a = parseOrText(actual[p.a] as string);
+      const diffs = diffMessage(g, a, ctx.toolsList);
+      if (p.moved) ctx.push({ severity: "warning", group, field: "reply order", message: `reply ${idText(a)} came at another position than in the golden` });
+      if (diffs.every((d) => d.severity === "warning")) matched++;
+      pushDiffs(ctx, group, "reply", diffs);
+    } else if (p.g !== undefined) {
+      ctx.push({ severity: "error", group, field: "reply", message: `missing: golden answered ${excerpt((flat[p.g] as { line: string }).line)}, actual sent no such reply` });
+    } else if (p.a !== undefined) {
+      ctx.push({ severity: "error", group, field: "reply", message: `unexpected reply ${excerpt(actual[p.a] as string)}${frame.replies.length === 0 ? " (golden: no reply)" : ""}` });
+    }
+  });
+  return { matched };
+}
+
+// Checking
+
+export interface Server {
+  /** Base URL, no trailing slash. */
+  url?: string;
+  apiKey?: string;
+  fingerprint?: string;
+}
+
+export interface FramesOptions {
+  timeoutSeconds: number;
+  /** Versions normalized to <version> besides the server's own: 0.2.5 and --actual-version. */
+  versions: string[];
+  filter?: RegExp;
+  /** WORDING differences are errors. */
+  strictWording?: boolean;
+  /** TLS for HTTP targets (the token is taken from the frames' headers). */
+  http: Omit<HttpOptions, "token">;
+}
+
+function placeholders(server: Server): Record<string, string | undefined> {
+  const fp = server.fingerprint;
+  const colons = fp !== undefined ? fingerprintForms(fp)[1] : undefined;
+  return { url: server.url, api_key: server.apiKey, fingerprint: fp?.replaceAll(":", "").toLowerCase(), fingerprint_colons: colons };
+}
+
+/** Replays the stdio scenarios against a command line ("omzero mcp", "bun main.ts mcp"). */
+export async function checkStdio(loaded: LoadedGolden, command: string, server: Server, options: FramesOptions): Promise<Section> {
+  const section = newSection("mcp", `frames over stdio: ${command} vs golden/mcp-frames`);
+  const wordingSeverity = options.strictWording === true ? "error" : "warning";
+  let resolved: { argv: string[]; env: Record<string, string> };
+  try {
+    resolved = resolveCommand(command);
+  } catch (error) {
+    section.failure = (error as Error).message;
+    return section;
+  }
+  const values = placeholders(server);
+  // Scenario variables provide server details and credentials.
+  // Exclude caller-supplied OMZ_* values so each scenario controls its own values.
+  const SERVER_ENV = /^OMZ_(URL|API_KEY|FINGERPRINT|PROFILE)$/;
+  const commandEnv = Object.fromEntries(Object.entries(resolved.env).filter(([k]) => !SERVER_ENV.test(k)));
+  const ignored = Object.keys(resolved.env).filter((k) => SERVER_ENV.test(k));
+  if (ignored.length > 0) section.notes.push(`${ignored.join(", ")} of the command ignored: the scenarios set the server from --live, --token and --fingerprint`);
+  let scenarios = 0;
+  let frames = 0;
+  let replies = 0;
+  let matched = 0;
+  for (const s of loaded.golden.scenarios) {
+    if (s.transport !== "stdio") continue;
+    if (options.filter && !options.filter.test(s.id)) continue;
+    const env: Record<string, string> = {};
+    const missing = new Set<string>();
+    if (s.needs === "server" && server.url === undefined) missing.add("<url>");
+    for (const [k, v] of Object.entries(s.env)) {
+      const filled = fillPlaceholders(v, values);
+      if (filled === undefined) for (const m of v.match(/<[a-z_]+>/g) ?? []) if (values[m.slice(1, -1)] === undefined) missing.add(m);
+      if (filled !== undefined) env[k] = filled;
+    }
+    if (missing.size > 0) {
+      section.skipped.push({ id: s.id, reason: `needs a live server (${[...missing].join(", ")}): --live or --server-profile, --token, --fingerprint` });
+      continue;
+    }
+    const scratch = mkdtempSync(join(tmpdir(), "omz-parity-frames-"));
+    const home = join(scratch, "home");
+    const config = join(scratch, "config");
+    mkdirSync(home);
+    mkdirSync(config);
+    const input = loaded.inputs.get(s.id) ?? new Uint8Array();
+    let run: StdioRun;
+    try {
+      run = await runStdio(resolved.argv, { HOME: home, PATH: "/usr/bin:/bin", XDG_CONFIG_HOME: config, ...commandEnv, ...env }, input, {
+        timeoutSeconds: options.timeoutSeconds * 4,
+      });
+    } finally {
+      rmSync(scratch, { recursive: true, force: true });
+    }
+    scenarios++;
+    frames += s.frames.length;
+    const push = (f: Finding) => section.findings.push(f);
+    if (run.spawnError !== undefined) {
+      section.failure = `cannot start ${resolved.argv[0]}: ${run.spawnError}`;
+      return section;
+    }
+    const urls = server.url !== undefined ? [server.url.replace(/\/+$/, "")] : [];
+    const normalize: FrameNormalize = {
+      urls,
+      ...(server.apiKey !== undefined ? { apiKey: server.apiKey } : {}),
+      ...(server.fingerprint !== undefined ? { fingerprint: server.fingerprint } : {}),
+      versions: [...options.versions, ...serverVersions(run.lines.map(parseOrText))],
+    };
+    const ctx: CompareContext = { scenario: s.id, normalize, push, strictWording: options.strictWording === true, ...(loaded.toolsList !== undefined ? { toolsList: loaded.toolsList } : {}) };
+    const group = [s.id];
+    if (run.timedOut) push({ severity: "error", group, field: "exit", message: `still running after ${options.timeoutSeconds * 4}s with stdin closed (killed)` });
+    else if (run.exit !== s.exit) push({ severity: "error", group, field: "exit code", message: `golden ${s.exit}, actual ${run.exit ?? `signal ${run.signal}`}` });
+    const stderr = normalizeString(run.stderr, normalize);
+    if ((run.stderr === "") !== s.stderr_empty) {
+      push({ severity: "error", group, field: "stderr", message: s.stderr_empty ? `golden empty, actual ${JSON.stringify(excerpt(stderr, 200))}` : `golden ${JSON.stringify(excerpt(s.stderr, 200))}, actual empty` });
+    } else if (stderr !== s.stderr) {
+      push({ severity: wordingSeverity, class: "wording", group, field: "stderr (wording)", message: `golden ${JSON.stringify(excerpt(s.stderr, 200))}, actual ${JSON.stringify(excerpt(stderr, 200))}` });
+    }
+    if (run.partialLastLine) push({ severity: "error", group, field: "stdout", message: "the last reply line has no newline" });
+    const framesText = s.frames.map((f) => ({ n: f.n, sent: sentText(f), replies: f.replies }));
+    replies += framesText.reduce((x, f) => x + f.replies.length, 0);
+    matched += compareReplies(ctx, framesText, run.lines).matched;
+  }
+  section.stats = { scenarios, frames, "golden replies": replies, "replies matching": matched };
+  return section;
+}
+
+/** Replays the HTTP scenarios against `<base>/mcp`. */
+export async function checkHttp(loaded: LoadedGolden, target: string, server: Server, options: FramesOptions): Promise<Section> {
+  const endpoint = mcpEndpoint(target);
+  const section = newSection("mcp", `frames over HTTP: ${endpoint} vs golden/mcp-frames`);
+  const wordingSeverity = options.strictWording === true ? "error" : "warning";
+  const base = endpoint.replace(/\/mcp\/?$/, "");
+  const values = placeholders({ ...server, url: base });
+  let scenarios = 0;
+  let frames = 0;
+  let replies = 0;
+  let matched = 0;
+  const push = (f: Finding) => section.findings.push(f);
+  const versions = [...options.versions];
+  for (const s of loaded.golden.scenarios) {
+    if (s.transport !== "http") continue;
+    if (options.filter && !options.filter.test(s.id)) continue;
+    const needsKey = s.frames.some((f) => Object.values(f.headers).some((v) => v.includes("<api_key>")));
+    if (needsKey && server.apiKey === undefined) {
+      section.skipped.push({ id: s.id, reason: "needs an API key: --token or --server-profile" });
+      continue;
+    }
+    scenarios++;
+    for (const f of s.frames) {
+      frames++;
+      const headers: Record<string, string> = {};
+      for (const [k, v] of Object.entries(f.headers)) headers[k] = fillPlaceholders(v, values) ?? v;
+      let run: HttpRun;
+      try {
+        run = await runHttpFrame(endpoint, f, headers, options.http);
+      } catch (error) {
+        section.failure = (error as Error).message;
+        section.stats = { scenarios, frames };
+        return section;
+      }
+      const body = readBody(run.contentType, run.body);
+      versions.push(...serverVersions(body.messages.map(parseOrText)));
+      const normalize: FrameNormalize = {
+        urls: [base],
+        ...(server.apiKey !== undefined ? { apiKey: server.apiKey } : {}),
+        ...(server.fingerprint !== undefined ? { fingerprint: server.fingerprint } : {}),
+        versions,
+      };
+      const label = f.method === "POST" ? sentText(f) : `${f.method} /mcp`;
+      const group = [s.id, frameLabel(f.n, label)];
+      const g = f.http;
+      if (run.status !== g.status) push({ severity: "error", group, field: "HTTP status", message: `golden ${g.status}, actual ${run.status}` });
+      if (run.contentType !== g.content_type) push({ severity: "error", group, field: "Content-Type", message: `golden ${g.content_type ?? "(none)"}, actual ${run.contentType ?? "(none)"}` });
+      if (body.kind !== g.body_kind) push({ severity: "error", group, field: "body", message: `golden ${g.body_kind}, actual ${body.kind}${body.kind === "text" || body.kind === "json" ? ` ${JSON.stringify(excerpt(normalizeString(body.text, normalize)))}` : ""}` });
+      if (run.sessionId !== (g.session_id === true)) push({ severity: "error", group, field: "Mcp-Session-Id", message: g.session_id ? "golden sent one, actual none" : "actual sent one, golden none" });
+      if (g.body !== undefined && body.kind === g.body_kind) {
+        const actualBody = normalizeString(body.text, normalize);
+        if (g.body_kind === "json") {
+          const raw: Diff[] = [];
+          diffValues(parseOrText(g.body), parseOrText(actualBody), [], bodyProse, raw);
+          const diffs = capped(raw);
+          pushDiffs({ scenario: s.id, normalize, push, strictWording: options.strictWording === true }, group, "body", diffs);
+        } else if (actualBody !== g.body) {
+          push({ severity: wordingSeverity, class: "wording", group, field: "body (wording)", message: `golden ${JSON.stringify(excerpt(g.body, 200))}, actual ${JSON.stringify(excerpt(actualBody, 200))}` });
+        }
+      }
+      replies += f.replies.length;
+      const ctx: CompareContext = { scenario: s.id, normalize, push, strictWording: options.strictWording === true, ...(loaded.toolsList !== undefined ? { toolsList: loaded.toolsList } : {}) };
+      matched += compareReplies(ctx, [{ n: f.n, sent: label, replies: f.replies }], body.messages).matched;
+    }
+  }
+  section.stats = { scenarios, frames, "golden replies": replies, "replies matching": matched };
+  return section;
+}

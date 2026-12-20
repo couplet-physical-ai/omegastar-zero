@@ -1,0 +1,29 @@
+{
+  "about": "Migrations v0.3.0 adds on top of v0.2.5 (golden/migrations.json stays the v0.2.5 record). Each is pinned like a golden migration: a missing file is fine (the v0.2.5 code has none), a present file or applied row must match. Update an entry in the same change as its file.",
+  "migrations": [
+    {
+      "crate": "omz-core",
+      "version": 1001,
+      "description": "audit xact",
+      "file": "1001_audit_xact.sql",
+      "bytes": 515,
+      "sha384": "c31cf512d79241ff0dde42daf351d2ebcc04434cc431a11bf77e8c78575ebc6f589426a5dae51b77be2d12950c24601a",
+      "no_tx": false,
+      "migration_type": "Simple",
+      "reason": "Audit entries in commit order (bug fix: an entry that committed after a newer one was skipped in v0.2.5). Rows written by v0.2.5 get xact 0 and keep their id order.",
+      "ref": "v03/core ec5fe086"
+    },
+    {
+      "crate": "omz-services",
+      "version": 11001,
+      "description": "services events position",
+      "file": "11001_services_events_position.sql",
+      "bytes": 247,
+      "sha384": "d54e7263ee82d9250e29f38a7876a3400e6c5237b370c532e40f7116fa99c0b5833ef6a88320fe4cf30412759db22cc7",
+      "no_tx": false,
+      "migration_type": "Simple",
+      "reason": "Service module events go out in commit order on the audit log's position; continues from the v0.2.5 events_cursor.",
+      "ref": "v03/platform ee35cc99"
+    }
+  ]
+}

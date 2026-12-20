@@ -1,0 +1,130 @@
+{
+  "openapi": "3.1.0",
+  "info": { "title": "Fixture", "version": "<version>" },
+  "tags": [
+    { "name": "people", "description": "People" },
+    { "name": "auth", "description": "Sign-in" },
+    { "name": "x.parts", "description": "Parts" },
+    { "name": "hello", "description": "Hello" }
+  ],
+  "paths": {
+    "/api/v1/people": {
+      "get": {
+        "operationId": "people.list",
+        "tags": ["people"],
+        "summary": "List people",
+        "parameters": [
+          { "name": "cursor", "in": "query", "required": false, "schema": { "type": ["string", "null"] } },
+          { "name": "limit", "in": "query", "schema": { "type": "integer", "format": "int32", "minimum": 1 } }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/PersonList" } } }
+          }
+        }
+      },
+      "post": {
+        "operationId": "people.create",
+        "tags": ["people"],
+        "summary": "Add a person",
+        "requestBody": {
+          "required": true,
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/NewPerson" } } }
+        },
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Person" } } }
+          },
+          "409": { "description": "Taken" }
+        }
+      }
+    },
+    "/api/v1/people/{id}": {
+      "get": {
+        "operationId": "people.get",
+        "tags": ["people"],
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string", "format": "uuid" } }],
+        "responses": {
+          "200": {
+            "description": "The person",
+            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/Person" } } }
+          }
+        }
+      },
+      "delete": {
+        "operationId": "people.delete",
+        "tags": ["people"],
+        "x-omz-destructive": true,
+        "parameters": [{ "name": "id", "in": "path", "required": true, "schema": { "type": "string" } }],
+        "responses": { "204": { "description": "Deleted" } }
+      }
+    },
+    "/api/auth/login": {
+      "post": {
+        "operationId": "auth.login",
+        "tags": ["auth"],
+        "summary": "Sign in",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["email", "password"],
+                "properties": { "email": { "type": "string" }, "password": { "type": "string" } }
+              }
+            }
+          }
+        },
+        "responses": { "200": { "description": "Signed in" }, "401": { "description": "Wrong email or password" } }
+      }
+    },
+    "/api/v1/x/parts": {
+      "get": {
+        "operationId": "x.parts.list",
+        "tags": ["x.parts"],
+        "responses": { "200": { "description": "Parts" } }
+      }
+    },
+    "/api/v1/hello/greetings": {
+      "get": {
+        "operationId": "hello.greetings_list",
+        "tags": ["hello"],
+        "responses": { "200": { "description": "Greetings" } }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Person": {
+        "type": "object",
+        "description": "A person",
+        "required": ["id", "name", "kind"],
+        "properties": {
+          "id": { "type": "string", "format": "uuid" },
+          "name": { "type": "string" },
+          "kind": { "$ref": "#/components/schemas/Kind" },
+          "manager": { "oneOf": [{ "type": "null" }, { "$ref": "#/components/schemas/Person" }] },
+          "tags": { "type": "array", "items": { "type": "string" } }
+        },
+        "additionalProperties": false
+      },
+      "Kind": { "type": "string", "enum": ["staff", "contractor", "guest"] },
+      "PersonList": {
+        "type": "object",
+        "required": ["items", "next_cursor"],
+        "properties": {
+          "items": { "type": "array", "items": { "$ref": "#/components/schemas/Person" } },
+          "next_cursor": { "type": ["string", "null"] }
+        }
+      },
+      "NewPerson": {
+        "type": "object",
+        "required": ["name"],
+        "properties": { "name": { "type": "string" }, "kind": { "$ref": "#/components/schemas/Kind" } }
+      }
+    }
+  }
+}

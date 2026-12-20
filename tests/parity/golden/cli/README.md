@@ -1,6 +1,6 @@
 # CLI golden files
 
-`omzero` v0.2.5 (`61a8e5f`, debug build) run once per case. `index.json` lists every case, sorted by id:
+`omzero` v0.2.5 at commit `61a8e5f` was run once per case as a debug build. `index.json` lists every case, sorted by id:
 
 ```json
 {"id": "help--modules-list", "args": ["modules", "list", "--help"], "env": {}, "needs": "none",
@@ -13,6 +13,8 @@
 - `stdout`, `stderr`: the normalized output, byte for byte after normalization (an empty file means no output).
 - `files` (only on some cases): files to create before the run, path → content. Placeholders apply to paths and contents.
 - `needs`: `none` runs anywhere. `server` needs a running, set-up server (see below).
+- The `requires: "no-installation"` property applies to `machine--`, `local--` and `live-call--status`, which expect no Omegastar Zero server on the machine running the case. Output reports the host's systemd unit and local server. If `/etc/omegastar-zero/server.toml` or `/etc/systemd/system/omegastar-zero.service` exists, the checker skips the cases and explains why.
+- `unordered: true` applies to `live-call--people-list` and `live-call--people-list-json`. The server sorts people by id, but the identity provider assigns random ids. The relative order of two people can differ between servers. The checker sorts table rows after the header or the JSON `items` before comparing stdout. Content stays exact.
 
 ## Running a case
 
@@ -28,7 +30,7 @@ For each case, the checker must:
    ```
 
    No `RUST_LOG`, `OMZ_*` or `XDG_CACHE_HOME` other than the ones the case sets.
-4. Normalize stdout and stderr with the rules below, then compare them and the exit code with the golden.
+4. Normalize stdout and stderr with the rules below. Then compare them and the exit code with the golden, per case kind. See `bun tests/parity/check.ts --help`, "How things compare".
 
 Placeholders in `args`, `env` and `files` are replaced before the run:
 
@@ -40,6 +42,7 @@ Placeholders in `args`, `env` and `files` are replaced before the run:
 | `<fingerprint>` | the live server's certificate SHA-256, lowercase hex |
 | `<api_key>` | an admin's personal API key on the live server |
 | `<server_config>` | the live server's `server.toml` (readable by the user running the checker) |
+| `<uuid>` (in `args`) | any valid id that names nothing; the checker uses `01900000-0000-7000-8000-000000000000` |
 
 ## Cases
 
@@ -61,70 +64,41 @@ Placeholders in `args`, `env` and `files` are replaced before the run:
 
 ## `needs: server` cases
 
-They ran against a live v0.2.5 server set up with `omzero setup` as admin `admin@example.com` (name `Ada Example`),
-a member `member@example.com` (`Sam Member`), every built-in module enabled, the config API `parity-sample`
-(created from `../config-api-sample.json`, no records) and the service module `hello` (`examples/hello-service`,
-version 0.1.0, no greetings), no domain, Google sign-in off. The state is that of `../openapi.json`.
+The cases ran against a live v0.2.5 server. `omzero setup` configured it for admin `admin@example.com`, named `Ada Example`, and member `member@example.com`, named `Sam Member`. Every built-in module was enabled. The config API `parity-sample` came from `../config-api-sample.json` and had no records. The service module `hello` came from `examples/hello-service`; it used version 0.1.0 and had no greetings. No domain was configured, and Google sign-in was off. This state matches `../openapi.json`.
 
-Their `env` names the server through `OMZ_URL=<url>`, `OMZ_FINGERPRINT=<fingerprint>` and `OMZ_API_KEY=<api_key>`
-(no profile file), or through `OMZ_CONFIG=<server_config>` for the commands that act on the server on this machine
-(`status`, `pair`, `--local …`). Those three need the server on the same machine, its data directory readable
-and `systemctl` on `PATH` (`omegastar-zero.service` is not a unit there, so `service:  inactive`).
+The cases' `env` names the server with `OMZ_URL=<url>`, `OMZ_FINGERPRINT=<fingerprint>`, and `OMZ_API_KEY=<api_key>`. No profile file is used. `OMZ_CONFIG=<server_config>` is used for commands that act on the server on this machine, namely `status`, `pair`, and `--local …`. These commands need the server on the same machine. Its data directory must be readable, and `systemctl` must be on `PATH`. `omegastar-zero.service` is not a unit there, so the result is `service:  inactive`.
 
-The representative calls create, change and delete nothing: `status`, `pair`, `--local modules list`,
-`--local api GET /api/modules`, `modules list` (human and `--json`), `modules get hello`, `modules get nope` (404),
-`api GET /api/modules` (human and `--json`), `api` on a missing route and a missing person (404),
-`people list` (human and `--json`), `x parity-sample list --json`, `hello greetings_list`, `people get` and
-`x parity-sample get` on a nonexistent id (404), a missing path parameter, a missing required query parameter
-(`tasks search`), a missing body (`people create`), an unknown option, an extra word, `--data` on a GET,
-an unknown verb and an unknown module, `setup status`, `account show`, `server domain show`, `server hostnames list`,
-`server update settings`, `admin reset-password` for an unknown email, a wrong API key, no API key, a wrong pinned
-fingerprint and no pin.
+The representative calls create, change, and delete nothing. They include `status`, `pair`, `--local modules list`, and `--local api GET /api/modules`.
+
+They also include `modules list` in human and `--json` forms, `modules get hello`, and `modules get nope`, which returns 404. They include `api GET /api/modules` in human and `--json` forms. They include `api` on a missing route and a missing person, both returning 404. They include `people list` in human and `--json` forms, `x parity-sample list --json`, and `hello greetings_list`.
+
+Other calls include `people get` and `x parity-sample get` on a nonexistent id, both returning 404. They include a missing path parameter, a missing required query parameter for `tasks search`, and a missing body for `people create`. They include an unknown option, an extra word, and `--data` on a GET. They include an unknown verb, an unknown module, `setup status`, `account show`, `server domain show`, `server hostnames list`, and `server update settings`. The calls also include `admin reset-password` for an unknown email, a wrong API key, no API key, a wrong pinned fingerprint, and no pin.
 
 ## Normalization
 
-Applied to stdout and stderr (and to `args`/`env` values that held them), in this order:
+Apply these rules to stdout and stderr, in order. Also apply them to `args` and `env` values that held stdout or stderr:
 
 1. `<scratch>/config` → `<config>`, `<scratch>/home` → `<home>` (the case's own scratch paths).
-2. `needs: server` only: the API key → `<api_key>`; the server's `server.toml` path → `<server_config>`; its
-   `data_dir` → `<server_data>`; the base URL → `<url>`; the fingerprint (lowercase hex, and as `AB:CD:…` upper or
-   lower case) → `<fingerprint>`.
-3. `live-call--` only (facts about the server's environment in real answers): the database name (also the role
-   name) as a whole word → `<database>`; `PostgreSQL <digits and dots>` → `PostgreSQL <pg_version>`; every IPv4
-   address except `127.*`, `0.*` and the documentation ranges `192.0.2.*`, `198.51.100.*`, `203.0.113.*` → `<ip>`.
+2. For cases needing a server, normalize the API key to `<api_key>`. Normalize the server's `server.toml` path to `<server_config>` and its `data_dir` to `<server_data>`. Normalize the base URL to `<url>`. Normalize the fingerprint to `<fingerprint>`, whether it is lowercase hex or `AB:CD:…` in upper or lower case.
+3. `live-call--` only: these are facts about the server's environment in real answers. Replace the database name, which is also the role name, as a whole word with `<database>`. Replace `PostgreSQL <digits and dots>` with `PostgreSQL <pg_version>`. Replace every IPv4 address except `127.*`, `0.*`, and the documentation ranges `192.0.2.*`, `198.51.100.*`, and `203.0.113.*` with `<ip>`.
 4. UUIDs (`8-4-4-4-12` hex) → `<uuid>`.
 5. RFC 3339 timestamps (`YYYY-MM-DD[T ]HH:MM:SS[.fraction][Z|±HH[:]MM]`) → `<timestamp>`.
-6. The CLI version `0.2.5`, not preceded or followed by a digit or a dot → `<version>`.
+6. The CLI version `0.2.5` and the tested binary's own version become `<version>` when they are not part of a longer version. No digit or dot plus digit may appear on either side. A sentence-ending dot after the version is fine.
 
-Column widths in tables are computed by the CLI from the raw values, so padding next to `<uuid>` and `<timestamp>`
-keeps the raw width (36 and, for chrono's microsecond timestamps, 27 characters).
+The CLI computes table column widths from raw values. Padding next to `<uuid>` and `<timestamp>` therefore keeps the raw width. Those widths are 36 and, for chrono's microsecond timestamps, 27 characters.
 
-Error texts from the HTTP, TLS and TOML libraries (`error sending request for url (…): client error (Connect): tcp
-connect error: Connection refused (os error 111)`, `builder error: relative URL without a base`, `invalid peer
-certificate: UnknownIssuer`, TOML parse errors with their caret lines) are part of the golden as v0.2.5 prints them.
+The golden includes error texts from the HTTP, TLS, and TOML libraries as v0.2.5 prints them. One example is `error sending request for url (…): client error (Connect): tcp connect error: Connection refused (os error 111)`. Other examples are `builder error: relative URL without a base` and `invalid peer certificate: UnknownIssuer`. TOML parse errors include their caret lines.
 
 Two captures of every case gave identical normalized output.
 
 ## Skipped, and why
 
-- `serve` with a valid or missing config: it starts the daemon (binds a port, writes its data directory). Only a
-  malformed config is captured.
-- `install` as root, `status --watch` / `install --watch` as root, `update-finish` with a real job: they change the
-  machine (systemd units, `/etc`, `/var/lib`, releases). Only the unprivileged refusals and missing or malformed job
-  files are captured.
-- `self-update` without `--check` against a newer release, and against the default release source: it would
-  download over the network and replace the binary. Captured with `OMZ_RELEASE_BASE`/`OMZ_RELEASE_API` pointing at
-  local `file://` fixtures or an unreachable address.
-- `login`, `setup pair`/`database`/`domain`/`sso`/`admin`, `account password`, `account passkeys add/rename/delete`,
-  `admin reset-password`/`clear-passkeys` for a real account, `modules install/update/enable/disable/secret/remove`,
-  `server domain set/remove/check`, `server certificate …`, `server google …`, `server hostnames set/remove`,
-  `server update check/apply`, `server update settings set`, and every generated create/update/delete operation
-  against the live server: they change server state. They are captured without a server (no profile, unreachable
-  address) and with their argument checks only.
-- `mcp` over stdio against the live server: see `../mcp-tools.json`. Here only `mcp` with empty stdin and
-  `mcp config` are captured.
-- `server runtime show`, `server update status`, `modules logs`: their answers change from run to run (pod states,
-  release checks, log lines). Their help and their no-server errors are captured.
-- Interactive prompts: stdin is never a terminal, so only the non-interactive refusal is captured
-  (`args--login-no-password`: `Password needed: pass --password`). The certificate-trust prompt of `login` needs a
-  reachable server with an untrusted certificate and would save a profile; it is not captured.
+- `serve` with a valid or missing config starts the daemon. It binds a port and writes its data directory. Only a malformed config is captured.
+- `install` as root, `status --watch` or `install --watch` as root, and `update-finish` with a real job change the machine. They affect systemd units, `/etc`, `/var/lib`, and releases. Only unprivileged refusals and missing or malformed job files are captured.
+- `self-update` without `--check` against a newer release or the default release source would download over the network and replace the binary. Captures use `OMZ_RELEASE_BASE`/`OMZ_RELEASE_API` pointing at local `file://` fixtures or an unreachable address.
+- `login`, `setup pair`/`database`/`domain`/`sso`/`admin`, `account password`, and `account passkeys add/rename/delete` change server state. So do `admin reset-password`/`clear-passkeys` for a real account and `modules install/update/enable/disable/secret/remove`.
+- `server domain set/remove/check`, `server certificate …`, `server google …`, and `server hostnames set/remove` change server state.
+- `server update check/apply`, `server update settings set`, and every generated create/update/delete operation against the live server also change server state. These commands are captured without a server and with their argument checks only. The no-server cases use no profile or an unreachable address.
+- `mcp` over stdio against the live server is described in `../mcp-tools.json`. Here only `mcp` with empty stdin and `mcp config` are captured.
+- `server runtime show`, `server update status`, and `modules logs` return answers that change from run to run. Examples include pod states, release checks, and log lines. Their help and no-server errors are captured.
+- Interactive prompts are not run because stdin is never a terminal. `args--login-no-password` captures the non-interactive refusal: `Password needed: pass --password`. The certificate-trust prompt for `login` is different. It requires a reachable server with an untrusted certificate and would save a profile, so it is not captured.

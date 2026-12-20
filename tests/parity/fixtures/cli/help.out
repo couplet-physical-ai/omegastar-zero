@@ -1,0 +1,8 @@
+Omegastar Zero <version>
+
+Usage: omzero <COMMAND>
+
+Commands:
+  status   Show the server's health
+  whoami   Show who you are
+  config   Where the profiles live

@@ -5,5 +5,6 @@ export default {
     "addons/erp/omz_bridge/LICENSE",
     "crates/omz-docmodel/tests/yjs_surrogate/*.json",
     "crates/omz-docmodel/proptest-regressions/",
+    "tests/parity/golden/config-api-types.ts",
   ],
 };

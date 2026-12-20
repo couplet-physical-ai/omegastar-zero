@@ -5643,7 +5643,8 @@
     "needs": "server",
     "exit": 0,
     "stdout": "live-call--people-list.out",
-    "stderr": "live-call--people-list.err"
+    "stderr": "live-call--people-list.err",
+    "unordered": true
   },
   {
     "id": "live-call--people-list-extra-word",
@@ -5677,7 +5678,8 @@
     "needs": "server",
     "exit": 0,
     "stdout": "live-call--people-list-json.out",
-    "stderr": "live-call--people-list-json.err"
+    "stderr": "live-call--people-list-json.err",
+    "unordered": true
   },
   {
     "id": "live-call--people-list-unknown-option",
@@ -5791,7 +5793,8 @@
     "needs": "server",
     "exit": 0,
     "stdout": "live-call--status.out",
-    "stderr": "live-call--status.err"
+    "stderr": "live-call--status.err",
+    "requires": "no-installation"
   },
   {
     "id": "live-call--tasks-search-missing-q",
@@ -14350,7 +14353,8 @@
     "needs": "none",
     "exit": 1,
     "stdout": "local--account-show.out",
-    "stderr": "local--account-show.err"
+    "stderr": "local--account-show.err",
+    "requires": "no-installation"
   },
   {
     "id": "local--admin-reset-password",
@@ -14364,7 +14368,8 @@
     "needs": "none",
     "exit": 1,
     "stdout": "local--admin-reset-password.out",
-    "stderr": "local--admin-reset-password.err"
+    "stderr": "local--admin-reset-password.err",
+    "requires": "no-installation"
   },
   {
     "id": "local--api",
@@ -14378,7 +14383,8 @@
     "needs": "none",
     "exit": 1,
     "stdout": "local--api.out",
-    "stderr": "local--api.err"
+    "stderr": "local--api.err",
+    "requires": "no-installation"
   },
   {
     "id": "local--env",
@@ -14393,7 +14399,8 @@
     "needs": "none",
     "exit": 1,
     "stdout": "local--env.out",
-    "stderr": "local--env.err"
+    "stderr": "local--env.err",
+    "requires": "no-installation"
   },
   {
     "id": "local--modules-list",
@@ -14406,7 +14413,8 @@
     "needs": "none",
     "exit": 1,
     "stdout": "local--modules-list.out",
-    "stderr": "local--modules-list.err"
+    "stderr": "local--modules-list.err",
+    "requires": "no-installation"
   },
   {
     "id": "machine--install",
@@ -14417,7 +14425,8 @@
     "needs": "none",
     "exit": 1,
     "stdout": "machine--install.out",
-    "stderr": "machine--install.err"
+    "stderr": "machine--install.err",
+    "requires": "no-installation"
   },
   {
     "id": "machine--install-watch",
@@ -14429,7 +14438,8 @@
     "needs": "none",
     "exit": 1,
     "stdout": "machine--install-watch.out",
-    "stderr": "machine--install-watch.err"
+    "stderr": "machine--install-watch.err",
+    "requires": "no-installation"
   },
   {
     "id": "machine--install-yes",
@@ -14443,7 +14453,8 @@
     "needs": "none",
     "exit": 1,
     "stdout": "machine--install-yes.out",
-    "stderr": "machine--install-yes.err"
+    "stderr": "machine--install-yes.err",
+    "requires": "no-installation"
   },
   {
     "id": "machine--pair",
@@ -14454,7 +14465,8 @@
     "needs": "none",
     "exit": 1,
     "stdout": "machine--pair.out",
-    "stderr": "machine--pair.err"
+    "stderr": "machine--pair.err",
+    "requires": "no-installation"
   },
   {
     "id": "machine--pair-bad-config",
@@ -14470,7 +14482,8 @@
     "stderr": "machine--pair-bad-config.err",
     "files": {
       "<home>/server.toml": "listen = [\n"
-    }
+    },
+    "requires": "no-installation"
   },
   {
     "id": "machine--pair-config",
@@ -14486,7 +14499,8 @@
     "stderr": "machine--pair-config.err",
     "files": {
       "<home>/server.toml": "data_dir = \"<home>/data\"\n"
-    }
+    },
+    "requires": "no-installation"
   },
   {
     "id": "machine--self-update-bad-manifest",
@@ -14503,7 +14517,8 @@
     "stderr": "machine--self-update-bad-manifest.err",
     "files": {
       "<home>/rel/update.json": "{not json"
-    }
+    },
+    "requires": "no-installation"
   },
   {
     "id": "machine--self-update-check-newer",
@@ -14520,7 +14535,8 @@
     "stderr": "machine--self-update-check-newer.err",
     "files": {
       "<home>/rel/update.json": "{\"version\": \"9.9.9\"}\n"
-    }
+    },
+    "requires": "no-installation"
   },
   {
     "id": "machine--self-update-check-older",
@@ -14537,7 +14553,8 @@
     "stderr": "machine--self-update-check-older.err",
     "files": {
       "<home>/rel/update.json": "{\"version\": \"0.0.1\"}\n"
-    }
+    },
+    "requires": "no-installation"
   },
   {
     "id": "machine--self-update-check-unreachable",
@@ -14551,7 +14568,8 @@
     "needs": "none",
     "exit": 1,
     "stdout": "machine--self-update-check-unreachable.out",
-    "stderr": "machine--self-update-check-unreachable.err"
+    "stderr": "machine--self-update-check-unreachable.err",
+    "requires": "no-installation"
   },
   {
     "id": "machine--self-update-empty-source",
@@ -14567,7 +14585,8 @@
     "stderr": "machine--self-update-empty-source.err",
     "files": {
       "<home>/rel/.keep": ""
-    }
+    },
+    "requires": "no-installation"
   },
   {
     "id": "machine--self-update-latest",
@@ -14583,7 +14602,8 @@
     "stderr": "machine--self-update-latest.err",
     "files": {
       "<home>/rel/update.json": "{\"version\": \"<version>\"}\n"
-    }
+    },
+    "requires": "no-installation"
   },
   {
     "id": "machine--self-update-unreachable",
@@ -14596,7 +14616,8 @@
     "needs": "none",
     "exit": 1,
     "stdout": "machine--self-update-unreachable.out",
-    "stderr": "machine--self-update-unreachable.err"
+    "stderr": "machine--self-update-unreachable.err",
+    "requires": "no-installation"
   },
   {
     "id": "machine--serve-bad-config",
@@ -14612,7 +14633,8 @@
     "stderr": "machine--serve-bad-config.err",
     "files": {
       "<home>/server.toml": "listen = [\n"
-    }
+    },
+    "requires": "no-installation"
   },
   {
     "id": "machine--serve-bad-config-env",
@@ -14628,7 +14650,8 @@
     "stderr": "machine--serve-bad-config-env.err",
     "files": {
       "<home>/server.toml": "listen = \"not an address\"\n"
-    }
+    },
+    "requires": "no-installation"
   },
   {
     "id": "machine--status",
@@ -14639,7 +14662,8 @@
     "needs": "none",
     "exit": 1,
     "stdout": "machine--status.out",
-    "stderr": "machine--status.err"
+    "stderr": "machine--status.err",
+    "requires": "no-installation"
   },
   {
     "id": "machine--status-config",
@@ -14655,7 +14679,8 @@
     "stderr": "machine--status-config.err",
     "files": {
       "<home>/server.toml": "data_dir = \"<home>/data\"\n"
-    }
+    },
+    "requires": "no-installation"
   },
   {
     "id": "machine--status-watch",
@@ -14667,7 +14692,8 @@
     "needs": "none",
     "exit": 1,
     "stdout": "machine--status-watch.out",
-    "stderr": "machine--status-watch.err"
+    "stderr": "machine--status-watch.err",
+    "requires": "no-installation"
   },
   {
     "id": "machine--status-watch-plain",
@@ -14680,7 +14706,8 @@
     "needs": "none",
     "exit": 1,
     "stdout": "machine--status-watch-plain.out",
-    "stderr": "machine--status-watch-plain.err"
+    "stderr": "machine--status-watch-plain.err",
+    "requires": "no-installation"
   },
   {
     "id": "machine--update-finish-bad-job",
@@ -14696,7 +14723,8 @@
     "stderr": "machine--update-finish-bad-job.err",
     "files": {
       "<home>/job.json": "{not json"
-    }
+    },
+    "requires": "no-installation"
   },
   {
     "id": "machine--update-finish-no-job",
@@ -14709,7 +14737,8 @@
     "needs": "none",
     "exit": 1,
     "stdout": "machine--update-finish-no-job.out",
-    "stderr": "machine--update-finish-no-job.err"
+    "stderr": "machine--update-finish-no-job.err",
+    "requires": "no-installation"
   },
   {
     "id": "noprofile--account-passkeys-add",
