@@ -1,4 +1,4 @@
-//! The catalog and raw request bodies from `crates/omz-mcp/src/server.rs` have test coverage.
+//! The catalog and raw request bodies from v0.2.5 have test coverage.
 //! Tests also check the v0.2.5 golden tool list and rmcp's streamable HTTP answers.
 
 import { describe, expect, mock, test } from "bun:test";

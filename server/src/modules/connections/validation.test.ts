@@ -1,4 +1,3 @@
-// Port of the `#[cfg(test)] mod tests` of crates/omz-connections/src/validation.rs.
 
 import { describe, expect, test } from "bun:test";
 

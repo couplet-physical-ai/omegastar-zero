@@ -1,4 +1,3 @@
-// Port of the tests in crates/omz-tasks/src/hooks.rs.
 
 import { createHmac } from "node:crypto";
 

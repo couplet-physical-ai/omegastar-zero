@@ -1,4 +1,4 @@
-//! MCP through the whole server router (crates/omz-server/tests/mcp.rs).
+//! MCP through the whole server router (v0.2.5).
 
 import { describe, expect, mock, test } from "bun:test";
 import { existsSync } from "node:fs";

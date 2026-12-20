@@ -1,4 +1,4 @@
-// The chat module's OpenAPI fragment (utoipa's `ChatApi` in crates/omz-chat/src/routes.rs), generated from zod:
+// The chat module's OpenAPI fragment (utoipa's `ChatApi` in v0.2.5), generated from zod:
 // the request bodies are the schemas the routes validate with; the answers get zod schemas for the document.
 
 import { z } from "zod";

@@ -1,4 +1,4 @@
-//! The MCP tools against a stand-in for the server's router (crates/omz-mcp/tests/tools.rs).
+//! The MCP tools against a stand-in for the server's router (v0.2.5).
 
 import { describe, expect, mock, test } from "bun:test";
 import { existsSync } from "node:fs";

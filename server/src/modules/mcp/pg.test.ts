@@ -1,5 +1,5 @@
 //! The generated config APIs and the People photo upload as tools, against PostgreSQL
-//! (crates/omz-mcp/tests/pg.rs). Skips when `OMZ_TEST_DATABASE_URL` is unset, and while the platform or people
+//! (v0.2.5). Skips when `OMZ_TEST_DATABASE_URL` is unset, and while the platform or people
 //! module is not ported yet.
 
 import { describe, expect, mock, test } from "bun:test";

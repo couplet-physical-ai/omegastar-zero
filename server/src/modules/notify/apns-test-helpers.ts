@@ -1,4 +1,4 @@
-// Port of the `pub(crate) mod tests` helpers of crates/omz-notify/src/apns.rs that tests.rs uses:
+// Port of the `pub(crate) mod tests` helpers of v0.2.5 that tests.rs uses:
 // a fresh `.p8` key and a check of ES256 provider tokens against its public key.
 
 import { createPublicKey, generateKeyPairSync, verify as verifySignature } from "node:crypto";

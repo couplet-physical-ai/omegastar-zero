@@ -1,4 +1,3 @@
-// Port of the tests in crates/omz-tasks/src/kaneo.rs.
 
 import { describe, expect, test } from "bun:test";
 

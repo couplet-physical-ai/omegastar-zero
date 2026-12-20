@@ -1,4 +1,4 @@
-// The pure tests of crates/omz-meet/src/tests.rs that need no database:
+// The pure tests of v0.2.5 that need no database:
 // room status from people and schedule, and room names made from titles.
 
 import { describe, expect, test } from "bun:test";

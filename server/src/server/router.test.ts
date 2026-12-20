@@ -55,7 +55,7 @@ if (missing("../modules/services/index.ts")) {
   }));
 }
 if (missing("../modules/setup/index.ts")) {
-  // The local admin token as crates/omz-setup/src/local_admin.rs checks it.
+  // The local admin token as v0.2.5 checks it.
   const read = (dataDir: string): string => readFileSync(join(dataDir, LOCAL_ADMIN_FILE), "utf8").trim();
   mock.module("../modules/setup/index.ts", () => ({
     localAdmin: {

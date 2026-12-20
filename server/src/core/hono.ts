@@ -1,5 +1,5 @@
 //! Hono glue shared by modules: `OmzEnv`, actor resolution, and axum 0.8-compatible extractors.
-//! The Rust server's `crates/omz-server/src/rejections.rs` layer turns extractor failures into JSON under `/api/`.
+//! The Rust server's v0.2.5 layer turns extractor failures into JSON under `/api/`.
 //! Other routes return axum's plain-text response and status.
 //!
 //! Extractors (axum type → call):

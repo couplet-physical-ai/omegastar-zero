@@ -1,4 +1,3 @@
-// Port of the tests in crates/omz-tasks/src/engine.rs.
 
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";

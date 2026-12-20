@@ -1,4 +1,4 @@
-// Port of the `#[cfg(test)] mod tests` of crates/omz-connections/src/crypto.rs, plus checks that the stored
+// Port of the `#[cfg(test)] mod tests` of v0.2.5, plus checks that the stored
 // format is the one v0.2.5 wrote (RustCrypto `aes-gcm`: nonce || ciphertext || tag, no associated data).
 
 import { describe, expect, test } from "bun:test";

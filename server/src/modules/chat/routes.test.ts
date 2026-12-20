@@ -192,7 +192,7 @@ function ok(value: object): Response {
 }
 
 // These route tests exercise the handlers against a mock Zulip.
-// They cover route-specific behavior from `crates/omz-chat/src/tests.rs`; chat.test.ts ports its broader tests.
+// They cover route-specific behavior from v0.2.5; chat.test.ts ports its broader tests.
 describe("routes against a mock zulip", () => {
   test("chat_routes_round_trip_against_a_mock_zulip", async () => {
     const { TempDb } = await import("../../core/testing.ts");

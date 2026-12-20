@@ -1,4 +1,4 @@
-// The request structs of crates/omz-chat/src/routes.rs and channels.rs as axum read them: serde's optionality
+// The request structs of v0.2.5 and channels.rs as axum read them: serde's optionality
 // (an `Option` field may be missing or null, every other field is required), integer types, and `Path<i64>`.
 // Every case is one the Rust server (axum 0.8.9, serde_json 1.0.157, serde_path_to_error 0.1.20) refused or took;
 // a refusal is compared by status, error code and `error.fields` keys. Its message follows the parsing library,

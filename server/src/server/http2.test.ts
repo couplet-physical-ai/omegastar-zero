@@ -40,7 +40,7 @@ const LOCAL_ADMIN_FILE = "local-admin.token";
 if (missing("../lib/update/index.ts")) {
   mock.module("../lib/update/index.ts", () => ({ CURRENT: VERSION, VERSION_HEADER: "x-omz-version" }));
 }
-/// The local admin token as crates/omz-setup/src/local_admin.rs checks it.
+/// The local admin token as v0.2.5 checks it.
 const stubLocalAdmin = {
   rotate: (dataDir: string) =>
     writeFileSync(join(dataDir, LOCAL_ADMIN_FILE), Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("hex"), {

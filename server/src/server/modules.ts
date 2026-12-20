@@ -1,6 +1,6 @@
 import type { ModuleSpec } from "../core/index.ts";
 
-// The order is that of crates/omz-server/src/modules.rs.
+// The order is that of v0.2.5
 import { spec as setupSpec } from "../modules/setup/index.ts";
 import { spec as identitySpec } from "../modules/identity/index.ts";
 import { spec as platformSpec } from "../modules/platform/index.ts";

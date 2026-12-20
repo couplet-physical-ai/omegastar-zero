@@ -1,4 +1,4 @@
-// Tests of crates/omz-tasks/src/api.rs, `mod tests`.
+// Tests of v0.2.5, `mod tests`.
 
 import { describe, expect, test } from "bun:test";
 
