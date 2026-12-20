@@ -114,8 +114,7 @@ beforeAll(() => {
       if (path === "/dup/healthz") return raw('{"ok":true,"ok":false}');
       if (path === "/enum/api/setup/state") return raw('{"phase":{1:null}}');
       if (path === "/eof/api/setup/state") return raw('{"phase":{');
-      // Bytes that are not UTF-8 are refused in a kept string.
-      // The whole answer is parsed first, so they are refused in an ignored one too.
+      // Bytes that are not UTF-8: refused in a string serde keeps, skipped in a value it ignores.
       if (path === "/badkept/healthz") return rawBytes('{"ok":true,"version":"', [0xff], '","mode":"m"}');
       if (path === "/badskipped/healthz") return rawBytes('{"x":"', [0xff], '","ok":true,"version":"1","mode":"m"}');
       if (path === "/slow/healthz") return Bun.sleep(5_000).then(() => new Response("late"));
@@ -222,7 +221,7 @@ describe("client", () => {
     expect(await decode(fetchState(client, `${base}/enum`))).toBe("refused");
     expect(await decode(fetchState(client, `${base}/eof`))).toBe("refused");
     expect(await decode(health(client, `${base}/badkept`))).toBe("refused");
-    expect(await decode(health(client, `${base}/badskipped`))).toBe("refused");
+    expect(await health(client, `${base}/badskipped`)).toEqual({ ok: true, version: "1", mode: "m", services: {} });
   });
 });
 

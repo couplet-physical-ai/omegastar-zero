@@ -59,13 +59,12 @@ describe("core serde accepts and refuses what serde_json did for lib's shapes", 
     expect(failure(() => read('{"x":null}', serde(z.enum(["a", "b"]), { name: "E" })))).toBe("refused");
   });
 
-  test("strings from bytes are checked for UTF-8, in ignored values too", () => {
+  test("strings from bytes are checked for UTF-8 where serde_json checks them", () => {
     expect(failure(() => deserializeJson(Uint8Array.from([0x22, 0x61, 0xff, 0x22]), string(), { paths: false }))).toBe("refused");
-    // An ignored value is checked too, as the whole document is parsed first (serde_json skipped it; release notes).
+    // An ignored value is not checked.
     const s = serde(z.object({ a: string() }), { name: "S" });
     const bytes = Uint8Array.from([...Buffer.from('{"x":"'), 0xff, ...Buffer.from('","a":"b"}')]);
-    expect(failure(() => deserializeJson(bytes, s, { paths: false }))).toBe("refused");
-    expect(deserializeJson(Buffer.from('{"x":"y","a":"b"}'), s, { paths: false })).toEqual({ a: "b" });
+    expect(deserializeJson(bytes, s, { paths: false })).toEqual({ a: "b" });
   });
 
   test("a #[serde(default)] struct fills what is missing and skips what it does not know", () => {

@@ -119,7 +119,6 @@ describe("pairing", () => {
       Buffer.from([0xff]),
       Buffer.from('","v":1,"h":[],"p":1,"t":"","f":""}'),
     ]);
-    // Refused in an ignored field too: the whole document is parsed first (serde_json skipped it; release notes).
-    expect(refusedJson(`OMZ1-${ignored.toString("base64url")}`)).toBe(true);
+    expect(messages(`OMZ1-${ignored.toString("base64url")}`)).toBe("ok");
   });
 });

@@ -39,11 +39,11 @@ const CASES: [string, string, string][] = [
 // must read back to the same values.
 const SAME_BYTES = new Set(["a top-level value comes before the tables", "the setup keys of server.toml"]);
 
-/// `-0.0` reads back as `0` (EDGE, release notes); every other value must come back unchanged.
+/// Every value must come back unchanged, `-0.0` as negative zero.
 function values(table: unknown): unknown {
   return JSON.parse(
     JSON.stringify(table, (_key, value: unknown) =>
-      typeof value === "bigint" ? `${value}n` : Object.is(value, -0) ? 0 : Number.isNaN(value) ? "NaN" : value,
+      typeof value === "bigint" ? `${value}n` : Object.is(value, -0) ? "-0" : Number.isNaN(value) ? "NaN" : value,
     ),
   );
 }
@@ -66,9 +66,11 @@ describe("server.toml writing (core toml, smol-toml)", () => {
     }
   }
 
-  test("negative zero is written as 0.0 (EDGE: toml 1.2.3 wrote -0.0)", () => {
-    const back = toml.parseToml(toml.toTomlString(toml.parseToml("h = -0.0\n"))) as Record<string, unknown>;
-    expect(Object.is(back["h"], 0)).toBe(true);
+  test("negative zero is written as -0.0, as toml 1.2.3 wrote it", () => {
+    const written = toml.toTomlString(toml.parseToml("h = -0.0\nz = 0.0\n"));
+    expect(written).toBe("h = -0.0\nz = 0.0\n");
+    const back = toml.parseToml(written) as Record<string, unknown>;
+    expect([Object.is(back["h"], -0), Object.is(back["z"], 0)]).toEqual([true, true]);
   });
 
   test("a table built in code writes like a parsed one", () => {
