@@ -515,7 +515,9 @@
 
 .chat-head-title h2 {
   display: inline-flex;
-  flex: 0 1 auto;
+  /* the name keeps its width while the description gives way; a name longer than the title ends in an ellipsis */
+  flex: 0 0 auto;
+  max-width: 100%;
   align-items: center;
   gap: 6px;
   min-width: 0;

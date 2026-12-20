@@ -16,6 +16,10 @@ describe("conversation header", () => {
     expect(rule(".chat-head-title")).toMatch(/flex: 1 1 auto;/);
     expect(rule(".chat-head-title")).toMatch(/min-width: 0;/);
     expect(rule(".chat-head-title h2")).toMatch(/min-width: 0;/);
+    // The name wins over the description: it does not shrink, it is only capped at the title's width.
+    expect(rule(".chat-head-title h2")).toMatch(/flex: 0 0 auto;/);
+    expect(rule(".chat-head-title h2")).toMatch(/max-width: 100%;/);
+    expect(rule(".chat-head-desc")).toMatch(/min-width: 0;/);
     expect(rule(".chat-head-title h2")).toMatch(/white-space: nowrap;/);
   });
 
