@@ -47,7 +47,7 @@ export function Filters({
       {byAssignee ? (
         <Select
           className="tasks-filters__select"
-          aria-label="Assignee"
+          aria-label="Filter by assignee"
           value={filter.assignee}
           options={[
             { value: "any", label: "Anyone" },

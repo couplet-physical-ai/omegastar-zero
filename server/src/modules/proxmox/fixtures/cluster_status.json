@@ -1,0 +1,33 @@
+{
+ "data": [
+  {
+   "id": "cluster",
+   "quorate": 1,
+   "cluster-id": "su34hfudlarqbyqegqiu",
+   "version": 3,
+   "type": "cluster",
+   "name": "omzlab",
+   "nodes": 2
+  },
+  {
+   "id": "node/pve-2",
+   "level": "",
+   "ip": "10.0.0.12",
+   "online": 1,
+   "nodeid": 2,
+   "type": "node",
+   "name": "pve-2",
+   "local": 0
+  },
+  {
+   "local": 1,
+   "type": "node",
+   "name": "pve-1",
+   "level": "",
+   "id": "node/pve-1",
+   "nodeid": 1,
+   "ip": "10.0.0.11",
+   "online": 1
+  }
+ ]
+}

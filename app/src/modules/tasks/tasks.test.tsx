@@ -326,6 +326,9 @@ describe("projects", () => {
     await until(() => host.querySelector(".tasks-card"), "cards");
     const columns = [...host.querySelectorAll(".tasks-column__title")].map((element) => element.textContent);
     expect(columns).toEqual(["To do", "In progress", "In review", "Done"]);
+    // The board's filter has its own name, apart from the task panel's "Assignee" picker.
+    expect(host.querySelectorAll('[aria-label="Filter by assignee"]')).toHaveLength(1);
+    expect(host.querySelectorAll('[aria-label="Assignee"]')).toHaveLength(0);
     await expectAccessible(host);
     const first = host.querySelector<HTMLButtonElement>('.tasks-card[tabindex="0"]') as HTMLButtonElement;
     await focus(first);

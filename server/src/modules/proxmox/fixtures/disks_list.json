@@ -1,0 +1,40 @@
+{
+ "data": [
+  {
+   "type": "nvme",
+   "by_id_link": "/dev/disk/by-id/nvme-SAMSUNG_MZVL21T0HCLR-00B00_S676NF0R512345-ns-1",
+   "transport": "nvme",
+   "vendor": "unknown",
+   "health": "PASSED",
+   "rpm": 0,
+   "wearout": 100,
+   "model": "SAMSUNG MZVL21T0HCLR-00B00",
+   "size": 42949672960,
+   "devpath": "/dev/nvme0n1",
+   "osdid": -1,
+   "gpt": 1,
+   "serial": "S676NF0R512345",
+   "used": "ext4",
+   "osdid-list": null,
+   "wwn": "eui.002538b521b2c3d4"
+  },
+  {
+   "devpath": "/dev/nvme1n1",
+   "size": 10737418240,
+   "serial": "S676NF0R512346",
+   "gpt": 1,
+   "osdid": -1,
+   "used": "ZFS",
+   "osdid-list": null,
+   "wwn": "eui.002538b521b2c3d5",
+   "type": "nvme",
+   "transport": "nvme",
+   "by_id_link": "/dev/disk/by-id/nvme-SAMSUNG_MZVL21T0HCLR-00B00_S676NF0R512346-ns-1",
+   "vendor": "unknown",
+   "health": "PASSED",
+   "rpm": 0,
+   "wearout": 100,
+   "model": "SAMSUNG MZVL21T0HCLR-00B00"
+  }
+ ]
+}

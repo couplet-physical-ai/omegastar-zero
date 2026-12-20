@@ -1,0 +1,56 @@
+{
+ "data": {
+  "ksm": {
+   "shared": 0
+  },
+  "memory": {
+   "available": 5137686528,
+   "free": 900243456,
+   "used": 2976468992,
+   "total": 8114155520
+  },
+  "cpu": 0,
+  "swap": {
+   "free": 0,
+   "used": 0,
+   "total": 0
+  },
+  "current-kernel": {
+   "release": "7.0.14-34-pve",
+   "version": "#1 SMP PREEMPT_DYNAMIC PMX 7.0.14-34 (2026-12-09T09:59Z)",
+   "machine": "x86_64",
+   "sysname": "Linux"
+  },
+  "pveversion": "pve-manager/9.3.1/4cbab754a7da645d",
+  "rootfs": {
+   "total": 42027126784,
+   "used": 8578592768,
+   "avail": 31634673664,
+   "free": 33448534016
+  },
+  "uptime": 1434,
+  "kversion": "Linux 7.0.14-34-pve #1 SMP PREEMPT_DYNAMIC PMX 7.0.14-34 (2026-12-09T09:59Z)",
+  "wait": 0,
+  "idle": 2223,
+  "cpuinfo": {
+   "sockets": 1,
+   "cores": 2,
+   "mhz": "3700.254",
+   "user_hz": 100,
+   "vendor": "AuthenticAMD",
+   "model": "AMD EPYC 9R14",
+   "family": "25",
+   "hvm": "",
+   "flags": "fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ht syscall nx mmxext fxsr_opt pdpe1gb rdtscp lm constant_tsc rep_good nopl xtopology nonstop_tsc cpuid extd_apicid aperfmperf tsc_known_freq pni pclmulqdq monitor ssse3 fma cx16 pcid sse4_1 sse4_2 x2apic movbe popcnt aes xsave avx f16c rdrand hypervisor lahf_lm cmp_legacy cr8_legacy abm sse4a misalignsse 3dnowprefetch topoext perfctr_core ssbd perfmon_v2 ibrs ibpb stibp ibrs_enhanced vmmcall fsgsbase bmi1 avx2 smep bmi2 invpcid avx512f avx512dq rdseed adx smap avx512ifma clflushopt clwb avx512cd sha_ni avx512bw avx512vl xsaveopt xsavec xgetbv1 xsaves avx512_bf16 clzero xsaveerptr rdpru wbnoinvd arat avx512vbmi pku ospke avx512_vbmi2 gfni vaes vpclmulqdq avx512_vnni avx512_bitalg avx512_vpopcntdq rdpid flush_l1d",
+   "cpus": 2
+  },
+  "boot-info": {
+   "mode": "legacy-bios"
+  },
+  "loadavg": [
+   "0.40",
+   "0.67",
+   "0.53"
+  ]
+ }
+}
