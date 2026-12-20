@@ -1082,39 +1082,4 @@ describe("memory", () => {
     }
   });
 
-  test("a response dropped unread closes its connection, as hyper's does", async () => {
-    let closed = 0;
-    const server = Bun.serve({
-      port: 0,
-      hostname: "127.0.0.1",
-      fetch: () => {
-        let timer: ReturnType<typeof setInterval> | undefined;
-        const body = new ReadableStream<Uint8Array>({
-          start: (controller) => {
-            timer = setInterval(() => controller.enqueue(new Uint8Array(1024)), 5);
-          },
-          cancel: () => {
-            clearInterval(timer);
-            closed += 1;
-          },
-        });
-        return new Response(body);
-      },
-    });
-    // No total timeout, so only dropping the response can end the body.
-    const client = new HttpClient({});
-    const status = async (): Promise<number> => (await client.fetch(`http://127.0.0.1:${server.port}/endless`)).status;
-    try {
-      for (let i = 0; i < 3; i += 1) expect(await status()).toBe(200);
-      for (let round = 0; round < 100; round += 1) {
-        if (closed === 3) break;
-        Bun.gc(true);
-        await Bun.sleep(20);
-      }
-      expect(closed).toBe(3);
-    } finally {
-      client.close();
-      server.stop(true);
-    }
-  });
 });

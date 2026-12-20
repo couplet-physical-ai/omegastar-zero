@@ -276,15 +276,11 @@ function checkedUrl(url: string | URL): URL {
   return parsed;
 }
 
-/// Response bodies nobody read before dropping the response: their connection closes, as hyper's does.
-/// The registry holds only a weak reference: a held value that reached its response would keep both forever.
-const unread = new FinalizationRegistry<WeakRef<http.IncomingMessage>>((ref) => {
-  const incoming = ref.deref();
-  if (incoming !== undefined && !incoming.complete) incoming.destroy();
-});
-
 /// A WHATWG response over `incoming`: every header as received, the body streamed undecoded. A status outside
 /// 200 to 599 (which `Response` refuses) is kept as the response's `status`.
+/// A body nobody reads or cancels holds its connection until the request's timeout ends it.
+/// The connection is not closed when the response is collected: its body may still stream through a kept reader
+/// or another response that took it.
 function toResponse(url: URL, method: string, incoming: http.IncomingMessage): Response {
   const status = incoming.statusCode ?? 0;
   const headers = new Headers();
@@ -297,7 +293,6 @@ function toResponse(url: URL, method: string, incoming: http.IncomingMessage): R
   const response = new Response(body, { status: inRange ? status : 200, statusText: incoming.statusMessage ?? "", headers });
   if (!inRange) Object.defineProperties(response, { status: { value: status }, ok: { value: false } });
   Object.defineProperty(response, "url", { value: url.href });
-  if (body !== null) unread.register(response, new WeakRef(incoming));
   return response;
 }
 
