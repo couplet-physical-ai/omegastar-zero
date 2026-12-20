@@ -1,4 +1,5 @@
 import { describe, expect, spyOn, test } from "bun:test";
+import postgres from "postgres";
 
 import { Actor, audit, jsonText, newId, nowTimestamp, USER_AGENT, uuidFromU128 } from "../../core/index.ts";
 import { type Entry, dispatch, event, reportWaiting, serializeEvent } from "./events.ts";
@@ -116,6 +117,48 @@ describe("events", () => {
         { email: "b@example.com" },
       ]);
     } finally {
+      raw.stop();
+    }
+    await temp.drop();
+  }, 60_000);
+
+  // Other databases of the cluster run short write transactions all the time, as the engines' databases do.
+  // A transaction there that ends while a round reads the log must not hold back a change that committed before.
+  test("a_change_goes_out_in_the_next_round_while_other_databases_are_busy", async () => {
+    const h = await harness();
+    if (h === null) return;
+    await using temp = h.temp;
+    const raw = rawServer(() => "HTTP/1.1 204 No Content\r\n\r\n");
+    const busy = { on: true };
+    const others = Array.from({ length: 8 }, async () => {
+      const other = postgres(process.env["OMZ_TEST_DATABASE_URL"] ?? "", { max: 1, onnotice: () => {} });
+      try {
+        while (busy.on) {
+          await other.begin(async (tx) => {
+            await tx`SELECT pg_current_xact_id()`;
+            await tx`SELECT pg_sleep(random() * 0.004)`;
+          });
+        }
+      } finally {
+        await other.end({ timeout: 5 });
+      }
+    });
+    try {
+      await running(h.state, subscribed("hello"), raw.port);
+      const pool = h.state.db().pool();
+      await dispatch(h.state);
+      const admin = Actor.user({ id: ADA, email: "ada@example.com", roles: ["admin"] });
+      const late: number[] = [];
+      for (let change = 1; change <= 100; change += 1) {
+        await audit.record(pool, admin, "people.create", `person:${newId()}`, { email: "b@example.com" });
+        await dispatch(h.state);
+        if (raw.requests.length !== change) late.push(change);
+        while (raw.requests.length < change) await dispatch(h.state);
+      }
+      expect(late, "each change goes out in the round after it").toEqual([]);
+    } finally {
+      busy.on = false;
+      await Promise.all(others);
       raw.stop();
     }
     await temp.drop();

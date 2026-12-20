@@ -16,6 +16,7 @@ import {
   logger,
   NIL_UUID,
   parseUuid,
+  type Sql,
 } from "../../core/index.ts";
 import { wants } from "./manifest.ts";
 import { ACTOR_HEADER } from "./proxy.ts";
@@ -167,14 +168,29 @@ async function deliver(state: AppState, row: Row): Promise<void> {
   const pool = state.db().pool();
   const position = await resumeAt(pool, row);
   if (position === null) return startPosition(pool, row.id);
-  const actions = ACTIONS.map(([action]) => action);
-  for (const read of await audit.readAfter(pool, position, actions, BATCH)) {
+  for (const read of await readBatch(pool, position)) {
     const entry: Entry = { id: read.id, at: read.at, action: read.action, target: read.target, data: read.data };
     const found = event(entry);
     const wanted = found !== null && wants(row.manifest, found.type) ? found : null;
     if (wanted !== null && !(await post(state, row, wanted))) return;
     await setPosition(pool, row.id, read.position, read.id);
   }
+}
+
+/**
+ * The next entries after `position`.
+ * The horizon of [`audit.readAfter`] leaves out transactions that `pg_stat_activity` places in another database.
+ * PostgreSQL takes that view once per transaction, at its first read, and a statement's snapshot at its start.
+ * Read in one statement, a transaction elsewhere that ended in between went unplaced.
+ * Then it held back entries committed before it, for a round.
+ * So the view is read first, in a statement of its own.
+ */
+async function readBatch(pool: Sql, position: AuditPosition): ReturnType<typeof audit.readAfter> {
+  const actions = ACTIONS.map(([action]) => action);
+  return pool.begin("isolation level read committed", async (tx) => {
+    await tx.unsafe("SELECT 1 FROM pg_stat_activity LIMIT 1");
+    return audit.readAfter(tx, position, actions, BATCH);
+  });
 }
 
 /** Posts `made` to the module's webhook with a system actor token; `false` when it was not taken. */
