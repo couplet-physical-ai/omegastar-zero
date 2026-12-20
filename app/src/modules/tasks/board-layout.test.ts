@@ -11,10 +11,9 @@ function rule(selector: string): string {
 }
 
 describe("board layout", () => {
-  it("keeps every column on one row on wide screens, scrolling sideways instead of wrapping", () => {
+  it("fits four columns at 1280 and wraps the rest onto the next row, never scrolling sideways", () => {
     const board = rule(".tasks-board");
-    expect(board).toContain("grid-auto-flow: column;");
-    expect(board).toContain("overflow-x: auto;");
-    expect(board).not.toContain("auto-fill");
+    expect(board).toContain("grid-template-columns: repeat(auto-fill, minmax(min(100%, 200px), 1fr));");
+    expect(css).not.toMatch(/overflow-x:\s*(auto|scroll)/);
   });
 });
