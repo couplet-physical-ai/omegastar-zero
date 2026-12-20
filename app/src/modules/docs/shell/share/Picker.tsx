@@ -66,6 +66,8 @@ const fromRef = (ref: PrincipalRef): Principal => ({
 export function Picker({ existing, onAdd, note, autoFocus }: PickerProps) {
   const inputId = useId();
   const addBtn = useRef<HTMLButtonElement | null>(null);
+  // The level the person chose in the select. A pick without a grant keeps it; an existing grant shows its own.
+  const ownLevel = useRef<Level>("view");
   // The rows the search returned and what was made from the list: a pick is sent as one of them.
   const [seen] = useState(() => new Map<string, Principal>());
   // No draft: a pick is only good with the row the search returned for it, which a reload doesn't bring back.
@@ -75,6 +77,8 @@ export function Picker({ existing, onAdd, note, autoFocus }: PickerProps) {
     rules: { who: { label: LABEL, required: true } },
     afterSuccess: "reset",
     onSubmit: ({ who, level }: { who: string; level: Level }) => {
+      // The form goes back to "view" after an add, and so does the next pick.
+      ownLevel.current = "view";
       const p = seen.get(who);
       if (p) onAdd(p, level);
       window.setTimeout(() => document.getElementById(inputId)?.focus(), 0);
@@ -97,7 +101,7 @@ export function Picker({ existing, onAdd, note, autoFocus }: PickerProps) {
   );
   const choose = (keys: string[]) => {
     const key = keys.at(-1) ?? "";
-    form.patch(key ? { who: key, level: existing.get(key) ?? "view" } : { who: "" });
+    form.patch(key ? { who: key, level: existing.get(key) ?? ownLevel.current } : { who: "" });
     if (key) window.setTimeout(() => addBtn.current?.focus(), 0);
   };
   const has = useCallback((p: PrincipalRef) => {
@@ -129,7 +133,15 @@ export function Picker({ existing, onAdd, note, autoFocus }: PickerProps) {
             invalid={Boolean(who.error)}
           />
         </div>
-        <LevelSelect id={level.id} value={level.value} onChange={level.onChange} label="Level for who you add" />
+        <LevelSelect
+          id={level.id}
+          value={level.value}
+          onChange={(l) => {
+            ownLevel.current = l;
+            level.onChange(l);
+          }}
+          label="Level for who you add"
+        />
         <button ref={addBtn} type="submit" className="btn primary" disabled={!chosen}>
           Add
         </button>

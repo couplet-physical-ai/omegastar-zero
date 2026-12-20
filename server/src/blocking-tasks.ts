@@ -10,9 +10,9 @@ import { type BlockingTasks, registry, tasks as coreTasks } from "./core/blockin
 //   };
 //
 // called as `runBlocking<PmDoc>("docs.toProseMirror", { markdown })`.
-// import { tasks as docsTasks } from "./modules/docs/blocking.ts";
+import { tasks as docsTasks } from "./modules/docs/blocking.ts";
 
 export const TASKS: BlockingTasks = registry({
   core: coreTasks,
-  // docs: docsTasks,
+  docs: docsTasks,
 });

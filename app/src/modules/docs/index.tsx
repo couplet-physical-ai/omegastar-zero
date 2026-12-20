@@ -11,6 +11,7 @@ import { bindDocsPerson } from "./host/docsHost";
 import { docsPathOf, refOfPath } from "./host/deepLink";
 import type { PageProps, PageRef, Session } from "./host/omega";
 import { docsTrail, go, onToast, watchTrail } from "./host/shell";
+import { useDocsTitle } from "./host/title";
 import { useDocsEvents } from "./data/hooks";
 import { DocsSidebarBody } from "./shell/sidebar/DocsSidebarBody";
 import "./host/tokens.css";
@@ -121,9 +122,7 @@ function Docs() {
     },
     [ref],
   );
-  const setTitle = useCallback((t: string) => {
-    document.title = t && t !== "Docs" ? `${t} · Docs` : "Docs";
-  }, []);
+  const setTitle = useDocsTitle();
   const open = useCallback((page: PageRef) => go(docsPathOf(page)), []);
   const View = VIEWS[ref.kind];
   return (

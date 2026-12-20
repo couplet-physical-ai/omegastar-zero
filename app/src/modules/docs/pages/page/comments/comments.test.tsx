@@ -64,6 +64,22 @@ const send = (el: HTMLTextAreaElement) => fireEvent.keyDown(el, { key: "Enter", 
 const thread = (id: string) => document.querySelector<HTMLElement>(`[data-thread="${id}"]`);
 const validate = (body: unknown) => pmSchema().nodeFromJSON(body as Record<string, unknown>).check();
 
+type Request = FakeDocsServer["request"];
+
+/** Holds every person lookup (who a mention's id names) until the returned function is called; the rest answers. */
+function holdPeople(): () => void {
+  const held: { release?: () => void } = {};
+  const gate = new Promise<void>((r) => {
+    held.release = r;
+  });
+  const answer = s.request.bind(s) as (...a: Parameters<Request>) => Promise<unknown>;
+  s.request = (async (...a: Parameters<Request>) => {
+    if (a[0] === "GET" && a[1].startsWith("__root__/api/v1/people/")) await gate;
+    return answer(...a);
+  }) as Request;
+  return () => held.release?.();
+}
+
 beforeEach(() => {
   sessionStorage.clear();
   resetCommentsUi();
@@ -200,11 +216,12 @@ describe("CommentsPanel", () => {
     };
 
     it("the id resolves (label says someone else): the reader sees and hears the resolved name; the label only while it loads", async () => {
-      s.latency = 40;
+      const release = holdPeople();
       const t = said(GRACE_ID);
       render(<Harness />);
       const pending = await chip(t, "cm-mention");
       expect([pending.textContent, pending.getAttribute("aria-busy")]).toEqual([`@${ALICE_LABEL}`, "true"]);
+      release();
       await waitFor(() => expect(thread(t.id)!.querySelector(".cm-mention")!.textContent).toBe("@Grace Hopper"));
       const el = thread(t.id)!.querySelector(".cm-mention")!;
       expect([el.getAttribute("aria-busy"), el.getAttribute("title")]).toEqual([null, null]);
@@ -225,12 +242,13 @@ describe("CommentsPanel", () => {
         { type: "text", text: " " },
         { type: "mention", attrs: { id: null, email: "x@example.com", label: "" } },
       ] }] };
-      s.latency = 40;
+      const release = holdPeople();
       const t = seedComment(s, pageId, { text: "x", body, body_text: "@Grace Hopper @Ada @someone" });
       render(<Harness />);
       // While the id resolves, and after: never the address.
       const busy = await chip(t, "cm-mention");
-      expect(busy.textContent).toBe("@someone");
+      expect([busy.textContent, busy.getAttribute("aria-busy")]).toEqual(["@someone", "true"]);
+      release();
       await waitFor(() => expect(thread(t.id)!.querySelector(".cm-mention")!.textContent).toBe("@Grace Hopper"));
       const th = thread(t.id)!;
       // Label-only and empty: grey, "@Label" / "@someone", said as naming nobody.

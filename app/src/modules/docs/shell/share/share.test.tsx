@@ -383,6 +383,36 @@ describe("ShareDialog: the shared principal picker", () => {
     fireEvent.click(opt);
     expect(select("Level for who you add").value).toBe("edit");
   });
+
+  it("a level chosen before the pick is the level added; a grant's own level shows only for who has it", async () => {
+    s.addSpace("ENG", "Engineering", "admin");
+    const p = s.addPage("ENG", "Roadmap");
+    share.restrict(p.id, [{ principal: ADA, level: "admin" }, { principal: "team:controls", level: "comment" }]);
+    openPage(p.id);
+    const box = await screen.findByRole("combobox", { name: "Add people, departments, teams or roles" });
+    fireEvent.change(select("Level for who you add"), { target: { value: "edit" } });
+    // Someone who has access shows their own level; picking someone new goes back to the chosen one.
+    fireEvent.change(box, { target: { value: "controls" } });
+    fireEvent.click(await screen.findByRole("option", { name: /^Controls/ }));
+    expect(select("Level for who you add").value).toBe("comment");
+    // The pick moves focus to Add; then back to the field, as a person clicks into it.
+    const add = screen.getByRole("button", { name: "Add" });
+    await waitFor(() => expect(document.activeElement).toBe(add));
+    field().focus();
+    fireEvent.change(field(), { target: { value: "grace" } });
+    fireEvent.click(await screen.findByRole("option", { name: /Grace Hopper/ }));
+    expect(select("Level for who you add").value).toBe("edit");
+    await waitFor(() => expect(document.activeElement).toBe(add));
+    fireEvent.click(add);
+    expect((await findSelect("Access for Grace Hopper")).value).toBe("edit");
+    expect(share.writes.at(-1)!.body.grants).toContainEqual({ principal: "person:grace@example.com", level: "edit" });
+    // After an add the select is back at "Can view", and so is the next pick.
+    expect(select("Level for who you add").value).toBe("view");
+    await waitFor(() => expect(document.activeElement).toBe(field()));
+    fireEvent.change(field(), { target: { value: "hardware" } });
+    fireEvent.click(await screen.findByRole("option", { name: /^Hardware/ }));
+    expect(select("Level for who you add").value).toBe("view");
+  });
 });
 
 function showModal(this: HTMLDialogElement) {
@@ -392,6 +422,7 @@ function closeDialog(this: HTMLDialogElement) {
   this.removeAttribute("open");
 }
 const options = () => screen.queryAllByRole("option").map((o) => o.textContent);
+const field = () => screen.getByRole("combobox", { name: "Add people, departments, teams or roles" });
 
 describe("ShareDialog: Add new from the picker", () => {
   it("ends with Add new for each kind the person may create; a team made there by keyboard is picked and added as team:<id>", async () => {
