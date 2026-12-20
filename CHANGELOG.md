@@ -81,6 +81,7 @@ Update from Settings > Server > Updates or with `omzero server update apply`. Th
 - Docs: link previews and embeds refuse an IPv6 address with zone id 0 (such as `%0`). They also refuse a host label the URL standard refuses (such as `xn--a`) and a port above 65535.
 - Passwords: an `Authorization` header with two spaces after `Bearer` is not passed on to Vaultwarden.
 - Server: outbound requests (setup, update checks, ACME) carry a `connection` header, and their header order and case follow Node's HTTP client. Keycloak admin paths encode `:` as `%3A`.
+- Builder: a plugin zip whose compressed data refers back to bytes before its start is refused with 400. v0.2.5 read those bytes as zeros.
 - Server: the plain-HTTP listeners (the internal port and service hosts) speak HTTP/1.1 only. v0.2.5 also answered HTTP/2 with prior knowledge (h2c). HTTPS still offers HTTP/2.
 - CLI and server: outbound HTTPS checks certificates against the system's root certificates (or `SSL_CERT_FILE`) plus `NODE_EXTRA_CA_CERTS`, instead of the operating system's own verifier. A private CA that only that verifier trusted, for example through the macOS keychain, may need `NODE_EXTRA_CA_CERTS`. Pinned connections (profiles with a certificate fingerprint) are unaffected.
 - CLI and server: outbound requests take a proxy only from `HTTPS_PROXY`, `HTTP_PROXY` and `NO_PROXY`. macOS and Windows system proxy settings are not read, and SOCKS proxies are refused.
@@ -104,7 +105,6 @@ Update from Settings > Server > Updates or with `omzero server update apply`. Th
 - Services: a status from 600 to 999 from a service reaches the client as 502, and the body of a 205 answer is dropped.
 - Chat and connections: a response header the upstream sends more than once (other than Set-Cookie) reaches the client as one comma-joined value. An upstream's final 1xx status is not passed through. Toward the upstream, an empty streamed POST goes with `Content-Length: 0` and an empty streamed DELETE goes without body framing; v0.2.5 sent both as an empty chunked body.
 - Meetings: room tokens are the same byte for byte. Checking a token now refuses headers with `alg: none`, `HS512` or `crit` and an `exp` past 2^53, and accepts a signature with `=` padding.
-- Notifications: an APNs `.p8` key without its embedded public key now loads.
 - Builder: plugin bundles are read more strictly. A zip with bytes before or after it (a self-extracting stub, an appended signature) is refused with 400 `invalid_spec`. So are a tar.gz with garbage after the archive or a damaged gzip trailer, and a folder entry that carries data. A zip with inconsistent end-record counts, which v0.2.5 refused, now opens.
 - Docs: turning a very large Markdown document (about 1 MB) into a page can briefly use up to about 400 MB of memory, about twice what v0.2.5 used.
 - Docs: an agent or API edit can replace text right next to where someone types. The typed characters can then land on the other side of the new text or take its formatting. No characters are lost.
