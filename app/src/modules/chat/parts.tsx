@@ -2,6 +2,7 @@ import { type ReactNode, useEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 
 import { useAuthedSrc } from "../../api/useAuthedSrc";
+import { useMedia } from "../../shell/useMedia";
 import { Avatar as KitAvatar, Dialog } from "../../ui";
 
 import { emojiChar } from "./emoji";
@@ -94,6 +95,13 @@ export function floatAt(anchor: DOMRect, width = FLOAT_W, height = FLOAT_H, view
   const top = below + height <= view.h ? below : Math.max(8, anchor.top - height - 4);
   const left = Math.min(Math.max(8, anchor.right - width), view.w - width - 8);
   return { position: "fixed" as const, top, left };
+}
+
+/** The shell's phone breakpoint: there menus and small panels rise from the bottom as sheets. */
+export const PHONE = "(max-width: 640px)";
+
+export function usePhone(): boolean {
+  return useMedia(PHONE);
 }
 
 export function Modal({

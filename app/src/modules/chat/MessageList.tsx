@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { type MessageActions, MessageItem } from "./MessageItem";
 import { Icon, dayKey, formatDay } from "./parts";
@@ -86,6 +86,20 @@ export function MessageList(props: Props) {
     }
   }, [rows, keys, starts, messages, props.me]);
 
+  // The list gets shorter when the on-screen keyboard opens or the composer grows: the newest message stays in view.
+  const keepBottom = useCallback((wrap: HTMLDivElement | null) => {
+    if (!wrap || typeof ResizeObserver === "undefined") return;
+    let height = wrap.clientHeight;
+    const ro = new ResizeObserver(() => {
+      if (wrap.clientHeight === height) return;
+      height = wrap.clientHeight;
+      const el = scrollRef.current;
+      if (el && atBottom.current) el.scrollTop = el.scrollHeight;
+    });
+    ro.observe(wrap);
+    return () => ro.disconnect();
+  }, []);
+
   const handleScroll = () => {
     virtual.onScroll();
     const el = scrollRef.current;
@@ -139,7 +153,7 @@ export function MessageList(props: Props) {
   }
 
   return (
-    <div className="chat-list-wrap">
+    <div className="chat-list-wrap" ref={keepBottom}>
       <div className="chat-list" ref={scrollRef} onScroll={handleScroll} role="log" aria-label="Messages">
         <div className="chat-list-inner" style={{ height: total }}>
           {rendered}

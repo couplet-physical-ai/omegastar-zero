@@ -67,6 +67,8 @@ export function useVirtualRows({ keys, estimate, scrollRef, overscan = 800 }: Op
           const key = target.dataset.key;
           if (!key) continue;
           const height = Math.round(target.getBoundingClientRect().height);
+          // A list inside a hidden pane (a phone's conversation behind its list) measures 0: keep the estimate.
+          if (height === 0) continue;
           const old = h.get(key);
           if (old === height) continue;
           next ??= new Map(h);

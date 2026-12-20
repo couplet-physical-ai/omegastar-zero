@@ -476,6 +476,22 @@
   border-left: var(--hair) solid var(--hairline);
 }
 
+/* the header's buttons drop their words when the conversation column is narrow (a thread open beside it) */
+.chat-main {
+  container: chat-main / inline-size;
+}
+
+@container chat-main (max-width: 560px) {
+  .chat-head-label,
+  .chat-members {
+    display: none;
+  }
+
+  .chat-head-actions .ui-btn:not(.ui-btn--icon) {
+    padding: 0 8px;
+  }
+}
+
 .chat-head {
   display: flex;
   flex: none;
@@ -489,6 +505,7 @@
 
 .chat-head-title {
   display: flex;
+  flex: 1 1 auto;
   align-items: baseline;
   gap: var(--s-3);
   min-width: 0;
@@ -496,8 +513,10 @@
 
 .chat-head-title h2 {
   display: inline-flex;
+  flex: 0 1 auto;
   align-items: center;
   gap: 6px;
+  min-width: 0;
   margin: 0;
   font-size: var(--fs-md);
   font-weight: var(--fw-semibold);
@@ -505,11 +524,31 @@
   white-space: nowrap;
 }
 
+.chat-head-title h2 > .chat-icon {
+  flex: none;
+}
+
+/* a long channel or person name ends in an ellipsis instead of running under the buttons */
+.chat-head-name,
+.chat-head-person {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.chat-head-name {
+  /* a few letters always show */
+  min-width: 3ch;
+  text-overflow: ellipsis;
+}
+
 .chat-head-person {
   align-self: center;
 }
 
 .chat-head-desc {
+  /* the description gives way before the name does */
+  flex: 0 100 auto;
+  min-width: 0;
   overflow: hidden;
   color: var(--muted);
   font-size: var(--fs);

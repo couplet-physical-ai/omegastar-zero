@@ -1,7 +1,7 @@
 # What the server applies on K3s when Meetings turn on, in the namespace omz, rendered from the meet spec.
 # Values in angle brackets stand for the secrets the server makes under its data directory;
 # work.example.com stands for the server's domain and 192.0.2.10 for the address the video bridge advertises.
-# After changing the spec or an image: OMZ_WRITE_MANIFESTS=1 cargo nextest run -p omz-meet manifests_in_deploy
+# After changing the spec or an image: OMZ_WRITE_MANIFESTS=1 bun test src/modules/meet/pod.test.ts
 ---
 {
   "apiVersion": "v1",

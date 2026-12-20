@@ -7,7 +7,7 @@ import { type EmojiCatalog, QUICK, loadCatalog } from "./emoji";
 import type { MessageActions } from "./MessageItem";
 import { MessageList } from "./MessageList";
 import { type View, buildNarrow, viewKey, viewOfMessage } from "./narrow";
-import { Avatar, EmojiGlyph, Icon, formatDay, formatTime } from "./parts";
+import { Avatar, EmojiGlyph, Icon, formatDay, formatTime, usePhone } from "./parts";
 import { EditProfile, ProfilePopover } from "./Profile";
 import { RenderedHtml } from "./Rendered";
 import { type ChatState, dmKey, presenceOf, unreadCounts } from "./reducer";
@@ -28,6 +28,9 @@ function PhoneBack() {
     </button>
   );
 }
+
+/** No conversation is current: a phone's list screen, where nothing is open. */
+const NOTHING_OPEN: View = { kind: "search", query: "" };
 
 export function typingText(state: ChatState, key: string): string {
   const ids = Object.keys(state.typing[key] ?? {}).map(Number);
@@ -73,6 +76,7 @@ export default function ChatPage() {
   const [deleting, setDeleting] = useState<Message | null>(null);
   const [catalog, setCatalog] = useState<EmojiCatalog | null>(null);
   const [notice, setNotice] = useState("");
+  const phone = usePhone();
 
   useEffect(() => {
     void loadCatalog().then(setCatalog);
@@ -88,6 +92,8 @@ export default function ChatPage() {
   );
 
   const view: View | null = route.view ?? (state.ready ? defaultView(state) : null);
+  // A phone's /chat shows only the list: no conversation behind it, so none is marked read or shown as current.
+  const listOnly = phone && route.view === null;
 
   const emojiCode = useCallback(
     (name: string) => catalog?.byName.get(name)?.code ?? QUICK.find((e) => e.name === name)?.code,
@@ -148,7 +154,7 @@ export default function ChatPage() {
         <Sidebar
           state={state}
           counts={counts}
-          current={view ?? { kind: "search", query: "" }}
+          current={listOnly ? NOTHING_OPEN : (view ?? NOTHING_OPEN)}
           status={chat.status}
           rewrite={chat.rewrite}
           emojiCode={emojiCode}
@@ -163,7 +169,7 @@ export default function ChatPage() {
           onProfile={(userId, anchor) => setPopover({ userId, anchor })}
         />
         <section className="chat-main" aria-label="Conversation">
-          {view === null ? (
+          {listOnly ? null : view === null ? (
             <div className="chat-empty-main">
               <h2>Welcome to Chat</h2>
               <p className="chat-muted">Join a channel or start a conversation.</p>
@@ -344,16 +350,18 @@ function Conversation({
             single ? (
               <button type="button" className="chat-plain chat-head-person" onClick={(e) => actions.showProfile(single.user_id, e.currentTarget.getBoundingClientRect())}>
                 <Avatar name={single.full_name} url={avatarUrl(single.avatar_url, chat.rewrite)} size={24} presence={presence} />
-                <h2>{name}</h2>
+                <h2>
+                  <span className="chat-head-name">{name}</span>
+                </h2>
               </button>
             ) : (
               <h2>
-                <Icon name="users" /> {name}
+                <Icon name="users" /> <span className="chat-head-name">{name}</span>
               </h2>
             )
           ) : (
             <h2>
-              <Icon name={sub?.invite_only ? "lock" : "hash"} /> {name}
+              <Icon name={sub?.invite_only ? "lock" : "hash"} /> <span className="chat-head-name">{name}</span>
             </h2>
           )}
           {view.kind !== "dm" && (sub?.description || stream?.description) ? (
