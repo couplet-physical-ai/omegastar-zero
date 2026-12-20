@@ -1,0 +1,3836 @@
+[
+ {
+  "in": "[{\"op\":\"append\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"append\"}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"append\"}]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"append\"}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\",\"blocks\":[{\"type\":\"paragraph\"}]}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"append\",\"blocks\":[{\"type\":\"paragraph\"}]}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"append\",\"blocks\":[{\"type\":\"paragraph\"}]}]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"append\",\"blocks\":[{\"type\":\"paragraph\"}]}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\",\"markdown\":\"# hi\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"append\",\"markdown\":\"# hi\"}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"append\",\"markdown\":\"# hi\"}]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"append\",\"markdown\":\"# hi\"}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\",\"blocks\":null,\"markdown\":null}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"append\"}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"append\",\"blocks\":null,\"markdown\":null}]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"append\"}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\",\"blocks\":[],\"markdown\":\"\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"append\",\"blocks\":[],\"markdown\":\"\"}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"append\",\"blocks\":[],\"markdown\":\"\"}]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"append\",\"blocks\":[],\"markdown\":\"\"}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\",\"markdown\":\"x\",\"blocks\":[1]}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"append\",\"blocks\":[1],\"markdown\":\"x\"}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"append\",\"markdown\":\"x\",\"blocks\":[1]}]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"append\",\"blocks\":[1],\"markdown\":\"x\"}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"insert_after\",\"block_id\":\"b1\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"insert_after\",\"block_id\":\"b1\"}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"insert_after\",\"block_id\":\"b1\"}]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"insert_after\",\"block_id\":\"b1\"}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"insert_after\",\"block_id\":\"b1\",\"blocks\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"a\"}]}]}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"insert_after\",\"block_id\":\"b1\",\"blocks\":[{\"content\":[{\"text\":\"a\",\"type\":\"text\"}],\"type\":\"paragraph\"}]}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"insert_after\",\"block_id\":\"b1\",\"blocks\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"a\"}]}]}]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"insert_after\",\"block_id\":\"b1\",\"blocks\":[{\"content\":[{\"text\":\"a\",\"type\":\"text\"}],\"type\":\"paragraph\"}]}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"insert_after\",\"block_id\":\"b1\",\"markdown\":\"para\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"insert_after\",\"block_id\":\"b1\",\"markdown\":\"para\"}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"insert_after\",\"block_id\":\"b1\",\"markdown\":\"para\"}]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"insert_after\",\"block_id\":\"b1\",\"markdown\":\"para\"}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"insert_after\",\"markdown\":\"m\",\"block_id\":\"b2\",\"blocks\":null}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"insert_after\",\"block_id\":\"b2\",\"markdown\":\"m\"}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"insert_after\",\"markdown\":\"m\",\"block_id\":\"b2\",\"blocks\":null}]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"insert_after\",\"block_id\":\"b2\",\"markdown\":\"m\"}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"insert_after\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: missing field `block_id` at line 1 column 23"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"insert_after\"}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: missing field `block_id` at line 1 column 30"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"insert_after\",\"blocks\":[]}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: missing field `block_id` at line 1 column 35"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"insert_after\",\"blocks\":[]}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: missing field `block_id` at line 1 column 42"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"insert_after\",\"block_id\":1}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: invalid type: integer `1`, expected a string at line 1 column 36"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"insert_after\",\"block_id\":1}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: invalid type: integer `1`, expected a string at line 1 column 43"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"insert_after\",\"block_id\":\"x\",\"extra\":true}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: unknown field `extra`, expected one of `block_id`, `blocks`, `markdown` at line 1 column 51"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"insert_after\",\"block_id\":\"x\",\"extra\":true}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: unknown field `extra`, expected one of `block_id`, `blocks`, `markdown` at line 1 column 58"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"insert_after\",\"block_id\":\"x\",\"block_id\":\"y\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: duplicate field `block_id` at line 1 column 53"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"insert_after\",\"block_id\":\"x\",\"block_id\":\"y\"}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: duplicate field `block_id` at line 1 column 60"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"insert_after\",\"block_id\":\"x\",\"blocks\":{}}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 50"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"insert_after\",\"block_id\":\"x\",\"blocks\":{}}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: invalid type: map, expected a sequence at line 1 column 57"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"insert_after\",\"block_id\":\"x\",\"markdown\":5}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: invalid type: integer `5`, expected a string at line 1 column 51"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"insert_after\",\"block_id\":\"x\",\"markdown\":5}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: invalid type: integer `5`, expected a string at line 1 column 58"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"insert_before\",\"block_id\":\"b1\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"insert_before\",\"block_id\":\"b1\"}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"insert_before\",\"block_id\":\"b1\"}]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"insert_before\",\"block_id\":\"b1\"}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"insert_before\",\"block_id\":\"b1\",\"blocks\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"a\"}]}]}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"insert_before\",\"block_id\":\"b1\",\"blocks\":[{\"content\":[{\"text\":\"a\",\"type\":\"text\"}],\"type\":\"paragraph\"}]}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"insert_before\",\"block_id\":\"b1\",\"blocks\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"a\"}]}]}]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"insert_before\",\"block_id\":\"b1\",\"blocks\":[{\"content\":[{\"text\":\"a\",\"type\":\"text\"}],\"type\":\"paragraph\"}]}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"insert_before\",\"block_id\":\"b1\",\"markdown\":\"para\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"insert_before\",\"block_id\":\"b1\",\"markdown\":\"para\"}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"insert_before\",\"block_id\":\"b1\",\"markdown\":\"para\"}]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"insert_before\",\"block_id\":\"b1\",\"markdown\":\"para\"}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"insert_before\",\"markdown\":\"m\",\"block_id\":\"b2\",\"blocks\":null}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"insert_before\",\"block_id\":\"b2\",\"markdown\":\"m\"}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"insert_before\",\"markdown\":\"m\",\"block_id\":\"b2\",\"blocks\":null}]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"insert_before\",\"block_id\":\"b2\",\"markdown\":\"m\"}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"insert_before\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: missing field `block_id` at line 1 column 24"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"insert_before\"}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: missing field `block_id` at line 1 column 31"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"insert_before\",\"blocks\":[]}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: missing field `block_id` at line 1 column 36"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"insert_before\",\"blocks\":[]}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: missing field `block_id` at line 1 column 43"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"insert_before\",\"block_id\":1}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: invalid type: integer `1`, expected a string at line 1 column 37"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"insert_before\",\"block_id\":1}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: invalid type: integer `1`, expected a string at line 1 column 44"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"insert_before\",\"block_id\":\"x\",\"extra\":true}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: unknown field `extra`, expected one of `block_id`, `blocks`, `markdown` at line 1 column 52"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"insert_before\",\"block_id\":\"x\",\"extra\":true}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: unknown field `extra`, expected one of `block_id`, `blocks`, `markdown` at line 1 column 59"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"insert_before\",\"block_id\":\"x\",\"block_id\":\"y\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: duplicate field `block_id` at line 1 column 54"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"insert_before\",\"block_id\":\"x\",\"block_id\":\"y\"}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: duplicate field `block_id` at line 1 column 61"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"insert_before\",\"block_id\":\"x\",\"blocks\":{}}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 51"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"insert_before\",\"block_id\":\"x\",\"blocks\":{}}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: invalid type: map, expected a sequence at line 1 column 58"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"insert_before\",\"block_id\":\"x\",\"markdown\":5}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: invalid type: integer `5`, expected a string at line 1 column 52"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"insert_before\",\"block_id\":\"x\",\"markdown\":5}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: invalid type: integer `5`, expected a string at line 1 column 59"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"replace\",\"block_id\":\"b1\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"replace\",\"block_id\":\"b1\"}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"replace\",\"block_id\":\"b1\"}]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"replace\",\"block_id\":\"b1\"}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"replace\",\"block_id\":\"b1\",\"blocks\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"a\"}]}]}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"replace\",\"block_id\":\"b1\",\"blocks\":[{\"content\":[{\"text\":\"a\",\"type\":\"text\"}],\"type\":\"paragraph\"}]}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"replace\",\"block_id\":\"b1\",\"blocks\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"text\":\"a\"}]}]}]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"replace\",\"block_id\":\"b1\",\"blocks\":[{\"content\":[{\"text\":\"a\",\"type\":\"text\"}],\"type\":\"paragraph\"}]}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"replace\",\"block_id\":\"b1\",\"markdown\":\"para\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"replace\",\"block_id\":\"b1\",\"markdown\":\"para\"}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"replace\",\"block_id\":\"b1\",\"markdown\":\"para\"}]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"replace\",\"block_id\":\"b1\",\"markdown\":\"para\"}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"replace\",\"markdown\":\"m\",\"block_id\":\"b2\",\"blocks\":null}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"replace\",\"block_id\":\"b2\",\"markdown\":\"m\"}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"replace\",\"markdown\":\"m\",\"block_id\":\"b2\",\"blocks\":null}]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"replace\",\"block_id\":\"b2\",\"markdown\":\"m\"}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"replace\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: missing field `block_id` at line 1 column 18"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"replace\"}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: missing field `block_id` at line 1 column 25"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"replace\",\"blocks\":[]}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: missing field `block_id` at line 1 column 30"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"replace\",\"blocks\":[]}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: missing field `block_id` at line 1 column 37"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"replace\",\"block_id\":1}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: invalid type: integer `1`, expected a string at line 1 column 31"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"replace\",\"block_id\":1}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: invalid type: integer `1`, expected a string at line 1 column 38"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"replace\",\"block_id\":\"x\",\"extra\":true}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: unknown field `extra`, expected one of `block_id`, `blocks`, `markdown` at line 1 column 46"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"replace\",\"block_id\":\"x\",\"extra\":true}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: unknown field `extra`, expected one of `block_id`, `blocks`, `markdown` at line 1 column 53"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"replace\",\"block_id\":\"x\",\"block_id\":\"y\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: duplicate field `block_id` at line 1 column 48"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"replace\",\"block_id\":\"x\",\"block_id\":\"y\"}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: duplicate field `block_id` at line 1 column 55"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"replace\",\"block_id\":\"x\",\"blocks\":{}}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 45"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"replace\",\"block_id\":\"x\",\"blocks\":{}}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: invalid type: map, expected a sequence at line 1 column 52"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"replace\",\"block_id\":\"x\",\"markdown\":5}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: invalid type: integer `5`, expected a string at line 1 column 46"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"replace\",\"block_id\":\"x\",\"markdown\":5}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: invalid type: integer `5`, expected a string at line 1 column 53"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"delete\",\"block_id\":\"b1\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"delete\",\"block_id\":\"b1\"}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"b1\"}]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"b1\"}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"block_id\":\"b1\",\"op\":\"delete\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"delete\",\"block_id\":\"b1\"}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"block_id\":\"b1\",\"op\":\"delete\"}]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"b1\"}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"delete\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: missing field `block_id` at line 1 column 17"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"delete\"}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: missing field `block_id` at line 1 column 24"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"delete\",\"block_id\":null}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: invalid type: null, expected a string at line 1 column 33"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"delete\",\"block_id\":null}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: invalid type: null, expected a string at line 1 column 40"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"delete\",\"block_id\":\"a\",\"blocks\":[]}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: unknown field `blocks`, expected `block_id` at line 1 column 44"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"a\",\"blocks\":[]}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: unknown field `blocks`, expected `block_id` at line 1 column 51"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":{}}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":{}}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":{}}]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":{}}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":{\"level\":2,\"z\":\"q\",\"a\":[1,2.5,50.0]}}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":{\"a\":[1,2.5,50.0],\"level\":2,\"z\":\"q\"}}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":{\"level\":2,\"z\":\"q\",\"a\":[1,2.5,50.0]}}]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":{\"a\":[1,2.5,50.0],\"level\":2,\"z\":\"q\"}}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":{\"10\":1,\"9\":2,\"1\":3,\"a\":4,\"\":5}}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":{\"\":5,\"1\":3,\"10\":1,\"9\":2,\"a\":4}}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":{\"10\":1,\"9\":2,\"1\":3,\"a\":4,\"\":5}}]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":{\"\":5,\"1\":3,\"10\":1,\"9\":2,\"a\":4}}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":{\"__proto__\":1,\"constructor\":{\"x\":1}}}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":{\"__proto__\":1,\"constructor\":{\"x\":1}}}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":{\"__proto__\":1,\"constructor\":{\"x\":1}}}]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":{\"__proto__\":1,\"constructor\":{\"x\":1}}}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":{\"k\":1,\"k\":2}}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":{\"k\":2}}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":{\"k\":1,\"k\":2}}]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":{\"k\":2}}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"set_attrs\",\"block_id\":\"b\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: missing field `attrs` at line 1 column 35"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"b\"}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: missing field `attrs` at line 1 column 42"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"set_attrs\",\"attrs\":{}}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: missing field `block_id` at line 1 column 31"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"set_attrs\",\"attrs\":{}}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: missing field `block_id` at line 1 column 38"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":null}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: invalid type: null, expected a map at line 1 column 48"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":null}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: invalid type: null, expected a map at line 1 column 55"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":[]}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: invalid type: sequence, expected a map at line 1 column 46"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":[]}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: invalid type: sequence, expected a map at line 1 column 53"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":[1,2]}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: invalid type: sequence, expected a map at line 1 column 49"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":[1,2]}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: invalid type: sequence, expected a map at line 1 column 56"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":\"x\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: invalid type: string \"x\", expected a map at line 1 column 47"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":\"x\"}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: invalid type: string \"x\", expected a map at line 1 column 54"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":{},\"attrs\":{}}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: duplicate field `attrs` at line 1 column 57"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":{},\"attrs\":{}}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: duplicate field `attrs` at line 1 column 64"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":{\"x\":1e400}}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Syntax",
+   "err": "[0].attrs.x: number out of range at line 1 column 52"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":{\"x\":1e400}}]}",
+  "ops_in": {
+   "class": "Syntax",
+   "err": "ops[0].attrs.x: number out of range at line 1 column 59"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":{\"x\":-0,\"y\":-0.0,\"z\":0.0,\"w\":1E2,\"v\":1.5e16,\"u\":1e-7,\"t\":123456789012345678901234567890}}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":{\"t\":1.2345678901234568e+29,\"u\":1e-7,\"v\":1.5e+16,\"w\":100.0,\"x\":-0.0,\"y\":-0.0,\"z\":0.0}}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":{\"x\":-0,\"y\":-0.0,\"z\":0.0,\"w\":1E2,\"v\":1.5e16,\"u\":1e-7,\"t\":123456789012345678901234567890}}]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":{\"t\":1.2345678901234568e+29,\"u\":1e-7,\"v\":1.5e+16,\"w\":100.0,\"x\":-0.0,\"y\":-0.0,\"z\":0.0}}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":{\"big\":18446744073709551615,\"big2\":18446744073709551616,\"neg\":-9223372036854775808,\"neg2\":-9223372036854775809}}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":{\"big\":18446744073709551615,\"big2\":1.8446744073709552e+19,\"neg\":-9223372036854775808,\"neg2\":-9.223372036854776e+18}}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":{\"big\":18446744073709551615,\"big2\":18446744073709551616,\"neg\":-9223372036854775808,\"neg2\":-9223372036854775809}}]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":{\"big\":18446744073709551615,\"big2\":1.8446744073709552e+19,\"neg\":-9223372036854775808,\"neg2\":-9.223372036854776e+18}}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"replace_text\",\"block_id\":\"b\",\"find\":\"a\",\"replace\":\"b\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"replace_text\",\"block_id\":\"b\",\"find\":\"a\",\"replace\":\"b\"}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"replace_text\",\"block_id\":\"b\",\"find\":\"a\",\"replace\":\"b\"}]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"replace_text\",\"block_id\":\"b\",\"find\":\"a\",\"replace\":\"b\"}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"replace\":\"\",\"find\":\"\",\"block_id\":\"\",\"op\":\"replace_text\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"replace_text\",\"block_id\":\"\",\"find\":\"\",\"replace\":\"\"}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"replace\":\"\",\"find\":\"\",\"block_id\":\"\",\"op\":\"replace_text\"}]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"replace_text\",\"block_id\":\"\",\"find\":\"\",\"replace\":\"\"}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"replace_text\",\"block_id\":\"b\",\"find\":\"a\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: missing field `replace` at line 1 column 49"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"replace_text\",\"block_id\":\"b\",\"find\":\"a\"}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: missing field `replace` at line 1 column 56"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"replace_text\",\"block_id\":\"b\",\"replace\":\"a\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: missing field `find` at line 1 column 52"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"replace_text\",\"block_id\":\"b\",\"replace\":\"a\"}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: missing field `find` at line 1 column 59"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"replace_text\",\"block_id\":\"b\",\"find\":1,\"replace\":\"a\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: invalid type: integer `1`, expected a string at line 1 column 61"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"replace_text\",\"block_id\":\"b\",\"find\":1,\"replace\":\"a\"}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: invalid type: integer `1`, expected a string at line 1 column 68"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"replace_text\",\"block_id\":\"b\",\"find\":\"a\",\"replace\":null}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: invalid type: null, expected a string at line 1 column 64"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"replace_text\",\"block_id\":\"b\",\"find\":\"a\",\"replace\":null}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: invalid type: null, expected a string at line 1 column 71"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"replace_text\",\"block_id\":\"b\",\"find\":\"a\",\"replace\":\"b\",\"find\":\"c\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: duplicate field `find` at line 1 column 74"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"replace_text\",\"block_id\":\"b\",\"find\":\"a\",\"replace\":\"b\",\"find\":\"c\"}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: duplicate field `find` at line 1 column 81"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"replace_text\",\"block_id\":\"b\",\"find\":\"\\u00e9\\ud83d\\ude00\",\"replace\":\"\\n\\t\\\"\\\\\\/\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"replace_text\",\"block_id\":\"b\",\"find\":\"é😀\",\"replace\":\"\\n\\t\\\"\\\\/\"}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"replace_text\",\"block_id\":\"b\",\"find\":\"\\u00e9\\ud83d\\ude00\",\"replace\":\"\\n\\t\\\"\\\\\\/\"}]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"replace_text\",\"block_id\":\"b\",\"find\":\"é😀\",\"replace\":\"\\n\\t\\\"\\\\/\"}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"replace_text\",\"block_id\":\"b\",\"find\":\"\\ud800\",\"replace\":\"\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Syntax",
+   "err": "[0].find: unexpected end of hex escape at line 1 column 52"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"replace_text\",\"block_id\":\"b\",\"find\":\"\\ud800\",\"replace\":\"\"}]}",
+  "ops_in": {
+   "class": "Syntax",
+   "err": "ops[0].find: unexpected end of hex escape at line 1 column 59"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"replace_text\",\"block_id\":\"b\",\"find\":\"\\udc00x\",\"replace\":\"\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Syntax",
+   "err": "[0].find: lone leading surrogate in hex escape at line 1 column 51"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"replace_text\",\"block_id\":\"b\",\"find\":\"\\udc00x\",\"replace\":\"\"}]}",
+  "ops_in": {
+   "class": "Syntax",
+   "err": "ops[0].find: lone leading surrogate in hex escape at line 1 column 58"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"replace_text\",\"block_id\":\"b\",\"find\":\"\\u12\",\"replace\":\"\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Syntax",
+   "err": "[0].find: invalid escape at line 1 column 51"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"replace_text\",\"block_id\":\"b\",\"find\":\"\\u12\",\"replace\":\"\"}]}",
+  "ops_in": {
+   "class": "Syntax",
+   "err": "ops[0].find: invalid escape at line 1 column 58"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"replace_text\",\"block_id\":\"b\",\"find\":\"\\q\",\"replace\":\"\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Syntax",
+   "err": "[0].find: invalid escape at line 1 column 47"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"replace_text\",\"block_id\":\"b\",\"find\":\"\\q\",\"replace\":\"\"}]}",
+  "ops_in": {
+   "class": "Syntax",
+   "err": "ops[0].find: invalid escape at line 1 column 54"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"replace_text\",\"block_id\":\"b\",\"find\":\"a\tb\",\"replace\":\"\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Syntax",
+   "err": "[0].find: control character (\\u0000-\\u001F) found while parsing a string at line 1 column 47"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"replace_text\",\"block_id\":\"b\",\"find\":\"a\tb\",\"replace\":\"\"}]}",
+  "ops_in": {
+   "class": "Syntax",
+   "err": "ops[0].find: control character (\\u0000-\\u001F) found while parsing a string at line 1 column 54"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\",\"blocks\":[{\"z\":1,\"a\":{\"y\":[1.0,2.50,3e2,-0.0,0],\"b\":null},\"m\":\"\\u0000\"}]}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"append\",\"blocks\":[{\"a\":{\"b\":null,\"y\":[1.0,2.5,300.0,-0.0,0]},\"m\":\"\\u0000\",\"z\":1}]}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"append\",\"blocks\":[{\"z\":1,\"a\":{\"y\":[1.0,2.50,3e2,-0.0,0],\"b\":null},\"m\":\"\\u0000\"}]}]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"append\",\"blocks\":[{\"a\":{\"b\":null,\"y\":[1.0,2.5,300.0,-0.0,0]},\"m\":\"\\u0000\",\"z\":1}]}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\",\"blocks\":[50.0, 50, 1e400]}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Syntax",
+   "err": "[0].blocks[2]: number out of range at line 1 column 41"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"append\",\"blocks\":[50.0, 50, 1e400]}]}",
+  "ops_in": {
+   "class": "Syntax",
+   "err": "ops[0].blocks[2]: number out of range at line 1 column 48"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\",\"blocks\":[1e-7,123456789012345678901234567890,true,false,\"s\",[],{}]}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"append\",\"blocks\":[1e-7,1.2345678901234568e+29,true,false,\"s\",[],{}]}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"append\",\"blocks\":[1e-7,123456789012345678901234567890,true,false,\"s\",[],{}]}]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"append\",\"blocks\":[1e-7,1.2345678901234568e+29,true,false,\"s\",[],{}]}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\",\"blocks\":[{\"10\":1,\"2\":2,\"b\":3}]}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"append\",\"blocks\":[{\"10\":1,\"2\":2,\"b\":3}]}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"append\",\"blocks\":[{\"10\":1,\"2\":2,\"b\":3}]}]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"append\",\"blocks\":[{\"10\":1,\"2\":2,\"b\":3}]}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\",\"blocks\":[{\"x\":1,\"x\":2}]}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"append\",\"blocks\":[{\"x\":2}]}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"append\",\"blocks\":[{\"x\":1,\"x\":2}]}]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"append\",\"blocks\":[{\"x\":2}]}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\",\"blocks\":[[[[[[[[[[1]]]]]]]]]]}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"append\",\"blocks\":[[[[[[[[[[1]]]]]]]]]]}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"append\",\"blocks\":[[[[[[[[[[1]]]]]]]]]]}]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"append\",\"blocks\":[[[[[[[[[[1]]]]]]]]]]}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\",\"blocks\":\"x\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: invalid type: string \"x\", expected a sequence at line 1 column 30"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"append\",\"blocks\":\"x\"}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: invalid type: string \"x\", expected a sequence at line 1 column 37"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\",\"blocks\":5}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: invalid type: integer `5`, expected a sequence at line 1 column 28"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"append\",\"blocks\":5}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: invalid type: integer `5`, expected a sequence at line 1 column 35"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\",\"blocks\":50.0}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: invalid type: floating point `50.0`, expected a sequence at line 1 column 31"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"append\",\"blocks\":50.0}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: invalid type: floating point `50.0`, expected a sequence at line 1 column 38"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\",\"blocks\":true}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: invalid type: boolean `true`, expected a sequence at line 1 column 31"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"append\",\"blocks\":true}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: invalid type: boolean `true`, expected a sequence at line 1 column 38"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\",\"blocks\":{\"a\":1}}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 34"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"append\",\"blocks\":{\"a\":1}}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: invalid type: map, expected a sequence at line 1 column 41"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\",\"markdown\":[\"a\"]}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: invalid type: sequence, expected a string at line 1 column 34"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"append\",\"markdown\":[\"a\"]}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: invalid type: sequence, expected a string at line 1 column 41"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\",\"markdown\":{}}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a string at line 1 column 31"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"append\",\"markdown\":{}}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: invalid type: map, expected a string at line 1 column 38"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\",\"markdown\":-0}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: invalid type: floating point `-0.0`, expected a string at line 1 column 31"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"append\",\"markdown\":-0}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: invalid type: floating point `-0.0`, expected a string at line 1 column 38"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\",\"markdown\":1e400}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Syntax",
+   "err": "[0].markdown: number out of range at line 1 column 32"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"append\",\"markdown\":1e400}]}",
+  "ops_in": {
+   "class": "Syntax",
+   "err": "ops[0].markdown: number out of range at line 1 column 39"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\",\"markdown\":18446744073709551616}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: invalid type: floating point `1.8446744073709552e+19`, expected a string at line 1 column 49"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"append\",\"markdown\":18446744073709551616}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: invalid type: floating point `1.8446744073709552e+19`, expected a string at line 1 column 56"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\",\"markdown\":-5}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: invalid type: integer `-5`, expected a string at line 1 column 31"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"append\",\"markdown\":-5}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: invalid type: integer `-5`, expected a string at line 1 column 38"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\",\"markdown\":false}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: invalid type: boolean `false`, expected a string at line 1 column 34"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"append\",\"markdown\":false}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: invalid type: boolean `false`, expected a string at line 1 column 41"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\",\"markdown\":\"\\u00e9\\u4e2d\\ud83d\\ude00 \\u2028\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"append\",\"markdown\":\"é中😀  \"}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"append\",\"markdown\":\"\\u00e9\\u4e2d\\ud83d\\ude00 \\u2028\"}]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"append\",\"markdown\":\"é中😀  \"}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\",\"markdown\":\"é中😀\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"append\",\"markdown\":\"é中😀\"}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"append\",\"markdown\":\"é中😀\"}]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"append\",\"markdown\":\"é中😀\"}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\",\"zzz\":1,\"blocks\":5}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: unknown field `zzz`, expected `blocks` or `markdown` at line 1 column 36"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"append\",\"zzz\":1,\"blocks\":5}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: unknown field `zzz`, expected `blocks` or `markdown` at line 1 column 43"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\",\"blocks\":5,\"zzz\":1}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: invalid type: integer `5`, expected a sequence at line 1 column 36"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"append\",\"blocks\":5,\"zzz\":1}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: invalid type: integer `5`, expected a sequence at line 1 column 43"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\",\"blocks\":[],\"blocks\":[]}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: duplicate field `blocks` at line 1 column 41"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"append\",\"blocks\":[],\"blocks\":[]}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: duplicate field `blocks` at line 1 column 48"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\",\"markdown\":\"a\",\"markdown\":\"b\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: duplicate field `markdown` at line 1 column 47"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"append\",\"markdown\":\"a\",\"markdown\":\"b\"}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: duplicate field `markdown` at line 1 column 54"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\",\"block_id\":\"x\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: unknown field `block_id`, expected `blocks` or `markdown` at line 1 column 32"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"append\",\"block_id\":\"x\"}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: unknown field `block_id`, expected `blocks` or `markdown` at line 1 column 39"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: missing field `op` at line 1 column 3"
+  }
+ },
+ {
+  "in": "{\"ops\":[{}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: missing field `op` at line 1 column 10"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"blocks\":[]}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: missing field `op` at line 1 column 14"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"blocks\":[]}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: missing field `op` at line 1 column 21"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"Append\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0].op: unknown variant `Append`, expected one of `append`, `insert_after`, `insert_before`, `replace`, `delete`, `set_attrs`, `replace_text` at line 1 column 15"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"Append\"}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0].op: unknown variant `Append`, expected one of `append`, `insert_after`, `insert_before`, `replace`, `delete`, `set_attrs`, `replace_text` at line 1 column 22"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"nope\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0].op: unknown variant `nope`, expected one of `append`, `insert_after`, `insert_before`, `replace`, `delete`, `set_attrs`, `replace_text` at line 1 column 13"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"nope\"}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0].op: unknown variant `nope`, expected one of `append`, `insert_after`, `insert_before`, `replace`, `delete`, `set_attrs`, `replace_text` at line 1 column 20"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0].op: unknown variant ``, expected one of `append`, `insert_after`, `insert_before`, `replace`, `delete`, `set_attrs`, `replace_text` at line 1 column 9"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"\"}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0].op: unknown variant ``, expected one of `append`, `insert_after`, `insert_before`, `replace`, `delete`, `set_attrs`, `replace_text` at line 1 column 16"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":1}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0].op: invalid type: integer `1`, expected variant identifier at line 1 column 8"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":1}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0].op: invalid type: integer `1`, expected variant identifier at line 1 column 15"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":null}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0].op: invalid type: null, expected variant identifier at line 1 column 11"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":null}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0].op: invalid type: null, expected variant identifier at line 1 column 18"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":true}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0].op: invalid type: boolean `true`, expected variant identifier at line 1 column 11"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":true}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0].op: invalid type: boolean `true`, expected variant identifier at line 1 column 18"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":[\"append\"]}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0].op: invalid type: sequence, expected variant identifier at line 1 column 7"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":[\"append\"]}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0].op: invalid type: sequence, expected variant identifier at line 1 column 14"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":{\"append\":1}}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0].op: invalid type: map, expected variant identifier at line 1 column 7"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":{\"append\":1}}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0].op: invalid type: map, expected variant identifier at line 1 column 14"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":50.0}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0].op: invalid type: floating point `50.0`, expected variant identifier at line 1 column 11"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":50.0}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0].op: invalid type: floating point `50.0`, expected variant identifier at line 1 column 18"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"delete\",\"op\":\"delete\",\"block_id\":\"x\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: duplicate field `op` at line 1 column 20"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"delete\",\"op\":\"delete\",\"block_id\":\"x\"}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: duplicate field `op` at line 1 column 27"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"delete\",\"block_id\":\"x\",\"op\":\"append\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: duplicate field `op` at line 1 column 35"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"x\",\"op\":\"append\"}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: duplicate field `op` at line 1 column 42"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"block_id\":\"x\",\"op\":\"nope\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0].op: unknown variant `nope`, expected one of `append`, `insert_after`, `insert_before`, `replace`, `delete`, `set_attrs`, `replace_text` at line 1 column 28"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"block_id\":\"x\",\"op\":\"nope\"}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0].op: unknown variant `nope`, expected one of `append`, `insert_after`, `insert_before`, `replace`, `delete`, `set_attrs`, `replace_text` at line 1 column 35"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"blocks\":5,\"op\":\"append\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: invalid type: integer `5`, expected a sequence at line 1 column 28"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"blocks\":5,\"op\":\"append\"}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: invalid type: integer `5`, expected a sequence at line 1 column 35"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"zzz\":1,\"op\":\"append\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: unknown field `zzz`, expected `blocks` or `markdown` at line 1 column 25"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"zzz\":1,\"op\":\"append\"}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: unknown field `zzz`, expected `blocks` or `markdown` at line 1 column 32"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"\\u0061ppend\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"append\"}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"\\u0061ppend\"}]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"append\"}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"\\u006fp\":\"append\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"append\"}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"\\u006fp\":\"append\"}]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"append\"}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op \":\"append\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: missing field `op` at line 1 column 17"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op \":\"append\"}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: missing field `op` at line 1 column 24"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[[]]",
+  "ops_in": {
+   "class": "Data",
+   "err": "invalid length 1, expected struct OpsIn with 2 elements at line 1 column 4"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: missing field `op` at line 1 column 3"
+  }
+ },
+ {
+  "in": "{\"ops\":[[]]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: missing field `op` at line 1 column 10"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[[\"append\"]]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0][0]: invalid type: string \"append\", expected internally tagged enum BlockOp at line 1 column 10"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"append\"}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[[\"append\"]]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"append\"}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[[\"append\",[1],\"md\"]]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0][0]: invalid type: string \"append\", expected internally tagged enum BlockOp at line 1 column 10"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"append\",\"blocks\":[1],\"markdown\":\"md\"}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[[\"append\",[1],\"md\"]]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"append\",\"blocks\":[1],\"markdown\":\"md\"}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[[\"append\",null,null]]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0][0]: invalid type: string \"append\", expected internally tagged enum BlockOp at line 1 column 10"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"append\"}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[[\"append\",null,null]]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"append\"}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[[\"append\",[1],\"md\",3]]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0][0]: invalid type: string \"append\", expected internally tagged enum BlockOp at line 1 column 10"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: invalid length 3, expected 2 elements in sequence at line 1 column 23"
+  }
+ },
+ {
+  "in": "{\"ops\":[[\"append\",[1],\"md\",3]]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: invalid length 3, expected 2 elements in sequence at line 1 column 30"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[[\"delete\",\"x\"]]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0][0]: invalid type: string \"delete\", expected internally tagged enum BlockOp at line 1 column 10"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"delete\",\"block_id\":\"x\"}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[[\"delete\",\"x\"]]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"x\"}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[[\"delete\"]]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0][0]: invalid type: string \"delete\", expected internally tagged enum BlockOp at line 1 column 10"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: invalid length 0, expected struct variant BlockOp::Delete with 1 element at line 1 column 12"
+  }
+ },
+ {
+  "in": "{\"ops\":[[\"delete\"]]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: invalid length 0, expected struct variant BlockOp::Delete with 1 element at line 1 column 19"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[[\"delete\",\"x\",\"y\"]]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0][0]: invalid type: string \"delete\", expected internally tagged enum BlockOp at line 1 column 10"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: invalid length 2, expected 1 element in sequence at line 1 column 20"
+  }
+ },
+ {
+  "in": "{\"ops\":[[\"delete\",\"x\",\"y\"]]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: invalid length 2, expected 1 element in sequence at line 1 column 27"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[[\"set_attrs\",\"b\",{\"a\":1}]]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0][0]: invalid type: string \"set_attrs\", expected internally tagged enum BlockOp at line 1 column 13"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":{\"a\":1}}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[[\"set_attrs\",\"b\",{\"a\":1}]]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":{\"a\":1}}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[[\"set_attrs\",\"b\"]]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0][0]: invalid type: string \"set_attrs\", expected internally tagged enum BlockOp at line 1 column 13"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: invalid length 1, expected struct variant BlockOp::SetAttrs with 2 elements at line 1 column 19"
+  }
+ },
+ {
+  "in": "{\"ops\":[[\"set_attrs\",\"b\"]]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: invalid length 1, expected struct variant BlockOp::SetAttrs with 2 elements at line 1 column 26"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[[\"replace_text\",\"b\",\"f\",\"r\"]]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0][0]: invalid type: string \"replace_text\", expected internally tagged enum BlockOp at line 1 column 16"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"replace_text\",\"block_id\":\"b\",\"find\":\"f\",\"replace\":\"r\"}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[[\"replace_text\",\"b\",\"f\",\"r\"]]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"replace_text\",\"block_id\":\"b\",\"find\":\"f\",\"replace\":\"r\"}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[[\"replace_text\",\"b\",\"f\"]]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0][0]: invalid type: string \"replace_text\", expected internally tagged enum BlockOp at line 1 column 16"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: invalid length 2, expected struct variant BlockOp::ReplaceText with 3 elements at line 1 column 26"
+  }
+ },
+ {
+  "in": "{\"ops\":[[\"replace_text\",\"b\",\"f\"]]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: invalid length 2, expected struct variant BlockOp::ReplaceText with 3 elements at line 1 column 33"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[[\"insert_after\",\"b\"]]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0][0]: invalid type: string \"insert_after\", expected internally tagged enum BlockOp at line 1 column 16"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"insert_after\",\"block_id\":\"b\"}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[[\"insert_after\",\"b\"]]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"insert_after\",\"block_id\":\"b\"}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[[\"insert_after\"]]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0][0]: invalid type: string \"insert_after\", expected internally tagged enum BlockOp at line 1 column 16"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: invalid length 0, expected struct variant BlockOp::InsertAfter with 3 elements at line 1 column 18"
+  }
+ },
+ {
+  "in": "{\"ops\":[[\"insert_after\"]]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: invalid length 0, expected struct variant BlockOp::InsertAfter with 3 elements at line 1 column 25"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[[\"nope\"]]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0][0]: invalid type: string \"nope\", expected internally tagged enum BlockOp at line 1 column 8"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0][0]: unknown variant `nope`, expected one of `append`, `insert_after`, `insert_before`, `replace`, `delete`, `set_attrs`, `replace_text` at line 1 column 8"
+  }
+ },
+ {
+  "in": "{\"ops\":[[\"nope\"]]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0][0]: unknown variant `nope`, expected one of `append`, `insert_after`, `insert_before`, `replace`, `delete`, `set_attrs`, `replace_text` at line 1 column 15"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[[1]]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0][0]: invalid type: integer `1`, expected internally tagged enum BlockOp at line 1 column 3"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0][0]: invalid type: integer `1`, expected variant identifier at line 1 column 3"
+  }
+ },
+ {
+  "in": "{\"ops\":[[1]]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0][0]: invalid type: integer `1`, expected variant identifier at line 1 column 10"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[[null]]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0][0]: invalid type: null, expected internally tagged enum BlockOp at line 1 column 6"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0][0]: invalid type: null, expected variant identifier at line 1 column 6"
+  }
+ },
+ {
+  "in": "{\"ops\":[[null]]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0][0]: invalid type: null, expected variant identifier at line 1 column 13"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[null]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: null, expected a sequence at line 1 column 5"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: invalid type: null, expected internally tagged enum BlockOp at line 1 column 5"
+  }
+ },
+ {
+  "in": "{\"ops\":[null]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: invalid type: null, expected internally tagged enum BlockOp at line 1 column 12"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[1]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: integer `1`, expected a sequence at line 1 column 2"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: invalid type: integer `1`, expected internally tagged enum BlockOp at line 1 column 2"
+  }
+ },
+ {
+  "in": "{\"ops\":[1]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: invalid type: integer `1`, expected internally tagged enum BlockOp at line 1 column 9"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[\"append\"]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: string \"append\", expected a sequence at line 1 column 9"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: invalid type: string \"append\", expected internally tagged enum BlockOp at line 1 column 9"
+  }
+ },
+ {
+  "in": "{\"ops\":[\"append\"]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: invalid type: string \"append\", expected internally tagged enum BlockOp at line 1 column 16"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[true]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: boolean `true`, expected a sequence at line 1 column 5"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: invalid type: boolean `true`, expected internally tagged enum BlockOp at line 1 column 5"
+  }
+ },
+ {
+  "in": "{\"ops\":[true]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: invalid type: boolean `true`, expected internally tagged enum BlockOp at line 1 column 12"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[50.0]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: floating point `50.0`, expected a sequence at line 1 column 5"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: invalid type: floating point `50.0`, expected internally tagged enum BlockOp at line 1 column 5"
+  }
+ },
+ {
+  "in": "{\"ops\":[50.0]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: invalid type: floating point `50.0`, expected internally tagged enum BlockOp at line 1 column 12"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\n  \"op\": \"delete\",\n  \"block_id\": 5\n}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: invalid type: integer `5`, expected a string at line 4 column 2"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\n  \"op\": \"delete\",\n  \"block_id\": 5\n}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: invalid type: integer `5`, expected a string at line 4 column 2"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\n  \"op\": \"delete\",\n  \"op\": \"delete\"\n}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: duplicate field `op` at line 3 column 6"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\n  \"op\": \"delete\",\n  \"op\": \"delete\"\n}]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0]: duplicate field `op` at line 3 column 6"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\r\n\t\"op\" : \"nope\" }]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0].op: unknown variant `nope`, expected one of `append`, `insert_after`, `insert_before`, `replace`, `delete`, `set_attrs`, `replace_text` at line 2 column 14"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\r\n\t\"op\" : \"nope\" }]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[0].op: unknown variant `nope`, expected one of `append`, `insert_after`, `insert_before`, `replace`, `delete`, `set_attrs`, `replace_text` at line 2 column 14"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{ \"op\" : \"append\" , \"blocks\" : [ 1 , 2 ] }]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"append\",\"blocks\":[1,2]}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[{ \"op\" : \"append\" , \"blocks\" : [ 1 , 2 ] }]}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"append\",\"blocks\":[1,2]}],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[]",
+  "ops_in": {
+   "class": "Data",
+   "err": "invalid length 0, expected struct OpsIn with 2 elements at line 1 column 2"
+  },
+  "vec": {
+   "ok": "[]"
+  }
+ },
+ {
+  "in": "{\"ops\":[]}",
+  "ops_in": {
+   "ok": "{\"ops\":[],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "{\"ops\":[],\"base_rev\":null}",
+  "ops_in": {
+   "ok": "{\"ops\":[],\"base_rev\":null}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "{\"ops\":[],\"base_rev\":5}",
+  "ops_in": {
+   "ok": "{\"ops\":[],\"base_rev\":5}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "{\"base_rev\":5,\"ops\":[]}",
+  "ops_in": {
+   "ok": "{\"ops\":[],\"base_rev\":5}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "{\"ops\":[],\"base_rev\":-9223372036854775808}",
+  "ops_in": {
+   "ok": "{\"ops\":[],\"base_rev\":-9223372036854775808}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "{\"ops\":[],\"base_rev\":9223372036854775807}",
+  "ops_in": {
+   "ok": "{\"ops\":[],\"base_rev\":9223372036854775807}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "{\"ops\":[],\"base_rev\":9223372036854775808}",
+  "ops_in": {
+   "class": "Data",
+   "err": "base_rev: invalid value: integer `9223372036854775808`, expected i64 at line 1 column 40"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "{\"ops\":[],\"base_rev\":-9223372036854775809}",
+  "ops_in": {
+   "class": "Data",
+   "err": "base_rev: invalid type: floating point `-9.223372036854776e+18`, expected i64 at line 1 column 41"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "{\"ops\":[],\"base_rev\":5.0}",
+  "ops_in": {
+   "class": "Data",
+   "err": "base_rev: invalid type: floating point `5.0`, expected i64 at line 1 column 24"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "{\"ops\":[],\"base_rev\":5.5}",
+  "ops_in": {
+   "class": "Data",
+   "err": "base_rev: invalid type: floating point `5.5`, expected i64 at line 1 column 24"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "{\"ops\":[],\"base_rev\":1e400}",
+  "ops_in": {
+   "class": "Syntax",
+   "err": "base_rev: number out of range at line 1 column 26"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "{\"ops\":[],\"base_rev\":-0}",
+  "ops_in": {
+   "class": "Data",
+   "err": "base_rev: invalid type: floating point `-0.0`, expected i64 at line 1 column 23"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "{\"ops\":[],\"base_rev\":\"5\"}",
+  "ops_in": {
+   "class": "Data",
+   "err": "base_rev: invalid type: string \"5\", expected i64 at line 1 column 24"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "{\"ops\":[],\"base_rev\":[]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "base_rev: invalid type: sequence, expected i64 at line 1 column 21"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "{\"ops\":[],\"base_rev\":true}",
+  "ops_in": {
+   "class": "Data",
+   "err": "base_rev: invalid type: boolean `true`, expected i64 at line 1 column 25"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "{\"ops\":[],\"base_rev\":{}}",
+  "ops_in": {
+   "class": "Data",
+   "err": "base_rev: invalid type: map, expected i64 at line 1 column 21"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "{\"ops\":[],\"base_rev\":1,\"base_rev\":2}",
+  "ops_in": {
+   "class": "Data",
+   "err": "duplicate field `base_rev` at line 1 column 33"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "{\"ops\":[],\"ops\":[]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "duplicate field `ops` at line 1 column 15"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "{\"ops\":[],\"zzz\":1}",
+  "ops_in": {
+   "class": "Data",
+   "err": "zzz: unknown field `zzz`, expected `ops` or `base_rev` at line 1 column 15"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "{\"zzz\":1,\"ops\":[]}",
+  "ops_in": {
+   "class": "Data",
+   "err": "zzz: unknown field `zzz`, expected `ops` or `base_rev` at line 1 column 6"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "{}",
+  "ops_in": {
+   "class": "Data",
+   "err": "missing field `ops` at line 1 column 2"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "{\"base_rev\":3}",
+  "ops_in": {
+   "class": "Data",
+   "err": "missing field `ops` at line 1 column 14"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "{\"ops\":null}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops: invalid type: null, expected a sequence at line 1 column 11"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "{\"ops\":{}}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops: invalid type: map, expected a sequence at line 1 column 7"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "{\"ops\":\"x\"}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops: invalid type: string \"x\", expected a sequence at line 1 column 10"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "{\"ops\":5}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops: invalid type: integer `5`, expected a sequence at line 1 column 8"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\"},{\"op\":\"delete\",\"block_id\":\"a\"},{\"op\":\"replace_text\",\"block_id\":\"b\",\"find\":\"x\",\"replace\":\"y\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"append\"},{\"op\":\"delete\",\"block_id\":\"a\"},{\"op\":\"replace_text\",\"block_id\":\"b\",\"find\":\"x\",\"replace\":\"y\"}]"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\"},{\"op\":\"delete\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[1]: missing field `block_id` at line 1 column 33"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\"},{\"op\":\"nope\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[1].op: unknown variant `nope`, expected one of `append`, `insert_after`, `insert_before`, `replace`, `delete`, `set_attrs`, `replace_text` at line 1 column 29"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\"},{\"op\":\"append\",\"blocks\":[1]},{\"op\":\"append\",\"zzz\":2}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[2]: unknown field `zzz`, expected `blocks` or `markdown` at line 1 column 70"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"append\"},{\"op\":\"delete\",\"block_id\":7}],\"base_rev\":1}",
+  "ops_in": {
+   "class": "Data",
+   "err": "ops[1]: invalid type: integer `7`, expected a string at line 1 column 53"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"append\"}],\"base_rev\":\"x\"}",
+  "ops_in": {
+   "class": "Data",
+   "err": "base_rev: invalid type: string \"x\", expected i64 at line 1 column 39"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"append\"}]}trailing",
+  "ops_in": {
+   "class": "Syntax",
+   "err": "trailing characters at line 1 column 26"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\"}] x",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Syntax",
+   "err": "trailing characters at line 1 column 19"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\"}]  \n ",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"append\"}]"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\"}]]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Syntax",
+   "err": "trailing characters at line 1 column 18"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\"}",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Eof",
+   "err": "EOF while parsing a list at line 1 column 16"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\"",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Eof",
+   "err": "[0].?: EOF while parsing an object at line 1 column 15"
+  }
+ },
+ {
+  "in": "[{\"op\":\"app",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Eof",
+   "err": "[0].op: EOF while parsing a string at line 1 column 11"
+  }
+ },
+ {
+  "in": "[{\"op\":",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Eof",
+   "err": "[0].op: EOF while parsing a value at line 1 column 7"
+  }
+ },
+ {
+  "in": "[{\"op\"",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Eof",
+   "err": "[0]: EOF while parsing an object at line 1 column 6"
+  }
+ },
+ {
+  "in": "[{",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Eof",
+   "err": "[0].?: EOF while parsing an object at line 1 column 2"
+  }
+ },
+ {
+  "in": "[",
+  "ops_in": {
+   "class": "Eof",
+   "err": "EOF while parsing a list at line 1 column 1"
+  },
+  "vec": {
+   "class": "Eof",
+   "err": "EOF while parsing a list at line 1 column 1"
+  }
+ },
+ {
+  "in": "",
+  "ops_in": {
+   "class": "Eof",
+   "err": "EOF while parsing a value at line 1 column 0"
+  },
+  "vec": {
+   "class": "Eof",
+   "err": "EOF while parsing a value at line 1 column 0"
+  }
+ },
+ {
+  "in": " ",
+  "ops_in": {
+   "class": "Eof",
+   "err": "EOF while parsing a value at line 1 column 1"
+  },
+  "vec": {
+   "class": "Eof",
+   "err": "EOF while parsing a value at line 1 column 1"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"append\"}",
+  "ops_in": {
+   "class": "Eof",
+   "err": "ops: EOF while parsing a list at line 1 column 23"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"append\"}],",
+  "ops_in": {
+   "class": "Eof",
+   "err": "EOF while parsing a value at line 1 column 25"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\",}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Syntax",
+   "err": "[0].?: trailing comma at line 1 column 17"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\"},]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Syntax",
+   "err": "trailing comma at line 1 column 18"
+  }
+ },
+ {
+  "in": "[{op:\"append\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Syntax",
+   "err": "[0].?: key must be a string at line 1 column 3"
+  }
+ },
+ {
+  "in": "[{'op':'append'}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Syntax",
+   "err": "[0].?: key must be a string at line 1 column 3"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\"} {\"op\":\"append\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Syntax",
+   "err": "expected `,` or `]` at line 1 column 18"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\",\"blocks\":[1,]}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Syntax",
+   "err": "[0].blocks: trailing comma at line 1 column 29"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\",\"blocks\":[01]}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Syntax",
+   "err": "[0].blocks[0]: invalid number at line 1 column 28"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\",\"blocks\":[1.]}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Syntax",
+   "err": "[0].blocks[0]: invalid number at line 1 column 29"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\",\"blocks\":[-]}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Syntax",
+   "err": "[0].blocks[0]: invalid number at line 1 column 28"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\",\"blocks\":[NaN]}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Syntax",
+   "err": "[0].blocks[0]: expected value at line 1 column 27"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\",\"blocks\":[tru]}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Syntax",
+   "err": "[0].blocks[0]: expected ident at line 1 column 30"
+  }
+ },
+ {
+  "in": "[{\"op\":\"delete\",\"block_id\":\"x\"}]\n\n\n{",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Syntax",
+   "err": "trailing characters at line 4 column 1"
+  }
+ },
+ {
+  "in": "\n\n  [\n {\"op\":\"delete\",\n \"block_id\":\"x\",\n \"zzz\":1}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 4 column 1"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: unknown field `zzz`, expected `block_id` at line 6 column 10"
+  }
+ },
+ {
+  "in": "\n[\n{\"op\":\"nope\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 3 column 0"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0].op: unknown variant `nope`, expected one of `append`, `insert_after`, `insert_before`, `replace`, `delete`, `set_attrs`, `replace_text` at line 3 column 12"
+  }
+ },
+ {
+  "in": "\n[\n{\"op\":\"delete\",\"op\":\"delete\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 3 column 0"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "[0]: duplicate field `op` at line 3 column 19"
+  }
+ },
+ {
+  "in": "﻿[]",
+  "ops_in": {
+   "class": "Syntax",
+   "err": "expected value at line 1 column 1"
+  },
+  "vec": {
+   "class": "Syntax",
+   "err": "expected value at line 1 column 1"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\",\"markdown\":\"\u0001\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Syntax",
+   "err": "[0].markdown: control character (\\u0000-\\u001F) found while parsing a string at line 1 column 29"
+  }
+ },
+ {
+  "in": "[{\"op\":\"append\",\"markdown\":\"\"}]",
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "ok": "[{\"op\":\"append\",\"markdown\":\"\"}]"
+  }
+ },
+ {
+  "in": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":{\"a\":{\"b\":{\"c\":[1.25e-5,9007199254740993]}}}}],\"base_rev\":0}",
+  "ops_in": {
+   "ok": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":{\"a\":{\"b\":{\"c\":[0.0000125,9007199254740993]}}}}],\"base_rev\":0}"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": {
+   "hex": "5b7b226f70223a22617070656e64222c226d61726b646f776e223a22ff227d5d"
+  },
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Syntax",
+   "err": "[0].markdown: invalid unicode code point at line 1 column 29"
+  }
+ },
+ {
+  "in": {
+   "hex": "5b7b226f70223a22617070656e64222c226d61726b646f776e223a22c3227d5d"
+  },
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Syntax",
+   "err": "[0].markdown: invalid unicode code point at line 1 column 29"
+  }
+ },
+ {
+  "in": {
+   "hex": "5b7b226f70223a22e9227d5d"
+  },
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Syntax",
+   "err": "[0].op: invalid unicode code point at line 1 column 9"
+  }
+ },
+ {
+  "in": {
+   "hex": "5b7b226f70223a2264656c657465222c22626c6f636b5f6964223a22eda080227d5d"
+  },
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Syntax",
+   "err": "[0].block_id: invalid unicode code point at line 1 column 29"
+  }
+ },
+ {
+  "in": {
+   "hex": "7b226f7073223a5b7b226f70223a22617070656e64222c22626c6f636b73223a5b22ff225d7d5d7d"
+  },
+  "ops_in": {
+   "class": "Syntax",
+   "err": "ops[0].blocks[0]: invalid unicode code point at line 1 column 35"
+  },
+  "vec": {
+   "class": "Data",
+   "err": "invalid type: map, expected a sequence at line 1 column 0"
+  }
+ },
+ {
+  "in": {
+   "hex": "5b7b22ff223a312c226f70223a22617070656e64227d5d"
+  },
+  "ops_in": {
+   "class": "Data",
+   "err": "[0]: invalid type: map, expected a sequence at line 1 column 1"
+  },
+  "vec": {
+   "class": "Syntax",
+   "err": "[0].?: invalid unicode code point at line 1 column 4"
+  }
+ }
+]

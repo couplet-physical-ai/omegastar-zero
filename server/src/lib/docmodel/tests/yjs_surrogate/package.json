@@ -1,0 +1,9 @@
+{
+  "name": "yjs-surrogate",
+  "private": true,
+  "description": "Pinned Yjs for server/src/lib/docmodel/tests/yjs_surrogate (fixtures for the surrogate-split differential)",
+  "dependencies": {
+    "lib0": "0.2.120",
+    "yjs": "13.6.33"
+  }
+}

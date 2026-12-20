@@ -1,0 +1,1731 @@
+{
+  "cases": [
+    {
+      "expect": "OK {\"type\":\"paragraph\"}",
+      "input": {
+        "type": "paragraph"
+      },
+      "kind": "node"
+    },
+    {
+      "expect": "OK {\"type\":\"paragraph\",\"attrs\":{\"a\":50.0,\"m\":{\"b\":[1.5,2.0],\"y\":2},\"z\":1},\"content\":[{\"type\":\"text\",\"marks\":[{\"type\":\"bold\",\"attrs\":{\"a\":2,\"b\":1}}],\"text\":\"hi\"}]}",
+      "input": {
+        "attrs": {
+          "a": 50.0,
+          "m": {
+            "b": [
+              1.5,
+              2.0
+            ],
+            "y": 2
+          },
+          "z": 1
+        },
+        "content": [
+          {
+            "marks": [
+              {
+                "attrs": {
+                  "a": 2,
+                  "b": 1
+                },
+                "type": "bold"
+              }
+            ],
+            "text": "hi",
+            "type": "text"
+          }
+        ],
+        "type": "paragraph"
+      },
+      "kind": "node"
+    },
+    {
+      "expect": "OK {\"type\":\"text\"}",
+      "input": {
+        "text": null,
+        "type": "text"
+      },
+      "kind": "node"
+    },
+    {
+      "expect": "ERR invalid type: null, expected a map",
+      "input": {
+        "attrs": null,
+        "type": "p"
+      },
+      "kind": "node"
+    },
+    {
+      "expect": "ERR invalid type: null, expected a sequence",
+      "input": {
+        "content": null,
+        "type": "p"
+      },
+      "kind": "node"
+    },
+    {
+      "expect": "ERR invalid type: null, expected a sequence",
+      "input": {
+        "marks": null,
+        "type": "p"
+      },
+      "kind": "node"
+    },
+    {
+      "expect": "OK {\"type\":\"p\"}",
+      "input": {
+        "type": "p",
+        "unknown": 5
+      },
+      "kind": "node"
+    },
+    {
+      "expect": "ERR missing field `type`",
+      "input": {},
+      "kind": "node"
+    },
+    {
+      "expect": "ERR invalid type: integer `5`, expected a map",
+      "input": {
+        "attrs": 5
+      },
+      "kind": "node"
+    },
+    {
+      "expect": "ERR invalid type: integer `5`, expected a map",
+      "input": {
+        "attrs": 5,
+        "type": 5
+      },
+      "kind": "node"
+    },
+    {
+      "expect": "ERR invalid type: integer `5`, expected a string",
+      "input": {
+        "text": 5,
+        "type": "p"
+      },
+      "kind": "node"
+    },
+    {
+      "expect": "ERR invalid type: integer `1`, expected a map",
+      "input": {
+        "content": [
+          {
+            "attrs": 1
+          }
+        ],
+        "text": 5,
+        "type": "p"
+      },
+      "kind": "node"
+    },
+    {
+      "expect": "ERR missing field `type`",
+      "input": {
+        "attrs": {
+          "a": 1
+        },
+        "content": [
+          {
+            "marks": [
+              {
+                "attrs": {}
+              }
+            ],
+            "type": "x"
+          }
+        ],
+        "type": "p"
+      },
+      "kind": "node"
+    },
+    {
+      "expect": "OK {\"type\":\"paragraph\"}",
+      "input": [
+        "paragraph"
+      ],
+      "kind": "node"
+    },
+    {
+      "expect": "OK {\"type\":\"paragraph\",\"attrs\":{\"a\":1},\"text\":\"t\"}",
+      "input": [
+        "paragraph",
+        {
+          "a": 1
+        },
+        [],
+        [],
+        "t"
+      ],
+      "kind": "node"
+    },
+    {
+      "expect": "ERR invalid length 6, expected fewer elements in array",
+      "input": [
+        "paragraph",
+        {
+          "a": 1
+        },
+        [],
+        [],
+        "t",
+        6
+      ],
+      "kind": "node"
+    },
+    {
+      "expect": "ERR invalid length 0, expected struct Node with 5 elements",
+      "input": [],
+      "kind": "node"
+    },
+    {
+      "expect": "ERR invalid type: string \"str\", expected struct Node",
+      "input": "str",
+      "kind": "node"
+    },
+    {
+      "expect": "ERR invalid type: integer `5`, expected struct Node",
+      "input": 5,
+      "kind": "node"
+    },
+    {
+      "expect": "ERR invalid type: floating point `50.0`, expected struct Node",
+      "input": 50.0,
+      "kind": "node"
+    },
+    {
+      "expect": "ERR invalid type: null, expected struct Node",
+      "input": null,
+      "kind": "node"
+    },
+    {
+      "expect": "ERR invalid type: boolean `true`, expected struct Node",
+      "input": true,
+      "kind": "node"
+    },
+    {
+      "expect": "OK {\"type\":\"p\",\"attrs\":{\"10\":1,\"9\":2,\"a\":3}}",
+      "input": {
+        "attrs": {
+          "10": 1,
+          "9": 2,
+          "a": 3
+        },
+        "type": "p"
+      },
+      "kind": "node"
+    },
+    {
+      "expect": "ERR invalid type: sequence, expected a map",
+      "input": {
+        "attrs": [],
+        "type": "p"
+      },
+      "kind": "node"
+    },
+    {
+      "expect": "ERR invalid type: floating point `2.5`, expected a string",
+      "input": {
+        "text": 2.5,
+        "type": "p"
+      },
+      "kind": "node"
+    },
+    {
+      "expect": "ERR invalid type: map, expected a sequence",
+      "input": {
+        "content": {},
+        "type": "p"
+      },
+      "kind": "node"
+    },
+    {
+      "expect": "ERR invalid type: integer `5`, expected a map",
+      "input": {
+        "attrs": 5,
+        "type": 1
+      },
+      "kind": "node"
+    },
+    {
+      "expect": "OK {\"type\":\"doc\",\"content\":[{\"type\":\"paragraph\",\"content\":[{\"type\":\"text\",\"marks\":[{\"type\":\"bold\"}],\"text\":\"hi\"}]}]}",
+      "input": {
+        "content": [
+          [
+            "paragraph",
+            {},
+            [
+              [
+                "text",
+                {},
+                [],
+                [
+                  [
+                    "bold"
+                  ]
+                ],
+                "hi"
+              ]
+            ]
+          ]
+        ],
+        "type": "doc"
+      },
+      "kind": "node"
+    },
+    {
+      "expect": "ERR invalid type: integer `5`, expected a map",
+      "input": [
+        "paragraph",
+        5
+      ],
+      "kind": "node"
+    },
+    {
+      "expect": "ERR invalid type: integer `5`, expected a string",
+      "input": [
+        5
+      ],
+      "kind": "node"
+    },
+    {
+      "expect": "OK {\"type\":\"p\"}",
+      "input": [
+        "p",
+        {},
+        [],
+        [],
+        null
+      ],
+      "kind": "node"
+    },
+    {
+      "expect": "ERR invalid type: integer `5`, expected a string",
+      "input": [
+        "p",
+        {},
+        [],
+        [],
+        5
+      ],
+      "kind": "node"
+    },
+    {
+      "expect": "ERR invalid type: map, expected a sequence",
+      "input": [
+        "p",
+        {},
+        {}
+      ],
+      "kind": "node"
+    },
+    {
+      "expect": "ERR invalid length 0, expected struct Node with 5 elements",
+      "input": [
+        "p",
+        {},
+        [
+          []
+        ]
+      ],
+      "kind": "node"
+    },
+    {
+      "expect": "ERR invalid length 6, expected fewer elements in array",
+      "input": [
+        "p",
+        {},
+        [
+          [
+            "t",
+            {},
+            [],
+            [],
+            "x",
+            1
+          ]
+        ]
+      ],
+      "kind": "node"
+    },
+    {
+      "expect": "OK {\"type\":\"p\",\"marks\":[{\"type\":\"bold\",\"attrs\":{\"a\":1}}]}",
+      "input": {
+        "marks": [
+          [
+            "bold",
+            {
+              "a": 1
+            }
+          ]
+        ],
+        "type": "p"
+      },
+      "kind": "node"
+    },
+    {
+      "expect": "ERR invalid length 0, expected struct Mark with 2 elements",
+      "input": {
+        "marks": [
+          []
+        ],
+        "type": "p"
+      },
+      "kind": "node"
+    },
+    {
+      "expect": "ERR invalid type: integer `5`, expected struct Mark",
+      "input": {
+        "marks": [
+          5
+        ],
+        "type": "p"
+      },
+      "kind": "node"
+    },
+    {
+      "expect": "ERR invalid type: integer `5`, expected struct Node",
+      "input": {
+        "content": [
+          5
+        ],
+        "type": "p"
+      },
+      "kind": "node"
+    },
+    {
+      "expect": "ERR missing field `type`",
+      "input": {
+        "Type": "p"
+      },
+      "kind": "node"
+    },
+    {
+      "expect": "ERR missing field `type`",
+      "input": {
+        "kind": "p"
+      },
+      "kind": "node"
+    },
+    {
+      "expect": "OK {\"type\":\"p\",\"attrs\":{\"__proto__\":1,\"constructor\":2},\"text\":\"x\"}",
+      "input": {
+        "attrs": {
+          "__proto__": 1,
+          "constructor": 2
+        },
+        "text": "x",
+        "type": "p"
+      },
+      "kind": "node"
+    },
+    {
+      "expect": "ERR invalid type: boolean `true`, expected a string",
+      "input": {
+        "text": true,
+        "type": 5
+      },
+      "kind": "node"
+    },
+    {
+      "expect": "ERR invalid type: integer `5`, expected a sequence",
+      "input": {
+        "content": 5,
+        "marks": 5,
+        "type": 5
+      },
+      "kind": "node"
+    },
+    {
+      "expect": "ERR invalid type: integer `1`, expected a string",
+      "input": {
+        "marks": [
+          {
+            "type": 1
+          }
+        ],
+        "text": 5
+      },
+      "kind": "node"
+    },
+    {
+      "expect": "ERR invalid type: sequence, expected a map",
+      "input": {
+        "content": [
+          {
+            "type": "a"
+          },
+          {
+            "attrs": []
+          },
+          {
+            "type": 5
+          }
+        ],
+        "type": "p"
+      },
+      "kind": "node"
+    },
+    {
+      "expect": "OK {\"type\":\"p\",\"attrs\":{\"w\":18446744073709551615,\"x\":1e-7,\"y\":2.0,\"z\":-0.0}}",
+      "input": {
+        "attrs": {
+          "w": 18446744073709551615,
+          "x": 1e-7,
+          "y": 2.0,
+          "z": -0.0
+        },
+        "type": "p"
+      },
+      "kind": "node"
+    },
+    {
+      "expect": "ERR invalid type: null, expected a map",
+      "input": [
+        "p",
+        null
+      ],
+      "kind": "node"
+    },
+    {
+      "expect": "OK {\"type\":\"p\"}",
+      "input": {
+        "attrs": {},
+        "content": [],
+        "marks": [],
+        "text": null,
+        "type": "p"
+      },
+      "kind": "node"
+    },
+    {
+      "expect": "ERR invalid length 6, expected fewer elements in array",
+      "input": [
+        "p",
+        {},
+        [],
+        [],
+        "t",
+        null
+      ],
+      "kind": "node"
+    },
+    {
+      "expect": "OK {\"type\":\"p\"}",
+      "input": {
+        "AAA": null,
+        "type": "p",
+        "zzz": {
+          "deep": [
+            1,
+            2
+          ]
+        }
+      },
+      "kind": "node"
+    },
+    {
+      "expect": "ERR invalid type: integer `1`, expected a map",
+      "input": {
+        "content": [
+          {
+            "content": [
+              {
+                "marks": [
+                  {
+                    "attrs": 1,
+                    "type": "m"
+                  }
+                ],
+                "type": "r"
+              }
+            ],
+            "type": "q"
+          }
+        ],
+        "type": "p"
+      },
+      "kind": "node"
+    },
+    {
+      "expect": "OK {\"type\":\"p\",\"content\":[{\"type\":\"t\",\"text\":\"a\"},{\"type\":\"u\"}],\"marks\":[{\"type\":\"b\"},{\"type\":\"i\",\"attrs\":{\"x\":1}}]}",
+      "input": [
+        "p",
+        {},
+        [
+          {
+            "text": "a",
+            "type": "t"
+          },
+          [
+            "u"
+          ]
+        ],
+        [
+          {
+            "type": "b"
+          },
+          [
+            "i",
+            {
+              "x": 1
+            }
+          ]
+        ]
+      ],
+      "kind": "node"
+    },
+    {
+      "expect": "ERR missing field `type`",
+      "input": {
+        "content": [
+          {}
+        ],
+        "type": ""
+      },
+      "kind": "node"
+    },
+    {
+      "expect": "OK {\"type\":\"p\",\"text\":\"\"}",
+      "input": {
+        "text": "",
+        "type": "p"
+      },
+      "kind": "node"
+    },
+    {
+      "expect": "ERR invalid type: null, expected a map",
+      "input": {
+        "attrs": null,
+        "content": [
+          {
+            "content": null,
+            "type": "x"
+          }
+        ],
+        "type": "p"
+      },
+      "kind": "node"
+    },
+    {
+      "expect": "OK {\"type\":\"bold\"}",
+      "input": {
+        "type": "bold"
+      },
+      "kind": "mark"
+    },
+    {
+      "expect": "OK {\"type\":\"link\",\"attrs\":{\"a\":1,\"href\":\"x\"}}",
+      "input": {
+        "attrs": {
+          "a": 1,
+          "href": "x"
+        },
+        "type": "link"
+      },
+      "kind": "mark"
+    },
+    {
+      "expect": "ERR missing field `type`",
+      "input": {
+        "attrs": {}
+      },
+      "kind": "mark"
+    },
+    {
+      "expect": "ERR invalid type: null, expected a map",
+      "input": {
+        "attrs": null,
+        "type": "bold"
+      },
+      "kind": "mark"
+    },
+    {
+      "expect": "ERR invalid type: integer `1`, expected a string",
+      "input": {
+        "type": 1
+      },
+      "kind": "mark"
+    },
+    {
+      "expect": "OK {\"type\":\"bold\"}",
+      "input": [
+        "bold"
+      ],
+      "kind": "mark"
+    },
+    {
+      "expect": "ERR invalid length 3, expected fewer elements in array",
+      "input": [
+        "bold",
+        {
+          "x": 1
+        },
+        3
+      ],
+      "kind": "mark"
+    },
+    {
+      "expect": "ERR invalid type: string \"bold\", expected struct Mark",
+      "input": "bold",
+      "kind": "mark"
+    },
+    {
+      "expect": "ERR invalid type: integer `5`, expected a map",
+      "input": {
+        "attrs": 5,
+        "type": 1
+      },
+      "kind": "mark"
+    },
+    {
+      "expect": "ERR invalid length 0, expected struct Mark with 2 elements",
+      "input": [],
+      "kind": "mark"
+    },
+    {
+      "expect": "ERR invalid type: null, expected a map",
+      "input": [
+        "bold",
+        null
+      ],
+      "kind": "mark"
+    },
+    {
+      "expect": "ERR invalid type: integer `5`, expected a string",
+      "input": [
+        5
+      ],
+      "kind": "mark"
+    },
+    {
+      "expect": "OK {\"type\":\"link\",\"attrs\":{\"href\":\"x\"}}",
+      "input": [
+        "link",
+        {
+          "href": "x"
+        }
+      ],
+      "kind": "mark"
+    },
+    {
+      "expect": "ERR invalid type: integer `5`, expected struct Mark",
+      "input": 5,
+      "kind": "mark"
+    },
+    {
+      "expect": "ERR invalid type: null, expected struct Mark",
+      "input": null,
+      "kind": "mark"
+    },
+    {
+      "expect": "ERR invalid type: boolean `true`, expected struct Mark",
+      "input": true,
+      "kind": "mark"
+    },
+    {
+      "expect": "ERR invalid type: sequence, expected a map",
+      "input": {
+        "attrs": [],
+        "type": "b"
+      },
+      "kind": "mark"
+    },
+    {
+      "expect": "OK {\"type\":\"b\",\"attrs\":{\"a\":1.0,\"b\":2.5}}",
+      "input": {
+        "attrs": {
+          "a": 1.0,
+          "b": 2.5
+        },
+        "type": "b",
+        "zz": 1
+      },
+      "kind": "mark"
+    },
+    {
+      "expect": "ERR missing field `type`",
+      "input": {
+        "Type": "b"
+      },
+      "kind": "mark"
+    },
+    {
+      "expect": "OK {\"op\":\"append\"}",
+      "input": {
+        "op": "append"
+      },
+      "kind": "blockop"
+    },
+    {
+      "expect": "OK {\"op\":\"append\",\"blocks\":[{\"attrs\":{\"a\":2.0,\"z\":1},\"type\":\"paragraph\"}]}",
+      "input": {
+        "blocks": [
+          {
+            "attrs": {
+              "a": 2.0,
+              "z": 1
+            },
+            "type": "paragraph"
+          }
+        ],
+        "markdown": null,
+        "op": "append"
+      },
+      "kind": "blockop"
+    },
+    {
+      "expect": "OK {\"op\":\"append\",\"markdown\":\"x\"}",
+      "input": {
+        "markdown": "x",
+        "op": "append"
+      },
+      "kind": "blockop"
+    },
+    {
+      "expect": "OK {\"op\":\"append\"}",
+      "input": {
+        "blocks": null,
+        "markdown": null,
+        "op": "append"
+      },
+      "kind": "blockop"
+    },
+    {
+      "expect": "OK {\"op\":\"insert_after\",\"block_id\":\"b1\",\"markdown\":\"x\"}",
+      "input": {
+        "block_id": "b1",
+        "markdown": "x",
+        "op": "insert_after"
+      },
+      "kind": "blockop"
+    },
+    {
+      "expect": "OK {\"op\":\"insert_before\",\"block_id\":\"b1\",\"blocks\":[]}",
+      "input": {
+        "block_id": "b1",
+        "blocks": [],
+        "op": "insert_before"
+      },
+      "kind": "blockop"
+    },
+    {
+      "expect": "OK {\"op\":\"replace\",\"block_id\":\"b1\",\"markdown\":\"x\"}",
+      "input": {
+        "block_id": "b1",
+        "markdown": "x",
+        "op": "replace"
+      },
+      "kind": "blockop"
+    },
+    {
+      "expect": "OK {\"op\":\"delete\",\"block_id\":\"x\"}",
+      "input": {
+        "block_id": "x",
+        "op": "delete"
+      },
+      "kind": "blockop"
+    },
+    {
+      "expect": "ERR unknown field `oops`, expected `block_id`",
+      "input": {
+        "block_id": "x",
+        "oops": 1,
+        "op": "delete"
+      },
+      "kind": "blockop"
+    },
+    {
+      "expect": "ERR missing field `block_id`",
+      "input": {
+        "op": "delete"
+      },
+      "kind": "blockop"
+    },
+    {
+      "expect": "OK {\"op\":\"set_attrs\",\"block_id\":\"x\",\"attrs\":{\"a\":2,\"b\":1}}",
+      "input": {
+        "attrs": {
+          "a": 2,
+          "b": 1
+        },
+        "block_id": "x",
+        "op": "set_attrs"
+      },
+      "kind": "blockop"
+    },
+    {
+      "expect": "ERR missing field `attrs`",
+      "input": {
+        "block_id": "x",
+        "op": "set_attrs"
+      },
+      "kind": "blockop"
+    },
+    {
+      "expect": "ERR invalid type: null, expected a map",
+      "input": {
+        "attrs": null,
+        "block_id": "x",
+        "op": "set_attrs"
+      },
+      "kind": "blockop"
+    },
+    {
+      "expect": "OK {\"op\":\"replace_text\",\"block_id\":\"x\",\"find\":\"a\",\"replace\":\"b\"}",
+      "input": {
+        "block_id": "x",
+        "find": "a",
+        "op": "replace_text",
+        "replace": "b"
+      },
+      "kind": "blockop"
+    },
+    {
+      "expect": "ERR missing field `replace`",
+      "input": {
+        "block_id": "x",
+        "find": "a",
+        "op": "replace_text"
+      },
+      "kind": "blockop"
+    },
+    {
+      "expect": "ERR missing field `block_id`",
+      "input": {
+        "find": "a",
+        "op": "replace_text"
+      },
+      "kind": "blockop"
+    },
+    {
+      "expect": "ERR unknown variant `nope`, expected one of `append`, `insert_after`, `insert_before`, `replace`, `delete`, `set_attrs`, `replace_text`",
+      "input": {
+        "op": "nope"
+      },
+      "kind": "blockop"
+    },
+    {
+      "expect": "ERR invalid type: integer `5`, expected variant identifier",
+      "input": {
+        "op": 5
+      },
+      "kind": "blockop"
+    },
+    {
+      "expect": "ERR invalid type: null, expected variant identifier",
+      "input": {
+        "op": null
+      },
+      "kind": "blockop"
+    },
+    {
+      "expect": "ERR missing field `op`",
+      "input": {
+        "block_id": "x"
+      },
+      "kind": "blockop"
+    },
+    {
+      "expect": "ERR missing field `op`",
+      "input": {},
+      "kind": "blockop"
+    },
+    {
+      "expect": "ERR invalid type: integer `5`, expected a string",
+      "input": {
+        "block_id": 5,
+        "op": "delete"
+      },
+      "kind": "blockop"
+    },
+    {
+      "expect": "ERR invalid type: null, expected a string",
+      "input": {
+        "block_id": null,
+        "op": "delete"
+      },
+      "kind": "blockop"
+    },
+    {
+      "expect": "ERR invalid type: map, expected a sequence",
+      "input": {
+        "blocks": {},
+        "op": "append"
+      },
+      "kind": "blockop"
+    },
+    {
+      "expect": "ERR invalid type: string \"x\", expected a sequence",
+      "input": {
+        "blocks": "x",
+        "op": "append"
+      },
+      "kind": "blockop"
+    },
+    {
+      "expect": "ERR invalid type: integer `5`, expected a string",
+      "input": {
+        "markdown": 5,
+        "op": "append"
+      },
+      "kind": "blockop"
+    },
+    {
+      "expect": "ERR invalid type: floating point `5.5`, expected a string",
+      "input": {
+        "markdown": 5.5,
+        "op": "append"
+      },
+      "kind": "blockop"
+    },
+    {
+      "expect": "ERR invalid type: integer `5`, expected a sequence",
+      "input": {
+        "blocks": 5,
+        "op": "append",
+        "zzz": 1
+      },
+      "kind": "blockop"
+    },
+    {
+      "expect": "ERR unknown field `aaa`, expected `blocks` or `markdown`",
+      "input": {
+        "aaa": 1,
+        "blocks": 5,
+        "op": "append"
+      },
+      "kind": "blockop"
+    },
+    {
+      "expect": "ERR unknown field `op2`, expected `blocks` or `markdown`",
+      "input": {
+        "op": "append",
+        "op2": 1
+      },
+      "kind": "blockop"
+    },
+    {
+      "expect": "ERR invalid type: integer `5`, expected a sequence",
+      "input": {
+        "blocks": 5,
+        "op": "insert_after"
+      },
+      "kind": "blockop"
+    },
+    {
+      "expect": "OK {\"op\":\"delete\",\"block_id\":\"x\"}",
+      "input": [
+        "delete",
+        "x"
+      ],
+      "kind": "blockop"
+    },
+    {
+      "expect": "ERR invalid length 0, expected struct variant BlockOp::Delete with 1 element",
+      "input": [
+        "delete"
+      ],
+      "kind": "blockop"
+    },
+    {
+      "expect": "ERR invalid length 2, expected 1 element in sequence",
+      "input": [
+        "delete",
+        "x",
+        "y"
+      ],
+      "kind": "blockop"
+    },
+    {
+      "expect": "OK {\"op\":\"append\"}",
+      "input": [
+        "append"
+      ],
+      "kind": "blockop"
+    },
+    {
+      "expect": "ERR invalid length 3, expected 2 elements in sequence",
+      "input": [
+        "append",
+        [],
+        "m",
+        3
+      ],
+      "kind": "blockop"
+    },
+    {
+      "expect": "OK {\"op\":\"insert_after\",\"block_id\":\"b\"}",
+      "input": [
+        "insert_after",
+        "b",
+        null
+      ],
+      "kind": "blockop"
+    },
+    {
+      "expect": "OK {\"op\":\"set_attrs\",\"block_id\":\"b\",\"attrs\":{\"x\":1}}",
+      "input": [
+        "set_attrs",
+        "b",
+        {
+          "x": 1
+        }
+      ],
+      "kind": "blockop"
+    },
+    {
+      "expect": "ERR invalid length 2, expected struct variant BlockOp::ReplaceText with 3 elements",
+      "input": [
+        "replace_text",
+        "b",
+        "f"
+      ],
+      "kind": "blockop"
+    },
+    {
+      "expect": "ERR missing field `op`",
+      "input": [],
+      "kind": "blockop"
+    },
+    {
+      "expect": "ERR invalid type: integer `5`, expected variant identifier",
+      "input": [
+        5
+      ],
+      "kind": "blockop"
+    },
+    {
+      "expect": "ERR invalid type: string \"delete\", expected internally tagged enum BlockOp",
+      "input": "delete",
+      "kind": "blockop"
+    },
+    {
+      "expect": "ERR invalid type: integer `5`, expected internally tagged enum BlockOp",
+      "input": 5,
+      "kind": "blockop"
+    },
+    {
+      "expect": "ERR invalid type: null, expected internally tagged enum BlockOp",
+      "input": null,
+      "kind": "blockop"
+    },
+    {
+      "expect": "ERR unknown variant `Delete`, expected one of `append`, `insert_after`, `insert_before`, `replace`, `delete`, `set_attrs`, `replace_text`",
+      "input": {
+        "block_id": "x",
+        "op": "Delete"
+      },
+      "kind": "blockop"
+    },
+    {
+      "expect": "OK {\"op\":\"append\",\"blocks\":[1,2.5,3.0,{\"k\":1e-7}]}",
+      "input": {
+        "blocks": [
+          1,
+          2.5,
+          3.0,
+          {
+            "k": 1e-7
+          }
+        ],
+        "op": "append"
+      },
+      "kind": "blockop"
+    },
+    {
+      "expect": "OK {\"op\":\"append\",\"blocks\":[[\"paragraph\"],{\"type\":5}]}",
+      "input": {
+        "blocks": [
+          [
+            "paragraph"
+          ],
+          {
+            "type": 5
+          }
+        ],
+        "op": "append"
+      },
+      "kind": "blockop"
+    },
+    {
+      "expect": "ERR unknown field `zz`, expected `block_id` or `attrs`",
+      "input": {
+        "attrs": {
+          "b": 1
+        },
+        "block_id": "x",
+        "op": "set_attrs",
+        "zz": 1
+      },
+      "kind": "blockop"
+    },
+    {
+      "expect": "ERR invalid type: integer `5`, expected variant identifier",
+      "input": {
+        "op": 5,
+        "zz": 1
+      },
+      "kind": "blockop"
+    },
+    {
+      "expect": "ERR unknown field `aa`, expected `block_id`",
+      "input": {
+        "aa": 1,
+        "block_id": "x",
+        "op": "delete"
+      },
+      "kind": "blockop"
+    },
+    {
+      "expect": "ERR invalid type: integer `5`, expected a string",
+      "input": {
+        "block_id": 5,
+        "find": 6,
+        "op": "replace_text",
+        "replace": 7
+      },
+      "kind": "blockop"
+    },
+    {
+      "expect": "OK {\"applied\":1,\"block_ids\":[\"a\"]}",
+      "input": {
+        "applied": 1,
+        "block_ids": [
+          "a"
+        ]
+      },
+      "kind": "applied"
+    },
+    {
+      "expect": "ERR missing field `block_ids`",
+      "input": {
+        "applied": 1
+      },
+      "kind": "applied"
+    },
+    {
+      "expect": "ERR missing field `block_ids`",
+      "input": {
+        "applied": 1,
+        "blockIds": [
+          "a"
+        ]
+      },
+      "kind": "applied"
+    },
+    {
+      "expect": "OK {\"applied\":2,\"block_ids\":[\"a\"]}",
+      "input": [
+        2,
+        [
+          "a"
+        ]
+      ],
+      "kind": "applied"
+    },
+    {
+      "expect": "ERR invalid length 1, expected struct Applied with 2 elements",
+      "input": [
+        2
+      ],
+      "kind": "applied"
+    },
+    {
+      "expect": "ERR invalid length 0, expected struct Applied with 2 elements",
+      "input": [],
+      "kind": "applied"
+    },
+    {
+      "expect": "ERR invalid length 3, expected fewer elements in array",
+      "input": [
+        1,
+        [],
+        3
+      ],
+      "kind": "applied"
+    },
+    {
+      "expect": "ERR invalid value: integer `-1`, expected usize",
+      "input": {
+        "applied": -1,
+        "block_ids": []
+      },
+      "kind": "applied"
+    },
+    {
+      "expect": "ERR invalid type: floating point `1.0`, expected usize",
+      "input": {
+        "applied": 1.0,
+        "block_ids": []
+      },
+      "kind": "applied"
+    },
+    {
+      "expect": "ERR invalid type: string \"1\", expected usize",
+      "input": {
+        "applied": "1",
+        "block_ids": []
+      },
+      "kind": "applied"
+    },
+    {
+      "expect": "ERR invalid type: integer `1`, expected a string",
+      "input": {
+        "block_ids": [
+          1
+        ]
+      },
+      "kind": "applied"
+    },
+    {
+      "expect": "ERR missing field `applied`",
+      "input": {
+        "block_ids": []
+      },
+      "kind": "applied"
+    },
+    {
+      "expect": "ERR invalid type: null, expected a sequence",
+      "input": {
+        "applied": 1,
+        "block_ids": null
+      },
+      "kind": "applied"
+    },
+    {
+      "expect": "ERR invalid type: string \"x\", expected struct Applied",
+      "input": "x",
+      "kind": "applied"
+    },
+    {
+      "expect": "ERR invalid type: null, expected struct Applied",
+      "input": null,
+      "kind": "applied"
+    },
+    {
+      "expect": "OK {\"applied\":1,\"block_ids\":[]}",
+      "input": {
+        "applied": 1,
+        "block_ids": [],
+        "extra": 5
+      },
+      "kind": "applied"
+    },
+    {
+      "expect": "OK {\"applied\":0,\"block_ids\":[\"a\",\"b\"]}",
+      "input": {
+        "applied": 0,
+        "block_ids": [
+          "a",
+          "b"
+        ]
+      },
+      "kind": "applied"
+    },
+    {
+      "expect": "ERR invalid type: floating point `100.0`, expected usize",
+      "input": {
+        "applied": 100.0,
+        "block_ids": []
+      },
+      "kind": "applied"
+    },
+    {
+      "expect": "OK {\"level\":1,\"text\":\"x\",\"id\":null,\"blockId\":null}",
+      "input": {
+        "level": 1,
+        "text": "x"
+      },
+      "kind": "heading"
+    },
+    {
+      "expect": "OK {\"level\":1,\"text\":\"x\",\"id\":null,\"blockId\":\"b\"}",
+      "input": {
+        "blockId": "b",
+        "id": null,
+        "level": 1,
+        "text": "x"
+      },
+      "kind": "heading"
+    },
+    {
+      "expect": "ERR invalid value: integer `300`, expected u8",
+      "input": {
+        "level": 300,
+        "text": "x"
+      },
+      "kind": "heading"
+    },
+    {
+      "expect": "ERR invalid value: integer `-1`, expected u8",
+      "input": {
+        "level": -1,
+        "text": "x"
+      },
+      "kind": "heading"
+    },
+    {
+      "expect": "ERR invalid type: floating point `1.0`, expected u8",
+      "input": {
+        "level": 1.0,
+        "text": "x"
+      },
+      "kind": "heading"
+    },
+    {
+      "expect": "ERR invalid type: string \"1\", expected u8",
+      "input": {
+        "level": "1",
+        "text": "x"
+      },
+      "kind": "heading"
+    },
+    {
+      "expect": "ERR missing field `level`",
+      "input": {
+        "text": "x"
+      },
+      "kind": "heading"
+    },
+    {
+      "expect": "ERR missing field `text`",
+      "input": {
+        "level": 1
+      },
+      "kind": "heading"
+    },
+    {
+      "expect": "OK {\"level\":1,\"text\":\"x\",\"id\":null,\"blockId\":\"b\"}",
+      "input": [
+        1,
+        "x",
+        null,
+        "b"
+      ],
+      "kind": "heading"
+    },
+    {
+      "expect": "ERR invalid length 2, expected struct Heading with 4 elements",
+      "input": [
+        1,
+        "x"
+      ],
+      "kind": "heading"
+    },
+    {
+      "expect": "ERR invalid length 5, expected fewer elements in array",
+      "input": [
+        1,
+        "x",
+        null,
+        null,
+        5
+      ],
+      "kind": "heading"
+    },
+    {
+      "expect": "ERR invalid type: boolean `true`, expected a string",
+      "input": {
+        "blockId": true,
+        "id": 5,
+        "level": 1,
+        "text": "x"
+      },
+      "kind": "heading"
+    },
+    {
+      "expect": "ERR invalid type: integer `5`, expected a string",
+      "input": {
+        "id": 5,
+        "level": 1,
+        "text": 5
+      },
+      "kind": "heading"
+    },
+    {
+      "expect": "OK {\"level\":255,\"text\":\"\",\"id\":\"i\",\"blockId\":null}",
+      "input": {
+        "blockId": null,
+        "id": "i",
+        "level": 255,
+        "text": ""
+      },
+      "kind": "heading"
+    },
+    {
+      "expect": "ERR invalid value: integer `256`, expected u8",
+      "input": {
+        "level": 256,
+        "text": "x"
+      },
+      "kind": "heading"
+    },
+    {
+      "expect": "OK {\"level\":1,\"text\":\"x\",\"id\":null,\"blockId\":null}",
+      "input": {
+        "blockid": "b",
+        "level": 1,
+        "text": "x"
+      },
+      "kind": "heading"
+    },
+    {
+      "expect": "ERR invalid type: null, expected struct Heading",
+      "input": null,
+      "kind": "heading"
+    },
+    {
+      "expect": "ERR invalid length 0, expected struct Heading with 4 elements",
+      "input": [],
+      "kind": "heading"
+    },
+    {
+      "expect": "OK {\"level\":2,\"text\":\"t\",\"id\":\"h\",\"blockId\":\"h\"}",
+      "input": {
+        "blockId": "h",
+        "id": "h",
+        "level": 2,
+        "text": "t"
+      },
+      "kind": "heading"
+    },
+    {
+      "expect": "OK {\"links\":[],\"pageIds\":[],\"mentions\":[],\"mentionEmails\":[],\"blobIds\":[],\"attachmentIds\":[],\"entities\":[]}",
+      "input": {
+        "attachmentIds": [],
+        "blobIds": [],
+        "entities": [],
+        "links": [],
+        "mentionEmails": [],
+        "mentions": [],
+        "pageIds": []
+      },
+      "kind": "refs"
+    },
+    {
+      "expect": "ERR missing field `pageIds`",
+      "input": {
+        "links": []
+      },
+      "kind": "refs"
+    },
+    {
+      "expect": "ERR missing field `links`",
+      "input": {},
+      "kind": "refs"
+    },
+    {
+      "expect": "ERR invalid type: boolean `true`, expected a string",
+      "input": {
+        "attachmentIds": [
+          true
+        ],
+        "blobIds": [],
+        "entities": [
+          5
+        ],
+        "links": [],
+        "mentionEmails": [],
+        "mentions": [],
+        "pageIds": []
+      },
+      "kind": "refs"
+    },
+    {
+      "expect": "OK {\"links\":[],\"pageIds\":[],\"mentions\":[],\"mentionEmails\":[],\"blobIds\":[],\"attachmentIds\":[],\"entities\":[]}",
+      "input": [
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        []
+      ],
+      "kind": "refs"
+    },
+    {
+      "expect": "ERR invalid length 1, expected struct Refs with 7 elements",
+      "input": [
+        []
+      ],
+      "kind": "refs"
+    },
+    {
+      "expect": "ERR invalid length 8, expected fewer elements in array",
+      "input": [
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        [],
+        []
+      ],
+      "kind": "refs"
+    },
+    {
+      "expect": "OK {\"links\":[\"a\",\"b\"],\"pageIds\":[\"p\"],\"mentions\":[\"m\"],\"mentionEmails\":[\"e@x\"],\"blobIds\":[\"b\"],\"attachmentIds\":[\"t\"],\"entities\":[\"k:1\"]}",
+      "input": {
+        "attachmentIds": [
+          "t"
+        ],
+        "blobIds": [
+          "b"
+        ],
+        "entities": [
+          "k:1"
+        ],
+        "extra": 1,
+        "links": [
+          "a",
+          "b"
+        ],
+        "mentionEmails": [
+          "e@x"
+        ],
+        "mentions": [
+          "m"
+        ],
+        "pageIds": [
+          "p"
+        ]
+      },
+      "kind": "refs"
+    },
+    {
+      "expect": "ERR invalid type: null, expected a sequence",
+      "input": {
+        "links": null
+      },
+      "kind": "refs"
+    },
+    {
+      "expect": "ERR invalid type: integer `5`, expected a sequence",
+      "input": {
+        "entities": 5
+      },
+      "kind": "refs"
+    },
+    {
+      "expect": "ERR invalid type: integer `1`, expected a string",
+      "input": {
+        "links": [
+          1
+        ],
+        "pageIds": []
+      },
+      "kind": "refs"
+    },
+    {
+      "expect": "ERR invalid type: string \"refs\", expected struct Refs",
+      "input": "refs",
+      "kind": "refs"
+    },
+    {
+      "expect": "ERR invalid type: integer `5`, expected a string",
+      "input": [
+        [
+          "a"
+        ],
+        [
+          "p"
+        ],
+        [],
+        [],
+        [],
+        [],
+        [
+          5
+        ]
+      ],
+      "kind": "refs"
+    }
+  ],
+  "diff": {
+    "a": {
+      "content": [
+        {
+          "attrs": {
+            "blockId": "head01",
+            "indent": 0,
+            "level": 2,
+            "textAlign": null
+          },
+          "content": [
+            {
+              "text": " Title ",
+              "type": "text"
+            }
+          ],
+          "type": "heading"
+        },
+        {
+          "attrs": {
+            "blockId": "para01",
+            "indent": 0,
+            "textAlign": null
+          },
+          "content": [
+            {
+              "marks": [
+                {
+                  "attrs": {
+                    "href": "https://e.com/x"
+                  },
+                  "type": "link"
+                }
+              ],
+              "text": "a",
+              "type": "text"
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "attrs": {
+            "blockId": "head02",
+            "indent": 0,
+            "level": 6,
+            "textAlign": null
+          },
+          "type": "heading"
+        }
+      ],
+      "type": "doc"
+    },
+    "b": {
+      "content": [
+        {
+          "attrs": {
+            "blockId": "para01",
+            "indent": 0,
+            "textAlign": null
+          },
+          "content": [
+            {
+              "text": "b",
+              "type": "text"
+            }
+          ],
+          "type": "paragraph"
+        },
+        {
+          "attrs": {
+            "blockId": "newp01",
+            "indent": 0,
+            "textAlign": null
+          },
+          "type": "paragraph"
+        }
+      ],
+      "type": "doc"
+    },
+    "text": "[{\"change\":\"removed\",\"blockId\":\"head01\",\"beforeIndex\":0,\"afterIndex\":null,\"before\":{\"type\":\"heading\",\"attrs\":{\"blockId\":\"head01\",\"indent\":0,\"level\":2,\"textAlign\":null},\"content\":[{\"type\":\"text\",\"text\":\" Title \"}]},\"after\":null},{\"change\":\"changed\",\"blockId\":\"para01\",\"beforeIndex\":1,\"afterIndex\":0,\"before\":{\"type\":\"paragraph\",\"attrs\":{\"blockId\":\"para01\",\"indent\":0,\"textAlign\":null},\"content\":[{\"type\":\"text\",\"marks\":[{\"type\":\"link\",\"attrs\":{\"href\":\"https://e.com/x\"}}],\"text\":\"a\"}]},\"after\":{\"type\":\"paragraph\",\"attrs\":{\"blockId\":\"para01\",\"indent\":0,\"textAlign\":null},\"content\":[{\"type\":\"text\",\"text\":\"b\"}]}},{\"change\":\"added\",\"blockId\":\"newp01\",\"beforeIndex\":null,\"afterIndex\":1,\"before\":null,\"after\":{\"type\":\"paragraph\",\"attrs\":{\"blockId\":\"newp01\",\"indent\":0,\"textAlign\":null}}},{\"change\":\"removed\",\"blockId\":\"head02\",\"beforeIndex\":2,\"afterIndex\":null,\"before\":{\"type\":\"heading\",\"attrs\":{\"blockId\":\"head02\",\"indent\":0,\"level\":6,\"textAlign\":null}},\"after\":null}]",
+    "value": "[{\"after\":null,\"afterIndex\":null,\"before\":{\"attrs\":{\"blockId\":\"head01\",\"indent\":0,\"level\":2,\"textAlign\":null},\"content\":[{\"text\":\" Title \",\"type\":\"text\"}],\"type\":\"heading\"},\"beforeIndex\":0,\"blockId\":\"head01\",\"change\":\"removed\"},{\"after\":{\"attrs\":{\"blockId\":\"para01\",\"indent\":0,\"textAlign\":null},\"content\":[{\"text\":\"b\",\"type\":\"text\"}],\"type\":\"paragraph\"},\"afterIndex\":0,\"before\":{\"attrs\":{\"blockId\":\"para01\",\"indent\":0,\"textAlign\":null},\"content\":[{\"marks\":[{\"attrs\":{\"href\":\"https://e.com/x\"},\"type\":\"link\"}],\"text\":\"a\",\"type\":\"text\"}],\"type\":\"paragraph\"},\"beforeIndex\":1,\"blockId\":\"para01\",\"change\":\"changed\"},{\"after\":{\"attrs\":{\"blockId\":\"newp01\",\"indent\":0,\"textAlign\":null},\"type\":\"paragraph\"},\"afterIndex\":1,\"before\":null,\"beforeIndex\":null,\"blockId\":\"newp01\",\"change\":\"added\"},{\"after\":null,\"afterIndex\":null,\"before\":{\"attrs\":{\"blockId\":\"head02\",\"indent\":0,\"level\":6,\"textAlign\":null},\"type\":\"heading\"},\"beforeIndex\":2,\"blockId\":\"head02\",\"change\":\"removed\"}]"
+  }
+}
