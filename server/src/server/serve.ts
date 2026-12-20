@@ -6,6 +6,7 @@ import type { AppState } from "../core/index.ts";
 import { Config, logger, SocketAddr } from "../core/index.ts";
 import { start as startDocs } from "../modules/docs/index.ts";
 import { start as startErp } from "../modules/erp/index.ts";
+import { prepare as prepareMcp } from "../modules/mcp/index.ts";
 import { serveBouncer } from "../modules/notify/index.ts";
 import { start as startPlatform } from "../modules/platform/index.ts";
 import { start as startProxmox } from "../modules/proxmox/index.ts";
@@ -179,6 +180,7 @@ export async function serve(config: Config, configPath: string, options: ServeOp
     const stopDocs = (): Promise<void> => (docsStopped ??= docs.stop());
     handle.beforeSocketsClose(stopDocs);
     const app = router(state);
+    await prepareDescription(state);
     for (const addr of internal) void serveInternal(app, handle, addr);
     const front = layered(app, hostnames.front(setup));
     const upgradeHeaders = (): Record<string, string> => publicUrl(setup);
@@ -221,6 +223,18 @@ export async function serveCommand(configPath: string): Promise<number> {
     return 1;
   }
   return 0;
+}
+
+/// Builds the merged API description and the MCP catalog before the port accepts.
+/// The first `/mcp` call and `/api/openapi.json` then find them built.
+/// Built by the first call, they held the one JS thread for 200 to 300 ms while requests queued behind it.
+/// A failure is left to that first call, which builds them again.
+export async function prepareDescription(state: AppState): Promise<void> {
+  try {
+    await prepareMcp(state);
+  } catch (error) {
+    log.debug("the API description is built on first use", { error: errorChain(error) });
+  }
 }
 
 /// What the hostnames front adds to the main router's answers, for the `101`s Bun writes itself: the server's

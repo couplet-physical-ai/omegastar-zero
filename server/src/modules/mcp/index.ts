@@ -48,6 +48,11 @@ export async function openapi(state: AppState): Promise<OpenApi> {
   return mount().openapi(state);
 }
 
+/// Builds the API description and the `/mcp` catalog, so the first call finds them built.
+export async function prepare(state: AppState): Promise<void> {
+  return mount().prepare(state);
+}
+
 /// The same description shared and not copied, with its text. It is built again only after it changed.
 export async function describe(state: AppState): Promise<Described> {
   return mount().describe(state);

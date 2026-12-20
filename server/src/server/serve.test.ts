@@ -6,7 +6,16 @@ import { join } from "node:path";
 
 import { Hono } from "hono";
 
-import { Config, emptyOpenApi, setupAuthenticator, SocketAddr } from "../core/index.ts";
+import {
+  AppState,
+  Config,
+  emptyOpenApi,
+  type ModuleSpec,
+  type OmzEnv,
+  type OpenApi,
+  setupAuthenticator,
+  SocketAddr,
+} from "../core/index.ts";
 
 // Missing modules imported by serve.ts are stubbed so configuration and error-path tests can run without the full tree.
 // End-to-end tests require the real setup module and router, so they skip when either is missing.
@@ -85,7 +94,9 @@ stub("../modules/setup/index.ts", () => ({
 stub("./router.ts", () => ({ router: () => new Hono() }));
 stub("./index.ts", () => ({ boot: unavailable }));
 
-const { errorChain, serve, serveCommand, ServeError } = await import("./serve.ts");
+const { errorChain, prepareDescription, serve, serveCommand, ServeError } = await import("./serve.ts");
+const { describe: describeApi } = await import("../modules/mcp/index.ts");
+const { cacheOf } = await import("../modules/mcp/mount.ts");
 
 const dirs: string[] = [];
 
@@ -344,4 +355,51 @@ describe("serve end to end", () => {
     },
     60_000,
   );
+});
+
+/// A module with one GET operation whose fragment counts how often it is built; `broken` makes it throw.
+function counted(id: string, broken = false): { spec: ModuleSpec; calls: () => number } {
+  let calls = 0;
+  const doc = (): OpenApi => {
+    calls += 1;
+    if (broken) throw new Error("no fragment");
+    return {
+      openapi: "3.1.0",
+      info: { title: "", version: "" },
+      paths: { [`/api/v1/${id}/items`]: { get: { operationId: `${id}.list`, responses: { "200": { description: "ok" } } } } },
+    };
+  };
+  const spec: ModuleSpec = {
+    id,
+    name: id,
+    defaultEnabled: true,
+    migrations: null,
+    routes: () => new Hono<OmzEnv>(),
+    openapi: doc,
+  };
+  return { spec, calls: () => calls };
+}
+
+describe("the API description before serving", () => {
+  test("the description and the MCP catalog are built once at the start and reused", async () => {
+    const a = counted("a");
+    const state = new AppState(Config.default(), [a.spec], setupAuthenticator);
+    await prepareDescription(state);
+    expect(a.calls()).toBe(1);
+    const cache = cacheOf(state);
+    const built = await describeApi(state);
+    expect(cache.source).toBe(built);
+    expect(cache.catalog?.byName.get("a_list")?.path).toBe("/api/v1/a/items");
+    expect(await describeApi(state)).toBe(built);
+    expect(a.calls()).toBe(1);
+  });
+
+  test("a description that cannot be built does not stop the start", async () => {
+    const a = counted("a", true);
+    const state = new AppState(Config.default(), [a.spec], setupAuthenticator);
+    await prepareDescription(state);
+    expect(a.calls()).toBe(1);
+    expect(cacheOf(state).catalog).toBeNull();
+    await expect(describeApi(state)).rejects.toThrow("no fragment");
+  });
 });
