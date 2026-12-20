@@ -169,14 +169,17 @@ async function settledHeap(): Promise<number> {
   return heapStats().heapSize;
 }
 
-/// Bytes of JS heap that each call of `work` keeps, over `count` calls after `warm` calls that fill pools and caches.
-/// The heap is measured after a full collection on both sides. A request whose objects stay reachable keeps
-/// kilobytes; one that keeps nothing measures a few bytes either way.
+/// Bytes of JS heap that each call of `work` keeps: the slope of the heap over `count` calls.
+/// `warm` calls fill pools and caches first.
+/// The heap is read after a full collection at `count / 2` calls and again at `count`.
+/// One-time costs fall in the first half, so the difference shows only what each call keeps.
+/// A request whose objects stay reachable keeps kilobytes; one that keeps nothing measures a few bytes either way.
 export async function heapPerCall(work: (i: number) => Promise<unknown>, count: number, warm = Math.ceil(count / 4)): Promise<number> {
-  for (let i = 0; i < warm; i += 1) await work(i);
+  const half = Math.floor(count / 2);
+  for (let i = 0; i < warm + half; i += 1) await work(i);
   const before = await settledHeap();
-  for (let i = 0; i < count; i += 1) await work(warm + i);
-  return ((await settledHeap()) - before) / count;
+  for (let i = warm + half; i < warm + count; i += 1) await work(i);
+  return ((await settledHeap()) - before) / (count - half);
 }
 
 /// An authenticator that makes every request the given actor.
