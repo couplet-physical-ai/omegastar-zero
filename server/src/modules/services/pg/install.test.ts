@@ -231,13 +231,10 @@ describe("services install (PostgreSQL)", () => {
   });
 
   test("a_source_that_is_not_a_url_is_read_as_an_image", async () => {
-    const h = await harness();
-    if (h === null) return;
-    await using temp = h.temp;
+    // Reading the image's manifest fails before any database work, so the test needs no database of its own.
     const body: InstallBody = { manifest: null, source: "Not A/valid image:ref" };
-    const error = await failure(install.install(h.state, body));
+    const error = await failure(install.install(withoutDatabase(), body));
     expect(error.body().error.code, error.message).toBe("service_runtime_failed");
-    await temp.drop();
   });
 
   test("update_reads_the_manifest_again_or_takes_a_new_one", async () => {
