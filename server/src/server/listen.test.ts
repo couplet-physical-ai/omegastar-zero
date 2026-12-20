@@ -1851,29 +1851,51 @@ describe("restart handover", () => {
 /// Heap one request may keep and still count as keeping nothing.
 const KEPT_PER_REQUEST = 200;
 
-describe("memory", () => {
-  test("requests through the TLS listener keep nothing: kept alive, a new connection each, and HTTP/2", async () => {
-    const { port, handle, served } = await start(peerApp(), pinnedTls(pem("pinned.test")));
-    const session = await h2Connect(port);
-    const statuses = new Set<number>();
-    // Test client only: the listener under test serves a self-signed certificate.
-    const insecure = { tls: { rejectUnauthorized: false } } as RequestInit;
-    const kept = async (): Promise<void> => {
+/// The heap each of `count` requests of one kind through a TLS listener keeps, and every status they got.
+async function keptPerRequest(kind: "kept" | "fresh" | "h2", count: number, warm?: number): Promise<{ kept: number; statuses: number[] }> {
+  const { port, handle, served } = await start(peerApp(), pinnedTls(pem("pinned.test")));
+  const session = kind === "h2" ? await h2Connect(port) : undefined;
+  const statuses = new Set<number>();
+  // Test client only: the listener under test serves a self-signed certificate.
+  const insecure = { tls: { rejectUnauthorized: false } } as RequestInit;
+  const one = async (): Promise<void> => {
+    if (session !== undefined) {
+      statuses.add((await h2Request(session, "/peer")).status);
+    } else if (kind === "fresh") {
+      statuses.add((await httpsGet(port, "/peer")).status);
+    } else {
       const response = await fetch(`https://127.0.0.1:${port}/peer`, insecure);
       await response.text();
       statuses.add(response.status);
-    };
-    const fresh = async (): Promise<void> => void statuses.add((await httpsGet(port, "/peer")).status);
-    const h2 = async (): Promise<void> => void statuses.add((await h2Request(session, "/peer")).status);
-    try {
-      expect(await heapPerCall(kept, 3000)).toBeLessThan(KEPT_PER_REQUEST);
-      expect(await heapPerCall(fresh, 2000)).toBeLessThan(KEPT_PER_REQUEST);
-      expect(await heapPerCall(h2, 3000)).toBeLessThan(KEPT_PER_REQUEST);
-      expect([...statuses]).toEqual([200]);
-    } finally {
-      session.close();
-      handle.gracefulShutdown(1000);
-      await served;
     }
+  };
+  try {
+    return { kept: await heapPerCall(one, count, warm), statuses: [...statuses] };
+  } finally {
+    session?.close();
+    handle.gracefulShutdown(1000);
+    await served;
+  }
+}
+describe("memory", () => {
+  // One test per kind: a TLS handshake per request is slow on a loaded machine.
+  test("requests through the TLS listener keep nothing: kept alive", async () => {
+    const { kept, statuses } = await keptPerRequest("kept", 3000);
+    expect(statuses).toEqual([200]);
+    expect(kept).toBeLessThan(KEPT_PER_REQUEST);
+  });
+
+  test("requests through the TLS listener keep nothing: a new connection each", async () => {
+    // The handshake path keeps compiling code for its first ~1,400 connections, so the slope is read after them.
+    const { kept, statuses } = await keptPerRequest("fresh", 600, 1400);
+    expect(statuses).toEqual([200]);
+    expect(kept).toBeLessThan(KEPT_PER_REQUEST);
+  });
+
+  test("requests through the TLS listener keep nothing: HTTP/2", async () => {
+    const { kept, statuses } = await keptPerRequest("h2", 3000);
+    expect(statuses).toEqual([200]);
+    expect(kept).toBeLessThan(KEPT_PER_REQUEST);
   });
 });
+
