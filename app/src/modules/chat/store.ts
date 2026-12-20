@@ -72,6 +72,9 @@ function typingParams(target: SendTarget, op: string) {
 const OLDER = -1;
 
 export class ChatSession {
+  /** The path of the conversation the Chat page last showed, so a return to a bare /chat opens it again. */
+  lastPath: string | null = null;
+
   readonly actions: ChatActions;
   closed = false;
   #snapshot: ChatSnapshot = { state: initialState, status: "connecting", statusDetail: "", epoch: 0 };

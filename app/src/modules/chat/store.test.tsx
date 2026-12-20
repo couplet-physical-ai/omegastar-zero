@@ -34,7 +34,10 @@ function registered() {
     user_id: 1,
     full_name: "Ada",
     realm_users: [{ user_id: 1, full_name: "Ada", email: "ada@example.com", avatar_url: null, is_active: true }],
-    subscriptions: [{ stream_id: 5, name: "general", color: "#000", invite_only: false, is_muted: false, description: "" }],
+    subscriptions: [
+      { stream_id: 5, name: "general", color: "#000", invite_only: false, is_muted: false, description: "" },
+      { stream_id: 6, name: "sandbox", color: "#000", invite_only: false, is_muted: false, description: "" },
+    ],
     unread_msgs: { streams: [], pms: [], huddles: [], mentions: [] },
     presences: {},
     user_status: {},
@@ -148,6 +151,30 @@ describe("the chat session outlives the Chat page", () => {
     expect([count(REGISTER), count(NEWEST), count(DELETE)]).toEqual([1, 2, 0]);
     // The returning page found the state at once: no "Connecting" screen in between.
     expect(document.body.textContent).not.toContain("Connecting to chat");
+  });
+
+  it("a return to Chat opens the conversation the person left, and a later /chat stays the list", async () => {
+    await open();
+    await go("/chat/channel/6/topic/plans");
+    await go("/tasks");
+    await go("/chat");
+    expect(window.location.pathname).toBe("/chat/channel/6/topic/plans");
+    // Within the page, /chat (a phone's way back to the list) is not sent anywhere.
+    await go("/chat");
+    expect(window.location.pathname).toBe("/chat");
+    await go("/tasks");
+    await go("/chat");
+    expect(window.location.pathname).toBe("/chat");
+  });
+
+  it("another person signing in does not open the conversation the previous one left", async () => {
+    await open();
+    await go("/chat/channel/6");
+    await go("/tasks");
+    await act(async () => switchTo(GRACE));
+    await flush();
+    await go("/chat");
+    expect(window.location.pathname).toBe("/chat");
   });
 
   it("deletes the queue once the page has been closed for the whole window, and registers again after", async () => {

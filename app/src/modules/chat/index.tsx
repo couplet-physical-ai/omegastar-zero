@@ -19,6 +19,7 @@ import { avatarUrl, htmlToText, rewriteUrl, sanitizeHtml } from "./sanitize";
 import { PageHeader } from "../../ui";
 import type { LinkStatus } from "./events";
 import { Sidebar, dmLabel } from "./Sidebar";
+import { chatSession } from "./store";
 import { ChatContext, type ChatApi, useChatStore } from "./useChat";
 import { type Message, chatErrorMessage, chatFailure, zulip } from "./zulip";
 import "./chat.css";
@@ -88,10 +89,22 @@ function defaultView(state: ChatState): View | null {
 }
 
 export default function ChatPage() {
-  const chat = useChatStore(useSession().me.id);
+  const owner = useSession().me.id;
+  const chat = useChatStore(owner);
   const { state } = chat;
   const router = useRouter();
   const route = useMemo(() => pathToRoute(router.path), [router.path]);
+  // Coming back to a bare /chat while the session is kept opens the conversation the person left.
+  // Only on arrival: a later /chat (a phone's back to the list) stays the list.
+  const arrived = useRef(false);
+  useEffect(() => {
+    const session = chatSession(owner);
+    const first = !arrived.current;
+    arrived.current = true;
+    if (route.view !== null) session.lastPath = router.path;
+    else if (first && session.lastPath !== null) router.navigate(session.lastPath, { replace: true });
+    else session.lastPath = null;
+  }, [owner, route.view, router]);
   const [dialog, setDialog] = useState<null | "browse" | "create" | "newdm" | "profile" | "archived">(null);
   const [popover, setPopover] = useState<{ userId: number; anchor: DOMRect } | null>(null);
   const [deleting, setDeleting] = useState<Message | null>(null);
