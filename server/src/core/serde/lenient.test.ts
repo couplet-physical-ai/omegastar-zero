@@ -45,3 +45,12 @@ describe("refusals inside an ignored value", () => {
     expect(refusal(() => fromStr(Either, '{"name":"a","x":1e999}'))).toStartWith("syntax: number does not fit");
   });
 });
+
+describe("types with a tuple", () => {
+  test("a tuple without a rest element refuses a bad body as before", () => {
+    const pair = z.tuple([z.string(), z.string()]);
+    expect(() => deserializeJson(new TextEncoder().encode("nonsense"), pair)).toThrow(SerdeError);
+    expect(() => deserializeJson(Uint8Array.of(0x5b, 0x22, 0xff, 0x22, 0x5d), pair)).toThrow(SerdeError);
+    expect(() => deserializeJson(new TextEncoder().encode('["\\ud800","a"]'), pair)).toThrow(SerdeError);
+  });
+});

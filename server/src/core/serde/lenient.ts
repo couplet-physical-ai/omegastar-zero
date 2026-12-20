@@ -181,7 +181,7 @@ function holdsSentinel(value: unknown, seen: Set<object>): boolean {
   return Object.entries(value).some(([k, v]) => k.startsWith(SKIP) || holdsSentinel(v, seen));
 }
 
-type Def = { type?: string; shape?: Record<string, z.ZodType>; catchall?: z.ZodType; element?: z.ZodType; items?: z.ZodType[]; rest?: z.ZodType; keyType?: z.ZodType; valueType?: z.ZodType; innerType?: z.ZodType; in?: z.ZodType; out?: z.ZodType; options?: z.ZodType[] };
+type Def = { type?: string; shape?: Record<string, z.ZodType>; catchall?: z.ZodType; element?: z.ZodType; items?: z.ZodType[]; rest?: z.ZodType | null; keyType?: z.ZodType; valueType?: z.ZodType; innerType?: z.ZodType; in?: z.ZodType; out?: z.ZodType; options?: z.ZodType[] };
 
 /// Whether the type holds a union or a flattened field anywhere.
 /// serde buffers those as content, which checks every string and number, so nothing there is skipped.
@@ -195,7 +195,8 @@ function buffers(schema: z.ZodType, seen: Set<z.ZodType>): boolean {
   if (def.type === "union" || def.type === "intersection") return true;
   const inner = def.type === "lazy" ? [internals.innerType] : [def.innerType, def.in, def.out, def.element, def.rest, def.keyType, def.valueType, def.catchall];
   const children = [...inner, ...(def.items ?? []), ...(def.options ?? []), ...Object.values(def.shape ?? {})];
-  return children.some((child) => child !== undefined && buffers(child, seen));
+  // zod leaves `rest` of a tuple without one as `null`.
+  return children.some((child) => child !== undefined && child !== null && buffers(child, seen));
 }
 
 /// Whether the decoded output holds a value at `path`, so the object there was read.
