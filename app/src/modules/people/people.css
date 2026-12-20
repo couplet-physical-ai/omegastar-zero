@@ -1239,6 +1239,12 @@
     flex: 1;
   }
 
+  /* a long name ends in an ellipsis beside the bar's button; the profile card under it shows it whole */
+  .people-module .ui-page-header__title,
+  .people-crumbs {
+    max-width: 100%;
+  }
+
   .people-crumbs > a,
   .people-crumbs > .ui-icon {
     display: none;

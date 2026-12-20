@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react";
 
 import { api } from "../../api/client";
 import { useLoad } from "../../shell/useLoad";
@@ -39,6 +39,17 @@ export function matches(item: Item, query: string): boolean {
   const needle = query.trim().toLowerCase();
   if (!needle) return true;
   return [item.name, item.username, item.notes, ...item.uris].some((text) => text.toLowerCase().includes(needle));
+}
+
+/// A list cell with nothing in it, so a phone's card leaves out its label.
+export function userCell(item: Item): ReactNode {
+  return item.username ? <span className="pw-muted">{item.username}</span> : null;
+}
+
+/// The website's host, or nothing when the item has none.
+export function siteCell(item: Item): ReactNode {
+  const uri = item.uris[0];
+  return uri ? <span className="pw-muted">{hostOf(uri)}</span> : null;
 }
 
 export async function copy(text: string, what: string, toast: ReturnType<typeof useToast>): Promise<void> {
@@ -270,8 +281,8 @@ export function VaultView({
                 </span>
               ),
             },
-            { key: "user", header: "Username", render: (item) => <span className="pw-muted">{item.username}</span> },
-            { key: "site", header: "Website", render: (item) => <span className="pw-muted">{item.uris[0] ? hostOf(item.uris[0]) : ""}</span> },
+            { key: "user", header: "Username", render: userCell },
+            { key: "site", header: "Website", render: siteCell },
             {
               key: "copy",
               header: "",
