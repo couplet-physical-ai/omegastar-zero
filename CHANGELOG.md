@@ -21,7 +21,7 @@ Update from Settings > Server > Updates or with `omzero server update apply`. Th
 
 - Server: restarts and updates keep the listening sockets open, so clients get no refused connections during an update. New connections wait and the new server answers them. A server run as a root service from a versioned release writes the systemd drop-in `/etc/systemd/system/omegastar-zero.service.d/50-listen-store.conf` for this. A rollback to v0.2.5 binds its port as before. The update from v0.2.5 to v0.3.0 still has the short gap, since v0.2.5 keeps no sockets. Later restarts and updates have none.
 - Server: under heavy load, requests in the first 3 seconds or so after a start are answered more slowly than later.
-- Server: the first write or restore of a very large page (about 4 MiB) can pause the server for about 40-70 ms while its document is built. This is fixed in 0.3.1.
+- Server: when a very large page (about 4 MiB) is first written, overwritten or restored, the server can pause for about 40-70 ms while its document is built. A fix is planned for 0.3.1.
 - Server: a stop or restart is quick, also with Docs pages open. Event streams end at once, requests in flight on any port get up to 10 seconds to finish, and every open WebSocket gets a close frame. v0.2.5 waited the full 10 seconds while an event stream was open and dropped other WebSockets without a close frame.
 - Updates: an update whose unit died before it recorded the outcome no longer stays stuck. The server ends the job at its next start or within two minutes, so `apply` works again. v0.2.5 kept answering 409. For a stuck v0.2.5 update, see Updates in the admin guide.
 
