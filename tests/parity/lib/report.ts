@@ -48,7 +48,7 @@ export interface Skip {
 }
 
 export interface Section {
-  check: "openapi" | "mcp" | "cli" | "migrations" | "migrations-db";
+  check: "openapi" | "mcp" | "cli" | "migrations" | "migrations-db" | "docs-bodies";
   title: string;
   stats: Record<string, number | string>;
   findings: Finding[];

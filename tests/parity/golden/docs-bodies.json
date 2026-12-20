@@ -1,0 +1,4963 @@
+{
+ "source": "v0.2.5 (61a8e5f) live on a fresh up-ts.sh base state, admin API key, 2026-12-20; one space {space}, one page {page}, one comment {comment} made first; {template} is an unknown id because template creation needs the admin role (403 forbidden on both versions); {unknown} is 0193f1d2-7c4e-7a1b-9f00-123456789abc",
+ "routes": [
+  "PUT /api/v1/docs/pages/{page}/content",
+  "POST /api/v1/docs/pages/{page}/ops",
+  "POST /api/v1/docs/access-requests/{unknown}/grant",
+  "PATCH /api/v1/docs/comments/{comment}",
+  "POST /api/v1/docs/pages",
+  "PATCH /api/v1/docs/pages/{page}",
+  "PUT /api/v1/docs/pages/{page}/access",
+  "POST /api/v1/docs/pages/{page}/access-requests",
+  "POST /api/v1/docs/pages/{page}/comments",
+  "POST /api/v1/docs/pages/{page}/copy",
+  "POST /api/v1/docs/pages/{page}/labels",
+  "PUT /api/v1/docs/pages/{page}/labels",
+  "POST /api/v1/docs/pages/{page}/move",
+  "POST /api/v1/docs/pages/{page}/restore",
+  "POST /api/v1/docs/pages/{page}/versions",
+  "PUT /api/v1/docs/reactions",
+  "POST /api/v1/docs/spaces",
+  "PATCH /api/v1/docs/spaces/{space}",
+  "PUT /api/v1/docs/spaces/{space}/access",
+  "POST /api/v1/docs/templates",
+  "PATCH /api/v1/docs/templates/{template}",
+  "POST /api/v1/docs/templates/{template}/use",
+  "POST /api/v1/docs/unfurl/batch",
+  "POST /api/v1/docs/unfurl/sign"
+ ],
+ "bodies": [
+  "{\"ops\":[\n{\"op\":\"nope\"}]}",
+  "{\"ops\":[{\"op\":\"delete\"}]}",
+  "{\"ops\":[{\"block_id\":\"abcdef\"}]}",
+  "{\"ops\":[{\"op\":\"delete\",\"block_id\":7}]}",
+  "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"abcdef\",\"x\":1}]}",
+  "{\"ops\":[],\"x\":1}",
+  "{\"ops\":[],\"ops\":[]}",
+  "{\"ops\":[{\"op\":\"nope\"}],\"ops\":[]}",
+  "{\"ops\":{}}",
+  "{\"ops\":[{\"op\":\"append\",\"zzz\":1}]}",
+  "{\"ops\":[{\"op\":\"delete\",\"op\":\"delete\",\"block_id\":\"a\"}]}",
+  "{\"ops\":[{\"block_id\":5,\"op\":\"delete\"}]}",
+  "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"a\",\"block_id\":\"b\"}]}",
+  "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"a\",\"attrs\":[]}]}",
+  "{\"ops\":[{\"op\":\"append\",\"blocks\":[1],\"markdown\":\"x\"},{\"op\":5}]}",
+  "{\"ops\":[[\"delete\",\"abcdef\"],[\"nope\"]]}",
+  "{\"ops\":[{\"op\":\"append\"}],\"base_rev\":1,\"base_rev\":2}",
+  "{\"content\":1,\"base_rev\":1.0}",
+  "{\"content\":1,\"content\":2}",
+  "{\"content\":1,\"base_rev\":\"x\",\"base_rev\":1}",
+  "{\"content\":1,\"format\":{\"html\":null,\"html\":null}}",
+  "{\"content\":1,\"format\":{\"html\":1}}",
+  "{\"content\":1,\"format\":null}",
+  "{\"content\":1,\"format\":{}}",
+  "[\"markdown\",\"x\",3]",
+  "[\"markdown\",\"x\",3,true,\"v\",1]",
+  "{\"overwrite\":1,\"content\": tru}",
+  "{\"content\":1,\"base_rev\":18446744073709551616}",
+  "{\"content\":1,\"base_rev\":-0}",
+  "",
+  "not json",
+  "{}",
+  "[]",
+  "null"
+ ],
+ "cases": [
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/content",
+   "body": "{\"ops\":[\n{\"op\":\"nope\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/content",
+   "body": "{\"ops\":[{\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/content",
+   "body": "{\"ops\":[{\"block_id\":\"abcdef\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/content",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":7}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/content",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"abcdef\",\"x\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/content",
+   "body": "{\"ops\":[],\"x\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/content",
+   "body": "{\"ops\":[],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/content",
+   "body": "{\"ops\":[{\"op\":\"nope\"}],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/content",
+   "body": "{\"ops\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/content",
+   "body": "{\"ops\":[{\"op\":\"append\",\"zzz\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/content",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"op\":\"delete\",\"block_id\":\"a\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/content",
+   "body": "{\"ops\":[{\"block_id\":5,\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/content",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"a\",\"block_id\":\"b\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/content",
+   "body": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"a\",\"attrs\":[]}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/content",
+   "body": "{\"ops\":[{\"op\":\"append\",\"blocks\":[1],\"markdown\":\"x\"},{\"op\":5}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/content",
+   "body": "{\"ops\":[[\"delete\",\"abcdef\"],[\"nope\"]]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/content",
+   "body": "{\"ops\":[{\"op\":\"append\"}],\"base_rev\":1,\"base_rev\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/content",
+   "body": "{\"content\":1,\"base_rev\":1.0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/content",
+   "body": "{\"content\":1,\"content\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/content",
+   "body": "{\"content\":1,\"base_rev\":\"x\",\"base_rev\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/content",
+   "body": "{\"content\":1,\"format\":{\"html\":null,\"html\":null}}",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/content",
+   "body": "{\"content\":1,\"format\":{\"html\":1}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/content",
+   "body": "{\"content\":1,\"format\":null}",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/content",
+   "body": "{\"content\":1,\"format\":{}}",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/content",
+   "body": "[\"markdown\",\"x\",3]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/content",
+   "body": "[\"markdown\",\"x\",3,true,\"v\",1]",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/content",
+   "body": "{\"overwrite\":1,\"content\": tru}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/content",
+   "body": "{\"content\":1,\"base_rev\":18446744073709551616}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/content",
+   "body": "{\"content\":1,\"base_rev\":-0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/content",
+   "body": "",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/content",
+   "body": "not json",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/content",
+   "body": "{}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/content",
+   "body": "[]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/content",
+   "body": "null",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/ops",
+   "body": "{\"ops\":[\n{\"op\":\"nope\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/ops",
+   "body": "{\"ops\":[{\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/ops",
+   "body": "{\"ops\":[{\"block_id\":\"abcdef\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/ops",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":7}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/ops",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"abcdef\",\"x\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/ops",
+   "body": "{\"ops\":[],\"x\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/ops",
+   "body": "{\"ops\":[],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/ops",
+   "body": "{\"ops\":[{\"op\":\"nope\"}],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/ops",
+   "body": "{\"ops\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/ops",
+   "body": "{\"ops\":[{\"op\":\"append\",\"zzz\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/ops",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"op\":\"delete\",\"block_id\":\"a\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/ops",
+   "body": "{\"ops\":[{\"block_id\":5,\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/ops",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"a\",\"block_id\":\"b\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/ops",
+   "body": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"a\",\"attrs\":[]}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/ops",
+   "body": "{\"ops\":[{\"op\":\"append\",\"blocks\":[1],\"markdown\":\"x\"},{\"op\":5}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/ops",
+   "body": "{\"ops\":[[\"delete\",\"abcdef\"],[\"nope\"]]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/ops",
+   "body": "{\"ops\":[{\"op\":\"append\"}],\"base_rev\":1,\"base_rev\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/ops",
+   "body": "{\"content\":1,\"base_rev\":1.0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/ops",
+   "body": "{\"content\":1,\"content\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/ops",
+   "body": "{\"content\":1,\"base_rev\":\"x\",\"base_rev\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/ops",
+   "body": "{\"content\":1,\"format\":{\"html\":null,\"html\":null}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/ops",
+   "body": "{\"content\":1,\"format\":{\"html\":1}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/ops",
+   "body": "{\"content\":1,\"format\":null}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/ops",
+   "body": "{\"content\":1,\"format\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/ops",
+   "body": "[\"markdown\",\"x\",3]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/ops",
+   "body": "[\"markdown\",\"x\",3,true,\"v\",1]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/ops",
+   "body": "{\"overwrite\":1,\"content\": tru}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/ops",
+   "body": "{\"content\":1,\"base_rev\":18446744073709551616}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/ops",
+   "body": "{\"content\":1,\"base_rev\":-0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/ops",
+   "body": "",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/ops",
+   "body": "not json",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/ops",
+   "body": "{}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/ops",
+   "body": "[]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/ops",
+   "body": "null",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/access-requests/{unknown}/grant",
+   "body": "{\"ops\":[\n{\"op\":\"nope\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/access-requests/{unknown}/grant",
+   "body": "{\"ops\":[{\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/access-requests/{unknown}/grant",
+   "body": "{\"ops\":[{\"block_id\":\"abcdef\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/access-requests/{unknown}/grant",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":7}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/access-requests/{unknown}/grant",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"abcdef\",\"x\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/access-requests/{unknown}/grant",
+   "body": "{\"ops\":[],\"x\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/access-requests/{unknown}/grant",
+   "body": "{\"ops\":[],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/access-requests/{unknown}/grant",
+   "body": "{\"ops\":[{\"op\":\"nope\"}],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/access-requests/{unknown}/grant",
+   "body": "{\"ops\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/access-requests/{unknown}/grant",
+   "body": "{\"ops\":[{\"op\":\"append\",\"zzz\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/access-requests/{unknown}/grant",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"op\":\"delete\",\"block_id\":\"a\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/access-requests/{unknown}/grant",
+   "body": "{\"ops\":[{\"block_id\":5,\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/access-requests/{unknown}/grant",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"a\",\"block_id\":\"b\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/access-requests/{unknown}/grant",
+   "body": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"a\",\"attrs\":[]}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/access-requests/{unknown}/grant",
+   "body": "{\"ops\":[{\"op\":\"append\",\"blocks\":[1],\"markdown\":\"x\"},{\"op\":5}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/access-requests/{unknown}/grant",
+   "body": "{\"ops\":[[\"delete\",\"abcdef\"],[\"nope\"]]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/access-requests/{unknown}/grant",
+   "body": "{\"ops\":[{\"op\":\"append\"}],\"base_rev\":1,\"base_rev\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/access-requests/{unknown}/grant",
+   "body": "{\"content\":1,\"base_rev\":1.0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/access-requests/{unknown}/grant",
+   "body": "{\"content\":1,\"content\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/access-requests/{unknown}/grant",
+   "body": "{\"content\":1,\"base_rev\":\"x\",\"base_rev\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/access-requests/{unknown}/grant",
+   "body": "{\"content\":1,\"format\":{\"html\":null,\"html\":null}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/access-requests/{unknown}/grant",
+   "body": "{\"content\":1,\"format\":{\"html\":1}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/access-requests/{unknown}/grant",
+   "body": "{\"content\":1,\"format\":null}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/access-requests/{unknown}/grant",
+   "body": "{\"content\":1,\"format\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/access-requests/{unknown}/grant",
+   "body": "[\"markdown\",\"x\",3]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/access-requests/{unknown}/grant",
+   "body": "[\"markdown\",\"x\",3,true,\"v\",1]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/access-requests/{unknown}/grant",
+   "body": "{\"overwrite\":1,\"content\": tru}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/access-requests/{unknown}/grant",
+   "body": "{\"content\":1,\"base_rev\":18446744073709551616}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/access-requests/{unknown}/grant",
+   "body": "{\"content\":1,\"base_rev\":-0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/access-requests/{unknown}/grant",
+   "body": "",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "POST /api/v1/docs/access-requests/{unknown}/grant",
+   "body": "not json",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "POST /api/v1/docs/access-requests/{unknown}/grant",
+   "body": "{}",
+   "status": 404,
+   "code": "not_found"
+  },
+  {
+   "route": "POST /api/v1/docs/access-requests/{unknown}/grant",
+   "body": "[]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/access-requests/{unknown}/grant",
+   "body": "null",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/comments/{comment}",
+   "body": "{\"ops\":[\n{\"op\":\"nope\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/comments/{comment}",
+   "body": "{\"ops\":[{\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/comments/{comment}",
+   "body": "{\"ops\":[{\"block_id\":\"abcdef\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/comments/{comment}",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":7}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/comments/{comment}",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"abcdef\",\"x\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/comments/{comment}",
+   "body": "{\"ops\":[],\"x\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/comments/{comment}",
+   "body": "{\"ops\":[],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/comments/{comment}",
+   "body": "{\"ops\":[{\"op\":\"nope\"}],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/comments/{comment}",
+   "body": "{\"ops\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/comments/{comment}",
+   "body": "{\"ops\":[{\"op\":\"append\",\"zzz\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/comments/{comment}",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"op\":\"delete\",\"block_id\":\"a\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/comments/{comment}",
+   "body": "{\"ops\":[{\"block_id\":5,\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/comments/{comment}",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"a\",\"block_id\":\"b\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/comments/{comment}",
+   "body": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"a\",\"attrs\":[]}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/comments/{comment}",
+   "body": "{\"ops\":[{\"op\":\"append\",\"blocks\":[1],\"markdown\":\"x\"},{\"op\":5}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/comments/{comment}",
+   "body": "{\"ops\":[[\"delete\",\"abcdef\"],[\"nope\"]]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/comments/{comment}",
+   "body": "{\"ops\":[{\"op\":\"append\"}],\"base_rev\":1,\"base_rev\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/comments/{comment}",
+   "body": "{\"content\":1,\"base_rev\":1.0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/comments/{comment}",
+   "body": "{\"content\":1,\"content\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/comments/{comment}",
+   "body": "{\"content\":1,\"base_rev\":\"x\",\"base_rev\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/comments/{comment}",
+   "body": "{\"content\":1,\"format\":{\"html\":null,\"html\":null}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/comments/{comment}",
+   "body": "{\"content\":1,\"format\":{\"html\":1}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/comments/{comment}",
+   "body": "{\"content\":1,\"format\":null}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/comments/{comment}",
+   "body": "{\"content\":1,\"format\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/comments/{comment}",
+   "body": "[\"markdown\",\"x\",3]",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "PATCH /api/v1/docs/comments/{comment}",
+   "body": "[\"markdown\",\"x\",3,true,\"v\",1]",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "PATCH /api/v1/docs/comments/{comment}",
+   "body": "{\"overwrite\":1,\"content\": tru}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/comments/{comment}",
+   "body": "{\"content\":1,\"base_rev\":18446744073709551616}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/comments/{comment}",
+   "body": "{\"content\":1,\"base_rev\":-0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/comments/{comment}",
+   "body": "",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "PATCH /api/v1/docs/comments/{comment}",
+   "body": "not json",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "PATCH /api/v1/docs/comments/{comment}",
+   "body": "{}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/comments/{comment}",
+   "body": "[]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/comments/{comment}",
+   "body": "null",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages",
+   "body": "{\"ops\":[\n{\"op\":\"nope\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages",
+   "body": "{\"ops\":[{\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages",
+   "body": "{\"ops\":[{\"block_id\":\"abcdef\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":7}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"abcdef\",\"x\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages",
+   "body": "{\"ops\":[],\"x\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages",
+   "body": "{\"ops\":[],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages",
+   "body": "{\"ops\":[{\"op\":\"nope\"}],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages",
+   "body": "{\"ops\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages",
+   "body": "{\"ops\":[{\"op\":\"append\",\"zzz\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"op\":\"delete\",\"block_id\":\"a\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages",
+   "body": "{\"ops\":[{\"block_id\":5,\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"a\",\"block_id\":\"b\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages",
+   "body": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"a\",\"attrs\":[]}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages",
+   "body": "{\"ops\":[{\"op\":\"append\",\"blocks\":[1],\"markdown\":\"x\"},{\"op\":5}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages",
+   "body": "{\"ops\":[[\"delete\",\"abcdef\"],[\"nope\"]]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages",
+   "body": "{\"ops\":[{\"op\":\"append\"}],\"base_rev\":1,\"base_rev\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages",
+   "body": "{\"content\":1,\"base_rev\":1.0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages",
+   "body": "{\"content\":1,\"content\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages",
+   "body": "{\"content\":1,\"base_rev\":\"x\",\"base_rev\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages",
+   "body": "{\"content\":1,\"format\":{\"html\":null,\"html\":null}}",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "POST /api/v1/docs/pages",
+   "body": "{\"content\":1,\"format\":{\"html\":1}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages",
+   "body": "{\"content\":1,\"format\":null}",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "POST /api/v1/docs/pages",
+   "body": "{\"content\":1,\"format\":{}}",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "POST /api/v1/docs/pages",
+   "body": "[\"markdown\",\"x\",3]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages",
+   "body": "[\"markdown\",\"x\",3,true,\"v\",1]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages",
+   "body": "{\"overwrite\":1,\"content\": tru}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages",
+   "body": "{\"content\":1,\"base_rev\":18446744073709551616}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages",
+   "body": "{\"content\":1,\"base_rev\":-0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages",
+   "body": "",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "POST /api/v1/docs/pages",
+   "body": "not json",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "POST /api/v1/docs/pages",
+   "body": "{}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages",
+   "body": "[]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages",
+   "body": "null",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/pages/{page}",
+   "body": "{\"ops\":[\n{\"op\":\"nope\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/pages/{page}",
+   "body": "{\"ops\":[{\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/pages/{page}",
+   "body": "{\"ops\":[{\"block_id\":\"abcdef\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/pages/{page}",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":7}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/pages/{page}",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"abcdef\",\"x\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/pages/{page}",
+   "body": "{\"ops\":[],\"x\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/pages/{page}",
+   "body": "{\"ops\":[],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/pages/{page}",
+   "body": "{\"ops\":[{\"op\":\"nope\"}],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/pages/{page}",
+   "body": "{\"ops\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/pages/{page}",
+   "body": "{\"ops\":[{\"op\":\"append\",\"zzz\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/pages/{page}",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"op\":\"delete\",\"block_id\":\"a\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/pages/{page}",
+   "body": "{\"ops\":[{\"block_id\":5,\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/pages/{page}",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"a\",\"block_id\":\"b\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/pages/{page}",
+   "body": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"a\",\"attrs\":[]}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/pages/{page}",
+   "body": "{\"ops\":[{\"op\":\"append\",\"blocks\":[1],\"markdown\":\"x\"},{\"op\":5}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/pages/{page}",
+   "body": "{\"ops\":[[\"delete\",\"abcdef\"],[\"nope\"]]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/pages/{page}",
+   "body": "{\"ops\":[{\"op\":\"append\"}],\"base_rev\":1,\"base_rev\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/pages/{page}",
+   "body": "{\"content\":1,\"base_rev\":1.0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/pages/{page}",
+   "body": "{\"content\":1,\"content\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/pages/{page}",
+   "body": "{\"content\":1,\"base_rev\":\"x\",\"base_rev\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/pages/{page}",
+   "body": "{\"content\":1,\"format\":{\"html\":null,\"html\":null}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/pages/{page}",
+   "body": "{\"content\":1,\"format\":{\"html\":1}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/pages/{page}",
+   "body": "{\"content\":1,\"format\":null}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/pages/{page}",
+   "body": "{\"content\":1,\"format\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/pages/{page}",
+   "body": "[\"markdown\",\"x\",3]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/pages/{page}",
+   "body": "[\"markdown\",\"x\",3,true,\"v\",1]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/pages/{page}",
+   "body": "{\"overwrite\":1,\"content\": tru}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/pages/{page}",
+   "body": "{\"content\":1,\"base_rev\":18446744073709551616}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/pages/{page}",
+   "body": "{\"content\":1,\"base_rev\":-0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/pages/{page}",
+   "body": "",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "PATCH /api/v1/docs/pages/{page}",
+   "body": "not json",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "PATCH /api/v1/docs/pages/{page}",
+   "body": "{}",
+   "status": 200,
+   "code": ""
+  },
+  {
+   "route": "PATCH /api/v1/docs/pages/{page}",
+   "body": "[]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/pages/{page}",
+   "body": "null",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/access",
+   "body": "{\"ops\":[\n{\"op\":\"nope\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/access",
+   "body": "{\"ops\":[{\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/access",
+   "body": "{\"ops\":[{\"block_id\":\"abcdef\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/access",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":7}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/access",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"abcdef\",\"x\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/access",
+   "body": "{\"ops\":[],\"x\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/access",
+   "body": "{\"ops\":[],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/access",
+   "body": "{\"ops\":[{\"op\":\"nope\"}],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/access",
+   "body": "{\"ops\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/access",
+   "body": "{\"ops\":[{\"op\":\"append\",\"zzz\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/access",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"op\":\"delete\",\"block_id\":\"a\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/access",
+   "body": "{\"ops\":[{\"block_id\":5,\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/access",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"a\",\"block_id\":\"b\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/access",
+   "body": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"a\",\"attrs\":[]}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/access",
+   "body": "{\"ops\":[{\"op\":\"append\",\"blocks\":[1],\"markdown\":\"x\"},{\"op\":5}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/access",
+   "body": "{\"ops\":[[\"delete\",\"abcdef\"],[\"nope\"]]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/access",
+   "body": "{\"ops\":[{\"op\":\"append\"}],\"base_rev\":1,\"base_rev\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/access",
+   "body": "{\"content\":1,\"base_rev\":1.0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/access",
+   "body": "{\"content\":1,\"content\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/access",
+   "body": "{\"content\":1,\"base_rev\":\"x\",\"base_rev\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/access",
+   "body": "{\"content\":1,\"format\":{\"html\":null,\"html\":null}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/access",
+   "body": "{\"content\":1,\"format\":{\"html\":1}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/access",
+   "body": "{\"content\":1,\"format\":null}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/access",
+   "body": "{\"content\":1,\"format\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/access",
+   "body": "[\"markdown\",\"x\",3]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/access",
+   "body": "[\"markdown\",\"x\",3,true,\"v\",1]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/access",
+   "body": "{\"overwrite\":1,\"content\": tru}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/access",
+   "body": "{\"content\":1,\"base_rev\":18446744073709551616}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/access",
+   "body": "{\"content\":1,\"base_rev\":-0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/access",
+   "body": "",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/access",
+   "body": "not json",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/access",
+   "body": "{}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/access",
+   "body": "[]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/access",
+   "body": "null",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/access-requests",
+   "body": "{\"ops\":[\n{\"op\":\"nope\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/access-requests",
+   "body": "{\"ops\":[{\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/access-requests",
+   "body": "{\"ops\":[{\"block_id\":\"abcdef\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/access-requests",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":7}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/access-requests",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"abcdef\",\"x\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/access-requests",
+   "body": "{\"ops\":[],\"x\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/access-requests",
+   "body": "{\"ops\":[],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/access-requests",
+   "body": "{\"ops\":[{\"op\":\"nope\"}],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/access-requests",
+   "body": "{\"ops\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/access-requests",
+   "body": "{\"ops\":[{\"op\":\"append\",\"zzz\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/access-requests",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"op\":\"delete\",\"block_id\":\"a\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/access-requests",
+   "body": "{\"ops\":[{\"block_id\":5,\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/access-requests",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"a\",\"block_id\":\"b\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/access-requests",
+   "body": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"a\",\"attrs\":[]}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/access-requests",
+   "body": "{\"ops\":[{\"op\":\"append\",\"blocks\":[1],\"markdown\":\"x\"},{\"op\":5}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/access-requests",
+   "body": "{\"ops\":[[\"delete\",\"abcdef\"],[\"nope\"]]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/access-requests",
+   "body": "{\"ops\":[{\"op\":\"append\"}],\"base_rev\":1,\"base_rev\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/access-requests",
+   "body": "{\"content\":1,\"base_rev\":1.0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/access-requests",
+   "body": "{\"content\":1,\"content\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/access-requests",
+   "body": "{\"content\":1,\"base_rev\":\"x\",\"base_rev\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/access-requests",
+   "body": "{\"content\":1,\"format\":{\"html\":null,\"html\":null}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/access-requests",
+   "body": "{\"content\":1,\"format\":{\"html\":1}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/access-requests",
+   "body": "{\"content\":1,\"format\":null}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/access-requests",
+   "body": "{\"content\":1,\"format\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/access-requests",
+   "body": "[\"markdown\",\"x\",3]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/access-requests",
+   "body": "[\"markdown\",\"x\",3,true,\"v\",1]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/access-requests",
+   "body": "{\"overwrite\":1,\"content\": tru}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/access-requests",
+   "body": "{\"content\":1,\"base_rev\":18446744073709551616}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/access-requests",
+   "body": "{\"content\":1,\"base_rev\":-0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/access-requests",
+   "body": "",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/access-requests",
+   "body": "not json",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/access-requests",
+   "body": "{}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/access-requests",
+   "body": "[]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/access-requests",
+   "body": "null",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/comments",
+   "body": "{\"ops\":[\n{\"op\":\"nope\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/comments",
+   "body": "{\"ops\":[{\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/comments",
+   "body": "{\"ops\":[{\"block_id\":\"abcdef\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/comments",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":7}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/comments",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"abcdef\",\"x\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/comments",
+   "body": "{\"ops\":[],\"x\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/comments",
+   "body": "{\"ops\":[],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/comments",
+   "body": "{\"ops\":[{\"op\":\"nope\"}],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/comments",
+   "body": "{\"ops\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/comments",
+   "body": "{\"ops\":[{\"op\":\"append\",\"zzz\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/comments",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"op\":\"delete\",\"block_id\":\"a\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/comments",
+   "body": "{\"ops\":[{\"block_id\":5,\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/comments",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"a\",\"block_id\":\"b\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/comments",
+   "body": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"a\",\"attrs\":[]}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/comments",
+   "body": "{\"ops\":[{\"op\":\"append\",\"blocks\":[1],\"markdown\":\"x\"},{\"op\":5}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/comments",
+   "body": "{\"ops\":[[\"delete\",\"abcdef\"],[\"nope\"]]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/comments",
+   "body": "{\"ops\":[{\"op\":\"append\"}],\"base_rev\":1,\"base_rev\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/comments",
+   "body": "{\"content\":1,\"base_rev\":1.0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/comments",
+   "body": "{\"content\":1,\"content\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/comments",
+   "body": "{\"content\":1,\"base_rev\":\"x\",\"base_rev\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/comments",
+   "body": "{\"content\":1,\"format\":{\"html\":null,\"html\":null}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/comments",
+   "body": "{\"content\":1,\"format\":{\"html\":1}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/comments",
+   "body": "{\"content\":1,\"format\":null}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/comments",
+   "body": "{\"content\":1,\"format\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/comments",
+   "body": "[\"markdown\",\"x\",3]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/comments",
+   "body": "[\"markdown\",\"x\",3,true,\"v\",1]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/comments",
+   "body": "{\"overwrite\":1,\"content\": tru}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/comments",
+   "body": "{\"content\":1,\"base_rev\":18446744073709551616}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/comments",
+   "body": "{\"content\":1,\"base_rev\":-0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/comments",
+   "body": "",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/comments",
+   "body": "not json",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/comments",
+   "body": "{}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/comments",
+   "body": "[]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/comments",
+   "body": "null",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/copy",
+   "body": "{\"ops\":[\n{\"op\":\"nope\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/copy",
+   "body": "{\"ops\":[{\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/copy",
+   "body": "{\"ops\":[{\"block_id\":\"abcdef\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/copy",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":7}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/copy",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"abcdef\",\"x\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/copy",
+   "body": "{\"ops\":[],\"x\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/copy",
+   "body": "{\"ops\":[],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/copy",
+   "body": "{\"ops\":[{\"op\":\"nope\"}],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/copy",
+   "body": "{\"ops\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/copy",
+   "body": "{\"ops\":[{\"op\":\"append\",\"zzz\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/copy",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"op\":\"delete\",\"block_id\":\"a\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/copy",
+   "body": "{\"ops\":[{\"block_id\":5,\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/copy",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"a\",\"block_id\":\"b\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/copy",
+   "body": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"a\",\"attrs\":[]}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/copy",
+   "body": "{\"ops\":[{\"op\":\"append\",\"blocks\":[1],\"markdown\":\"x\"},{\"op\":5}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/copy",
+   "body": "{\"ops\":[[\"delete\",\"abcdef\"],[\"nope\"]]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/copy",
+   "body": "{\"ops\":[{\"op\":\"append\"}],\"base_rev\":1,\"base_rev\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/copy",
+   "body": "{\"content\":1,\"base_rev\":1.0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/copy",
+   "body": "{\"content\":1,\"content\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/copy",
+   "body": "{\"content\":1,\"base_rev\":\"x\",\"base_rev\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/copy",
+   "body": "{\"content\":1,\"format\":{\"html\":null,\"html\":null}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/copy",
+   "body": "{\"content\":1,\"format\":{\"html\":1}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/copy",
+   "body": "{\"content\":1,\"format\":null}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/copy",
+   "body": "{\"content\":1,\"format\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/copy",
+   "body": "[\"markdown\",\"x\",3]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/copy",
+   "body": "[\"markdown\",\"x\",3,true,\"v\",1]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/copy",
+   "body": "{\"overwrite\":1,\"content\": tru}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/copy",
+   "body": "{\"content\":1,\"base_rev\":18446744073709551616}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/copy",
+   "body": "{\"content\":1,\"base_rev\":-0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/copy",
+   "body": "",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/copy",
+   "body": "not json",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/copy",
+   "body": "{}",
+   "status": 201,
+   "code": ""
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/copy",
+   "body": "[]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/copy",
+   "body": "null",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/labels",
+   "body": "{\"ops\":[\n{\"op\":\"nope\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/labels",
+   "body": "{\"ops\":[{\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/labels",
+   "body": "{\"ops\":[{\"block_id\":\"abcdef\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/labels",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":7}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/labels",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"abcdef\",\"x\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/labels",
+   "body": "{\"ops\":[],\"x\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/labels",
+   "body": "{\"ops\":[],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/labels",
+   "body": "{\"ops\":[{\"op\":\"nope\"}],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/labels",
+   "body": "{\"ops\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/labels",
+   "body": "{\"ops\":[{\"op\":\"append\",\"zzz\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/labels",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"op\":\"delete\",\"block_id\":\"a\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/labels",
+   "body": "{\"ops\":[{\"block_id\":5,\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/labels",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"a\",\"block_id\":\"b\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/labels",
+   "body": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"a\",\"attrs\":[]}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/labels",
+   "body": "{\"ops\":[{\"op\":\"append\",\"blocks\":[1],\"markdown\":\"x\"},{\"op\":5}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/labels",
+   "body": "{\"ops\":[[\"delete\",\"abcdef\"],[\"nope\"]]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/labels",
+   "body": "{\"ops\":[{\"op\":\"append\"}],\"base_rev\":1,\"base_rev\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/labels",
+   "body": "{\"content\":1,\"base_rev\":1.0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/labels",
+   "body": "{\"content\":1,\"content\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/labels",
+   "body": "{\"content\":1,\"base_rev\":\"x\",\"base_rev\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/labels",
+   "body": "{\"content\":1,\"format\":{\"html\":null,\"html\":null}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/labels",
+   "body": "{\"content\":1,\"format\":{\"html\":1}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/labels",
+   "body": "{\"content\":1,\"format\":null}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/labels",
+   "body": "{\"content\":1,\"format\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/labels",
+   "body": "[\"markdown\",\"x\",3]",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/labels",
+   "body": "[\"markdown\",\"x\",3,true,\"v\",1]",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/labels",
+   "body": "{\"overwrite\":1,\"content\": tru}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/labels",
+   "body": "{\"content\":1,\"base_rev\":18446744073709551616}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/labels",
+   "body": "{\"content\":1,\"base_rev\":-0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/labels",
+   "body": "",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/labels",
+   "body": "not json",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/labels",
+   "body": "{}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/labels",
+   "body": "[]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/labels",
+   "body": "null",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/labels",
+   "body": "{\"ops\":[\n{\"op\":\"nope\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/labels",
+   "body": "{\"ops\":[{\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/labels",
+   "body": "{\"ops\":[{\"block_id\":\"abcdef\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/labels",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":7}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/labels",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"abcdef\",\"x\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/labels",
+   "body": "{\"ops\":[],\"x\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/labels",
+   "body": "{\"ops\":[],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/labels",
+   "body": "{\"ops\":[{\"op\":\"nope\"}],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/labels",
+   "body": "{\"ops\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/labels",
+   "body": "{\"ops\":[{\"op\":\"append\",\"zzz\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/labels",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"op\":\"delete\",\"block_id\":\"a\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/labels",
+   "body": "{\"ops\":[{\"block_id\":5,\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/labels",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"a\",\"block_id\":\"b\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/labels",
+   "body": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"a\",\"attrs\":[]}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/labels",
+   "body": "{\"ops\":[{\"op\":\"append\",\"blocks\":[1],\"markdown\":\"x\"},{\"op\":5}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/labels",
+   "body": "{\"ops\":[[\"delete\",\"abcdef\"],[\"nope\"]]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/labels",
+   "body": "{\"ops\":[{\"op\":\"append\"}],\"base_rev\":1,\"base_rev\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/labels",
+   "body": "{\"content\":1,\"base_rev\":1.0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/labels",
+   "body": "{\"content\":1,\"content\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/labels",
+   "body": "{\"content\":1,\"base_rev\":\"x\",\"base_rev\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/labels",
+   "body": "{\"content\":1,\"format\":{\"html\":null,\"html\":null}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/labels",
+   "body": "{\"content\":1,\"format\":{\"html\":1}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/labels",
+   "body": "{\"content\":1,\"format\":null}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/labels",
+   "body": "{\"content\":1,\"format\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/labels",
+   "body": "[\"markdown\",\"x\",3]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/labels",
+   "body": "[\"markdown\",\"x\",3,true,\"v\",1]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/labels",
+   "body": "{\"overwrite\":1,\"content\": tru}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/labels",
+   "body": "{\"content\":1,\"base_rev\":18446744073709551616}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/labels",
+   "body": "{\"content\":1,\"base_rev\":-0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/labels",
+   "body": "",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/labels",
+   "body": "not json",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/labels",
+   "body": "{}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/labels",
+   "body": "[]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/pages/{page}/labels",
+   "body": "null",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/move",
+   "body": "{\"ops\":[\n{\"op\":\"nope\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/move",
+   "body": "{\"ops\":[{\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/move",
+   "body": "{\"ops\":[{\"block_id\":\"abcdef\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/move",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":7}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/move",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"abcdef\",\"x\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/move",
+   "body": "{\"ops\":[],\"x\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/move",
+   "body": "{\"ops\":[],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/move",
+   "body": "{\"ops\":[{\"op\":\"nope\"}],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/move",
+   "body": "{\"ops\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/move",
+   "body": "{\"ops\":[{\"op\":\"append\",\"zzz\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/move",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"op\":\"delete\",\"block_id\":\"a\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/move",
+   "body": "{\"ops\":[{\"block_id\":5,\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/move",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"a\",\"block_id\":\"b\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/move",
+   "body": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"a\",\"attrs\":[]}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/move",
+   "body": "{\"ops\":[{\"op\":\"append\",\"blocks\":[1],\"markdown\":\"x\"},{\"op\":5}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/move",
+   "body": "{\"ops\":[[\"delete\",\"abcdef\"],[\"nope\"]]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/move",
+   "body": "{\"ops\":[{\"op\":\"append\"}],\"base_rev\":1,\"base_rev\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/move",
+   "body": "{\"content\":1,\"base_rev\":1.0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/move",
+   "body": "{\"content\":1,\"content\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/move",
+   "body": "{\"content\":1,\"base_rev\":\"x\",\"base_rev\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/move",
+   "body": "{\"content\":1,\"format\":{\"html\":null,\"html\":null}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/move",
+   "body": "{\"content\":1,\"format\":{\"html\":1}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/move",
+   "body": "{\"content\":1,\"format\":null}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/move",
+   "body": "{\"content\":1,\"format\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/move",
+   "body": "[\"markdown\",\"x\",3]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/move",
+   "body": "[\"markdown\",\"x\",3,true,\"v\",1]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/move",
+   "body": "{\"overwrite\":1,\"content\": tru}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/move",
+   "body": "{\"content\":1,\"base_rev\":18446744073709551616}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/move",
+   "body": "{\"content\":1,\"base_rev\":-0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/move",
+   "body": "",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/move",
+   "body": "not json",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/move",
+   "body": "{}",
+   "status": 200,
+   "code": ""
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/move",
+   "body": "[]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/move",
+   "body": "null",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/restore",
+   "body": "{\"ops\":[\n{\"op\":\"nope\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/restore",
+   "body": "{\"ops\":[{\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/restore",
+   "body": "{\"ops\":[{\"block_id\":\"abcdef\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/restore",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":7}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/restore",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"abcdef\",\"x\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/restore",
+   "body": "{\"ops\":[],\"x\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/restore",
+   "body": "{\"ops\":[],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/restore",
+   "body": "{\"ops\":[{\"op\":\"nope\"}],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/restore",
+   "body": "{\"ops\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/restore",
+   "body": "{\"ops\":[{\"op\":\"append\",\"zzz\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/restore",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"op\":\"delete\",\"block_id\":\"a\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/restore",
+   "body": "{\"ops\":[{\"block_id\":5,\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/restore",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"a\",\"block_id\":\"b\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/restore",
+   "body": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"a\",\"attrs\":[]}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/restore",
+   "body": "{\"ops\":[{\"op\":\"append\",\"blocks\":[1],\"markdown\":\"x\"},{\"op\":5}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/restore",
+   "body": "{\"ops\":[[\"delete\",\"abcdef\"],[\"nope\"]]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/restore",
+   "body": "{\"ops\":[{\"op\":\"append\"}],\"base_rev\":1,\"base_rev\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/restore",
+   "body": "{\"content\":1,\"base_rev\":1.0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/restore",
+   "body": "{\"content\":1,\"content\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/restore",
+   "body": "{\"content\":1,\"base_rev\":\"x\",\"base_rev\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/restore",
+   "body": "{\"content\":1,\"format\":{\"html\":null,\"html\":null}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/restore",
+   "body": "{\"content\":1,\"format\":{\"html\":1}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/restore",
+   "body": "{\"content\":1,\"format\":null}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/restore",
+   "body": "{\"content\":1,\"format\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/restore",
+   "body": "[\"markdown\",\"x\",3]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/restore",
+   "body": "[\"markdown\",\"x\",3,true,\"v\",1]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/restore",
+   "body": "{\"overwrite\":1,\"content\": tru}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/restore",
+   "body": "{\"content\":1,\"base_rev\":18446744073709551616}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/restore",
+   "body": "{\"content\":1,\"base_rev\":-0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/restore",
+   "body": "",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/restore",
+   "body": "not json",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/restore",
+   "body": "{}",
+   "status": 409,
+   "code": "docs_not_trashed"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/restore",
+   "body": "[]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/restore",
+   "body": "null",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/versions",
+   "body": "{\"ops\":[\n{\"op\":\"nope\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/versions",
+   "body": "{\"ops\":[{\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/versions",
+   "body": "{\"ops\":[{\"block_id\":\"abcdef\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/versions",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":7}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/versions",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"abcdef\",\"x\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/versions",
+   "body": "{\"ops\":[],\"x\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/versions",
+   "body": "{\"ops\":[],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/versions",
+   "body": "{\"ops\":[{\"op\":\"nope\"}],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/versions",
+   "body": "{\"ops\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/versions",
+   "body": "{\"ops\":[{\"op\":\"append\",\"zzz\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/versions",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"op\":\"delete\",\"block_id\":\"a\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/versions",
+   "body": "{\"ops\":[{\"block_id\":5,\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/versions",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"a\",\"block_id\":\"b\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/versions",
+   "body": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"a\",\"attrs\":[]}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/versions",
+   "body": "{\"ops\":[{\"op\":\"append\",\"blocks\":[1],\"markdown\":\"x\"},{\"op\":5}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/versions",
+   "body": "{\"ops\":[[\"delete\",\"abcdef\"],[\"nope\"]]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/versions",
+   "body": "{\"ops\":[{\"op\":\"append\"}],\"base_rev\":1,\"base_rev\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/versions",
+   "body": "{\"content\":1,\"base_rev\":1.0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/versions",
+   "body": "{\"content\":1,\"content\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/versions",
+   "body": "{\"content\":1,\"base_rev\":\"x\",\"base_rev\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/versions",
+   "body": "{\"content\":1,\"format\":{\"html\":null,\"html\":null}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/versions",
+   "body": "{\"content\":1,\"format\":{\"html\":1}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/versions",
+   "body": "{\"content\":1,\"format\":null}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/versions",
+   "body": "{\"content\":1,\"format\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/versions",
+   "body": "[\"markdown\",\"x\",3]",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/versions",
+   "body": "[\"markdown\",\"x\",3,true,\"v\",1]",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/versions",
+   "body": "{\"overwrite\":1,\"content\": tru}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/versions",
+   "body": "{\"content\":1,\"base_rev\":18446744073709551616}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/versions",
+   "body": "{\"content\":1,\"base_rev\":-0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/versions",
+   "body": "",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/versions",
+   "body": "not json",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/versions",
+   "body": "{}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/versions",
+   "body": "[]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/pages/{page}/versions",
+   "body": "null",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/reactions",
+   "body": "{\"ops\":[\n{\"op\":\"nope\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/reactions",
+   "body": "{\"ops\":[{\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/reactions",
+   "body": "{\"ops\":[{\"block_id\":\"abcdef\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/reactions",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":7}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/reactions",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"abcdef\",\"x\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/reactions",
+   "body": "{\"ops\":[],\"x\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/reactions",
+   "body": "{\"ops\":[],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/reactions",
+   "body": "{\"ops\":[{\"op\":\"nope\"}],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/reactions",
+   "body": "{\"ops\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/reactions",
+   "body": "{\"ops\":[{\"op\":\"append\",\"zzz\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/reactions",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"op\":\"delete\",\"block_id\":\"a\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/reactions",
+   "body": "{\"ops\":[{\"block_id\":5,\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/reactions",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"a\",\"block_id\":\"b\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/reactions",
+   "body": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"a\",\"attrs\":[]}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/reactions",
+   "body": "{\"ops\":[{\"op\":\"append\",\"blocks\":[1],\"markdown\":\"x\"},{\"op\":5}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/reactions",
+   "body": "{\"ops\":[[\"delete\",\"abcdef\"],[\"nope\"]]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/reactions",
+   "body": "{\"ops\":[{\"op\":\"append\"}],\"base_rev\":1,\"base_rev\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/reactions",
+   "body": "{\"content\":1,\"base_rev\":1.0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/reactions",
+   "body": "{\"content\":1,\"content\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/reactions",
+   "body": "{\"content\":1,\"base_rev\":\"x\",\"base_rev\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/reactions",
+   "body": "{\"content\":1,\"format\":{\"html\":null,\"html\":null}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/reactions",
+   "body": "{\"content\":1,\"format\":{\"html\":1}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/reactions",
+   "body": "{\"content\":1,\"format\":null}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/reactions",
+   "body": "{\"content\":1,\"format\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/reactions",
+   "body": "[\"markdown\",\"x\",3]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/reactions",
+   "body": "[\"markdown\",\"x\",3,true,\"v\",1]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/reactions",
+   "body": "{\"overwrite\":1,\"content\": tru}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/reactions",
+   "body": "{\"content\":1,\"base_rev\":18446744073709551616}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/reactions",
+   "body": "{\"content\":1,\"base_rev\":-0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/reactions",
+   "body": "",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "PUT /api/v1/docs/reactions",
+   "body": "not json",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "PUT /api/v1/docs/reactions",
+   "body": "{}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/reactions",
+   "body": "[]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/reactions",
+   "body": "null",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/spaces",
+   "body": "{\"ops\":[\n{\"op\":\"nope\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/spaces",
+   "body": "{\"ops\":[{\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/spaces",
+   "body": "{\"ops\":[{\"block_id\":\"abcdef\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/spaces",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":7}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/spaces",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"abcdef\",\"x\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/spaces",
+   "body": "{\"ops\":[],\"x\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/spaces",
+   "body": "{\"ops\":[],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/spaces",
+   "body": "{\"ops\":[{\"op\":\"nope\"}],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/spaces",
+   "body": "{\"ops\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/spaces",
+   "body": "{\"ops\":[{\"op\":\"append\",\"zzz\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/spaces",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"op\":\"delete\",\"block_id\":\"a\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/spaces",
+   "body": "{\"ops\":[{\"block_id\":5,\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/spaces",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"a\",\"block_id\":\"b\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/spaces",
+   "body": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"a\",\"attrs\":[]}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/spaces",
+   "body": "{\"ops\":[{\"op\":\"append\",\"blocks\":[1],\"markdown\":\"x\"},{\"op\":5}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/spaces",
+   "body": "{\"ops\":[[\"delete\",\"abcdef\"],[\"nope\"]]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/spaces",
+   "body": "{\"ops\":[{\"op\":\"append\"}],\"base_rev\":1,\"base_rev\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/spaces",
+   "body": "{\"content\":1,\"base_rev\":1.0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/spaces",
+   "body": "{\"content\":1,\"content\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/spaces",
+   "body": "{\"content\":1,\"base_rev\":\"x\",\"base_rev\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/spaces",
+   "body": "{\"content\":1,\"format\":{\"html\":null,\"html\":null}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/spaces",
+   "body": "{\"content\":1,\"format\":{\"html\":1}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/spaces",
+   "body": "{\"content\":1,\"format\":null}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/spaces",
+   "body": "{\"content\":1,\"format\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/spaces",
+   "body": "[\"markdown\",\"x\",3]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/spaces",
+   "body": "[\"markdown\",\"x\",3,true,\"v\",1]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/spaces",
+   "body": "{\"overwrite\":1,\"content\": tru}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/spaces",
+   "body": "{\"content\":1,\"base_rev\":18446744073709551616}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/spaces",
+   "body": "{\"content\":1,\"base_rev\":-0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/spaces",
+   "body": "",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "POST /api/v1/docs/spaces",
+   "body": "not json",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "POST /api/v1/docs/spaces",
+   "body": "{}",
+   "status": 400,
+   "code": "docs_name_required"
+  },
+  {
+   "route": "POST /api/v1/docs/spaces",
+   "body": "[]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/spaces",
+   "body": "null",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/spaces/{space}",
+   "body": "{\"ops\":[\n{\"op\":\"nope\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/spaces/{space}",
+   "body": "{\"ops\":[{\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/spaces/{space}",
+   "body": "{\"ops\":[{\"block_id\":\"abcdef\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/spaces/{space}",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":7}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/spaces/{space}",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"abcdef\",\"x\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/spaces/{space}",
+   "body": "{\"ops\":[],\"x\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/spaces/{space}",
+   "body": "{\"ops\":[],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/spaces/{space}",
+   "body": "{\"ops\":[{\"op\":\"nope\"}],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/spaces/{space}",
+   "body": "{\"ops\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/spaces/{space}",
+   "body": "{\"ops\":[{\"op\":\"append\",\"zzz\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/spaces/{space}",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"op\":\"delete\",\"block_id\":\"a\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/spaces/{space}",
+   "body": "{\"ops\":[{\"block_id\":5,\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/spaces/{space}",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"a\",\"block_id\":\"b\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/spaces/{space}",
+   "body": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"a\",\"attrs\":[]}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/spaces/{space}",
+   "body": "{\"ops\":[{\"op\":\"append\",\"blocks\":[1],\"markdown\":\"x\"},{\"op\":5}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/spaces/{space}",
+   "body": "{\"ops\":[[\"delete\",\"abcdef\"],[\"nope\"]]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/spaces/{space}",
+   "body": "{\"ops\":[{\"op\":\"append\"}],\"base_rev\":1,\"base_rev\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/spaces/{space}",
+   "body": "{\"content\":1,\"base_rev\":1.0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/spaces/{space}",
+   "body": "{\"content\":1,\"content\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/spaces/{space}",
+   "body": "{\"content\":1,\"base_rev\":\"x\",\"base_rev\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/spaces/{space}",
+   "body": "{\"content\":1,\"format\":{\"html\":null,\"html\":null}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/spaces/{space}",
+   "body": "{\"content\":1,\"format\":{\"html\":1}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/spaces/{space}",
+   "body": "{\"content\":1,\"format\":null}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/spaces/{space}",
+   "body": "{\"content\":1,\"format\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/spaces/{space}",
+   "body": "[\"markdown\",\"x\",3]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/spaces/{space}",
+   "body": "[\"markdown\",\"x\",3,true,\"v\",1]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/spaces/{space}",
+   "body": "{\"overwrite\":1,\"content\": tru}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/spaces/{space}",
+   "body": "{\"content\":1,\"base_rev\":18446744073709551616}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/spaces/{space}",
+   "body": "{\"content\":1,\"base_rev\":-0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/spaces/{space}",
+   "body": "",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "PATCH /api/v1/docs/spaces/{space}",
+   "body": "not json",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "PATCH /api/v1/docs/spaces/{space}",
+   "body": "{}",
+   "status": 200,
+   "code": ""
+  },
+  {
+   "route": "PATCH /api/v1/docs/spaces/{space}",
+   "body": "[]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/spaces/{space}",
+   "body": "null",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/spaces/{space}/access",
+   "body": "{\"ops\":[\n{\"op\":\"nope\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/spaces/{space}/access",
+   "body": "{\"ops\":[{\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/spaces/{space}/access",
+   "body": "{\"ops\":[{\"block_id\":\"abcdef\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/spaces/{space}/access",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":7}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/spaces/{space}/access",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"abcdef\",\"x\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/spaces/{space}/access",
+   "body": "{\"ops\":[],\"x\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/spaces/{space}/access",
+   "body": "{\"ops\":[],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/spaces/{space}/access",
+   "body": "{\"ops\":[{\"op\":\"nope\"}],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/spaces/{space}/access",
+   "body": "{\"ops\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/spaces/{space}/access",
+   "body": "{\"ops\":[{\"op\":\"append\",\"zzz\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/spaces/{space}/access",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"op\":\"delete\",\"block_id\":\"a\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/spaces/{space}/access",
+   "body": "{\"ops\":[{\"block_id\":5,\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/spaces/{space}/access",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"a\",\"block_id\":\"b\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/spaces/{space}/access",
+   "body": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"a\",\"attrs\":[]}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/spaces/{space}/access",
+   "body": "{\"ops\":[{\"op\":\"append\",\"blocks\":[1],\"markdown\":\"x\"},{\"op\":5}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/spaces/{space}/access",
+   "body": "{\"ops\":[[\"delete\",\"abcdef\"],[\"nope\"]]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/spaces/{space}/access",
+   "body": "{\"ops\":[{\"op\":\"append\"}],\"base_rev\":1,\"base_rev\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/spaces/{space}/access",
+   "body": "{\"content\":1,\"base_rev\":1.0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/spaces/{space}/access",
+   "body": "{\"content\":1,\"content\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/spaces/{space}/access",
+   "body": "{\"content\":1,\"base_rev\":\"x\",\"base_rev\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/spaces/{space}/access",
+   "body": "{\"content\":1,\"format\":{\"html\":null,\"html\":null}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/spaces/{space}/access",
+   "body": "{\"content\":1,\"format\":{\"html\":1}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/spaces/{space}/access",
+   "body": "{\"content\":1,\"format\":null}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/spaces/{space}/access",
+   "body": "{\"content\":1,\"format\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/spaces/{space}/access",
+   "body": "[\"markdown\",\"x\",3]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/spaces/{space}/access",
+   "body": "[\"markdown\",\"x\",3,true,\"v\",1]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/spaces/{space}/access",
+   "body": "{\"overwrite\":1,\"content\": tru}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/spaces/{space}/access",
+   "body": "{\"content\":1,\"base_rev\":18446744073709551616}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/spaces/{space}/access",
+   "body": "{\"content\":1,\"base_rev\":-0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/spaces/{space}/access",
+   "body": "",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "PUT /api/v1/docs/spaces/{space}/access",
+   "body": "not json",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "PUT /api/v1/docs/spaces/{space}/access",
+   "body": "{}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/spaces/{space}/access",
+   "body": "[]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PUT /api/v1/docs/spaces/{space}/access",
+   "body": "null",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates",
+   "body": "{\"ops\":[\n{\"op\":\"nope\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates",
+   "body": "{\"ops\":[{\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates",
+   "body": "{\"ops\":[{\"block_id\":\"abcdef\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":7}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"abcdef\",\"x\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates",
+   "body": "{\"ops\":[],\"x\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates",
+   "body": "{\"ops\":[],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates",
+   "body": "{\"ops\":[{\"op\":\"nope\"}],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates",
+   "body": "{\"ops\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates",
+   "body": "{\"ops\":[{\"op\":\"append\",\"zzz\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"op\":\"delete\",\"block_id\":\"a\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates",
+   "body": "{\"ops\":[{\"block_id\":5,\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"a\",\"block_id\":\"b\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates",
+   "body": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"a\",\"attrs\":[]}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates",
+   "body": "{\"ops\":[{\"op\":\"append\",\"blocks\":[1],\"markdown\":\"x\"},{\"op\":5}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates",
+   "body": "{\"ops\":[[\"delete\",\"abcdef\"],[\"nope\"]]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates",
+   "body": "{\"ops\":[{\"op\":\"append\"}],\"base_rev\":1,\"base_rev\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates",
+   "body": "{\"content\":1,\"base_rev\":1.0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates",
+   "body": "{\"content\":1,\"content\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates",
+   "body": "{\"content\":1,\"base_rev\":\"x\",\"base_rev\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates",
+   "body": "{\"content\":1,\"format\":{\"html\":null,\"html\":null}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates",
+   "body": "{\"content\":1,\"format\":{\"html\":1}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates",
+   "body": "{\"content\":1,\"format\":null}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates",
+   "body": "{\"content\":1,\"format\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates",
+   "body": "[\"markdown\",\"x\",3]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates",
+   "body": "[\"markdown\",\"x\",3,true,\"v\",1]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates",
+   "body": "{\"overwrite\":1,\"content\": tru}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates",
+   "body": "{\"content\":1,\"base_rev\":18446744073709551616}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates",
+   "body": "{\"content\":1,\"base_rev\":-0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates",
+   "body": "",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "POST /api/v1/docs/templates",
+   "body": "not json",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "POST /api/v1/docs/templates",
+   "body": "{}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates",
+   "body": "[]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates",
+   "body": "null",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/templates/{template}",
+   "body": "{\"ops\":[\n{\"op\":\"nope\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/templates/{template}",
+   "body": "{\"ops\":[{\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/templates/{template}",
+   "body": "{\"ops\":[{\"block_id\":\"abcdef\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/templates/{template}",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":7}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/templates/{template}",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"abcdef\",\"x\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/templates/{template}",
+   "body": "{\"ops\":[],\"x\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/templates/{template}",
+   "body": "{\"ops\":[],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/templates/{template}",
+   "body": "{\"ops\":[{\"op\":\"nope\"}],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/templates/{template}",
+   "body": "{\"ops\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/templates/{template}",
+   "body": "{\"ops\":[{\"op\":\"append\",\"zzz\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/templates/{template}",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"op\":\"delete\",\"block_id\":\"a\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/templates/{template}",
+   "body": "{\"ops\":[{\"block_id\":5,\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/templates/{template}",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"a\",\"block_id\":\"b\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/templates/{template}",
+   "body": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"a\",\"attrs\":[]}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/templates/{template}",
+   "body": "{\"ops\":[{\"op\":\"append\",\"blocks\":[1],\"markdown\":\"x\"},{\"op\":5}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/templates/{template}",
+   "body": "{\"ops\":[[\"delete\",\"abcdef\"],[\"nope\"]]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/templates/{template}",
+   "body": "{\"ops\":[{\"op\":\"append\"}],\"base_rev\":1,\"base_rev\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/templates/{template}",
+   "body": "{\"content\":1,\"base_rev\":1.0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/templates/{template}",
+   "body": "{\"content\":1,\"content\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/templates/{template}",
+   "body": "{\"content\":1,\"base_rev\":\"x\",\"base_rev\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/templates/{template}",
+   "body": "{\"content\":1,\"format\":{\"html\":null,\"html\":null}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/templates/{template}",
+   "body": "{\"content\":1,\"format\":{\"html\":1}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/templates/{template}",
+   "body": "{\"content\":1,\"format\":null}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/templates/{template}",
+   "body": "{\"content\":1,\"format\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/templates/{template}",
+   "body": "[\"markdown\",\"x\",3]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/templates/{template}",
+   "body": "[\"markdown\",\"x\",3,true,\"v\",1]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/templates/{template}",
+   "body": "{\"overwrite\":1,\"content\": tru}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/templates/{template}",
+   "body": "{\"content\":1,\"base_rev\":18446744073709551616}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/templates/{template}",
+   "body": "{\"content\":1,\"base_rev\":-0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/templates/{template}",
+   "body": "",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "PATCH /api/v1/docs/templates/{template}",
+   "body": "not json",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "PATCH /api/v1/docs/templates/{template}",
+   "body": "{}",
+   "status": 404,
+   "code": "not_found"
+  },
+  {
+   "route": "PATCH /api/v1/docs/templates/{template}",
+   "body": "[]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "PATCH /api/v1/docs/templates/{template}",
+   "body": "null",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates/{template}/use",
+   "body": "{\"ops\":[\n{\"op\":\"nope\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates/{template}/use",
+   "body": "{\"ops\":[{\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates/{template}/use",
+   "body": "{\"ops\":[{\"block_id\":\"abcdef\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates/{template}/use",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":7}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates/{template}/use",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"abcdef\",\"x\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates/{template}/use",
+   "body": "{\"ops\":[],\"x\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates/{template}/use",
+   "body": "{\"ops\":[],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates/{template}/use",
+   "body": "{\"ops\":[{\"op\":\"nope\"}],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates/{template}/use",
+   "body": "{\"ops\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates/{template}/use",
+   "body": "{\"ops\":[{\"op\":\"append\",\"zzz\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates/{template}/use",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"op\":\"delete\",\"block_id\":\"a\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates/{template}/use",
+   "body": "{\"ops\":[{\"block_id\":5,\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates/{template}/use",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"a\",\"block_id\":\"b\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates/{template}/use",
+   "body": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"a\",\"attrs\":[]}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates/{template}/use",
+   "body": "{\"ops\":[{\"op\":\"append\",\"blocks\":[1],\"markdown\":\"x\"},{\"op\":5}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates/{template}/use",
+   "body": "{\"ops\":[[\"delete\",\"abcdef\"],[\"nope\"]]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates/{template}/use",
+   "body": "{\"ops\":[{\"op\":\"append\"}],\"base_rev\":1,\"base_rev\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates/{template}/use",
+   "body": "{\"content\":1,\"base_rev\":1.0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates/{template}/use",
+   "body": "{\"content\":1,\"content\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates/{template}/use",
+   "body": "{\"content\":1,\"base_rev\":\"x\",\"base_rev\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates/{template}/use",
+   "body": "{\"content\":1,\"format\":{\"html\":null,\"html\":null}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates/{template}/use",
+   "body": "{\"content\":1,\"format\":{\"html\":1}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates/{template}/use",
+   "body": "{\"content\":1,\"format\":null}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates/{template}/use",
+   "body": "{\"content\":1,\"format\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates/{template}/use",
+   "body": "[\"markdown\",\"x\",3]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates/{template}/use",
+   "body": "[\"markdown\",\"x\",3,true,\"v\",1]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates/{template}/use",
+   "body": "{\"overwrite\":1,\"content\": tru}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates/{template}/use",
+   "body": "{\"content\":1,\"base_rev\":18446744073709551616}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates/{template}/use",
+   "body": "{\"content\":1,\"base_rev\":-0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates/{template}/use",
+   "body": "",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "POST /api/v1/docs/templates/{template}/use",
+   "body": "not json",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "POST /api/v1/docs/templates/{template}/use",
+   "body": "{}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates/{template}/use",
+   "body": "[]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/templates/{template}/use",
+   "body": "null",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/batch",
+   "body": "{\"ops\":[\n{\"op\":\"nope\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/batch",
+   "body": "{\"ops\":[{\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/batch",
+   "body": "{\"ops\":[{\"block_id\":\"abcdef\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/batch",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":7}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/batch",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"abcdef\",\"x\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/batch",
+   "body": "{\"ops\":[],\"x\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/batch",
+   "body": "{\"ops\":[],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/batch",
+   "body": "{\"ops\":[{\"op\":\"nope\"}],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/batch",
+   "body": "{\"ops\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/batch",
+   "body": "{\"ops\":[{\"op\":\"append\",\"zzz\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/batch",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"op\":\"delete\",\"block_id\":\"a\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/batch",
+   "body": "{\"ops\":[{\"block_id\":5,\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/batch",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"a\",\"block_id\":\"b\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/batch",
+   "body": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"a\",\"attrs\":[]}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/batch",
+   "body": "{\"ops\":[{\"op\":\"append\",\"blocks\":[1],\"markdown\":\"x\"},{\"op\":5}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/batch",
+   "body": "{\"ops\":[[\"delete\",\"abcdef\"],[\"nope\"]]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/batch",
+   "body": "{\"ops\":[{\"op\":\"append\"}],\"base_rev\":1,\"base_rev\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/batch",
+   "body": "{\"content\":1,\"base_rev\":1.0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/batch",
+   "body": "{\"content\":1,\"content\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/batch",
+   "body": "{\"content\":1,\"base_rev\":\"x\",\"base_rev\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/batch",
+   "body": "{\"content\":1,\"format\":{\"html\":null,\"html\":null}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/batch",
+   "body": "{\"content\":1,\"format\":{\"html\":1}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/batch",
+   "body": "{\"content\":1,\"format\":null}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/batch",
+   "body": "{\"content\":1,\"format\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/batch",
+   "body": "[\"markdown\",\"x\",3]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/batch",
+   "body": "[\"markdown\",\"x\",3,true,\"v\",1]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/batch",
+   "body": "{\"overwrite\":1,\"content\": tru}",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/batch",
+   "body": "{\"content\":1,\"base_rev\":18446744073709551616}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/batch",
+   "body": "{\"content\":1,\"base_rev\":-0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/batch",
+   "body": "",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/batch",
+   "body": "not json",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/batch",
+   "body": "{}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/batch",
+   "body": "[]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/batch",
+   "body": "null",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/sign",
+   "body": "{\"ops\":[\n{\"op\":\"nope\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/sign",
+   "body": "{\"ops\":[{\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/sign",
+   "body": "{\"ops\":[{\"block_id\":\"abcdef\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/sign",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":7}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/sign",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"abcdef\",\"x\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/sign",
+   "body": "{\"ops\":[],\"x\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/sign",
+   "body": "{\"ops\":[],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/sign",
+   "body": "{\"ops\":[{\"op\":\"nope\"}],\"ops\":[]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/sign",
+   "body": "{\"ops\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/sign",
+   "body": "{\"ops\":[{\"op\":\"append\",\"zzz\":1}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/sign",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"op\":\"delete\",\"block_id\":\"a\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/sign",
+   "body": "{\"ops\":[{\"block_id\":5,\"op\":\"delete\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/sign",
+   "body": "{\"ops\":[{\"op\":\"delete\",\"block_id\":\"a\",\"block_id\":\"b\"}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/sign",
+   "body": "{\"ops\":[{\"op\":\"set_attrs\",\"block_id\":\"a\",\"attrs\":[]}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/sign",
+   "body": "{\"ops\":[{\"op\":\"append\",\"blocks\":[1],\"markdown\":\"x\"},{\"op\":5}]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/sign",
+   "body": "{\"ops\":[[\"delete\",\"abcdef\"],[\"nope\"]]}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/sign",
+   "body": "{\"ops\":[{\"op\":\"append\"}],\"base_rev\":1,\"base_rev\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/sign",
+   "body": "{\"content\":1,\"base_rev\":1.0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/sign",
+   "body": "{\"content\":1,\"content\":2}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/sign",
+   "body": "{\"content\":1,\"base_rev\":\"x\",\"base_rev\":1}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/sign",
+   "body": "{\"content\":1,\"format\":{\"html\":null,\"html\":null}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/sign",
+   "body": "{\"content\":1,\"format\":{\"html\":1}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/sign",
+   "body": "{\"content\":1,\"format\":null}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/sign",
+   "body": "{\"content\":1,\"format\":{}}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/sign",
+   "body": "[\"markdown\",\"x\",3]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/sign",
+   "body": "[\"markdown\",\"x\",3,true,\"v\",1]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/sign",
+   "body": "{\"overwrite\":1,\"content\": tru}",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/sign",
+   "body": "{\"content\":1,\"base_rev\":18446744073709551616}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/sign",
+   "body": "{\"content\":1,\"base_rev\":-0}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/sign",
+   "body": "",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/sign",
+   "body": "not json",
+   "status": 400,
+   "code": "bad_request"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/sign",
+   "body": "{}",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/sign",
+   "body": "[]",
+   "status": 422,
+   "code": "invalid_body"
+  },
+  {
+   "route": "POST /api/v1/docs/unfurl/sign",
+   "body": "null",
+   "status": 422,
+   "code": "invalid_body"
+  }
+ ]
+}

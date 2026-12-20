@@ -9,6 +9,7 @@ import { parseArgs as utilParseArgs } from "node:util";
 import { commandArgv, loadCases, profileAccess, runCases, serverConfigFacts, type ServerAccess } from "./lib/cli.ts";
 import { getJson, HttpError, type HttpOptions } from "./lib/http.ts";
 import { parseJson, type Json } from "./lib/json.ts";
+import { checkDocsBodies, parseDocsBodies } from "./lib/docsbodies.ts";
 import { checkMigrationRows, checkMigrations, goldenMigrations } from "./lib/migrations.ts";
 import { captureHttp, captureStdio, compareMcp, DEFAULT_PROTOCOL, goldenCapture, mcpEndpoint, mcpSection, type McpCapture } from "./lib/mcp.ts";
 import { checkHttp, checkStdio, loadGolden, type FramesOptions, type LoadedGolden } from "./lib/mcpframes.ts";
@@ -112,6 +113,12 @@ Checks (combine freely; each prints its own section):
                               execution_time >= 0. A connection failure means the check could not run.
   --live <base url>           Runs --openapi <base>/api/openapi.json, --mcp <base>/mcp and --mcp-frames
                               <base>/mcp, and with --cli also the needs:"server" CLI cases against <base>.
+                              Last, it runs --docs-bodies <base>.
+  --docs-bodies <base url>    Replays golden/docs-bodies.json against a live server: each malformed or
+                              mistyped JSON body to each docs route that reads one. Status and error code
+                              are compared. It first makes a space, a page and a comment, and some valid
+                              bodies change them, so it runs after every other check.
+    --no-docs-bodies          Do not add the docs body replay to --live.
 
 Authentication and TLS (live calls):
   --token <token>             API key (omz_k_…) or session (omz_s_…), sent as "Authorization: Bearer <token>";
@@ -234,6 +241,8 @@ export interface Args {
   mcpFrames: string[];
   mcpScenarios?: RegExp;
   noMcpFrames: boolean;
+  docsBodies?: string;
+  noDocsBodies: boolean;
   mcpGolden?: string;
   protocolVersion?: string;
   cli?: string;
@@ -268,6 +277,8 @@ const OPTIONS = {
   "mcp-frames": { type: "string", multiple: true, default: [] as string[] },
   "mcp-scenarios": { type: "string" },
   "no-mcp-frames": { type: "boolean", default: false },
+  "docs-bodies": { type: "string" },
+  "no-docs-bodies": { type: "boolean", default: false },
   "mcp-golden": { type: "string" },
   "protocol-version": { type: "string" },
   cli: { type: "string" },
@@ -331,6 +342,8 @@ export function parseArgs(argv: string[], env: Record<string, string | undefined
     mcp: v.mcp,
     mcpFrames: v["mcp-frames"],
     noMcpFrames: v["no-mcp-frames"],
+    docsBodies: v["docs-bodies"],
+    noDocsBodies: v["no-docs-bodies"],
     keepScratch: v["keep-scratch"],
     insecure: v.insecure,
     timeout,
@@ -598,6 +611,12 @@ export async function run(args: Args): Promise<Section[]> {
       sections.push(checkMigrations(golden, args.migrations, path, added));
     }
     if (args.migrationsDb !== undefined) sections.push(await checkMigrationRows(golden, args.migrationsDb, path, args.timeout, added));
+  }
+  // Last: the replay makes docs content, which no earlier check may see.
+  const docsBase = args.docsBodies ?? (args.noDocsBodies ? undefined : args.live);
+  if (docsBase !== undefined) {
+    const path = goldenFile(args, "docs-bodies.json");
+    sections.push(await checkDocsBodies(parseDocsBodies(readFileSync(path, "utf8")), docsBase, httpOptions(args), path));
   }
   return sections;
 }
