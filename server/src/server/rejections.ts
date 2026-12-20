@@ -4,7 +4,7 @@
 
 import type { Context, MiddlewareHandler } from "hono";
 
-import type { ErrorBody } from "../core/index.ts";
+import { type ErrorBody, untypedBody } from "../core/index.ts";
 
 /// Rejection texts are short; anything longer is not one.
 const MAX_TEXT = 4096;
@@ -100,7 +100,8 @@ async function smallBody(response: Response): Promise<{ bytes: Uint8Array | null
   const declared = response.headers.get("content-length");
   if (declared === null || !/^\d+$/.test(declared) || Number(declared) > MAX_TEXT) return { bytes: null, response };
   const bytes = new Uint8Array(await response.arrayBuffer());
-  const rebuilt = new Response(bytes, response);
+  // A body without a content type keeps none: Bun.serve would add `application/octet-stream` to plain bytes.
+  const rebuilt = new Response(response.headers.has("content-type") ? bytes : untypedBody(bytes), response);
   return { bytes, response: rebuilt };
 }
 

@@ -64,6 +64,17 @@ export interface OmzEnv {
 }
 
 /// The request's [`Actor`]: what the auth layer resolved, or anonymous.
+/// `bytes` as a body Bun.serve sends without a content type, as hyper did.
+/// Bun.serve adds `application/octet-stream` to a byte or text body without one, but not to a stream.
+export function untypedBody(bytes: Uint8Array): ReadableStream<Uint8Array> {
+  return new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(bytes);
+      controller.close();
+    },
+  });
+}
+
 export function actorOf(c: Context<OmzEnv>): Actor {
   return c.get("actor") ?? Actor.anonymous();
 }

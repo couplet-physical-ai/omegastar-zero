@@ -95,6 +95,7 @@ export {
   readQuery,
   Rejection,
   utf8Error,
+  untypedBody,
 } from "./hono.ts";
 export { Field, type Mime, Multipart, multipart, type MultipartField, parseBoundary, parseMime } from "./multipart.ts";
 export {

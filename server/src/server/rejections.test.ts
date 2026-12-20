@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { Hono } from "hono";
 
-import type { OmzEnv } from "../core/index.ts";
+import { type OmzEnv, untypedBody } from "../core/index.ts";
 import { compose, routeTree } from "./compose.ts";
 
 import { asError, jsonRejections, RETRY_SECONDS, uriPath, uriQuery } from "./rejections.ts";
@@ -58,6 +58,20 @@ async function call(uri: string): Promise<[number, string | null, string]> {
 }
 
 describe("rejections", () => {
+  test("a small answer outside /api without a content type reaches the client without one", async () => {
+    const mcp = new Hono<OmzEnv>();
+    mcp.use(jsonRejections);
+    const text = new TextEncoder().encode("Method Not Allowed");
+    mcp.get("/mcp", () => new Response(untypedBody(text), { status: 405, headers: { "content-length": "18" } }));
+    const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: (request) => mcp.fetch(request) });
+    try {
+      const got = await fetch(`http://127.0.0.1:${server.port}/mcp`);
+      expect([got.status, got.headers.get("content-type"), await got.text()]).toEqual([405, null, "Method Not Allowed"]);
+    } finally {
+      server.stop(true);
+    }
+  });
+
   test("only plain text client errors under /api/ become JSON", async () => {
     const [status, , body] = await call("/api/plain");
     expect(status).toBe(422);

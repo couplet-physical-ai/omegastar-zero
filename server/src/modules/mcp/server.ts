@@ -20,6 +20,7 @@ import {
   headerStr,
   type OmzEnv,
   openapi as oas,
+  untypedBody,
   VERSION,
 } from "../../core/index.ts";
 import { JsonError, parseJsonBytes } from "../../core/json.ts";
@@ -876,8 +877,9 @@ function rpcResponse(status: number, text: string): Response {
 }
 
 /// A plain body without a content type, as rmcp's own answers.
+/// Bun.serve adds `application/octet-stream` to a byte or text body without one, but not to a stream.
 function plain(status: number, text: string, headers?: Record<string, string>): Response {
-  return new Response(new TextEncoder().encode(text), { status, headers });
+  return new Response(untypedBody(new TextEncoder().encode(text)), { status, headers });
 }
 
 function badRequest(text: string): Response {

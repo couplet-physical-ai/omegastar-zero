@@ -182,6 +182,19 @@ describe("streamable HTTP, stateless JSON", () => {
     }
   });
 
+  test("plain answers reach the client without a content type, as rmcp's did", async () => {
+    const server = Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: (request) => endpoint().handle(request) });
+    try {
+      const url = `http://127.0.0.1:${server.port}/mcp`;
+      const refused = await fetch(url, { method: "GET", headers: { ...HEADERS, host: "localhost" } });
+      expect([refused.status, refused.headers.get("content-type"), await refused.text()]).toEqual([405, null, "Method Not Allowed"]);
+      const typed = await fetch(url, { method: "POST", headers: { ...HEADERS, host: "localhost", "content-type": "text/plain" }, body: "x" });
+      expect([typed.status, typed.headers.get("content-type")]).toEqual([415, null]);
+    } finally {
+      server.stop(true);
+    }
+  });
+
   test("the Host header must be an authority", async () => {
     expect(await hostCheck(null)).toEqual([400, "text/plain; charset=utf-8", "Bad Request: missing Host header"]);
     expect(await hostCheck("a b")).toEqual([400, "text/plain; charset=utf-8", "Bad Request: Invalid Host header"]);
