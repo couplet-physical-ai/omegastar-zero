@@ -24,7 +24,6 @@ Update from Settings > Server > Updates or with `omzero server update apply`. Th
 - Server: when a very large page (about 4 MiB) is first written, overwritten or restored, the server can pause for about 40-70 ms while its document is built.
 - Server: a stop or restart is quick, also with Docs pages open. Event streams end at once, requests in flight on any port get up to 10 seconds to finish, and every open WebSocket gets a close frame. v0.2.5 waited the full 10 seconds while an event stream was open and dropped other WebSockets without a close frame.
 - Updates: an update whose unit died before it recorded the outcome no longer stays stuck. The server ends the job at its next start or within two minutes, so `apply` works again. v0.2.5 kept answering 409. For a stuck v0.2.5 update, see Updates in the admin guide.
-- Passwords: after an interrupted or rolled-back update, the password vault can be unavailable for up to five minutes while Vaultwarden's admin sign-in limit refills. It recovers by itself.
 
 ### Fixes
 
@@ -106,6 +105,10 @@ Update from Settings > Server > Updates or with `omzero server update apply`. Th
 - Docs: misnested or invalid pasted HTML is read by the HTML5 rules, as browsers read it. Well-formed HTML reads as before.
 - Docs: link previews decode every HTML entity in a page's title and description, such as `&rsquo;`.
 - Server: over HTTP/2, a header value that starts or ends with a space, such as `Authorization: Bearer ` with an empty token, is answered as in v0.2.5. For this the server reads HTTP/2 itself. That costs about 6% of HTTP/2 throughput on one connection, and a large upload on a single HTTP/2 stream can run at about half speed on a local network.
+
+### Known issues
+
+- After a rollback to 0.2.5 and an update back within a few minutes, Passwords and adding people can fail for up to about 5 minutes, then recover by themselves. No data is affected. 0.2.5 had this on every restart.
 
 ## v0.2.5
 
