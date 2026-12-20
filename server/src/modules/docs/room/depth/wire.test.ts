@@ -1,11 +1,13 @@
-// The scanner reads updates with Yjs's own decoder, the reader of the engine this server applies updates with.
-// One test per place where yrs 0.28 refused bytes that Yjs takes, and per refusal of Yjs's reader.
-// Refusals are compared by kind; a Malformed text is the library's own.
+// The scanner's reader against Yjs, the engine this server applies updates with.
+// Each place where Yjs reads or applies bytes differently from yrs 0.28 is refused as malformed, one test per case.
+// Such a refusal comes after every refusal of yrs's own.
+// The serde_json acceptance and yrs's var int rules, which the reader mirrors, are tested too.
 
 import { describe, expect, test } from "bun:test";
 import * as Y from "yjs";
 
 import { Depths, type Refusal } from "../depth.ts";
+import { applyUpdateLocal } from "../ydoc.ts";
 
 class Bytes {
   data: number[] = [];
@@ -53,8 +55,6 @@ function update(client: number, clock: number, blocks: number[][], ds: number[] 
 
 const str = (s: string): number[] => new Bytes().string(s).data;
 const malformed = (what: string): Refusal => ({ kind: "Malformed", what });
-/** Any Malformed refusal: its text is the reader's or the library's. */
-const MALFORMED: Refusal = malformed(expect.any(String) as never);
 
 /** Client block lists `[client, clock, blocks]` in order, then an empty delete set. */
 function lists(...l: [number, number, number[][]][]): Uint8Array {
@@ -104,20 +104,20 @@ describe("room depth wire: where Yjs reads differently", () => {
   test("legacy json content is refused", () => {
     // yrs reads len + 1 = 1 string here; Yjs reads none and then misreads the rest
     const bytes = update(9, 0, [rootItem(2, "a", [0, ...str("1")])]);
-    expect(admit(bytes)).toEqual(MALFORMED);
+    expect(admit(bytes)).toEqual(malformed("legacy JSON content"));
     const yjs = yjsRead(bytes);
     expect(yjs instanceof Error || yjs.structs[0]?.length !== 1).toBe(true);
     // one string that Yjs reads whole, where yrs reads two
     const one = update(9, 0, [rootItem(2, "a", [1, ...str("1")])]);
     const read = yjsRead(one);
     expect(read instanceof Error ? -1 : (read.structs[0]?.length ?? -1)).toBe(1);
-    expect(admit(one)).toEqual(MALFORMED);
+    expect(admit(one)).toEqual(malformed("unreadable update"));
   });
 
   test("an xml hook is refused", () => {
     // yrs reads no name after type ref 5; Yjs reads a key string
     const bytes = update(9, 0, [rootItem(TYPE, "x", [5])]);
-    expect(admit(bytes)).toEqual(MALFORMED);
+    expect(admit(bytes)).toEqual(malformed("an XML hook"));
     expect(yjsRead(bytes)).toBeInstanceOf(Error);
     // a hook with a name reads whole in Yjs, and is refused as yrs refuses it
     const named = update(9, 0, [rootItem(TYPE, "x", [5, ...str("h")])]);
@@ -125,14 +125,14 @@ describe("room depth wire: where Yjs reads differently", () => {
     expect(yjs instanceof Error ? null : ((yjs.structs[0] as Y.Item).content as Y.ContentType).type).toBeInstanceOf(
       Y.XmlHook,
     );
-    expect(admit(named)).toEqual(MALFORMED);
+    expect(admit(named)).toEqual(malformed("an XML hook"));
   });
 
   test("a var uint past 32 bits is refused", () => {
     // the string length 2^32 + 3 wraps to 3 in yrs (it reads "abc"); lib0 reads 2^32 + 3
     const len = [0x83, 0x80, 0x80, 0x80, 0x10];
     const bytes = update(9, 0, [[STRING, 1, ...str("t"), ...len, 0x61, 0x62, 0x63]]);
-    expect(admit(bytes)).toEqual(MALFORMED);
+    expect(admit(bytes)).toEqual(malformed("a number that does not fit 32 bits"));
     expect(yjsRead(bytes)).toBeInstanceOf(Error);
     // a longer encoding of a value that fits reads the same in both, and is taken
     const padded = update(9, 0, [[STRING, 1, ...str("t"), 0x83, 0x80, 0x80, 0x80, 0x00, 0x61, 0x62, 0x63]]);
@@ -141,9 +141,12 @@ describe("room depth wire: where Yjs reads differently", () => {
     // clocks are 32-bit in yrs: a struct or a delete range ending past 2^32 - 1 is refused, though Yjs reads it
     const late = update(9, 0xffff_ffff, [rootItem(STRING, "t", str("ab"))]);
     const range = update(9, 0, [rootItem(STRING, "t", str("a"))], [1, 9, 1, ...new Bytes().varU(0xffff_ffff).data, 2]);
-    for (const past of [late, range]) {
+    for (const [past, what] of [
+      [late, "clock overflow"],
+      [range, "delete range overflow"],
+    ] as const) {
       expect(yjsRead(past)).not.toBeInstanceOf(Error);
-      expect(admit(past)).toEqual(MALFORMED);
+      expect(admit(past)).toEqual(malformed(what));
     }
     // one ending at 2^32 - 1 is read, and waits for the clocks before it
     expect(admit(update(9, 0xffff_fffe, [rootItem(STRING, "t", str("a"))]))).toEqual({ kind: "Missing" });
@@ -153,7 +156,7 @@ describe("room depth wire: where Yjs reads differently", () => {
     // 5 + 2^64: yrs drops bit 64 and reads client 5; lib0 reads another number
     const client = [0x85, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x02];
     const bytes = new Bytes().varU(1).varU(1).u8(...client).varU(0).u8(...rootItem(STRING, "t", str("a"))).u8(0).done();
-    expect(admit(bytes)).toEqual(MALFORMED);
+    expect(admit(bytes)).toEqual(malformed("client id over 53 bits"));
     const yjs = yjsRead(bytes);
     expect(yjs instanceof Error || yjs.structs[0]?.id.client !== 5).toBe(true);
   });
@@ -162,16 +165,15 @@ describe("room depth wire: where Yjs reads differently", () => {
     // an array of 2^64 values: yrs reads it empty, lib0 tries to read them all
     const len = [0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x02];
     const bytes = update(9, 0, [rootItem(ANY, "a", [1, 117, ...len])]);
-    expect(admit(bytes)).toEqual(MALFORMED);
+    expect(admit(bytes)).toEqual(malformed("a number that does not fit 64 bits"));
     expect(yjsRead(bytes)).toBeInstanceOf(Error);
   });
 
   test("an integer past 64 bits is refused", () => {
-    // 5 + 2^64 as a var int: yrs keeps 5, lib0 the whole number
+    // 5 + 2^64 as a var int: yrs keeps 5, which is a colspan it judges in range; lib0 keeps the whole number
     const n = [0x85, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x04];
     const bytes = update(9, 0, [rootItem(ANY, "a", [1, 125, ...n])]);
-    // release notes: such an integer is read as Yjs reads it, and the depth index measures that value.
-    expect(admit(bytes)).toBeNull();
+    expect(admit(bytes)).toEqual(malformed("an integer that does not fit 64 bits"));
     const yjs = yjsRead(bytes);
     expect(yjs instanceof Error || (yjs.structs[0] as Y.Item).content.getContent()[0] !== 5).toBe(true);
     // up to 2^63 - 1 both read the same number
@@ -182,7 +184,7 @@ describe("room depth wire: where Yjs reads differently", () => {
   test("an item with an unused info bit is refused", () => {
     // yrs reads content kind 4 from the low 4 bits; Yjs takes 5 bits (20) and has no reader for it
     const bytes = update(9, 0, [rootItem(STRING | 0x10, "t", str("a"))]);
-    expect(admit(bytes)).toEqual(MALFORMED);
+    expect(admit(bytes)).toEqual(malformed("an item with an unknown flag"));
     expect(yjsRead(bytes)).toBeInstanceOf(Error);
   });
 
@@ -190,12 +192,12 @@ describe("room depth wire: where Yjs reads differently", () => {
     // yrs drops an empty string or an Any of no values; Yjs integrates a zero-length struct
     for (const empty of [rootItem(STRING, "t", str("")), rootItem(ANY, "a", [0])]) {
       const bytes = update(9, 0, [empty, rootItem(STRING, "t", str("a"))]);
-      expect(admit(bytes)).toEqual(MALFORMED);
+      expect(admit(bytes)).toEqual(malformed("an empty item"));
       const yjs = yjsRead(bytes);
       expect(yjs instanceof Error ? -1 : (yjs.structs[0]?.length ?? -1)).toBe(0);
       // after the client's last struct, Yjs's struct search fails once the structs are integrated
       const last = update(9, 0, [rootItem(STRING, "t", str("a")), empty]);
-      expect(admit(last)).toEqual(MALFORMED);
+      expect(admit(last)).toEqual(malformed("an empty item"));
       expect(yjsRead(last)).not.toBeInstanceOf(Error);
       const doc = new Y.Doc();
       expect(() => Y.applyUpdate(doc, last)).toThrow();
@@ -206,7 +208,7 @@ describe("room depth wire: where Yjs reads differently", () => {
   test("an empty delete range is refused", () => {
     const ds = [1, 9, 1, 7, 0];
     const bytes = update(9, 0, [rootItem(STRING, "t", str("a"))], ds);
-    expect(admit(bytes)).toEqual(MALFORMED);
+    expect(admit(bytes)).toEqual(malformed("an empty delete range"));
     // Yjs reads it, re-encodes it as pending and throws after the structs were applied
     expect(yjsRead(bytes)).not.toBeInstanceOf(Error);
     const doc = new Y.Doc();
@@ -234,23 +236,38 @@ describe("room depth wire: where Yjs reads differently", () => {
   test("an empty gc block past the clocks is refused", () => {
     const [doc, depths] = docWithAbc();
     const past = update(5, 9, [[0, 0]]);
-    expect(admit(past, depths)).toEqual(MALFORMED);
+    expect(admit(past, depths)).toEqual(malformed("an empty block past the document's clocks"));
     Y.applyUpdate(doc, past);
     expect(doc.store.pendingStructs).not.toBeNull();
-    // at the end of the clocks Yjs integrates it, and the document's snapshot then fails to load
+    // at the end of the clocks yrs ignores it, and so does the room's engine
     const [doc2, depths2] = docWithAbc();
     const atEnd = update(5, 3, [[0, 0]]);
-    // release notes: an empty GC block is refused anywhere; yrs ignored one at or before the end of the clocks.
-    expect(admit(atEnd, depths2)).toEqual(MALFORMED);
-    Y.applyUpdate(doc2, atEnd);
+    expect(admit(atEnd, depths2)).toBeNull();
+    applyUpdateLocal(doc2, atEnd);
     expect(doc2.store.pendingStructs).toBeNull();
-    expect(() => Y.applyUpdate(new Y.Doc(), Y.encodeStateAsUpdate(doc2))).toThrow();
-    // after new content of the same update, Yjs's apply throws once the structs are integrated
+    expect(doc2.getText("t").toString()).toBe("abc");
+    const loaded = new Y.Doc();
+    Y.applyUpdate(loaded, Y.encodeStateAsUpdate(doc2));
+    expect(loaded.getText("t").toString()).toBe("abc");
+    // before the end of the clocks too
+    expect(admit(update(5, 1, [[0, 0]]), depths2)).toBeNull();
+  });
+
+  test("content and an empty gc block apply, and the snapshot loads", () => {
     const after = update(9, 0, [rootItem(STRING, "t", str("a")), [0, 0]]);
-    expect(admit(after)).toEqual(MALFORMED);
-    const doc3 = new Y.Doc();
-    expect(() => Y.applyUpdate(doc3, after)).toThrow();
-    expect(doc3.getText("t").toString()).toBe("a");
+    const between = update(9, 1, [rootItem(STRING, "t", str("b")), [0, 0], rootItem(STRING, "t", str("c"))]);
+    const depths = new Depths();
+    expect(depths.admit([after, between])).toBeNull();
+    const doc = new Y.Doc();
+    for (const bytes of [after, between]) {
+      applyUpdateLocal(doc, bytes);
+    }
+    expect(doc.store.pendingStructs).toBeNull();
+    // each item has no origin, so it lands at the start of the text
+    expect(doc.getText("t").toString()).toBe("cba");
+    const loaded = new Y.Doc();
+    Y.applyUpdate(loaded, Y.encodeStateAsUpdate(doc));
+    expect(loaded.getText("t").toString()).toBe("cba");
   });
 
   test("a continued element placed apart from its stored part is refused", () => {
@@ -278,14 +295,13 @@ describe("room depth wire: where Yjs reads differently", () => {
     // legacy JSON content in a client listed twice
     const json = rootItem(2, "a", [0, ...str("1")]);
     const twice = new Bytes().varU(2).varU(1).varU(9).varU(0).u8(...json).varU(1).varU(9).varU(1).u8(...json).u8(0);
-    expect(admit(twice.done())).toEqual(MALFORMED);
-    // across a batch, a later update's depth refusal wins over an earlier divergence
+    expect(admit(twice.done())).toEqual(malformed("a client listed twice"));
+    // across a batch, a later update's yrs refusal wins over an earlier divergence
     const deep = update(10, 0, [rootItem(ANY, "a", [1, ...Array.from({ length: 200 }, () => [117, 1]).flat(), 126])]);
     const named = update(9, 0, [rootItem(TYPE, "x", [5, ...str("h")])]);
     expect(new Depths().admit([named, deep])).toEqual({ kind: "TooDeep", depth: 129 });
     const hook = update(9, 0, [rootItem(TYPE, "x", [5])]);
-    // release notes: within a batch, an update Yjs cannot read decides before a later too-deep one.
-    expect(new Depths().admit([hook, deep])).toEqual(MALFORMED);
+    expect(new Depths().admit([hook, deep])).toEqual({ kind: "TooDeep", depth: 129 });
   });
 
   test("a client listed twice or without a block is refused", () => {
@@ -299,10 +315,14 @@ describe("room depth wire: where Yjs reads differently", () => {
     Y.applyUpdate(doc, contiguous);
     expect(doc.getText("t").toString()).toBe("");
     expect(doc.store.pendingStructs).not.toBeNull();
-    expect(admit(contiguous)).toEqual(MALFORMED);
+    expect(admit(contiguous)).toEqual(malformed("a client listed twice"));
     const repeated = lists([5, 0, [a]], [6, 0, [b]], [5, 3, [b]]);
-    for (const bytes of [repeated, lists([5, 0, [a]], [5, 3, []]), lists([5, 0, []])]) {
-      expect(admit(bytes)).toEqual(MALFORMED);
+    for (const [bytes, what] of [
+      [repeated, "a client listed twice"],
+      [lists([5, 0, [a]], [5, 3, []]), "a client listed twice"],
+      [lists([5, 0, []]), "a client listed without a block"],
+    ] as const) {
+      expect(admit(bytes)).toEqual(malformed(what));
     }
     expect(admit(lists([5, 0, [a]], [6, 0, [b]]))).toBeNull();
   });
@@ -322,15 +342,14 @@ describe("room depth wire: yrs's reader", () => {
   test("an 11 byte var int or negated i64 min is unreadable", () => {
     // yrs is built with overflow checks: an 11th byte shifts past 63 bits, and -i64::MIN overflows (a panic there)
     const eleven = [0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x00];
-    // release notes: lib0 reads both as numbers, and the update is taken.
-    expect(admit(update(9, 0, [rootItem(ANY, "a", [1, 125, ...eleven])]))).toBeNull();
+    expect(admit(update(9, 0, [rootItem(ANY, "a", [1, 125, ...eleven])]))).toEqual(malformed("unreadable update"));
     const min = [0xc0, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x02];
-    expect(admit(update(9, 0, [rootItem(ANY, "a", [1, 125, ...min])]))).toBeNull();
+    expect(admit(update(9, 0, [rootItem(ANY, "a", [1, 125, ...min])]))).toEqual(malformed("unreadable update"));
   });
 
   test("strings are strict utf 8 and keep a bom", () => {
-    expect(admit(update(9, 0, [rootItem(STRING, "t", [2, 0xc3, 0x28])]))).toEqual(MALFORMED);
-    expect(admit(update(9, 0, [rootItem(STRING, "t", [3, 0xed, 0xa0, 0x80])]))).toEqual(MALFORMED);
+    expect(admit(update(9, 0, [rootItem(STRING, "t", [2, 0xc3, 0x28])]))).toEqual(malformed("unreadable update"));
+    expect(admit(update(9, 0, [rootItem(STRING, "t", [3, 0xed, 0xa0, 0x80])]))).toEqual(malformed("unreadable update"));
     // U+FEFF counts one clock, so a string item after it starts at clock 2
     const bom = update(9, 0, [rootItem(STRING, "t", [4, 0xef, 0xbb, 0xbf, 0x61]), rootItem(STRING, "t", str("b"))]);
     const depths = new Depths();
@@ -344,7 +363,7 @@ describe("room depth wire: yrs's reader", () => {
     expect(admit(embed(nested(127)))).toBeNull();
     expect(admit(embed(nested(128)))).toEqual({ kind: "TooDeep", depth: 128 });
     expect(admit(embed(`[${nested(64)}, {"b": ${nested(130)}}]`))).toEqual({ kind: "TooDeep", depth: 132 });
-    expect(admit(embed("]]]]["))).toEqual(MALFORMED);
+    expect(admit(embed("]]]]["))).toEqual(malformed("unreadable update"));
   });
 
   test("embedded json is accepted as serde json reads it into an any", () => {
@@ -368,9 +387,6 @@ describe("room depth wire: yrs's reader", () => {
       "{}",
       "[ 1 , 2 ]",
       "\t\r\n[1]\n",
-      // release notes: integers from 2^63 to 2^64 - 1 are taken as floats; yrs's `Any::from_json` refused them.
-      "9223372036854775808",
-      "18446744073709551615",
     ];
     for (const text of accepted) expect({ text, ok: admit(embed(text)) }).toEqual({ text, ok: null });
     const refused = [
@@ -385,6 +401,8 @@ describe("room depth wire: yrs's reader", () => {
       "1e",
       "1e+",
       "-",
+      "9223372036854775808",
+      "18446744073709551615",
       "1e309",
       "1e9999999999",
       '"\\ud800"',
@@ -405,12 +423,13 @@ describe("room depth wire: yrs's reader", () => {
       "\u000c1",
       "\ufeff1",
     ];
-    for (const text of refused) expect({ text, ok: admit(embed(text)) }).toEqual({ text, ok: MALFORMED });
+    const unreadable = malformed("unreadable update");
+    for (const text of refused) expect({ text, ok: admit(embed(text)) }).toEqual({ text, ok: unreadable });
   });
 
   test("an embed refused by serde json is unreadable", () => {
     expect(admit(embed('{"a":1}'))).toBeNull();
-    expect(admit(embed("[1,]"))).toEqual(MALFORMED);
-    expect(admit(embed("1e400"))).toEqual(MALFORMED);
+    expect(admit(embed("[1,]"))).toEqual(malformed("unreadable update"));
+    expect(admit(embed("1e400"))).toEqual(malformed("unreadable update"));
   });
 });

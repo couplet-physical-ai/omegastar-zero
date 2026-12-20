@@ -4,7 +4,7 @@
  */
 
 import { OmzError } from "../../../core/worker.ts";
-import { containers, staleReference } from "./depth/resolve.ts";
+import { containers, staleReference, strandedEmptyGc } from "./depth/resolve.ts";
 import { Spans, scan as scanSpans } from "./depth/spans.ts";
 import { type Id, read, Refused, type Struct, structEnd } from "./depth/wire.ts";
 
@@ -23,7 +23,7 @@ export type Refusal =
   | { kind: "TooDeep"; depth: number }
   /** Content rooms never hold (subdocuments, weak links) */
   | { kind: "Unsupported"; what: string }
-  /** Not a whole lib0-v1 update as Yjs reads it, or one yrs refused */
+  /** Not a whole lib0-v1 update as yrs reads it */
   | { kind: "Malformed"; what: string }
   /** Depends on elements this document does not have (the sender must re-sync) */
   | { kind: "Missing" }
@@ -355,10 +355,11 @@ function diverged(divergence: string | null): void {
 
 // Measures one update into `add`, refusing (throwing) what yrs refuses; returns where Yjs would read it differently.
 function scan(base: Depths, add: Depths, bytes: Uint8Array, strict: boolean): string | null {
-  const { structs, divergence: unread } = read(bytes, strict && base.spans !== null);
+  const { structs, divergence: unread, empty_gcs } = read(bytes, strict && base.spans !== null);
   const view = new View(base, add);
   const { found, divergence: placed } = containers(view, structs);
-  const divergence = unread ?? placed ?? staleReference(view, structs, found);
+  const divergence =
+    unread ?? placed ?? staleReference(view, structs, found) ?? strandedEmptyGc(view, empty_gcs);
   structs.forEach((s, i) => tooDeep(s, found[i] ?? null));
   if (base.spans !== null && add.spans !== null) {
     scanSpans(base.spans, add.spans, structs, found, strict);

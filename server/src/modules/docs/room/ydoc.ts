@@ -18,6 +18,15 @@
 import * as encoding from "lib0/encoding";
 import * as Y from "yjs";
 
+// yrs ignores an empty GC block. Yjs would add one at a client's clock end to its struct store.
+// That breaks Yjs's struct search, and a snapshot of the document then fails to load.
+const integrateGc = Y.GC.prototype.integrate;
+Y.GC.prototype.integrate = function integrate(this: Y.GC, txn: Y.Transaction, offset: number): void {
+  if (this.length > 0) {
+    integrateGc.call(this, txn, offset);
+  }
+};
+
 /** A random integer below 2^53. */
 export function randomClientId(): number {
   const words = crypto.getRandomValues(new Uint32Array(2));

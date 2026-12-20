@@ -5,7 +5,7 @@
  */
 
 import { COLLECTED, type View } from "../depth.ts";
-import { type Id, malformed, type Parent, refuse, type Struct, structEnd } from "./wire.ts";
+import { type EmptyGc, type Id, malformed, type Parent, refuse, type Struct, structEnd } from "./wire.ts";
 
 /**
  * A struct's slot: `OLD`, `TODO`, `BUSY`, or its container depth from 0 to 255 once done.
@@ -237,6 +237,18 @@ export function staleReference(view: View, structs: Struct[], found: (number | n
       if (client !== s.client && isNew(id)) continue;
       return "an element the document holds refers to content it lacks";
     }
+  }
+  return null;
+}
+
+/**
+ * DIVERGENCE (Yjs): an empty GC block changes nothing in yrs.
+ * Yjs keeps one that starts past the client's clocks pending.
+ * Returns why such an update must be refused, if it must.
+ */
+export function strandedEmptyGc(view: View, empty: EmptyGc[]): string | null {
+  for (const { client, clock, after } of empty) {
+    if (clock > Math.max(view.end(client), after ?? 0)) return "an empty block past the document's clocks";
   }
   return null;
 }

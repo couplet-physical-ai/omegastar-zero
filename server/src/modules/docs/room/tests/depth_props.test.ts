@@ -597,8 +597,6 @@ function engineHolds(bytes: Uint8Array): number {
 }
 
 const tooDeep = (depth: number): Refusal => ({ kind: "TooDeep", depth });
-/** Any Malformed refusal: its text is the reader's or the library's. */
-const MALFORMED: Refusal = { kind: "Malformed", what: expect.any(String) as never };
 
 /** An Any value `levels` arrays deep in root `a`. */
 function deepAny(levels: number): Uint8Array {
@@ -866,7 +864,7 @@ describe("room depth: crafted inputs and repros", () => {
       const bytes = update(9, 0, [item({ root: "a" }, JSON_CONTENT, body)]);
       expect(() => Y.decodeUpdate(bytes)).toThrow();
       const admitted = new Depths().admit([bytes]);
-      expect(admitted).toEqual(MALFORMED);
+      expect(admitted).toEqual({ kind: "Malformed", what: "JSON content longer than yrs reserves" });
     }
   });
 
@@ -880,7 +878,7 @@ describe("room depth: crafted inputs and repros", () => {
     expect(server.offer([update(5, 0, [item({ root: "t" }, STRING, stringBody("abc"))])])).toBeNull();
     const noValues = new Bytes().varU(0).done();
     for (const bytes of [update(5, 3, [item({ parent: [5, 0] }, ANY, noValues)]), update(5, 3, [])]) {
-      expect(server.depths.admit([bytes])).toEqual(MALFORMED);
+      expect(server.depths.admit([bytes])).toEqual({ kind: "Malformed", what: "a client listed without a block" });
     }
   });
 
