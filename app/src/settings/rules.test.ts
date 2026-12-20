@@ -68,7 +68,7 @@ describe("Settings rules follow the server", () => {
   });
 
   it("reads quiet hours as quiet.ts does", () => {
-    expect(server("notify/quiet.ts")).toContain("utf8Length(hourText) !== 2 || utf8Length(minuteText) !== 2");
+    expect(server("notify/quiet.ts")).toContain("/^([+-][0-9]|[0-9]{2}):([+-][0-9]|[0-9]{2})$/");
     expect([isClock("22:00"), isClock("7:00"), isClock("24:00")]).toEqual([true, false, false]);
     expect([isTimeZone("Europe/Berlin"), isTimeZone("Mars/Base")]).toEqual([true, false]);
   });
