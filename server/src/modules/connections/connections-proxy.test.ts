@@ -303,6 +303,14 @@ async function assertProxyToolQueries(h: Harness, actor: Actor, slug: string, up
     const expectedUri = query === "" ? "/v1/items" : `/v1/items?${query}`;
     expect(lastObserved(upstream).uri).toBe(expectedUri);
   }
+  // As v0.2.5: `<`, `>` and `` ` `` in the path, and `<`, `>` and `"` in the query, are refused, never sent.
+  const seen = upstream.observed.length;
+  const refused: [string, string][] = [["/v1/a<b", ""], ["/v1/a>b", ""], ["/v1/a`b", ""], ["/v1/items", "x=<y>"], ["/v1/items", 'x="y"']];
+  for (const [path, query] of refused) {
+    const response = await sendJson(h, actor, "POST", `/api/v1/connections/${slug}/proxy-call`, { method: "GET", path, query });
+    expect([response.status, (await jsonResponse(response)).error.code], `${path}?${query}`).toEqual([400, "invalid_path"]);
+  }
+  expect(upstream.observed.length).toBe(seen);
 }
 
 // The closing upstream (`start_closing_upstream`, `read_request`) and log capture (`LogCapture`)

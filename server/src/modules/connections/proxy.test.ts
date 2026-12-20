@@ -220,10 +220,14 @@ describe("proxy", () => {
     expect(parsePathAndQuery("/v1/items?a=1#frag")).toEqual({ query: "a=1" });
     expect(parsePathAndQuery("/v1#x?y")).toEqual({ query: null });
     expect(parsePathAndQuery("/a b")).toBeNull();
-    // node:http accepts `<`, `>`, and backticks in targets, but `http::PathAndQuery` rejects them.
-    // The client percent-encodes these characters before sending upstream.
-    expect(parsePathAndQuery("/a`b")).toEqual({ query: null });
-    expect(parsePathAndQuery("/a<b>")).toEqual({ query: null });
+    expect(parsePathAndQuery("/a`b")).toBeNull();
+    expect(parsePathAndQuery("/a<b")).toBeNull();
+    expect(parsePathAndQuery("/a>b")).toBeNull();
+    expect(parsePathAndQuery("/a?x<y")).toBeNull();
+    expect(parsePathAndQuery("/a?x>y")).toBeNull();
+    expect(parsePathAndQuery('/a?x="y"')).toBeNull();
+    expect(parsePathAndQuery("/a<b#frag")).toBeNull();
+    expect(parsePathAndQuery("/a#<b>")).toEqual({ query: null });
     expect(parsePathAndQuery("/a?b c")).toBeNull();
     expect(parsePathAndQuery('/{"a"}?x=`|^')).toEqual({ query: "x=`|^" });
     expect(parsePathAndQuery(`/${"a".repeat(65_533)}`)).toEqual({ query: null });

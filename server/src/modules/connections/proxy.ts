@@ -583,12 +583,16 @@ async function readBody(request: Request): Promise<Uint8Array> {
 
 /// Parses a node:http request target of at most 0xfffe bytes with no controls or spaces.
 /// It splits at `?`, removes `#fragment`, and returns `null` for a refused target.
+/// As v0.2.5 (http's `PathAndQuery`), the path also refuses `<`, `>` and `` ` ``, and the query `<`, `>` and `"`.
 export function parsePathAndQuery(text: string): { query: string | null } | null {
   if (text === "" || /[^\u0021-\uffff]/.test(text) || Buffer.byteLength(text, "utf8") > 0xfffe) return null;
   const hash = text.indexOf("#");
   const head = hash === -1 ? text : text.slice(0, hash);
   const question = head.indexOf("?");
-  return { query: question === -1 ? null : head.slice(question + 1) };
+  const path = question === -1 ? head : head.slice(0, question);
+  const query = question === -1 ? null : head.slice(question + 1);
+  if (/[<>`]/.test(path) || (query !== null && /[<>"]/.test(query))) return null;
+  return { query };
 }
 
 // Sending upstream
