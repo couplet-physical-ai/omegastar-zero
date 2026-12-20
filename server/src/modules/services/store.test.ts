@@ -155,13 +155,18 @@ describe("store on the database", () => {
       const tokenKey = "019b3a2e-0000-7000-8000-000000000002";
       await store.setIdentity(sql, "hello", user, tokenKey);
       const position = audit.legacyPosition(tokenKey);
-      await store.setPosition(sql, "hello", position);
+      await store.setPosition(sql, "hello", position, tokenKey);
       row = await store.get(sql, "hello");
       expect(store.rowStatus(row)).toBe("running");
       expect(row.detail).toBe("ok");
       expect(row.enabled).toBe(false);
       expect(JSON.stringify(row.openapi)).toBe('{"n":1.5,"openapi":"3.1.0"}');
-      expect([row.service_user, row.token_key, row.events_position]).toEqual([user, tokenKey, position]);
+      expect([row.service_user, row.token_key, row.events_position, row.events_cursor]).toEqual([
+        user,
+        tokenKey,
+        position,
+        tokenKey,
+      ]);
       await store.del(sql, "hello");
       expect(await store.find(sql, "hello")).toBeNull();
     });

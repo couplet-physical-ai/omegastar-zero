@@ -295,9 +295,17 @@ export async function setIdentity(conn: Executor, id: string, user: string, key:
   );
 }
 
-export async function setPosition(conn: Executor, id: string, position: AuditPosition): Promise<void> {
+/**
+ * Sets where a module's events go on: `position`, right after the audit entry `entry`.
+ * `events_cursor` keeps `entry` for v0.2.5, so after a rollback it goes on from there too.
+ */
+export async function setPosition(conn: Executor, id: string, position: AuditPosition, entry: string): Promise<void> {
   await query(() =>
-    conn.unsafe("UPDATE omz.services_modules SET events_position = $2 WHERE id = $1", [id, position]),
+    conn.unsafe("UPDATE omz.services_modules SET events_position = $2, events_cursor = $3 WHERE id = $1", [
+      id,
+      position,
+      entry,
+    ]),
   );
 }
 

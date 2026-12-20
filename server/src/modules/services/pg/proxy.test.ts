@@ -580,6 +580,33 @@ describe("services proxy against PostgreSQL", () => {
     await temp.drop();
   }, LIMIT);
 
+  test("events_go_out_once_across_a_rollback_to_v0_2_5_and_back", async () => {
+    const h = await harness();
+    if (h === null) return;
+    await using temp = h.temp;
+    const seen: Seen = [];
+    const port = fakeService("hello", seen);
+    await running(h.state, manifest("hello", { events: { webhook: "/omz/events" } }), port);
+    const pool = h.state.db().pool();
+    await round(h.state);
+    const delivered = (): unknown[] => seen.map((event) => event["person_id"]);
+    // Delivered here: v0.2.5 goes on after it, so it keeps the id in events_cursor too.
+    const [a, b, c] = [newId(), newId(), newId()];
+    const first = await audit.record(pool, admin(), "people.create", `person:${a}`, {});
+    await round(h.state);
+    expect(delivered()).toEqual([a]);
+    expect((await store.get(pool, "hello")).events_cursor).toBe(first);
+    // A rollback: v0.2.5 records b, delivers it and moves only events_cursor (crates/omz-services/src/store.rs).
+    const second = await audit.record(pool, admin(), "people.create", `person:${b}`, {});
+    await pool.unsafe("UPDATE omz.services_modules SET events_cursor = $2 WHERE id = $1", ["hello", second]);
+    // Back on this release: c goes out; a and b do not go out again.
+    const third = await audit.record(pool, admin(), "people.create", `person:${c}`, {});
+    await round(h.state);
+    expect(delivered()).toEqual([a, c]);
+    expect((await store.get(pool, "hello")).events_cursor).toBe(third);
+    await temp.drop();
+  }, LIMIT);
+
   test("the_background_work_delivers_events_by_itself", async () => {
     const h = await harness();
     if (h === null) return;

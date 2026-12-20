@@ -7,7 +7,16 @@
 // Keys are sorted and integers stay exact. Numbers with a fraction or exponent are `f64`.
 // The webhook gets the JSON the Rust server sent.
 
-import { type AppState, audit, jsonText, logger, NIL_UUID, parseUuid } from "../../core/index.ts";
+import {
+  type AppState,
+  audit,
+  type AuditPosition,
+  type Executor,
+  jsonText,
+  logger,
+  NIL_UUID,
+  parseUuid,
+} from "../../core/index.ts";
 import { wants } from "./manifest.ts";
 import { ACTOR_HEADER } from "./proxy.ts";
 import { address } from "./runtime.ts";
@@ -140,10 +149,23 @@ export async function reportWaiting(state: AppState, now: number = performance.n
   });
 }
 
+/**
+ * Where the module's events go on. v0.2.5 keeps its place only in `events_cursor`, and this release writes both.
+ * A cursor other than the entry of `events_position` was moved by v0.2.5: a rollback ran since this release last
+ * delivered, or this release has not delivered yet. The events then go on right after the cursor's entry.
+ */
+async function resumeAt(pool: Executor, row: Row): Promise<AuditPosition | null> {
+  const cursor = row.events_cursor;
+  const position = row.events_position;
+  if (cursor !== null && (position === null || audit.positionEntry(position) !== cursor)) {
+    return audit.positionAfter(pool, cursor);
+  }
+  return position;
+}
+
 async function deliver(state: AppState, row: Row): Promise<void> {
   const pool = state.db().pool();
-  const legacy = row.events_cursor === null ? null : audit.legacyPosition(row.events_cursor);
-  const position = row.events_position ?? legacy;
+  const position = await resumeAt(pool, row);
   if (position === null) return startPosition(pool, row.id);
   const actions = ACTIONS.map(([action]) => action);
   for (const read of await audit.readAfter(pool, position, actions, BATCH)) {
@@ -151,7 +173,7 @@ async function deliver(state: AppState, row: Row): Promise<void> {
     const found = event(entry);
     const wanted = found !== null && wants(row.manifest, found.type) ? found : null;
     if (wanted !== null && !(await post(state, row, wanted))) return;
-    await setPosition(pool, row.id, read.position);
+    await setPosition(pool, row.id, read.position, read.id);
   }
 }
 
