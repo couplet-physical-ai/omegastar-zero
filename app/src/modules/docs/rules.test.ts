@@ -22,7 +22,7 @@ describe("Docs rules follow the server", () => {
   it("spaces: name, description, icon and the key", () => {
     const spaces = server("modules/docs/spaces.ts");
     // `checkText` names each field that is too long in error.fields.
-    expect(spaces).toContain(`["name", name === null ? null : trimRust(name), ${MAX_SPACE_NAME}],`);
+    expect(spaces).toContain(`["name", name === null ? null : name.trim(), ${MAX_SPACE_NAME}],`);
     expect(spaces).toContain(`["description", description, ${MAX_SPACE_DESCRIPTION}],`);
     expect(spaces).toContain(`["icon", icon, ${MAX_ICON}],`);
     // A taken or malformed key lands on the key field.
