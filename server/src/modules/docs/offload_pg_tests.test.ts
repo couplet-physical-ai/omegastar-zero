@@ -438,7 +438,7 @@ async function bounded(db: TestDb, small: string, name: string, attempt: () => P
  * The first write of a blank page, an overwrite and a restore all do it.
  * They allocate up to about 183 MB of Yjs structs in the room's document, which lives on the event loop.
  * One JavaScriptCore young-generation collection then pauses the main thread for 40 to 60 ms.
- * The code between turns stays under 30 ms. v0.3.1 builds the document off the event loop.
+ * The code between turns stays under 30 ms. Building the document off the event loop is open work.
  */
 const MAX_BUILD_LAG = 100;
 

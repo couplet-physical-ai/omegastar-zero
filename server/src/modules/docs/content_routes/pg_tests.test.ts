@@ -398,6 +398,33 @@ test(
   SLOW,
 );
 
+test(
+  "a live edit puts the page on its author's edited list",
+  () =>
+    withDb(async (db) => {
+      const page = await setup(db);
+      const room = live.room(db.state, page);
+      const local = new Y.Doc();
+      Y.applyUpdate(local, stepTwoUpdate(await room.syncStep2(new Map())));
+      const held = Y.encodeStateVector(local);
+      local.transact(() => {
+        writeY(local.getXmlFragment(FRAGMENT), fromMarkdown("an edit made live"));
+      });
+      const author: Author = { person: ANA, api_key: null, via_agent: false };
+      await room.applyRemoteAs(7, author, Y.encodeStateAsUpdate(local, held));
+      await room.waitFlushed(10_000);
+      expect(await room.store().derive().waitIdle(10_000)).toBe(true);
+      const edited = async (who: string): Promise<string[]> => {
+        const [status, body] = await db.get(user(who, RW), "/api/v1/docs/recent?edited=true");
+        expect(status).toBe(200);
+        return ((body as Json).items as Json[]).map((v) => String(v.id));
+      };
+      expect(await edited(ANA)).toEqual([page]);
+      expect(await edited(BO)).toEqual([]);
+    }),
+  SLOW,
+);
+
 // The checks below are this port's own (no Rust twin): requests whose status and code the Rust server gave.
 
 function rawRequest(method: string, path: string, body: string): Request {

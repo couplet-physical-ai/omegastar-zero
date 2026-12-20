@@ -32,7 +32,8 @@
 .dx-grant-name { color: var(--ink); font-size: var(--fs); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .dx-grant-you { color: var(--ink-3); }
 .dx-grant-sub { color: var(--ink-3); font-size: var(--fs-sm); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
-.dx-level { width: 124px; flex: none; font-size: var(--fs); }
+/* A select is as wide as its longest option ("Can comment"): a fixed width cut it. */
+.dx-level { width: auto; flex: none; font-size: var(--fs); }
 .dx-level-word { width: 124px; flex: none; padding-left: 11px; color: var(--ink-2); font-size: var(--fs); }
 .dx-grant-gap { width: var(--control-h); flex: none; }
 .dx-grant-remove { color: var(--ink-3); }
@@ -76,7 +77,7 @@
   .dx-share-pick-row { flex-wrap: wrap; }
   .dx-share-pick-field { flex-basis: 100%; }
   .dx-share-pick-row .dx-level { flex: 1; }
-  .dx-grant .dx-level, .dx-level-word { width: 118px; }
+  .dx-level-word { width: 118px; }
   .dx-grant .dx-level { padding-left: 8px; padding-right: 22px; background-position: right 6px center; }
   .dx-level-word { padding-left: 9px; }
   .dx-req { grid-template-columns: auto minmax(0, 1fr); }

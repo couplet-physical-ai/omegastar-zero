@@ -1,7 +1,8 @@
 /**
  * What follows a derive that changed a page, whichever writer it came from: REST, block ops, a restore, a socket
- * edit or the sweep. First the page event, then the body's mention notifications and the watchers. They are credited
- * to the person whose update the derive folded in last. None of it can undo the derive; failures are logged.
+ * edit or the sweep. First the page event, then the author's edit in recent pages, the body's mention notifications
+ * and the watchers. They are credited to the person whose update the derive folded in last.
+ * None of it can undo the derive; failures are logged.
  */
 
 import { type AppState, logger } from "../../core/index.ts";
@@ -10,6 +11,7 @@ import { Caller } from "./caller.ts";
 import { publish } from "./events.ts";
 import * as health from "./health.ts";
 import { bodySavedNamed } from "./m3/mentions/index.ts";
+import { record as recordVisit } from "./recent.ts";
 import type { Author } from "./room/index.ts";
 import type { DocRoom } from "./room/store.ts";
 import { pageEdited } from "./watch.ts";
@@ -38,6 +40,15 @@ export async function changed(room: DocRoom, c: Changed): Promise<void> {
   const person = c.author.person;
   if (person === null) {
     return;
+  }
+  // The page goes on its author's "Edited by you" list (`GET /recent?edited=true`).
+  try {
+    await recordVisit(state.db().sql, person, room.id, true);
+  } catch (e) {
+    log.warn("recording the edit in recent pages failed", {
+      page: room.id,
+      error: e instanceof Error ? e.message : String(e),
+    });
   }
   try {
     await tell(state, person, room.id, c);
