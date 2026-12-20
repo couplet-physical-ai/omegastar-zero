@@ -201,6 +201,28 @@ function readClaims(token: string): void {
   } catch (error) {
     throw new TokenError("Json", asError(error));
   }
+  const float = floatTime(new TextDecoder().decode(bytes));
+  if (float !== null) throw new TokenError("Json", new Error(`invalid type: floating point \`${float}\`, expected i64`));
+}
+
+/** `iat`, `nbf` or `exp` written as a JSON float (`1000.0`, `2e3`) at the top level, which serde refuses for an i64. */
+function floatTime(text: string): string | null {
+  let depth = 0;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (c === "{" || c === "[") depth++;
+    else if (c === "}" || c === "]") depth--;
+    else if (c === '"') {
+      let end = i + 1;
+      while (end < text.length && text[end] !== '"') end += text[end] === "\\" ? 2 : 1;
+      const key = text.slice(i + 1, end);
+      i = end;
+      if (depth !== 1 || !["iat", "nbf", "exp"].includes(key)) continue;
+      const value = /^\s*:\s*(-?[0-9][0-9.eE+-]*)/.exec(text.slice(end + 1));
+      if (value?.[1] !== undefined && /[.eE]/.test(value[1])) return value[1];
+    }
+  }
+  return null;
 }
 
 function parseClaims(payload: unknown): Claims {
