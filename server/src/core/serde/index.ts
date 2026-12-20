@@ -108,7 +108,7 @@
 
 import { z } from "zod";
 
-import { JsonError, jsonPosition as position, parseJsonBytesOrdered } from "../json.ts";
+import { JsonError, jsonPosition as position, parseJsonBytesOrdered, parseJsonOrdered } from "../json.ts";
 import { ChronoError, parseDateTime as chronoDateTime, parseDateTimeDb as chronoDateTimeDb } from "./chrono.ts";
 import { decodeAs, metaOf, type Mode, PAIRS, type SerdeMeta } from "./schema.ts";
 import { parsePairs } from "./urlencoded.ts";
@@ -224,10 +224,91 @@ export function deserializeJson<S extends z.ZodType>(bytes: Uint8Array, schema: 
   try {
     value = parseJsonBytesOrdered(bytes);
   } catch (e) {
-    if (e instanceof JsonError) throw new SerdeError(e.message, e.category, "", e.line, e.column);
+    if (e instanceof JsonError) {
+      // serde_json reads in text order, so a type error before the syntax error wins (422).
+      const early = e.category === "data" ? undefined : dataErrorBefore(bytes, e, schema, options.paths ?? true);
+      throw early ?? new SerdeError(e.message, e.category, "", e.line, e.column);
+    }
     throw e;
   }
   return decode(schema, "text", value, options.paths ?? true);
+}
+
+/// The type error serde_json would meet before the syntax error `error`, if any, for a plain struct body.
+/// serde_json reads a struct member by member, so a top-level member of the wrong type or an unknown top-level
+/// field (`deny_unknown_fields`) before the error is a 422. Enums and flattened structs buffer the whole value
+/// first, so the syntax error wins there. A missing field or a short sequence does not count either.
+function dataErrorBefore(bytes: Uint8Array, error: JsonError, schema: z.ZodType, paths: boolean): SerdeError | undefined {
+  if (error.line === 0 || !plainStruct(schema)) return undefined;
+  let text: string;
+  try {
+    text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
+  } catch {
+    return undefined;
+  }
+  let start = 0;
+  for (let line = 1; line < error.line; line += 1) start = text.indexOf("\n", start) + 1;
+  const closed = closePrefix(text.slice(0, start + error.column));
+  if (closed === undefined) return undefined;
+  const complete = typeError(closed.complete, schema, paths);
+  if (complete !== undefined && /^[^.[]*$/.test(complete.path)) return complete;
+  if (closed.withKey === undefined) return undefined;
+  const key = typeError(closed.withKey, schema, paths);
+  return key !== undefined && /^[^.[]*$/.test(key.path) && key.message.includes("is not a known field") ? key : undefined;
+}
+
+/// Whether `schema` is a struct read member by member: an object that is no enum and has no flattened field.
+function plainStruct(schema: z.ZodType): boolean {
+  const def = (Reflect.get(schema, "_zod") as { def: { type: string; shape?: Record<string, z.ZodType> } }).def;
+  if (def.type !== "object") return false;
+  const meta = metaOf(schema);
+  if (meta.tag !== undefined || meta.untagged === true) return false;
+  return Object.values(def.shape ?? {}).every((field) => metaOf(field).flatten !== true);
+}
+
+/// The 422 `text` gets as `schema`, or `undefined` when it fits, cannot be read, or lacks a field or an element.
+function typeError(text: string, schema: z.ZodType, paths: boolean): SerdeError | undefined {
+  let value: unknown;
+  try {
+    value = parseJsonOrdered(text);
+  } catch {
+    return undefined;
+  }
+  try {
+    decode(schema, "text", value, paths);
+  } catch (e) {
+    if (!(e instanceof SerdeError) || e.kind !== "data") return undefined;
+    if (/is required$|elements, got \d+$/.test(e.message)) return undefined;
+    return e;
+  }
+  return undefined;
+}
+
+/// The top-level object of `prefix` cut after its last complete member and closed (`complete`), and the same
+/// with a key that follows the cut read as `null` (`withKey`).
+function closePrefix(prefix: string): { complete: string; withKey: string | undefined } | undefined {
+  let depth = 0;
+  let cut = -1;
+  let inString = false;
+  for (let i = 0; i < prefix.length; i += 1) {
+    const c = prefix[i];
+    if (inString) {
+      if (c === "\\") i += 1;
+      else if (c === '"') inString = false;
+      continue;
+    }
+    if (c === '"') inString = true;
+    else if (c === "{" || c === "[") {
+      depth += 1;
+      if (depth === 1 && c === "{") cut = i + 1;
+    } else if (c === "}" || c === "]") depth -= 1;
+    else if (c === "," && depth === 1) cut = i;
+  }
+  if (cut < 0) return undefined;
+  const text = prefix.slice(0, cut);
+  const key = /^\s*("(?:[^"\\]|\\.)*")\s*:/.exec(prefix.slice(prefix[cut] === "," ? cut + 1 : cut));
+  const withKey = key === null ? undefined : `${text}${prefix[cut] === "," ? "," : ""}${key[1] as string}:null}`;
+  return { complete: `${text}}`, withKey };
 }
 
 const encoder = new TextEncoder();
