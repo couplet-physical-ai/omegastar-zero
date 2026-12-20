@@ -194,6 +194,41 @@ export async function reloadUnits(): Promise<void> {
   await runCommand("systemctl", ["daemon-reload"], 60);
 }
 
+/// The store size the drop-in sets; systemd shows it once it loaded the drop-in.
+const LISTEN_STORE_MAX = "64";
+
+/// Whether systemd runs `unit` with the drop-in loaded: no reload pending, and the drop-in's store and notify access.
+async function listenStoreLoaded(unit: string): Promise<boolean> {
+  const shown = await runCommand(
+    "systemctl",
+    ["show", unit, "--property=NeedDaemonReload", "--property=FileDescriptorStoreMax", "--property=NotifyAccess"],
+    30,
+  );
+  const value = new Map(
+    shown.split("\n").map((line) => {
+      const eq = line.indexOf("=");
+      return eq === -1 ? [line, ""] : [line.slice(0, eq), line.slice(eq + 1)];
+    }),
+  );
+  return (
+    value.get("NeedDaemonReload") === "no" &&
+    value.get("FileDescriptorStoreMax") === LISTEN_STORE_MAX &&
+    value.get("NotifyAccess") === "all"
+  );
+}
+
+/// Makes systemd load the listening socket drop-in of `unit`; `written` says it was just written.
+/// A drop-in already on disk may still be unloaded.
+/// That happens when the server died between writing it and reloading systemd, for example killed during its first start.
+/// So systemd is asked either way, and reloaded when it has not loaded the drop-in.
+/// Answers `loaded` when systemd had it, `reloaded` when a reload loaded it, and `unloaded` when it still lacks it.
+/// Only the first two let the sockets into the store.
+export async function loadListenStore(unit: string, written: boolean): Promise<"loaded" | "reloaded" | "unloaded"> {
+  if (!written && (await listenStoreLoaded(unit))) return "loaded";
+  await reloadUnits();
+  return (await listenStoreLoaded(unit)) ? "reloaded" : "unloaded";
+}
+
 /// Starts the update unit of `unit` and returns at once.
 export async function startUpdateUnit(unit: string): Promise<void> {
   await runCommand("systemctl", ["start", "--no-block", updateUnit(unit)], 60);

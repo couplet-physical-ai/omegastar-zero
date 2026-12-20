@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { chmodSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -9,6 +9,7 @@ import {
   LISTEN_STORE_MARK,
   listenDropIn,
   listenDropInFile,
+  loadListenStore,
   runCommand,
   unitBusy,
   unitOfCgroup,
@@ -176,6 +177,49 @@ describe("systemd", () => {
 });
 
 describe("listening socket store", () => {
+  // A server that died between writing the drop-in and reloading systemd left it on disk but unloaded.
+  test("systemd reloads when the drop-in is new or not loaded, and the store is used only once it is", async () => {
+    const bin = mkdtempSync(join(tmpdir(), "omz-systemctl-"));
+    const fake = join(bin, "systemctl");
+    const calls = join(bin, "calls");
+    const before = join(bin, "before");
+    const after = join(bin, "after");
+    const loaded = "NeedDaemonReload=no\nFileDescriptorStoreMax=64\nNotifyAccess=all\n";
+    const stale = "NeedDaemonReload=yes\nFileDescriptorStoreMax=0\nNotifyAccess=none\n";
+    const shadowed = "NeedDaemonReload=no\nFileDescriptorStoreMax=0\nNotifyAccess=all\n";
+    // systemd shows `before` until a daemon-reload, then `after`.
+    writeFileSync(
+      fake,
+      `#!/bin/sh\necho "$*" >> ${calls}\n` +
+        `[ "$1" = daemon-reload ] && { cp ${after} ${before}; exit 0; }\n` +
+        `[ "$*" = "show omegastar-zero.service --property=NeedDaemonReload --property=FileDescriptorStoreMax --property=NotifyAccess" ] && exec cat ${before}\n` +
+        "exit 1\n",
+    );
+    chmodSync(fake, 0o755);
+    const path = process.env["PATH"];
+    process.env["PATH"] = `${bin}:${path ?? ""}`;
+    const run = async (shown: string, reloaded: string, written: boolean): Promise<[string, number]> => {
+      writeFileSync(before, shown);
+      writeFileSync(after, reloaded);
+      writeFileSync(calls, "");
+      const store = await loadListenStore("omegastar-zero.service", written);
+      const reloads = readFileSync(calls, "utf8").split("\n").filter((line) => line === "daemon-reload").length;
+      return [store, reloads];
+    };
+    try {
+      expect(await run(loaded, loaded, false)).toEqual(["loaded", 0]);
+      expect(await run(stale, loaded, false)).toEqual(["reloaded", 1]);
+      expect(await run(loaded, loaded, true)).toEqual(["reloaded", 1]);
+      expect(await run(stale, stale, false)).toEqual(["unloaded", 1]);
+      expect(await run(shadowed, shadowed, false)).toEqual(["unloaded", 1]);
+      writeFileSync(fake, "#!/bin/sh\nexit 1\n");
+      expect(loadListenStore("omegastar-zero.service", false)).rejects.toBeInstanceOf(UpdateError);
+    } finally {
+      process.env["PATH"] = path;
+      rmSync(bin, { recursive: true, force: true });
+    }
+  });
+
   test("the drop-in keeps the sockets across restarts and drops them before a release that does not take them", () => {
     const text = listenDropInFile("/usr/local/lib/omegastar-zero/current/omzero");
     expect(listenDropIn("omegastar-zero.service")).toBe(

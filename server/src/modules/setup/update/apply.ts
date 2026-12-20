@@ -21,6 +21,7 @@ import { assetUrl, download, fetch, type HttpFetch, type Progress, type Release 
 import * as sums from "../../../lib/update/sums.ts";
 import {
   listenDropIn,
+  loadListenStore,
   ownUnit,
   reloadUnits,
   startUpdateUnit,
@@ -328,8 +329,13 @@ export async function adoptListenStore(machine: Machine = Machine.this()): Promi
   if (!found.ok || found.value.legacy) return false;
   const how = found.value;
   try {
-    if (writeListenDropIn(how.unit, join(how.layout.current(), BINARY))) {
-      await reloadUnits();
+    const written = writeListenDropIn(how.unit, join(how.layout.current(), BINARY));
+    const store = await loadListenStore(how.unit, written);
+    if (store === "unloaded") {
+      log.warn("systemd did not load the drop-in that keeps the listening sockets", { drop_in: listenDropIn(how.unit) });
+      return false;
+    }
+    if (store === "reloaded") {
       log.info("systemd keeps the listening sockets across restarts from now on", { drop_in: listenDropIn(how.unit) });
     }
     return true;
