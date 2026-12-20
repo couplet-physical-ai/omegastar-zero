@@ -29,7 +29,7 @@ export interface KeyView {
 
 /// A stored key as [`listKeys`] reads it: [`KeyView`] without `cannot_reach` and `current`.
 /// `later` holds the modules whose `omz.modules` row was written after the key was made.
-/// It feeds the hint about modules a key cannot reach, never what a key holds.
+/// Only the hint about unreachable modules reads it.
 /// `role_grants` says the key was made on v0.3.0 and its Member or Guest scope stands for the role's permissions.
 export interface ListedKey extends Omit<KeyView, "cannot_reach" | "current"> {
   later: string[];

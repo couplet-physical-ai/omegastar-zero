@@ -113,9 +113,9 @@ export async function keyActor(state: AppState, token: string): Promise<Actor | 
   if (owner === undefined) return undefined;
   const holder = Actor.user({ id: key.owner, email: owner.email, roles: owner.roles });
   // A key without scopes holds what its owner holds now.
-  // Any other key holds the scopes it was given that its owner still holds.
+  // Any other key holds those of its given scopes that its owner still holds.
   // On a key made on v0.3.0 (marked), a built-in role stands for the permissions it grants now.
-  // Any other key holds a role's name: as on v0.2.5, that opens nothing.
+  // On other keys a role's name opens nothing, as on v0.2.5.
   let given: string[] = [];
   if (!key.scopes.includes(FOLLOWS_OWNER)) {
     const named = key.scopes.filter((scope) => scope !== ROLE_GRANTS);

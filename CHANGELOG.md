@@ -2,17 +2,17 @@
 
 All notable changes to Omegastar Zero. Versions follow [semantic versioning](https://semver.org).
 
-## Unreleased
+## v0.3.1
+
+v0.3.1 fixes the problems found in v0.3.0. Update from Settings > Server > Updates or with `omzero server update apply`, from v0.3.0 or from v0.2.5. See [Upgrade](docs/upgrade.md).
 
 ### Fixes
 
 - API keys: a key made on v0.3.0 with the Member or Guest scope keeps what the role grants. Turning a module off and on, updating it, or a rollback and the update back no longer take that module from the key. In v0.3.0 the key lost the module's permissions, though the role and its owner still held them.
+- Desktop and iPhone apps: after your session ends on the server, signing in works again. The app forgets the ended session first, so the server no longer refuses the next sign-in with "Sign-in required".
 
 ### Known issues
 
-These were found after the v0.3.0 cut and also apply to v0.3.0.
-
-- API keys: in v0.3.0, a key with the Member or Guest scope loses a module once that module is turned off and on or updated. A rollback and the update back do the same. Make a new key.
 - Roles: after a rollback to v0.2.5 and an update back, members no longer have Drive, Expenses and CRM. v0.2.5's start took them off the Member role. An admin grants them again in Access: a role that holds them, given to the people or groups who need it.
 - Apps: plugin pages are new in the iPhone and desktop apps. In the iPhone app, the first time a plugin page opens after the app starts, two of the plugin's shared files download twice, about 67 KB extra. The plugin works, and later opens in the same session download nothing again.
 - Drive: on a computer, about half of the first opens of a spreadsheet pause the page once, for about a fifth to a quarter of a second.
