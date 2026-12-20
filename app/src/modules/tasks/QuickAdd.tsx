@@ -17,6 +17,15 @@ export function focusQuickAdd(): boolean {
   return true;
 }
 
+/** Adds the typed title, as Enter in the quick add field does; with nothing typed it only focuses the field. */
+export function submitQuickAdd(): boolean {
+  const field = document.querySelector<HTMLInputElement>(`[${QUICK_ADD}]`);
+  if (!field) return false;
+  field.focus();
+  if (field.value.trim() !== "") field.form?.requestSubmit();
+  return true;
+}
+
 interface QuickValues {
   title: string;
   project: string;

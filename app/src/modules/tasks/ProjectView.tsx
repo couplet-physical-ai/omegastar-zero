@@ -10,7 +10,7 @@ import { usePeople, useTaskChanges, useTasks } from "./data";
 import { Filters } from "./Filters";
 import { TaskRows, useToday } from "./parts";
 import { DeleteProjectDialog, useMayDeleteProjects } from "./Projects";
-import { focusQuickAdd, QuickAdd } from "./QuickAdd";
+import { focusQuickAdd, QuickAdd, submitQuickAdd } from "./QuickAdd";
 import { LoadError } from "./Screens";
 import { applyFilter, boardColumns, EMPTY_FILTER, type Filter, isFiltering, removeTask, savedView, saveView, upsertTask, type View } from "./state";
 import type { Project, Status, Task } from "./types";
@@ -105,7 +105,7 @@ export function ProjectView({ projectId }: { projectId: string }) {
         icon="task"
         title="No tasks yet"
         body="Type a title in the field above and press Enter. Press N from anywhere on this page to get there."
-        action={<Button icon="plus" onClick={() => focusQuickAdd()}>Add a task</Button>}
+        action={<Button icon="plus" onClick={() => submitQuickAdd()}>Add a task</Button>}
       />
     );
   } else if (shown.length === 0 && isFiltering(filter)) {

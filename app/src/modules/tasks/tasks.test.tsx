@@ -250,6 +250,17 @@ describe("my tasks", () => {
     expect(field?.value).toBe("");
   });
 
+  it("adds the typed title with the empty project's Add a task button", async () => {
+    const host = await mount("/tasks/projects/pr-old");
+    await until(() => byText("No tasks yet"), "empty project");
+    const field = host.querySelector<HTMLInputElement>("[data-tasks-quick-add]") as HTMLInputElement;
+    await type(field, "Order the racks");
+    const add = [...host.querySelectorAll("button")].find((element) => element.textContent?.trim() === "Add a task") as Element;
+    await click(add);
+    await wait(50);
+    expect(mock.log.find((request) => request.method === "POST")?.body).toMatchObject({ title: "Order the racks" });
+  });
+
   it("ignores n while typing", async () => {
     const host = await mount("/tasks");
     await until(() => byText("Overdue"), "groups");
