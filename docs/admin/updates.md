@@ -118,6 +118,16 @@ Environment=OMZ_RELEASE_BASE=https://mirror.example.com/omz/v0.2.5
 | `OMZ_RELEASE_API` | Another latest-release API in GitHub's format, such as a GitHub Enterprise mirror. |
 | `OMZ_UPDATE_HEALTH_SECS` | How long a new release gets to start: 10 to 1800 seconds, 120 by default. |
 
+### An update that stopped halfway
+
+The update unit can be killed before it writes how the update ended. `kill -9`, the out-of-memory killer or a reboot during the switch, the health check or a rollback can do it. v0.3.0 and later notice this: when the update unit no longer runs, the server ends the job. If the new release runs, the update is done. Otherwise `current` points back at the release that runs, the update counts as failed and `apply` works again.
+
+A v0.2.5 server does not. Its update status stays at "restarting", "health_check" or "rolling_back", and `omzero server update apply` answers `409 update_running` until the job is finished. Start the update unit by hand; it finishes the job, rolling back if the new release does not answer:
+
+```sh
+sudo systemctl start omegastar-zero-update.service
+```
+
 ### Rolling back by hand
 
 The previous release stays on disk. To run it again:

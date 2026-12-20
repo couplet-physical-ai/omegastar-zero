@@ -2,7 +2,7 @@
 # The server applies these itself with `k3s kubectl apply --server-side`; see docs/k3s.md.
 # Values in angle brackets stand for the secrets setup makes, which the server sends base64-encoded
 # under `data`; 192.0.2.10 stands for the daemon's address.
-# After changing a spec or an image: OMZ_WRITE_MANIFESTS=1 cargo nextest run -p omz-setup manifests_in_deploy
+# After changing a spec or an image, from server/: OMZ_WRITE_MANIFESTS=1 bun test src/modules/setup/services.test.ts
 ---
 {
   "apiVersion": "v1",
